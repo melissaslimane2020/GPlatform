@@ -358,3 +358,147 @@ def start_session(sdk: Path, emulator: Path, profile: dict, *, avd_name: str | N
                           "command": command, "ownedBySession": True},
               "device": {"serial": serial, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
               "emulator": {"version": None, "host": platform.platform()},
+              "systemImage": resolved["systemImage"], "graphics": {
+                  "requestedGpuBackend": resolved["graphics"]["gpu"],
+                  "actualGpuBackend": "not-reported-by-emulator-cli",
+                  "hostAcceleration": _acceleration(emulator)},
+              "headless": is_headless, "logs": {"emulatorProcess": str(log_path) if log_path else None},
+              "stages": {"processStarted": True,
+                  "adbOnline": False, "bootCompleted": False, "guestApiVerified": False,
+                  "guestAbiVerified": False, "artifactInstalled": "NOT_RUN",
+                  "activityLaunched": "NOT_RUN", "runtimeReady": "NOT_RUN",
+                  "testSuite": "NOT_RUN"}, "status": "booting"}
+    try:
+        record["emulator"]["version"] = _run([str(emulator), "-version"], timeout=12).stdout.strip()[:500]
+        guest = _wait_guest(adb, serial, resolved["systemImage"]["apiLevel"],
+                            resolved["systemImage"]["abi"], process, timeout)
+        record["device"].update(guest)
+        record["stages"].update({"adbOnline": True, "bootCompleted": True,
+                                 "guestApiVerified": True, "guestAbiVerified": True})
+        record["status"] = "guest-ready-deployment-not-run"
+        record["durationSeconds"] = round(time.monotonic() - started, 3)
+        if session_file:
+            _atomic_json(session_file, record)
+        return record
+    except BaseException:
+        if process.poll() is None:
+            try:
+                if os.name == "nt":
+                    _run(["taskkill", "/PID", str(process.pid), "/T"], timeout=10, check=False)
+                else:
+                    os.killpg(process.pid, signal.SIGTERM)
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    _run(["taskkill", "/F", "/PID", str(process.pid), "/T"], timeout=10, check=False)
+                else:
+                    os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
+            except (OSError, ProcessLookupError):
+                pass
+        raise
+
+
+def stop_session(session_file: Path, *, timeout: int = 20) -> dict:
+    try:
+        record = json.loads(session_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EmulatorError("SessionRecordUnreadable", f"Cannot read owned session record: {exc}", "Ownership") from exc
+    if not isinstance(record, dict) or record.get("schema") != SCHEMA:
+        raise EmulatorError("SessionRecordInvalid", "Session record schema is invalid.", "Ownership")
+    proc = record.get("process", {})
+    pid, executable, avd, port = proc.get("pid"), proc.get("executable"), record.get("avdName"), proc.get("port")
+    if proc.get("ownedBySession") is not True or not isinstance(pid, int) or not isinstance(executable, str) or not isinstance(avd, str) or not isinstance(port, int):
+        raise EmulatorError("SessionOwnershipMissing", "Session does not contain complete process ownership evidence.", "Ownership")
+    if not _process_matches(pid, executable, avd, port):
+        raise EmulatorError("OwnedProcessNotFound", "The recorded PID is not the exact Emulator command created by this session; refusing to signal it.", "Ownership")
+    try:
+        if os.name == "nt":
+            _run(["taskkill", "/PID", str(pid), "/T"], timeout=timeout, check=False)
+        else:
+            os.killpg(pid, signal.SIGTERM)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline and _process_matches(pid, executable, avd, port):
+            time.sleep(0.25)
+        if _process_matches(pid, executable, avd, port):
+            if os.name == "nt":
+                _run(["taskkill", "/F", "/PID", str(pid), "/T"], timeout=10, check=False)
+            else:
+                os.killpg(pid, signal.SIGKILL)
+    except (OSError, ProcessLookupError) as exc:
+        raise EmulatorError("EmulatorStopFailed", f"Unable to stop owned Emulator process: {exc}", "Cleanup") from exc
+    record["status"] = "stopped"
+    record.setdefault("cleanup", {})["process"] = "stopped-owned-process"
+    record["finishedAtUtc"] = _utc()
+    _atomic_json(session_file, record)
+    return {"sessionId": record["sessionId"], "avdName": avd, "pid": pid,
+            "status": "stopped", "userdataDeleted": False, "adbServerStopped": False}
+
+
+def inspect(project_dir: Path | None, catalog: Path) -> dict:
+    sdk, emulator, emu = _resolve(project_dir)
+    data = _profiles(catalog)
+    images = _image_inventory(sdk)
+    avds = _list_avds(emulator)
+    return {"schema": "gplatform.android-emulator-inventory.v1", "emulator": emu,
+            "sdk": str(sdk), "systemImages": images, "avds": avds,
+            "profiles": [{"profileId": p["profileId"], "avdName": p["avdName"],
+                          "imageInstalled": any(x["package"] == p["systemImagePackage"] for x in images),
+                          "avdExists": p["avdName"] in avds,
+                          "systemImagePackage": p["systemImagePackage"]} for p in data["profiles"]],
+            "hostAcceleration": _acceleration(emulator)}
+
+
+def main(argv=None) -> int:
+    default_catalog = Path(__file__).resolve().parents[1] / "profiles" / "android-emulator-profiles.v1.json"
+    parser = argparse.ArgumentParser(description="GPlatform Android Emulator/AVD lifecycle orchestrator.")
+    parser.add_argument("--project-dir", type=Path)
+    parser.add_argument("--catalog", type=Path, default=default_catalog)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("inventory", help="List installed images, AVDs and profile resolution prerequisites.")
+    provision = sub.add_parser("provision", help="Create a missing AVD from an already-installed system image.")
+    provision.add_argument("--profile", required=True)
+    provision.add_argument("--avd-name")
+    start = sub.add_parser("start", help="Start one explicit profile and wait for verified guest boot readiness.")
+    start.add_argument("--profile", required=True)
+    start.add_argument("--avd-name")
+    start.add_argument("--port", type=int)
+    start.add_argument("--headless", action="store_true", default=None)
+    start.add_argument("--timeout", type=int, default=240)
+    start.add_argument("--session-file", type=Path, required=True)
+    stop = sub.add_parser("stop", help="Stop only the Emulator process proven to belong to a saved session.")
+    stop.add_argument("--session-file", type=Path, required=True)
+    stop.add_argument("--timeout", type=int, default=20)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "stop":
+            result = stop_session(args.session_file, timeout=args.timeout)
+        else:
+            sdk, emulator, _ = _resolve(args.project_dir)
+            catalog = _profiles(args.catalog)
+            if args.command == "inventory":
+                result = inspect(args.project_dir, args.catalog)
+            else:
+                profile = next((p for p in catalog["profiles"] if p["profileId"] == args.profile), None)
+                if profile is None:
+                    raise EmulatorError("UnknownProfile", f"Profile {args.profile!r} is not defined in the catalog.", "Profile")
+                if args.command == "provision":
+                    result = provision_avd(sdk, emulator, profile, args.avd_name)
+                else:
+                    if args.timeout < 30 or args.timeout > 1800:
+                        raise EmulatorError("InvalidTimeout", "Boot timeout must be between 30 and 1800 seconds.", "Boot")
+                    result = start_session(sdk, emulator, profile, avd_name=args.avd_name,
+                                           port=args.port, headless=args.headless,
+                                           timeout=args.timeout, project_dir=args.project_dir,
+                                           session_file=args.session_file)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+    except (EmulatorError, AdbError, OSError, ValueError) as exc:
+        payload = {"error": {"code": getattr(exc, "code", "EmulatorOperationFailed"),
+                             "stage": getattr(exc, "stage", "Orchestrating"), "message": str(exc)}}
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
