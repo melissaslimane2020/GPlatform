@@ -349,7 +349,7 @@ namespace
         std::filesystem::remove_all(directory, ignored);
     }
 
-    void TestSchemaVersionChangeRejectsRecovery()
+    void TestSchemaVersionChangeRequiresMigration()
     {
         WorldSerializer oldSerializer = MakeSchemaSerializer(1);
         Scene source;
@@ -377,6 +377,20 @@ namespace
             "Storage recovery accepted an incompatible component schema.");
         Require(reopened.List(source.id).empty(),
             "Schema-incompatible recovery partially published a history.");
+
+        WorldSerializer migratedSerializer = MakeSchemaSerializer(2);
+        migratedSerializer.RegisterMigration<SnapshotSchemaProbe>(1,
+            [](const WorldSerializer::Bytes& bytes) { return bytes; });
+        DifferentialSceneSnapshotSystem migrated(migratedSerializer);
+        Require(migrated.OpenStorage(directory, &error),
+            "Recovery rejected a schema change with its required migration registered.");
+        Scene restored;
+        restored.id = source.id;
+        Require(migrated.Restore(restored, "disk-schema-v1", &error),
+            "Could not restore a schema-migrated snapshot.");
+        const auto* restoredComponent = restored.world.GetComponent<SnapshotSchemaProbe>(entity);
+        Require(restoredComponent && restoredComponent->value == component.value,
+            "Registered schema migration did not preserve the component value.");
         std::filesystem::remove_all(directory, ignored);
     }
 
@@ -420,7 +434,7 @@ int main()
         std::cout << "PASS durable snapshot corruption recovery\\n";
         TestDurableStorageRejectsMissingDeltaInChain();
         std::cout << "PASS missing delta chain rejection\n";
-        TestSchemaVersionChangeRejectsRecovery();
+        TestSchemaVersionChangeRequiresMigration();
         std::cout << "PASS component schema version mismatch recovery rejection\n";
         TestOpeningStorageCannotDiscardTransientHistory();
         std::cout << "PASS transient history preservation\n";
