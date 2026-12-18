@@ -105,17 +105,23 @@ Android Studio and Emulator are optional components for command-line builds. A m
 
 The resolver does not install packages, download distributions, change PATH, write \`local.properties\`, change IDE preferences, or read signing secrets. It only reports. It does not launch Android Studio.
 
-## Gradle Wrapper bootstrap is explicit
+## Generated Gradle Wrapper and trust chain
 
-By default project generation does not invoke a global Gradle installation and reports \`gradleWrapperStatus=bootstrap-required\` when the generated project has no Wrapper. This is intentional: the Wrapper is the build authority, not whichever \`gradle\` happens to be on PATH.
+Every successful export contains both launchers (`gradlew`, `gradlew.bat`), the locked `gradle-wrapper.properties`, and the official `gradle-wrapper.jar`. The generator does not invoke `gradle` from PATH and no `--bootstrap-gradle-wrapper` option is required.
 
-If the developer deliberately chooses to bootstrap the Wrapper, use:
+The Wrapper JAR is fetched from the version-specific URL in the lock or restored from the per-user cache. Before staging, the exporter verifies the official SHA-256, ZIP integrity and `org/gradle/wrapper/GradleWrapperMain.class` entry. A bad cache entry is discarded and fetched again. A network failure with no valid cache or any checksum mismatch aborts the atomic export instead of producing a project that only appears buildable.
 
-\`\`\`sh
-python gplatform_android_exporter.py <workspace/android-export.json> --output <generated-project> --bootstrap-gradle-wrapper
-\`\`\`
+The Wrapper distribution URL and its separate official SHA-256 are pinned in `gradle-wrapper.properties`. The first Wrapper execution verifies the downloaded distribution before use. Generation may therefore need network access once for the small Wrapper JAR; the first build may need network access once for the Gradle distribution and configured build dependencies. SDK, NDK, JDK and CMake remain separately installed prerequisites.
 
-This explicit action requires an already-installed global Gradle whose version exactly matches the lock (\`9.6.0\`). It may resolve the declared build plugins from configured repositories. A mismatched or missing global Gradle is rejected; no wrapper files are fabricated. Once the Wrapper exists, build using \`generated-project/gradlew\` (or \`gradlew.bat\`) and the pinned distribution. The first Wrapper build may download the locked Gradle distribution through the official Wrapper mechanism.
+Build without a globally installed Gradle:
+
+```sh
+./gradlew --version
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+```
+
+On Windows use `gradlew.bat`. The toolchain resolver rejects missing launchers, a missing/corrupt/untrusted Wrapper JAR, a distribution URL/version mismatch, or a missing/mismatched distribution checksum. It does not execute Gradle; a successful Wrapper inspection is not a successful Gradle build.
 
 ## SDK Manager installation guidance
 
