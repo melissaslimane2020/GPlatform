@@ -59,3 +59,7 @@ The D3D11 device core currently creates an SDR `R8G8B8A8_UNORM` swap chain and a
 ### Verification status
 
 `GPlatformD3D11GpuLifetimeTests` is registered when `GPLATFORM_BUILD_TESTS=ON`. It covers worker-thread submission ordering, render-thread execution, CPU/GPU retention through an event-query fence, wrong-thread rejection, injected device-loss transition and device recreation callbacks through the hardware-first/WARP-fallback path. These tests must be built and run on a Windows toolchain; injected device loss is not a substitute for physical driver-removal testing. The new CPU reference tests are registered as `GPlatform.RenderQuality` and can validate deterministic rendering math independently of a GPU.
+
+### D3D11 hardware capability query
+
+`D3D11RenderCore::QueryCapabilities()` now reports independently queried support for FP16 render-target creation, FP16 shader sampling, D32 depth/stencil textures, Shader Model 5, an active HDR10 monitor, and HDR10 swap-chain presentation support. Monitor capability and swap-chain presentation capability are intentionally separate. These flags describe the active device/output only; they do not assert that the scene renderer currently owns an FP16 scene target or executes GPU lighting, shadow, bloom, or tone-mapping passes.
