@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import hashlib
+import zipfile
 from pathlib import Path
 
 LOCK_PATH = Path(__file__).resolve().parents[1] / "toolchain" / "android-toolchain.lock.json"
@@ -29,6 +31,12 @@ def load_lock(path=LOCK_PATH):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
         if _version_tuple(data["gradle"]["version"]) < _version_tuple(data["gradle"]["minimumForAgp"]):
             raise ToolchainError("Locked Gradle version is below the minimum required by the locked AGP")
+        for checksum_key in ("distributionSha256Sum", "wrapperJarSha256"):
+            if not re.fullmatch(r"[0-9a-f]{64}", data["gradle"][checksum_key]):
+                raise ToolchainError(f"Gradle lock {checksum_key} must be a lowercase SHA-256 digest")
+        expected_wrapper_url = f"https://services.gradle.org/distributions/gradle-{data['gradle']['version']}-wrapper.jar"
+        if data["gradle"]["wrapperJarUrl"] != expected_wrapper_url:
+            raise ToolchainError("Gradle Wrapper JAR must use the official version-pinned services.gradle.org URL")
         if not _within_version_range(data["agp"]["version"], data["androidStudio"]["agpCompatibility"]["minimum"], data["androidStudio"]["agpCompatibility"]["maximum"]):
             raise ToolchainError("Locked AGP is outside the declared Android Studio compatibility range")
         sdk = data["sdk"]
@@ -298,27 +306,43 @@ def _android_studio_gradle_java_home(project_dir, env, studio):
                 return candidate.resolve(), "android-studio-bundled-JBR (IDE Gradle JDK fallback)"
     return None, None
 
-def _gradle_wrapper(project_dir, expected, distribution="bin", host_os=None):
+def _gradle_wrapper(project_dir, expected, distribution="bin", host_os=None,
+                    wrapper_jar_sha256=None, distribution_sha256=None):
     if not project_dir:
         return None, None, None, "A generated project directory is required to inspect Gradle Wrapper."
     props = project_dir / "gradle/wrapper/gradle-wrapper.properties"
     jar = project_dir / "gradle/wrapper/gradle-wrapper.jar"
     host_os = host_os or _host()["os"]
     script = project_dir / ("gradlew.bat" if host_os == "windows" else "gradlew")
-    if not props.is_file() or not jar.is_file() or jar.stat().st_size == 0 or not script.is_file() or (host_os != "windows" and not os.access(script, os.X_OK)):
-        return None, None, None, "Generate and commit the official Gradle Wrapper scripts, properties and JAR for the locked Gradle distribution."
+    if not props.is_file() or not jar.is_file() or not script.is_file() or (host_os != "windows" and not os.access(script, os.X_OK)):
+        return None, None, None, "The generated project must contain gradlew, gradlew.bat, gradle-wrapper.properties and the official Gradle Wrapper JAR."
     try:
         content = props.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return None, None, None, f"Cannot read Gradle Wrapper properties: {exc}"
-    match = re.search(r"^distributionUrl\s*=\s*.*?gradle-([0-9.]+)-(bin|all)\.zip\s*$", content, re.M)
+    match = re.search(r"^distributionUrl\\s*=\\s*.*?gradle-([0-9.]+)-(bin|all)\\.zip\\s*$", content, re.M)
     version = match.group(1) if match else None
     actual_distribution = match.group(2) if match else None
     if not version:
         return None, props, None, "Gradle Wrapper distributionUrl is missing or unrecognized."
     if version != expected or actual_distribution != distribution:
-        return f"{version}-{actual_distribution}", props, False, f"Set Gradle Wrapper distributionUrl to gradle-{expected}-{distribution}.zip; do not rely on a global Gradle installation."
+        return f"{version}-{actual_distribution}", props, False, f"Set Gradle Wrapper distributionUrl to gradle-{expected}-{distribution}.zip."
+    distribution_match = re.search(r"^distributionSha256Sum\\s*=\\s*([0-9a-f]{64})\\s*$", content, re.M)
+    if not distribution_match or distribution_match.group(1) != distribution_sha256:
+        return version, props, False, "Gradle Wrapper distributionSha256Sum is missing or differs from the official repository lock."
+    try:
+        if not zipfile.is_zipfile(jar):
+            return version, jar, False, "Gradle Wrapper JAR is not a valid ZIP archive."
+        actual_jar_sha = hashlib.sha256(jar.read_bytes()).hexdigest()
+        if not wrapper_jar_sha256 or actual_jar_sha != wrapper_jar_sha256:
+            return version, jar, False, "Gradle Wrapper JAR SHA-256 differs from the official repository lock."
+        with zipfile.ZipFile(jar) as archive:
+            if "org/gradle/wrapper/GradleWrapperMain.class" not in archive.namelist() or archive.testzip() is not None:
+                return version, jar, False, "Gradle Wrapper JAR is corrupt or does not contain GradleWrapperMain."
+    except (OSError, zipfile.BadZipFile):
+        return version, jar, False, "Gradle Wrapper JAR cannot be read or is corrupt."
     return version, props, True, ""
+
 
 
 def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
@@ -408,7 +432,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or configure the project's .idea/gradle.xml and .gradle/config.properties."))
 
     if project_dir:
-        gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"])
+        gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"], lock["gradle"]["wrapperJarSha256"], lock["gradle"]["distributionSha256Sum"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
         records[-1]["verification"] = "Wrapper scripts, JAR presence and distributionUrl inspected; wrapper execution still required."
         build_script = project_dir / "build.gradle.kts"
