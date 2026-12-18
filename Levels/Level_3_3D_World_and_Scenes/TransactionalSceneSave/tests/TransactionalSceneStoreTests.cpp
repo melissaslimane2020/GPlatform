@@ -234,6 +234,25 @@ namespace
             "Invalid first-save destination was not removed and reported.");
         RemovePair(path);
     }
+    void TestFirstSaveCleanupFailureIsReported()
+    {
+        const auto path = NewPath("first-save-cleanup-failure");
+        RemovePair(path);
+        const auto fail = [](TransactionalSceneSaveStage stage)
+        {
+            return stage == TransactionalSceneSaveStage::CommittedReadBack ||
+                stage == TransactionalSceneSaveStage::FirstSaveCleanup;
+        };
+        TransactionalSceneSaveReport report;
+        Require(!TransactionalSceneStore{}.Save(MakeScene("cleanup-failure", L"New"),
+            path, &report, fail), "Injected first-save cleanup failure was ignored.");
+        Require(report.failureStage == TransactionalSceneSaveStage::CommittedReadBack &&
+            report.rollbackStage == TransactionalSceneSaveStage::FirstSaveCleanup &&
+            !report.rolledBack && std::filesystem::exists(path),
+            "Failed first-save cleanup was reported as a successful rollback.");
+        RemovePair(path);
+    }
+
 }
 
 int main()
@@ -258,6 +277,8 @@ int main()
         std::cout << "PASS rollback verification failure reporting\n";
         TestFirstSaveReadBackFailureRemovesInvalidDestination();
         std::cout << "PASS first-save cleanup after read-back failure\n";
+        TestFirstSaveCleanupFailureIsReported();
+        std::cout << "PASS failed first-save cleanup reporting\\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
