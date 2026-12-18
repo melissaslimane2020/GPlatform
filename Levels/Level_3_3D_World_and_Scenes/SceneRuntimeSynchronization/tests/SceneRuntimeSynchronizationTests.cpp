@@ -327,6 +327,8 @@ int main()
             SceneRuntimeSynchronization::FailureKind::Cancelled ||
         cancelledDiagnostics.consumers[0].initialized)
         return 32;
+    cancellationSource.Reset();
+    if (cancelledOptions.cancellation.IsCancellationRequested()) return 38;
     if (!cancelledSync.UnregisterFrom(cancelledScheduler)) return 33;
 
     // Deadlines are cooperative for synchronous callbacks: a callback can
