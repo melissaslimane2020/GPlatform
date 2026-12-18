@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import struct
 import sys
 import tempfile
@@ -25,6 +26,19 @@ def png(path: Path, width: int, height: int, rgba: bytes) -> None:
     rows = b"".join(b"\0" + rgba[y * width * 4:(y + 1) * width * 4] for y in range(height))
     header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     path.write_bytes(visual.PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def sidecar(path: Path, serial_ref="1234567890abcdef") -> None:
+    sidecar_path = Path(str(path) + ".capture.json")
+    sidecar_path.write_text(json.dumps({
+        "schema": "gplatform.android-screenshot.v1",
+        "image": {"path": path.name, "sha256": visual.sha256_file(path),
+                  "sizeBytes": path.stat().st_size, "width": 2, "height": 1},
+        "device": {"manufacturer": "Example", "model": "Phone",
+                   "androidRelease": "15", "apiLevel": 35,
+                   "abis": ["arm64-v8a"], "hardware": "example"},
+        "serialRef": serial_ref, "capturedAtUtc": "2026-12-18T00:00:00Z",
+    }), encoding="utf-8")
 
 
 class VisualBaselineTests(unittest.TestCase):
@@ -50,6 +64,41 @@ class VisualBaselineTests(unittest.TestCase):
         self.assertEqual(result["status"], "visual-regression")
         self.assertEqual(result["changedPixelCount"], 1)
         self.assertEqual(result["changedPixelPercent"], 50.0)
+
+    def test_production_comparison_requires_same_device_capture_sidecars(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "a.png", root / "b.png"
+            pixels = bytes((1, 2, 3, 255, 4, 5, 6, 255))
+            png(a, 2, 1, pixels)
+            png(b, 2, 1, pixels)
+            sidecar(a)
+            sidecar(b)
+            result = visual.compare(a, b, require_capture_provenance=True)
+        self.assertEqual(result["captureProvenance"]["status"], "verified")
+        self.assertEqual(result["captureProvenance"]["device"]["model"], "Phone")
+
+    def test_visual_comparison_rejects_baseline_from_another_device(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "a.png", root / "b.png"
+            pixels = bytes((1, 2, 3, 255, 4, 5, 6, 255))
+            png(a, 2, 1, pixels)
+            png(b, 2, 1, pixels)
+            sidecar(a, "aaaaaaaaaaaaaaaa")
+            sidecar(b, "bbbbbbbbbbbbbbbb")
+            with self.assertRaises(visual.VisualCompareError):
+                visual.compare(a, b, require_capture_provenance=True)
+
+    def test_required_visual_provenance_rejects_missing_sidecars(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "a.png", root / "b.png"
+            pixels = bytes((1, 2, 3, 255, 4, 5, 6, 255))
+            png(a, 2, 1, pixels)
+            png(b, 2, 1, pixels)
+            with self.assertRaises(visual.VisualCompareError):
+                visual.compare(a, b, require_capture_provenance=True)
 
     def test_dimension_mismatch_is_a_hard_error(self):
         with tempfile.TemporaryDirectory() as directory:
