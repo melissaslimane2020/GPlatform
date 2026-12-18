@@ -269,8 +269,9 @@ def validate_runtime_manifest(manifest):
     require(isinstance(manifest["android"], dict) and
             PACKAGE.fullmatch(str(manifest["android"].get("applicationId", ""))) is not None and
             isinstance(manifest["android"].get("abis"), list) and bool(manifest["android"]["abis"]) and
+            all(isinstance(abi, str) and abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                for abi in manifest["android"]["abis"]) and
             len(manifest["android"]["abis"]) == len(set(manifest["android"]["abis"])) and
-            all(abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64") for abi in manifest["android"]["abis"]) and
             isinstance(manifest["nativeLibraries"], dict) and
             isinstance(manifest["assets"], dict) and
             isinstance(manifest["contentDocuments"], list) and
