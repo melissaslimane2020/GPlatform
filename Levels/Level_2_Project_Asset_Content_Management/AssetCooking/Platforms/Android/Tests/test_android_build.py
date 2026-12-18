@@ -61,6 +61,15 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             with self.assertRaises(build.BuildError):
                 build._elf_load_alignment(path)
 
+    def test_native_library_inventory_is_required_per_abi(self):
+        manifest = {"nativeLibraries": {
+            "arm64-v8a": [{"name": "libgplatform_runtime.so",
+                           "path": "arm64-v8a/libgplatform_runtime.so"}]}}
+        self.assertEqual(build._required_native_names(manifest, "arm64-v8a"),
+                         ["libgplatform_runtime.so"])
+        with self.assertRaises(build.BuildError):
+            build._required_native_names(manifest, "x86_64")
+
     def test_apk_manifest_policy_checks_package_and_exact_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / "game.apk"
