@@ -11,6 +11,7 @@ AndroidGameRuntime is the Level 6 platform host boundary for running GPlatform g
 
 ## Implemented in this stage
 - `LifecycleState` is a platform-neutral lifecycle projection with distinct reversible `Stop` and terminal `Destroy` transitions.
+- `AndroidHostCoordinator` composes Level 6 session, Level 5 renderer, and Level 7 audio ports without creating a second thread or frame loop. It gates frames on lifecycle/surface state, preserves session identity across pause/resume, and detaches the renderer before surface teardown.
 - Presentation is permitted only while the Activity is started/resumed and a native surface is available.
 - Gameplay input is gated on presentation eligibility and window focus.
 - Native surface recreation increments a generation counter so renderer integrations can invalidate stale surface-bound resources.
@@ -26,7 +27,7 @@ AndroidGameRuntime is the Level 6 platform host boundary for running GPlatform g
 - Unsupported services are reported as unavailable, not simulated.
 
 ## Current limitations
-The GameActivity template currently proves the native Activity/glue entry and event-loop wiring only. It does not yet compose a GPlatform game session, Vulkan/OpenGL ES renderer, Android audio backend, or exported project asset provider. It intentionally blocks on native events instead of running an empty 60 Hz loop. A launchable shell is not a playable game.
+The generated GameActivity host is still a lifecycle shell and is not yet wired to `AndroidHostCoordinator`. The coordinator is a tested composition contract, not proof that the generated application currently constructs the canonical game session, selected graphics backend, Level 7 audio device, or Level 2 asset provider. The graphics module currently supplies only a native clear/present bring-up path, not the Level 5 scene renderer. It intentionally blocks on native events instead of running an empty 60 Hz loop. A launchable shell is not a playable game.
 
 ## Verification
 Build the platform-neutral lifecycle contract with:
