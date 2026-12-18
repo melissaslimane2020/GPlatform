@@ -1,0 +1,46 @@
+{
+  "schema": "gplatform.android-emulator-profiles.v1",
+  "catalogVersion": 1,
+  "policy": "Profiles describe test intent; they never imply that the referenced SDK image or AVD is installed. SDK packages are provisioned only by an explicit developer action.",
+  "profiles": [
+    {
+      "profileId": "phone-min-api29-x86_64",
+      "purpose": "functional-compatibility",
+      "avdName": "GPlatform_Phone_API29_x86_64",
+      "minimumApi": 29,
+      "systemImagePackage": "system-images;android-29;google_apis;x86_64",
+      "deviceId": "pixel_2",
+      "screen": { "width": 1080, "height": 1920, "density": 420 },
+      "graphics": { "gpu": "auto", "requiredApi": "gles3", "vulkan": "optional" },
+      "executionMode": "interactive",
+      "snapshotPolicy": "disabled-for-test-session",
+      "suite": "android-functional"
+    },
+    {
+      "profileId": "phone-current-api36-x86_64",
+      "purpose": "functional-and-runtime-regression",
+      "avdName": "GPlatform_Phone_API36_x86_64",
+      "minimumApi": 36,
+      "systemImagePackage": "system-images;android-36;google_apis;x86_64",
+      "deviceId": "pixel_8",
+      "screen": { "width": 1080, "height": 2400, "density": 420 },
+      "graphics": { "gpu": "auto", "requiredApi": "gles3", "vulkan": "optional" },
+      "executionMode": "interactive",
+      "snapshotPolicy": "disabled-for-test-session",
+      "suite": "android-current-api"
+    },
+    {
+      "profileId": "ci-headless-api36-x86_64",
+      "purpose": "headless-smoke-infrastructure",
+      "avdName": "GPlatform_CI_API36_x86_64",
+      "minimumApi": 36,
+      "systemImagePackage": "system-images;android-36;google_apis;x86_64",
+      "deviceId": "pixel_8",
+      "screen": { "width": 1080, "height": 2400, "density": 420 },
+      "graphics": { "gpu": "software", "requiredApi": "gles3", "vulkan": "not-required" },
+      "executionMode": "headless",
+      "snapshotPolicy": "disabled-for-test-session",
+      "suite": "android-ci-smoke"
+    }
+  ]
+}
