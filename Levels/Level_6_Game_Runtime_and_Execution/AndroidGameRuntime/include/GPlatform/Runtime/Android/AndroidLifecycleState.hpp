@@ -55,7 +55,10 @@ struct LifecycleState final {
             focused = false;
             break;
         case LifecycleEvent::SurfaceCreated:
-            if (!surfaceAvailable && surfaceGeneration != std::numeric_limits<std::uint64_t>::max()) {
+            if (!surfaceAvailable) {
+                if (surfaceGeneration == std::numeric_limits<std::uint64_t>::max()) {
+                    return false; // Never alias a stale generation after counter exhaustion.
+                }
                 ++surfaceGeneration;
             }
             surfaceAvailable = true;

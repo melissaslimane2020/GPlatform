@@ -26,8 +26,13 @@ AndroidGameRuntime is the Level 6 platform host boundary for running GPlatform g
 - Input is translated to semantic actions before gameplay consumes it.
 - Unsupported services are reported as unavailable, not simulated.
 
+## GameActivity host contract
+The generated host uses the `android_native_app_glue` implementation packaged by the pinned GameActivity AAR. That glue owns the native event thread and event looper; the host does not start another polling thread. GameActivity's frame scheduler is the sole frame callback source. Level 6's `AndroidHostCoordinator` gates session start/pause/resume/stop, surface attachment, focus and frame advancement. The host passes key and motion events to the runtime ABI only while the Activity is resumed, the surface is available and the window is focused. Display metrics carry a surface generation so stale asynchronous work can be rejected.
+
+The game-specific Level 6 runtime artifact must be `libgplatform_runtime.so` and export `gplatform_android_runtime_get_api(1)` using `AndroidGameSessionApi.h`. The versioned function table creates the runtime from the borrowed GameActivity `android_app` and Android `AAssetManager`, then receives lifecycle, frame, input and display notifications. It must copy/queue input data before returning and must not block the GameActivity callback thread. `is_ready` is the runtime's explicit startup-content readiness signal; Activity launch, process existence and a presented clear frame are not readiness.
+
 ## Current limitations
-The generated GameActivity host now loads the Level 5 renderer C ABI and Level 7 audio C ABI, forwarding native-window/vsync and pause/resume/focus events. It still does not instantiate `AndroidHostCoordinator` or the canonical GameSessionController, and it does not mount Level 2 project/scene/audio assets. Level 5 currently clears/presents a surface only, not a scene. It intentionally blocks on native events instead of running an empty 60 Hz loop. A launchable shell is not a playable game.
+The Level 6 host bridge now routes GameActivity lifecycle, surface, focus, input, display metrics and frame callbacks through the coordinator and versioned runtime ABI. The repository still does not contain a concrete game-specific `libgplatform_runtime.so` implementation that instantiates `GameSessionController`, loads the exported scene, or drives the Level 5 scene renderer. Level 5's current Android C ABI clears/presents a surface only, not a 3D scene. Text/IME composition, process-state persistence, real gameplay first-frame proof, audio-route changes and physical-device acceptance remain separate gates. A launchable shell or a cleared surface is not a playable game.
 
 ## Verification
 Build the platform-neutral lifecycle contract with:

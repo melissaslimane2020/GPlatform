@@ -1,6 +1,8 @@
 #pragma once
 #include <GPlatform/Runtime/Android/AndroidLifecycleState.hpp>
 #include <cstdint>
+#include <cmath>
+#include <algorithm>
 
 namespace GPlatform::Runtime::Android {
 class IAndroidGameSession {
@@ -17,6 +19,7 @@ public:
  virtual ~IAndroidRendererHost() = default;
  [[nodiscard]] virtual bool AttachWindow(void* nativeWindow, std::uint64_t surfaceGeneration) noexcept = 0;
  virtual void DetachWindow(std::uint64_t surfaceGeneration) noexcept = 0;
+ [[nodiscard]] virtual bool ResizeWindow(void* nativeWindow) noexcept = 0;
  [[nodiscard]] virtual bool RenderFrame() noexcept = 0;
 };
 class IAndroidAudioHost {
@@ -85,10 +88,18 @@ public:
   return true;
  }
 
- // Invoked only by the platform frame scheduler. Simulation remains owned by Level 6's session.
+ // A resize belongs to the current surface incarnation. Stale/null windows are rejected.
+ [[nodiscard]] bool OnWindowChanged(void* nativeWindow) noexcept {
+  return nativeWindow != nullptr && m_state.surfaceAvailable && m_rendererAttached &&
+         !m_state.destroyed && m_renderer.ResizeWindow(nativeWindow);
+ }
+
+ // Invoked only by GameActivity's frame callback. No thread or second loop is created here.
  [[nodiscard]] bool OnFrame(double deltaSeconds) noexcept {
   if (!m_state.canPresent() || !m_rendererAttached || !m_sessionStarted ||
-      deltaSeconds < 0.0) return false;
+      !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return false;
+  // Avoid feeding a long background/stall interval into gameplay after the scheduler resumes.
+  deltaSeconds = std::min(deltaSeconds, 0.25);
   if (!m_session.AdvanceFrame(deltaSeconds)) return false;
   return m_renderer.RenderFrame();
  }
