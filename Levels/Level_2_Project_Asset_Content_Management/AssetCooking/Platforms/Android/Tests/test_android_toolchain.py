@@ -73,12 +73,19 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / "gradlew.bat").write_text("@echo off")
         if sys.platform != "win32":
             (self.project / "gradlew").chmod(0o755)
+        (self.project / "settings.gradle.kts").write_text(
+            "pluginManagement {\\n    repositories {\\n        google()\\n    }\\n}\\n"
+            "dependencyResolutionManagement {\\n"
+            "    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)\\n"
+            "    repositories {\\n        google()\\n        mavenCentral()\\n    }\\n}\\n"
+        )
         (self.project / "build.gradle.kts").write_text(
-            'plugins { id("com.android.application") version "9.4.0" apply false }\n'
+            'plugins { id("com.android.application") version "9.4.0" apply false }\\n'
         )
         (self.project / "app").mkdir()
         (self.project / "app/build.gradle.kts").write_text(
-            'dependencies { implementation("androidx.games:games-activity:4.4.2") }\n'
+            'plugins { id("com.android.application") }\\n'
+            'dependencies { implementation("androidx.games:games-activity:4.4.2") }\\n'
         )
         studio_root = self.root / "AndroidStudio"
         (studio_root / "bin").mkdir(parents=True)
@@ -143,6 +150,7 @@ class AndroidToolchainTests(unittest.TestCase):
                      "android-sdk-build-tools", "android-platform-tools",
                      "android-command-line-tools", "android-ndk", "android-ndk-toolchain", "cmake",
                      "gradle-jdk", "gradle-wrapper", "android-gradle-plugin",
+                     "android-gradle-repository-policy", "android-application-plugin-wiring",
                      "android-sdk-root", "android-game-activity"):
             self.assertEqual(components[name]["status"], "compatible", components[name])
         self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
@@ -159,6 +167,27 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
         self.assertEqual(components["android-sdk-root"]["status"], "compatible")
         self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
+
+    def test_unapproved_plugin_repository_is_rejected(self):
+        settings = self.project / "settings.gradle.kts"
+        settings.write_text(settings.read_text().replace("google()", "google()\\n        gradlePluginPortal()", 1))
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["android-gradle-repository-policy"]["status"], "incompatible")
+        self.assertEqual(components["android-gradle-plugin"]["status"], "incompatible")
+        self.assertFalse(report["ready"])
+
+    def test_module_cannot_redeclare_android_plugin_version(self):
+        app_build = self.project / "app/build.gradle.kts"
+        app_build.write_text('plugins { id("com.android.application") version "9.4.0" }\\n')
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "android-application-plugin-wiring")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertFalse(report["ready"])
 
     def test_wrong_wrapper_version_is_incompatible(self):
         props = self.project / "gradle/wrapper/gradle-wrapper.properties"
