@@ -155,14 +155,50 @@ def decode_png(path: Path) -> tuple[int, int, bytes]:
     return width, height, bytes(rgba)
 
 
+def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | None:
+    sidecar_path = path.with_name(path.name + ".capture.json")
+    if not sidecar_path.is_file():
+        return None
+    try:
+        value = json.loads(sidecar_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise VisualCompareError(f"Cannot read screenshot provenance sidecar {sidecar_path}: {exc}") from exc
+    image = value.get("image") if isinstance(value, dict) else None
+    device = value.get("device") if isinstance(value, dict) else None
+    if (value.get("schema") != "gplatform.android-screenshot.v1"
+            or not isinstance(image, dict) or not isinstance(device, dict)
+            or not isinstance(value.get("serialRef"), str)):
+        raise VisualCompareError(f"Screenshot provenance sidecar is invalid: {sidecar_path}")
+    if (image.get("sha256") != sha256_file(path)
+            or image.get("width") != width or image.get("height") != height):
+        raise VisualCompareError(f"Screenshot provenance does not match its PNG bytes/dimensions: {sidecar_path}")
+    required_device = ("manufacturer", "model", "androidRelease", "apiLevel", "abis", "hardware")
+    if any(key not in device for key in required_device):
+        raise VisualCompareError(f"Screenshot provenance is missing device identity fields: {sidecar_path}")
+    return {"serialRef": value["serialRef"], "device": {key: device[key] for key in required_device}}
+
+
 def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
-            max_changed_percent: float = 0.5) -> dict[str, Any]:
+            max_changed_percent: float = 0.5,
+            require_capture_provenance: bool = False) -> dict[str, Any]:
     if not 0 <= channel_threshold <= 255 or not math.isfinite(max_changed_percent) or not 0 <= max_changed_percent <= 100:
         raise VisualCompareError("Comparison thresholds are outside their valid ranges.")
     width_a, height_a, pixels_a = decode_png(baseline)
     width_b, height_b, pixels_b = decode_png(candidate)
     if (width_a, height_a) != (width_b, height_b):
         raise VisualCompareError(f"Image dimensions differ: baseline {width_a}x{height_a}, candidate {width_b}x{height_b}.")
+    baseline_capture = capture_provenance(baseline, width_a, height_a)
+    candidate_capture = capture_provenance(candidate, width_b, height_b)
+    if baseline_capture is None and candidate_capture is None:
+        provenance_status = "unavailable"
+    elif baseline_capture is None or candidate_capture is None:
+        provenance_status = "incomplete"
+    else:
+        provenance_status = "verified"
+        if baseline_capture != candidate_capture:
+            raise VisualCompareError("Baseline and candidate screenshots were not captured on the same device identity.")
+    if require_capture_provenance and provenance_status != "verified":
+        raise VisualCompareError("Both PNGs must have valid device-bound capture sidecars for this comparison.")
     count = width_a * height_a
     changed = 0
     absolute_sum = 0
@@ -184,7 +220,7 @@ def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
         "status": "pass" if changed_percent <= max_changed_percent else "visual-regression",
         "baseline": {"path": str(baseline.resolve()), "sha256": sha256_file(baseline)},
         "candidate": {"path": str(candidate.resolve()), "sha256": sha256_file(candidate)},
-        "dimensions": {"width": width_a, "height": height_a},
+        "dimensions": {"width": width_a, "height": height_a},\n        "captureProvenance": {"status": provenance_status, "device": baseline_capture["device"] if baseline_capture else None, "serialRef": baseline_capture["serialRef"] if baseline_capture else None},
         "pixelCount": count, "changedPixelCount": changed,
         "changedPixelPercent": round(changed_percent, 6),
         "meanAbsoluteRgbError": round(mean_absolute_error, 6),
@@ -200,10 +236,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--channel-threshold", type=int, default=8)
     parser.add_argument("--max-changed-percent", type=float, default=0.5)
+    parser.add_argument("--require-capture-provenance", action="store_true")
     args = parser.parse_args(argv)
     try:
         result = compare(args.baseline, args.candidate, channel_threshold=args.channel_threshold,
-                         max_changed_percent=args.max_changed_percent)
+                         max_changed_percent=args.max_changed_percent,
+                         require_capture_provenance=args.require_capture_provenance)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         temporary = args.output.with_name(args.output.name + ".tmp")
         temporary.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
