@@ -1,0 +1,241 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-studio-profiler-session.v1.schema.json",
+  "title": "GPlatform Android Studio Profiler Session",
+  "type": "object",
+  "required": [
+    "schema",
+    "status",
+    "createdAtUtc",
+    "captureTool",
+    "build",
+    "device",
+    "scenario",
+    "capabilities",
+    "privacy",
+    "artifacts"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-studio-profiler-session.v1"
+    },
+    "status": {
+      "enum": [
+        "prepared",
+        "trace-imported"
+      ]
+    },
+    "createdAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completedAtUtc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "captureTool": {
+      "const": "Android Studio Profiler"
+    },
+    "build": {
+      "type": "object",
+      "required": [
+        "variant",
+        "buildId",
+        "exportId",
+        "sourceRevision",
+        "applicationId",
+        "apk",
+        "manifestPolicy"
+      ],
+      "properties": {
+        "variant": {
+          "enum": [
+            "debug",
+            "profile"
+          ]
+        },
+        "buildId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "exportId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceRevision": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "applicationId": {
+          "type": "string"
+        },
+        "apk": {
+          "type": "object",
+          "required": [
+            "fileName",
+            "sha256",
+            "sizeBytes"
+          ],
+          "properties": {
+            "fileName": {
+              "type": "string"
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "manifestPolicy": {
+          "type": "object",
+          "required": [
+            "debuggable",
+            "profileable"
+          ],
+          "properties": {
+            "debuggable": {
+              "type": "boolean"
+            },
+            "profileable": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "serial",
+        "state",
+        "manufacturer",
+        "model",
+        "apiLevel",
+        "abis"
+      ]
+    },
+    "scenario": {
+      "type": "object",
+      "required": [
+        "id",
+        "repeatability",
+        "instructions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "repeatability": {
+          "type": "string"
+        },
+        "instructions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "cpu",
+        "memory",
+        "systemTrace",
+        "powerRails"
+      ],
+      "properties": {
+        "cpu": {
+          "type": "object"
+        },
+        "memory": {
+          "type": "object"
+        },
+        "systemTrace": {
+          "type": "object"
+        },
+        "powerRails": {
+          "type": "object",
+          "required": [
+            "status",
+            "attribution",
+            "appExclusivePowerClaim"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "available",
+                "unsupported",
+                "not-verified"
+              ]
+            },
+            "attribution": {
+              "enum": [
+                "device-level",
+                "unknown"
+              ]
+            },
+            "appExclusivePowerClaim": {
+              "const": false
+            }
+          }
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "automaticUpload",
+        "heapDumpExport",
+        "externalTraceSharingRequiresConsent",
+        "sensitiveDevicePathsStored"
+      ],
+      "properties": {
+        "automaticUpload": {
+          "const": false
+        },
+        "heapDumpExport": {
+          "const": "not-included"
+        },
+        "externalTraceSharingRequiresConsent": {
+          "const": true
+        },
+        "sensitiveDevicePathsStored": {
+          "const": false
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "required": [
+        "trace",
+        "metrics"
+      ],
+      "properties": {
+        "trace": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "metrics": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "analysisStatus": {
+      "enum": [
+        "pending-review"
+      ]
+    }
+  },
+  "additionalProperties": true
+}
