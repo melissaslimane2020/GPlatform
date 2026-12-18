@@ -167,7 +167,10 @@
         "version",
         "distribution",
         "minimumForAgp",
-        "wrapperRequired"
+        "wrapperRequired",
+        "distributionSha256Sum",
+        "wrapperJarUrl",
+        "wrapperJarSha256"
       ],
       "properties": {
         "version": {
@@ -184,6 +187,18 @@
         },
         "wrapperRequired": {
           "type": "boolean"
+        },
+        "distributionSha256Sum": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "wrapperJarUrl": {
+          "type": "string",
+          "format": "uri"
+        },
+        "wrapperJarSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "additionalProperties": false
