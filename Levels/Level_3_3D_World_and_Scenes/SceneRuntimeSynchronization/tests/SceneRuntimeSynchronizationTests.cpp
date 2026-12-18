@@ -771,6 +771,11 @@ int main()
         cancelledInFlight.consumers.size() != 1 ||
         cancelledInFlight.consumers[0].initialized)
     {
+        {
+            std::lock_guard<std::mutex> lock(concurrentCancelMutex);
+            retryConcurrentDelivery = true;
+        }
+        concurrentCancelCondition.notify_all();
         concurrentCancelDispatcher.join();
         return 62;
     }
