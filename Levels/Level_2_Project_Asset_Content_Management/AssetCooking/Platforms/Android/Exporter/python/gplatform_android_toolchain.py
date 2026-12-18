@@ -386,6 +386,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     if project_dir:
         gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
+        records[-1]["verification"] = "Wrapper scripts, JAR presence and distributionUrl inspected; wrapper execution still required."
         build_script = project_dir / "build.gradle.kts"
         try:
             build_text = build_script.read_text(encoding="utf-8", errors="replace")
@@ -396,6 +397,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         agp_ok = agp_version == lock["agp"]["version"] and _version_tuple(lock["gradle"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], agp_version, build_script if build_text else None, "generated-project:build.gradle.kts", agp_ok,
             f"Use AGP {lock['agp']['version']} with Gradle {lock['gradle']['version']} and JDK {lock['jdk']['version']}; review the official compatibility matrix before changing any member."))
+        records[-1]["verification"] = "Declared version and Gradle minimum only; successful Gradle sync/build must resolve the plugin artifact."
         app_build = project_dir / "app/build.gradle.kts"
         try:
             app_text = app_build.read_text(encoding="utf-8", errors="replace")
@@ -407,11 +409,14 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         activity_version = activity_match.group(1) if activity_match else None
         records.append(_record("android-game-activity", True, game_activity["version"], activity_version, app_build if app_text else None, "generated-project:app/build.gradle.kts", activity_version == game_activity["version"],
             f"Declare {dependency}:{game_activity['version']} in the generated app Gradle dependencies and verify resolution during Gradle sync/build."))
+        records[-1]["verification"] = "Declared dependency only; successful Gradle sync/build must resolve the artifact."
     else:
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], None, None, "manifest-lock-only", False,
             "Pass --project-dir to inspect the generated Gradle plugin declaration."))
+        records[-1]["verification"] = "Not inspected; Gradle sync/build is required for artifact resolution."
         records.append(_record("android-game-activity", True, lock["gameActivity"]["version"], None, None, "manifest-lock-only", False,
             "Pass --project-dir to inspect the generated GameActivity dependency declaration."))
+        records[-1]["verification"] = "Not inspected; Gradle sync/build is required for artifact resolution."
     emulator = sdk / "emulator" / ("emulator.exe" if host["os"] == "windows" else "emulator")
     emulator_version = _run_version([str(emulator), "-version"], [r"version\s+([0-9.]+)"]) if emulator.is_file() else None
     records.append(_record("android-emulator", False, "optional", emulator_version, emulator if emulator.is_file() else sdk / "emulator", sdk_source, bool(emulator_version),
