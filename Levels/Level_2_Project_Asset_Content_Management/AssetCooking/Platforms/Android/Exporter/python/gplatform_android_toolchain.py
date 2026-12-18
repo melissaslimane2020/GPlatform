@@ -541,7 +541,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             str(lock["jdk"]["runtimeMajor"]), criteria_version, criteria_path,
             "generated-project:gradle/gradle-daemon-jvm.properties", criteria_ok,
             "Generate gradle/gradle-daemon-jvm.properties with toolchainVersion=17; omit toolchainUrl entries so the resolver never downloads a JDK implicitly."))
-        records[-1]["verification"] = "Gradle's native Daemon JVM criteria file is inspected; actual selected Daemon JVM is reported by the Wrapper at execution time."
+        records[-1]["verification"] = "Gradle's native Daemon JVM criteria file is inspected; Wrapper --version reports the daemon requirement, not the live daemon process identity."
     ide_java_home, ide_java_source = _android_studio_gradle_java_home(project_dir, env, studio)
     ide_java = ide_java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if ide_java_home else None
     ide_java_version = _java_version(ide_java) if ide_java and ide_java.is_file() else None
