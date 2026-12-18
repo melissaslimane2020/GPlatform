@@ -28,6 +28,8 @@
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
 
 #include <chrono>
+#include <atomic>
+#include <thread>
 #include <cmath>
 #include <cwchar>
 #include <iterator>
@@ -111,7 +113,8 @@ namespace
         CommandComposeAndroidManifest = 1044,
         CommandGenerateAndroidProject = 1045,
         CommandOpenAndroidProject = 1046,
-        CommandCancelAndroidProcess = 1047
+        CommandCancelAndroidProcess = 1047,
+        CommandExtractPackageAndroid = 1048
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
@@ -119,6 +122,12 @@ namespace
     GPlatform::Project::AssetRegistry g_assets;
     GPlatform::Project::ProjectExportService g_projectExportService;
     GPlatform::Editor::AndroidExportProcess g_androidExportProcess;
+    std::jthread g_androidPackageExtractionWorker;
+    std::atomic_bool g_androidPackageExtractionDone{true};
+    std::atomic_bool g_androidPackageExtractionSucceeded{false};
+    std::string g_androidPackageExtractionError;
+    std::filesystem::path g_androidWorkspaceRoot;
+    std::filesystem::path g_androidPackageManifest;
     bool g_exportNotificationPending = false;
     GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
@@ -271,18 +280,80 @@ namespace
             L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
     }
 
+
+    void ExtractProjectPackageForAndroid(HWND window)
+    {
+        if (!g_androidPackageExtractionDone.load(std::memory_order_acquire))
+        {
+            MessageBoxW(window, L"Android package extraction is already running.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
+        if (g_androidPackageExtractionWorker.joinable()) g_androidPackageExtractionWorker.join();
+        constexpr wchar_t packageFilter[] = L"GPlatform packages (*.gpack)\0*.gpack\0All files (*.*)\0*.*\0\0";
+        const auto package = ChooseFile(window, false, packageFilter, L"gpack");
+        if (package.empty()) return;
+        const auto workspace = ChooseFolder(window, L"Select a fresh Android export workspace");
+        if (workspace.empty()) return;
+        const auto extractedRoot = workspace / L"assets";
+        std::error_code filesystemError;
+        if (std::filesystem::exists(extractedRoot, filesystemError))
+        {
+            MessageBoxW(window, L"The workspace already contains an assets directory. Choose a fresh workspace; existing files are never overwritten by extraction.",
+                L"GPlatform Android Export", MB_OK | MB_ICONWARNING);
+            return;
+        }
+        auto genericManifest = package;
+        genericManifest += L".manifest.json";
+        if (!std::filesystem::is_regular_file(genericManifest, filesystemError))
+        {
+            MessageBoxW(window, L"The package sidecar manifest was not found. Re-export the project with ProjectExportService before extraction.",
+                L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+            return;
+        }
+        g_androidWorkspaceRoot = workspace;
+        g_androidPackageManifest = genericManifest;
+        g_androidPackageExtractionError.clear();
+        g_androidPackageExtractionSucceeded.store(false, std::memory_order_relaxed);
+        g_androidPackageExtractionDone.store(false, std::memory_order_release);
+        g_androidPackageExtractionWorker = std::jthread([package, extractedRoot](std::stop_token)
+        {
+            std::string error;
+            const bool succeeded = GPlatform::Project::AssetCooker::ExtractPackage(package, extractedRoot, &error);
+            g_androidPackageExtractionError = std::move(error);
+            g_androidPackageExtractionSucceeded.store(succeeded, std::memory_order_relaxed);
+            g_androidPackageExtractionDone.store(true, std::memory_order_release);
+        });
+        SetTimer(window, 4, 150, nullptr);
+        MessageBoxW(window, L"Package extraction started in the background. The editor remains responsive.",
+            L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
+    }
+
     void ComposeAndroidExportManifest(HWND window)
     {
         if (!CanStartAndroidExportStep(window)) return;
+        if (!g_androidPackageExtractionDone.load(std::memory_order_acquire))
+        {
+            MessageBoxW(window, L"Wait for package extraction to finish before composing the Android manifest.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return;
+        }
         constexpr wchar_t jsonFilter[] = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0";
-        const auto projectManifest = ChooseFile(window, false, jsonFilter, L"json");
-        if (projectManifest.empty()) return;
-        const auto workspace = ChooseFolder(window, L"Select Android export workspace (profile, native, shaders and extracted project)");
-        if (workspace.empty()) return;
+        auto projectManifest = g_androidPackageManifest;
+        auto workspace = g_androidWorkspaceRoot;
+        if (projectManifest.empty() || workspace.empty() || !std::filesystem::is_regular_file(projectManifest))
+        {
+            projectManifest = ChooseFile(window, false, jsonFilter, L"json");
+            if (projectManifest.empty()) return;
+            workspace = ChooseFolder(window, L"Select Android export workspace (profile, native, shaders and extracted project)");
+            if (workspace.empty()) return;
+        }
         const auto profile = ChooseFile(window, false, jsonFilter, L"json");
         if (profile.empty()) return;
-        const auto extractedProject = ChooseFolder(window, L"Select extracted project root containing Project.gproj, Scenes and Timelines");
-        if (extractedProject.empty()) return;
+        const auto extractedProject = workspace / L"assets";
+        if (!std::filesystem::is_directory(extractedProject))
+        {
+            MessageBoxW(window, L"The workspace has no extracted assets project. Use Extract Project Package for Android first.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
 
         GPlatform::Editor::AndroidExportRequest request{};
         request.gplatformRoot = FindGPlatformSourceRoot();
@@ -2635,6 +2706,7 @@ namespace
         AppendMenuW(file, MF_STRING, CommandExportProject, L"Export Project Package...");
         AppendMenuW(file, MF_STRING, CommandCancelExport, L"Cancel Active Export");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(file, MF_STRING, CommandExtractPackageAndroid, L"Extract Project Package to Android Workspace...");
         AppendMenuW(file, MF_STRING, CommandComposeAndroidManifest, L"Compose Android Export Manifest...");
         AppendMenuW(file, MF_STRING, CommandGenerateAndroidProject, L"Generate Android Gradle Project...");
         AppendMenuW(file, MF_STRING, CommandOpenAndroidProject, L"Open Android Project in Android Studio...");
@@ -2796,6 +2868,20 @@ namespace
             return 0;
         }
         case WM_TIMER:
+            if (wParam == 4)
+            {
+                if (!g_androidPackageExtractionDone.load(std::memory_order_acquire)) return 0;
+                KillTimer(window, 4);
+                if (g_androidPackageExtractionWorker.joinable()) g_androidPackageExtractionWorker.join();
+                if (g_androidPackageExtractionSucceeded.load(std::memory_order_relaxed))
+                    MessageBoxW(window, L"Project package was extracted and its embedded manifest integrity was verified. Continue by composing the Android export manifest.", L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
+                else
+                {
+                    const auto error = Utf8ToWide(g_androidPackageExtractionError);
+                    MessageBoxW(window, error.empty() ? L"Project package extraction failed." : error.c_str(), L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+                }
+                return 0;
+            }
             if (wParam == 3)
             {
                 DWORD exitCode = 0;
@@ -3044,6 +3130,7 @@ namespace
             case CommandCancelExport:
                 g_projectExportService.Cancel();
                 return 0;
+            case CommandExtractPackageAndroid: ExtractProjectPackageForAndroid(window); return 0;
             case CommandComposeAndroidManifest: ComposeAndroidExportManifest(window); return 0;
             case CommandGenerateAndroidProject: GenerateAndroidGradleProject(window); return 0;
             case CommandOpenAndroidProject: OpenAndroidProjectInStudio(window); return 0;
@@ -3293,7 +3380,9 @@ namespace
             GPlatform::Editor::CloseCreatorStudioWindow();
             GPlatform::Editor::CloseLogViewerWindow();
             KillTimer(window, 3);
+            KillTimer(window, 4);
             (void)g_androidExportProcess.Cancel();
+            if (g_androidPackageExtractionWorker.joinable()) g_androidPackageExtractionWorker.join();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
             CancelPendingSceneLoad();
