@@ -62,6 +62,12 @@ if(NOT _gplatform_android_abi IN_LIST _gplatform_supported_abis)
         "Unsupported Android ABI '${_gplatform_android_abi}'. Supported production/QA ABIs: ${_gplatform_supported_abis}.")
 endif()
 
+# Level 1's job scheduler is a platform-neutral C++20 subsystem. It is a real
+# dependency for asynchronous scene/content loading and is compiled by NDK Clang.
+add_subdirectory(
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem"
+    "${CMAKE_CURRENT_BINARY_DIR}/Level_1_JobSystem")
+
 # Level 7 is built from its existing owner modules. The audio workstation UI is
 # intentionally excluded from this game-side native build.
 set(GPLATFORM_AUDIO_ONLY_BUILD ON)
@@ -90,12 +96,13 @@ target_link_libraries(GPlatformAndroidAssetProvider PUBLIC android)
 set_target_properties(GPlatformAndroidAssetProvider PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(GPlatformAndroidAssetProvider PRIVATE -Wall -Wextra -Wpedantic)
 
-# Consumers can link this interface to obtain the real Level 5/6/7/2 native
+# Consumers can link this interface to obtain the real Level 1/5/6/7/2 native
 # components. Level 6 remains an interface contract until a concrete engine-session
 # adapter is implemented; it is not reported as a runtime .so artifact.
 add_library(GPlatformAndroidNative INTERFACE)
 add_library(GPlatform::AndroidNative ALIAS GPlatformAndroidNative)
 target_link_libraries(GPlatformAndroidNative INTERFACE
+    GPlatformJobSystem
     GPlatformAndroidGraphicsBackend
     GPlatformAndroidHostCoordinator
     GPlatformAndroidAudio
@@ -103,6 +110,7 @@ target_link_libraries(GPlatformAndroidNative INTERFACE
 
 add_custom_target(GPlatformAndroidNativeArtifacts
     DEPENDS
+        GPlatformJobSystem
         GPlatformAndroidGraphicsBackend
         GPlatformAndroidAudio
         GPlatformAndroidAssetProvider)
