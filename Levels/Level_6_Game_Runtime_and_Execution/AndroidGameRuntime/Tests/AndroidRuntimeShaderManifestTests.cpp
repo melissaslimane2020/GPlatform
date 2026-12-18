@@ -203,7 +203,13 @@ int main() {
         auto api = MakeAssetApi();
         AssetStore store;
         AndroidRuntimeShaderManifest runtimeManifest;
-        CHECK(AndroidRuntimeShaderManifest::LoadFromAssets(api, &store, runtimeManifest, error));
+        GpAndroidRuntimeHostV1 host{};
+        host.struct_size = sizeof(host);
+        host.abi_version = GPLATFORM_ANDROID_RUNTIME_ABI_V1;
+        host.asset_store = &store;
+        host.asset_api = &api;
+        host.runtime_manifest_asset_path = AndroidRuntimeShaderManifest::kAssetPath.data();
+        CHECK(AndroidRuntimeShaderManifest::LoadFromHost(host, runtimeManifest, error));
         CHECK(store.lastPath == AndroidRuntimeShaderManifest::kAssetPath);
         CHECK(store.closes == 1);
         MockDevice device;
