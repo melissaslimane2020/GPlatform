@@ -20,3 +20,22 @@ if(MSVC)
         target_compile_options(GPlatformModelRendering PRIVATE /WX)
     endif()
 endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformD3D11SceneRendererAssetLifecycleTests
+        tests/D3D11SceneRendererAssetLifecycleTests.cpp
+    )
+    target_link_libraries(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
+        GPlatformModelRendering user32
+    )
+    target_compile_options(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
+        /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.D3D11SceneRendererAssetLifecycle
+        COMMAND GPlatformD3D11SceneRendererAssetLifecycleTests
+    )
+    set_tests_properties(GPlatform.D3D11SceneRendererAssetLifecycle PROPERTIES
+        LABELS "renderer;d3d11;assets;scene;materials;textures;concurrency;gpu-lifetime"
+        TIMEOUT 90
+    )
+endif()
