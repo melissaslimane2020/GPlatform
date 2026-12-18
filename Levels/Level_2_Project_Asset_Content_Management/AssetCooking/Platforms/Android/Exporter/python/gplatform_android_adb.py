@@ -420,9 +420,9 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
     log_size = [0]
     log_reader = None
     started_monotonic = time.monotonic()
-    if require_runtime_ready and not log_capture:
-        raise AdbError("RuntimeReadinessRequiresLogcat", "Runtime-ready deployment requires package-scoped Logcat capture.", stage="ValidatingDevice")
     try:
+        if require_runtime_ready and not log_capture:
+            raise AdbError("RuntimeReadinessRequiresLogcat", "Runtime-ready deployment requires package-scoped Logcat capture.", stage="ValidatingDevice")
         adb, adb_record = _toolchain_adb(project_dir)
         version = _run([str(adb), "version"], timeout=12)
         version_output = version.stdout + version.stderr
