@@ -10,6 +10,9 @@ target_compile_features(GPlatformAndroidLifecycle INTERFACE cxx_std_20)
 
 add_library(GPlatformAndroidHostCoordinator INTERFACE)
 target_link_libraries(GPlatformAndroidHostCoordinator INTERFACE GPlatformAndroidLifecycle)
+if(TARGET GPlatformAndroidGraphicsBackend)
+    target_link_libraries(GPlatformAndroidHostCoordinator INTERFACE GPlatformAndroidGraphicsBackend)
+endif()
 
 if(BUILD_TESTING)
     add_subdirectory(Tests)
