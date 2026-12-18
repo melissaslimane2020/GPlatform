@@ -52,6 +52,20 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _redact_logcat(data: bytes) -> tuple[bytes, int]:
+    text = data.decode("utf-8", "replace")
+    patterns = [
+        re.compile(r"(?i)\\b(password|passwd|token|access_token|refresh_token|authorization|cookie|secret|pairing.?code)\\b\\s*[:=]\\s*([^\\s,;]+)"),
+        re.compile(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*"),
+        re.compile(r"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b", re.I),
+    ]
+    count = 0
+    for pattern in patterns:
+        text, changed = pattern.subn(lambda m: (m.group(1) + "=<redacted>" if m.lastindex else "<redacted>"), text)
+        count += changed
+    return text.encode("utf-8"), count
+
+
 def _atomic_json(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
@@ -184,6 +198,8 @@ def inspect_apk(apk: Path, *, expected_sha256: str, expected_package: str,
                            if (m := re.match(r"^lib/([^/]+)/[^/]+\.so$", name)) and m.group(1) in ABI_SET})
             if "AndroidManifest.xml" not in names:
                 raise AdbError("ApkManifestMissing", "APK has no AndroidManifest.xml.", stage="ValidatingArtifact")
+            if not abis:
+                raise AdbError("NativeLibrariesMissing", "APK contains no supported ABI-scoped native GPlatform libraries.", stage="ValidatingArtifact")
     except zipfile.BadZipFile as exc:
         raise AdbError("CorruptApk", "APK is not a valid ZIP container.", stage="ValidatingArtifact") from exc
     return {"path": str(apk.resolve()), "sha256": actual_hash, "sizeBytes": apk.stat().st_size,
@@ -202,7 +218,9 @@ def verify_apk_metadata(apk: Path, aapt2: Path, expected_package: str,
         raise AdbError("ApkMetadataUnreadable", "aapt2 could not read APK package metadata.", stage="ValidatingArtifact")
     if package.group(1) != expected_package:
         raise AdbError("PackageIdMismatch", f"APK package {package.group(1)} differs from expected {expected_package}.", stage="ValidatingArtifact")
-    min_sdk = int(sdk.group(1)) if sdk else None
+    if not sdk:
+        raise AdbError("ApkMinSdkUnavailable", "aapt2 did not report the APK minSdk.", stage="ValidatingArtifact")
+    min_sdk = int(sdk.group(1))
     if expected_min_sdk is not None and min_sdk != expected_min_sdk:
         raise AdbError("MinSdkMismatch", f"APK minSdk {min_sdk} differs from export manifest {expected_min_sdk}.", stage="ValidatingArtifact")
     return {"packageId": package.group(1), "versionCode": package.group(2),
@@ -392,12 +410,14 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                     log_reader.join(timeout=3)
                 data = b"".join(log_chunks)
                 truncated = log_size[0] >= MAX_CAPTURE_BYTES
+                data, redacted_count = _redact_logcat(data)
                 log_path = output.with_name(output.stem + "-logcat.txt")
                 log_path.parent.mkdir(parents=True, exist_ok=True)
                 log_path.write_bytes(data)
                 report["logs"] = {"status": "captured", "path": str(log_path),
                                   "sha256": hashlib.sha256(data).hexdigest(),
                                   "bytes": len(data), "truncated": truncated,
+                                  "redactedMatches": redacted_count,
                                   "captureStartedBeforeInstall": True}
             except (OSError, subprocess.TimeoutExpired) as exc:
                 try:
