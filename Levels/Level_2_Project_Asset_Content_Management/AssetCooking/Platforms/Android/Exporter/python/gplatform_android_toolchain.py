@@ -538,7 +538,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     lldb_names = ("lldb.exe", "lldb.cmd", "lldb.bat") if host["os"] == "windows" else ("lldb.sh", "lldb")
     lldb = next((ndk_bin / name for name in lldb_names if (ndk_bin / name).is_file()), ndk_bin / lldb_names[0])
     lldb_version = _run_version([str(lldb), "--version"],
-                                [r"lldb version\\s+([0-9.]+)", r"LLDB\\s+([0-9.]+)"]) if lldb.is_file() else None
+                                [r"lldb version\s+([0-9.]+)", r"LLDB\s+([0-9.]+)"]) if lldb.is_file() else None
     lldb_executable = lldb.is_file() and (host["os"] == "windows" or os.access(lldb, os.X_OK))
     lldb_ready = ndk_ready and lldb_executable and bool(lldb_version)
     records.append(_record(
