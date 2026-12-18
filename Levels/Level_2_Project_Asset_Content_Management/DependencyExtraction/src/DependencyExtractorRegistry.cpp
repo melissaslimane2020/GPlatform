@@ -593,12 +593,17 @@ namespace GPlatform::Project
             const DependencyExtractorRegistry::FileReadCallback& read,std::stop_token cancellation,
             std::vector<AssetDependencyReference>& output,std::string& error)
         {
+            Assimp::Importer importer;
+            const auto extension=path.extension().string();
+            if(extension.empty()||!importer.IsExtensionSupported(extension.c_str())) {
+                error="Unsupported model file extension: "+(extension.empty()?std::string("<none>"):extension);
+                return false;
+            }
             const auto sourceRelative=path.is_absolute()?path.lexically_relative(projectRoot):path.lexically_normal();
             std::vector<std::byte> sourceBytes;
             if(!read(sourceRelative,sourceBytes,error,cancellation)||sourceBytes.empty())return false;
-            Assimp::Importer importer;
             importer.SetIOHandler(new SecureDependencyIOSystem(projectRoot,sourceRelative,read,cancellation));
-            auto hint=path.extension().string();
+            auto hint=extension;
             if(!hint.empty()&&hint.front()=='.')hint.erase(hint.begin());
             importer.SetProgressHandler(new DependencyProgressHandler(cancellation));
             const aiScene* scene=importer.ReadFileFromMemory(sourceBytes.data(),sourceBytes.size(),
