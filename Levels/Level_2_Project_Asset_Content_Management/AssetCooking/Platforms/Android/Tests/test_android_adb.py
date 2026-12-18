@@ -88,7 +88,7 @@ class AdbContractTests(unittest.TestCase):
                  mock.patch.object(adb, "_adb", side_effect=display_results), \
                  mock.patch.object(adb, "device_details", return_value={
                     "serial": "serial-123", "manufacturer": "Example", "model": "Phone",
-                    "apiLevel": 35, "abis": ["arm64-v8a"], "hardware": "example"}):
+                    "androidRelease": "15", "apiLevel": 35, "abis": ["arm64-v8a"], "hardware": "example"}):
                 result = adb.capture_screenshot(Path("adb"), "serial-123", output, "main-menu")
             self.assertEqual(run.call_args.args[0], ["adb", "-s", "serial-123", "exec-out", "screencap", "-p"])
             self.assertFalse(run.call_args.kwargs["shell"])
