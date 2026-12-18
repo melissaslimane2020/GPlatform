@@ -4,7 +4,7 @@ add_library(GPlatformMeshSerialization STATIC
 add_library(GPlatform::MeshSerialization ALIAS GPlatformMeshSerialization)
 set_target_properties(GPlatformMeshSerialization PROPERTIES EXPORT_NAME MeshSerialization)
 target_include_directories(GPlatformMeshSerialization PUBLIC
-    $<BUILD_INTERFACE:\${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 target_compile_features(GPlatformMeshSerialization PUBLIC cxx_std_20)
@@ -14,11 +14,11 @@ if(MSVC)
     target_compile_options(GPlatformMeshSerialization PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
 endif()
 install(TARGETS GPlatformMeshSerialization EXPORT GPlatformRuntimeTargets
-    ARCHIVE DESTINATION \${CMAKE_INSTALL_LIBDIR}
-    INCLUDES DESTINATION \${CMAKE_INSTALL_INCLUDEDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
-install(DIRECTORY "\${CMAKE_CURRENT_SOURCE_DIR}/include/"
-    DESTINATION "\${CMAKE_INSTALL_INCLUDEDIR}"
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformMeshSerializationTests tests/MeshSerializationSystemTests.cpp)
