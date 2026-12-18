@@ -21,6 +21,8 @@ def elf64_with_build_id(build_id: bytes, *, machine: int = 183, dwarf: bool = Tr
     note += b"GNU\0" + build_id
     note += b"\0" * ((-len(note)) % 4)
     note_offset = 120
+    header[54:56] = (56).to_bytes(2, "little")
+    header[56:58] = (1).to_bytes(2, "little")
     program = bytearray(56)
     program[:4] = (4).to_bytes(4, "little")
     program[8:16] = note_offset.to_bytes(8, "little")
