@@ -88,6 +88,7 @@ Build verifier يفحص كل ملف .so داخل APK وAAB ويشترط أن ت�
 - AAB: تحقق من توقيع JAR عبر jarsigner، واستخرج شهادة التوقيع عبر keytool.
 - في Release: طابق certificate SHA-256 مع expectedSigningCertificateSha256. أي شهادة غير متوقعة تمنع إصدار التقرير كـ verified.
 - سجل artifact SHA-256، الحجم، النوع، ABI list، exportId، sourceRevision، build ID، toolchain report، وSHA-256 لأرشيف native symbols.
+- يولد build verifier معرف buildId حتمياً من exportId وsourceRevision وartifact SHA-256. يظل publicationReady=false إلى أن يسجل مسار device smoke test نتيجة نجاح فعلية.
 - لا تسجل كلمات مرور أو محتويات keystore أو signing secrets في تقارير البناء.
 
 ## 8. Release gate
@@ -114,6 +115,7 @@ Build verifier يفحص كل ملف .so داخل APK وAAB ويشترط أن ت�
 - فحص كل مكتبات ELF داخل APK وAAB على مستوى PT_LOAD alignment 16 KB.
 - فحص APK zip alignment، ABI payloads، runtime manifest، GameActivity host library، وسلامة الأرشيف.
 - اشتراط native debug-symbol archive صالح في Release.
+- تسجيل buildId وsourceRevision، مع publicationReady=false لأن هذا المسار لا ينفذ device smoke test ولا يدعي نجاحه.
 
 تبقى اختبارات الجهاز الفعلية وقياس الأداء و16 KB runtime smoke test بوابات مستقلة. تقرير artifact لا يدعي أن اللعبة ثبتت أو عرضت مشهداً أو شغلت الصوت على جهاز. يجب أن تظل هذه الحالة ظاهرة في التقرير ولا يجوز تحويلها إلى نجاح افتراضي.
 
