@@ -1,3 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(GPlatformAndroidGraphicsBackend LANGUAGES CXX)
+
 if(NOT ANDROID)
     message(FATAL_ERROR "VulkanBackend Android target requires the Android NDK toolchain.")
 endif()
@@ -7,7 +10,12 @@ find_library(GPLATFORM_ANDROID_LIBRARY android REQUIRED)
 find_library(GPLATFORM_EGL_LIBRARY EGL REQUIRED)
 find_library(GPLATFORM_GLES_LIBRARY GLESv3 REQUIRED)
 
-add_library(GPlatformAndroidGraphicsBackend SHARED\n    AndroidGraphicsBackend.cpp\n    AndroidGraphicsBackendC.cpp)\nset_target_properties(GPlatformAndroidGraphicsBackend PROPERTIES\n    OUTPUT_NAME gplatform_renderer\n    POSITION_INDEPENDENT_CODE ON)
+add_library(GPlatformAndroidGraphicsBackend SHARED
+    AndroidGraphicsBackend.cpp
+    AndroidGraphicsBackendC.cpp)
+set_target_properties(GPlatformAndroidGraphicsBackend PROPERTIES
+    OUTPUT_NAME gplatform_renderer
+    POSITION_INDEPENDENT_CODE ON)
 target_include_directories(GPlatformAndroidGraphicsBackend PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(GPlatformAndroidGraphicsBackend PUBLIC cxx_std_20)
