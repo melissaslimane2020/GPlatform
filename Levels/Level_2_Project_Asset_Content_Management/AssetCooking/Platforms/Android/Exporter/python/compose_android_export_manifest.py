@@ -50,6 +50,10 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     asset_root = asset_root.resolve(strict=True)
     project_file = asset_root / "Project.gproj"
     require(project_file.is_file(), "extracted Level 2 package is missing Project.gproj")
+    embedded_manifest_path = asset_root / "GPlatformExportManifest.json"
+    require(embedded_manifest_path.is_file(), "extracted package is missing its embedded GPlatformExportManifest.json")
+    embedded_manifest = json.loads(embedded_manifest_path.read_text(encoding="utf-8"))
+    require(embedded_manifest == project, "external ProjectExportService sidecar does not match the package's embedded manifest")
     content_documents = []
     def add_document(path: Path, kind: str):
         resolved = path.resolve(strict=True)
