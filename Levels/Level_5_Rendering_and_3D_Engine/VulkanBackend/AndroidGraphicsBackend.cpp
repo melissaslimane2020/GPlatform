@@ -10,7 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
-#include <climits>
+#include <limits>
 #include <mutex>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
@@ -419,7 +419,7 @@ bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std
  if(requiredBytes)*requiredBytes=0;
  if(!m_impl||!program||!vertexSource||!fragmentSource||vertexBytes==0||fragmentBytes==0||
     vertexBytes>4u*1024u*1024u||fragmentBytes>4u*1024u*1024u||
-    vertexBytes>static_cast<std::size_t>(INT32_MAX)||fragmentBytes>static_cast<std::size_t>(INT32_MAX)||
+    vertexBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||fragmentBytes>static_cast<std::size_t>(std::numeric_limits<GLint>::max())||
     std::memchr(vertexSource,'\0',vertexBytes)||std::memchr(fragmentSource,'\0',fragmentBytes)) {
   CopyShaderDiagnostic("Invalid GLES shader source arguments or source size.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
