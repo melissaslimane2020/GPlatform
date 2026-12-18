@@ -44,16 +44,16 @@ The following statements are based on the source files inspected in the reposito
 | Implementation | `UndoRedoStack.cpp` |
 | History representation | In-memory vector of before/after `Mesh` value snapshots |
 | Commit | Records a before and after mesh state |
-| Undo | Assigns the previous snapshot to the supplied mesh |
-| Redo | Assigns the next after snapshot to the supplied mesh |
+| Undo | Copies the previous snapshot into a temporary mesh, then publishes it with a no-throw swap; cursor moves only after success |
+| Redo | Copies the next after snapshot into a temporary mesh, then publishes it with a no-throw swap; cursor moves only after success |
 | Redo invalidation | A new commit after Undo truncates the abandoned redo suffix |
 | Capacity | Configurable entry count; default 128 |
-| Capacity overflow | Oldest history entry is erased |
+| Capacity overflow | Oldest history entry is erased after a prepared command is published; capacity bounds entry count, not retained bytes |
 | Disabled history | Capacity zero causes Commit to return without recording |
 | Clear | Clears entries and resets the cursor |
 | State coverage | Mesh name, vertex data, normals, faces, edges, indices, component selections, and selection mode are documented as snapshot content |
 | Build | Standalone static CMake target with public alias `GPlatform::GeometryUndoRedo` |
-| Tests | Standalone test executable covering basic undo/redo, branch invalidation, capacity, disabled history, and clear |
+| Tests | Standalone test executable covering snapshot round-trips, branch invalidation, capacity, disabled history, clear, long sequences, large-mesh retention, and injected allocation failures in Commit/Undo/Redo |
 | Root integration | Root CMakeLists adds the GeometryUndoRedo subdirectory |
 
 The current public API is intentionally small:
@@ -422,7 +422,7 @@ A professional release requires more than a handful of example-based tests.
 - Failed operation leaves live state and cursor unchanged.
 - Failed Undo/Redo leaves state and cursor unchanged.
 - Commit after Undo invalidates the redo suffix.
-- Capacity and byte-budget eviction preserve valid history boundaries.
+- Capacity eviction preserves valid history boundaries. The current implementation has an entry-count limit only; byte-budget enforcement remains a documented gap.
 - Empty/no-op transaction behavior is deterministic.
 - Multi-object commit and rollback are atomic.
 - Deleted or stale targets are handled safely.
