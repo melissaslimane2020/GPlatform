@@ -176,6 +176,21 @@
           },
           "buildNumber": {
             "type": "string"
+          },
+          "vendor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "jdkArchitecture": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "distributionIntegrity": {
+            "type": "string"
           }
         },
         "additionalProperties": false
