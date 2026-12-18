@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 90
     env:
       ANDROID_ROOT: Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android
-      REPORT_DIR: ${{ runner.temp }}/gplatform-android-readiness
+      REPORT_DIR: ${{ github.workspace }}/.gplatform-android-readiness
     steps:
       - name: Checkout main source
         uses: actions/checkout@v4
@@ -131,7 +131,7 @@ jobs:
             x86_64) ARGS+=(--abi x86_64) ;;
             both) ARGS+=(--abi arm64-v8a --abi x86_64) ;;
           esac
-          python "$ANDROID_ROOT/Exporter/python/gplatform_android_native_build.py" "\${ARGS[@]}" \
+          python "$ANDROID_ROOT/Exporter/python/gplatform_android_native_build.py" "${ARGS[@]}" \
             > "$REPORT_DIR/native-build-report.json" \
             2> "$REPORT_DIR/native-build.stderr.log"
           code=$?
@@ -181,6 +181,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: gplatform-android-platform-readiness-${{ github.run_number }}
-          path: ${{ runner.temp }}/gplatform-android-readiness/
+          path: ${{ github.workspace }}/.gplatform-android-readiness/
           if-no-files-found: error
           retention-days: 30
