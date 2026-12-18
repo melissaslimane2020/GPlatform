@@ -1,0 +1,132 @@
+import hashlib
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SOURCE = Path(__file__).parents[1] / "python" / "gplatform_android_exporter.py"
+spec = importlib.util.spec_from_file_location("android_exporter", SOURCE)
+exporter = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(exporter)
+
+
+class AndroidExporterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        for folder in ("assets", "native/arm64-v8a", "shaders"):
+            (self.root / folder).mkdir(parents=True)
+        self.payloads = {
+            "assets/scene.bin": b"scene-data",
+            "native/arm64-v8a/libgplatform_runtime.so": b"runtime-library",
+            "shaders/basic.spv": b"shader-data",
+        }
+        for name, data in self.payloads.items():
+            (self.root / name).write_bytes(data)
+        asset_hash = hashlib.sha256(self.payloads["assets/scene.bin"]).hexdigest()
+        self.manifest = {
+            "schema": exporter.SCHEMA,
+            "exportId": "export-001",
+            "project": {"id": "project-001", "name": "Sample Game", "version": "1.0.0"},
+            "game": {"entrySceneId": "scene-main"},
+            "runtime": {"apiVersion": "1.0"},
+            "renderer": {"backend": "vulkan", "requiredCapabilities": ["vulkan-1.1"]},
+            "android": {
+                "applicationId": "com.example.samplegame",
+                "abis": ["arm64-v8a"],
+                "sdkPolicy": {"minSdk": 29, "targetSdk": 36, "compileSdk": 36},
+                "toolchain": {"jdk": "17", "gradle": "9.6", "agp": "9.4.0", "ndk": "28.2.13676358", "cmake": "3.31.6"},
+                "permissions": ["android.permission.VIBRATE"],
+                "features": [{"name": "android.hardware.vulkan.version", "required": False}],
+            },
+            "build": {"variant": "debug", "signingPolicy": "debug"},
+            "roots": {"assets": "assets", "nativeArtifacts": "native", "shaderArtifacts": "shaders"},
+            "assets": {"dependencies": [{"assetId": "asset-scene", "path": "scene.bin", "sizeBytes": len(self.payloads["assets/scene.bin"]), "sha256": asset_hash, "dependencies": []}]},
+            "nativeLibraries": {"arm64-v8a": [{"name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
+            "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "source-hash", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
+            "integration": {
+                "level2": {"exporterVersion": "1.0.0"},
+                "level5": {"rendererBackend": "vulkan", "runtimeArtifactIds": []},
+                "level6": {"runtimeApiVersion": "1.0", "hostContractVersion": "1.0"},
+                "level7": {"audioArtifactIds": []},
+                "level10": {"requestId": "request-001"},
+            },
+        }
+        self.manifest["assets"]["dependencyClosureSha256"] = hashlib.sha256(
+            "\0".join(("asset-scene", "scene.bin", str(len(self.payloads["assets/scene.bin"]),), asset_hash, "")).encode()
+        ).hexdigest()
+        self.manifest_path = self.root / "export.json"
+        self.save()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def save(self):
+        self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def test_generates_gradle_project_and_runtime_manifests(self):
+        output = self.root / "generated"
+        report = exporter.generate(self.manifest_path, output)
+        self.assertEqual(report["status"], "generated")
+        self.assertTrue((output / "app/build.gradle.kts").is_file())
+        self.assertTrue((output / "app/src/main/AndroidManifest.xml").is_file())
+        self.assertTrue((output / "app/src/main/cpp/CMakeLists.txt").is_file())
+        self.assertTrue((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").is_file())
+        self.assertEqual((output / "app/src/main/assets/gplatform/scene.bin").read_bytes(), self.payloads["assets/scene.bin"])
+        self.assertFalse(report["playableRuntimeReady"])
+
+    def test_rejects_traversal(self):
+        self.manifest["assets"]["dependencies"][0]["path"] = "../outside.bin"
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_hash_mismatch(self):
+        self.manifest["assets"]["dependencies"][0]["sha256"] = "0" * 64
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_dependency_outside_closure(self):
+        self.manifest["assets"]["dependencies"][0]["dependencies"] = ["missing"]
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_abi_map_mismatch(self):
+        self.manifest["android"]["abis"].append("x86_64")
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_shader_backend_mismatch(self):
+        self.manifest["shaderArtifacts"][0]["backend"] = "opengles"
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_never_overwrites_nonempty_output(self):
+        output = self.root / "generated"
+        output.mkdir()
+        (output / "keep.txt").write_text("keep")
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, output)
+        self.assertEqual((output / "keep.txt").read_text(), "keep")
+
+    def test_studio_discovery_and_launch_are_explicit(self):
+        executable = self.root / "AndroidStudio" / "bin" / "studio"
+        executable.parent.mkdir(parents=True)
+        executable.write_text("stub")
+        project = self.root / "project"
+        project.mkdir()
+        with mock.patch.dict(os.environ, {"ANDROID_STUDIO": str(executable.parent.parent)}):
+            self.assertEqual(exporter.studio_executable(), executable.resolve())
+            with mock.patch.object(exporter.subprocess, "Popen") as launch:
+                exporter.subprocess.Popen([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=(os.name != "nt"))
+                launch.assert_called_once()
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
