@@ -495,9 +495,19 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     java_version = _java_version(java) if java and java.is_file() else None
     java_major_match = re.match(r"(\d+)", java_version or "")
     java_major = int(java_major_match.group(1)) if java_major_match else None
-    jdk_ok = java_major == lock["jdk"]["runtimeMajor"]
+    java_properties_command = [str(java), "-XshowSettings:properties", "-version"] if java and java.is_file() else None
+    java_vendor = _run_version(java_properties_command, [r"java.vendor\s*=\s*(.+)"]) if java_properties_command else None
+    java_architecture = _run_version(java_properties_command, [r"os.arch\s*=\s*(.+)"]) if java_properties_command else None
+    normalized_java_arch = {"amd64": "x86_64", "x86_64": "x86_64",
+                            "aarch64": "aarch64", "arm64": "aarch64"}.get((java_architecture or "").lower())
+    jdk_ok = (java_major == lock["jdk"]["runtimeMajor"] and bool(java_vendor)
+              and normalized_java_arch == host["architecture"])
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
-        f"Set the locked JDK {lock['jdk']['version']} in JAVA_HOME for the Gradle client/Wrapper launcher."))
+        f"Use a complete JDK {lock['jdk']['version']} whose reported java.vendor and os.arch match the host architecture; inspect JAVA_HOME and the JDK installation."))
+    records[-1]["vendor"] = java_vendor
+    records[-1]["jdkArchitecture"] = java_architecture
+    records[-1]["distributionIntegrity"] = "not-verifiable-from-existing-installation"
+    records[-1]["verification"] = "Runtime feature version, java.vendor and os.arch are read from the selected JVM; installer origin and distribution checksum cannot be proven from an existing installation."
     if java_home:
         suffix = ".exe" if host["os"] == "windows" else ""
         required_jdk_tools = ("javac", "jar", "javadoc", "jarsigner", "keytool")
