@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-emulator-session.v1.schema.json",
+  "title": "GPlatform Android Emulator Session Record",
+  "type": "object",
+  "required": ["schema", "sessionId", "profileId", "avdName", "process", "device", "systemImage", "graphics", "stages", "status"],
+  "properties": {
+    "schema": { "const": "gplatform.android-emulator-session.v1" },
+    "sessionId": { "type": "string", "format": "uuid" },
+    "createdAtUtc": { "type": "string", "format": "date-time" },
+    "profileId": { "type": "string" },
+    "avdName": { "type": "string" },
+    "process": { "type": "object", "required": ["pid", "executable", "port", "command", "ownedBySession"], "properties": { "pid": { "type": "integer", "minimum": 1 }, "executable": { "type": "string" }, "port": { "type": "integer", "minimum": 5554, "maximum": 5682 }, "command": { "type": "array", "items": { "type": "string" } }, "ownedBySession": { "const": true } } },
+    "device": { "type": "object" },
+    "systemImage": { "type": "object", "required": ["package", "apiLevel", "abi"] },
+    "graphics": { "type": "object", "required": ["requestedGpuBackend", "actualGpuBackend", "hostAcceleration"] },
+    "stages": { "type": "object", "required": ["processStarted", "adbOnline", "bootCompleted", "guestApiVerified", "guestAbiVerified", "artifactInstalled", "activityLaunched", "runtimeReady", "testSuite"] },
+    "status": { "type": "string" }
+  },
+  "additionalProperties": true
+}
