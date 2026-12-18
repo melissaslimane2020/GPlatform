@@ -183,18 +183,70 @@ exist:
 
 ## Authoritative command systems
 
-- **System 101 — Command Dependency Graph:** `CommandDependencyGraph/` is the sole owner of command dependency ordering and cycle detection.
-- **System 102 — Command Permission System:** `CommandPermissionSystem/` is the sole owner of command authorization policy and permission evaluation.
-- **System 103 — Transactional Command Execution:** `TransactionalCommandExecution/` is the sole owner of transaction state capture, commit/rollback behavior, and transaction-specific verification. Command processors consume its public contract; they do not keep a parallel transaction implementation.
+The seven existing modules and their current command-facing contracts are
+listed below. The matrix deliberately distinguishes the implemented interface
+from broader capabilities that remain outside its current contract.
+
+| System / module | Executable operation or command surface | Real interface | Authoritative data source / state | Test evidence and integration |
+|---|---|---|---|---|
+| **100 — Entity Target Resolution** `EntityTargetResolution/` | Resolve a command target by entity ID, exact name, explicit handle, or explicit current-selection handle. Reject missing, ambiguous, conflicting, invalid, and stale selectors. | `EntityTargetResolver::Resolve(world, query)`, `ResolveId(world, id)`, and `ResolveName(world, exactName)`; public header `include/GPlatform/Scene/EntityTargetResolver.hpp`. | Level 3 `World` and its live entities, IDs, generation-aware handles, and selection handle. Level 11 owns selector semantics, not entity storage. | `tests/EntityTargetResolutionTests.cpp`; CTest name `GPlatform.EntityTargetResolution` is declared by this module's CMake file. The scene processor calls the resolver before target-bound mutations. The root CMake file does not currently add this module as a subdirectory, so root-build registration is not established by that file. |
+| **101 — Command Dependency Graph** `CommandDependencyGraph/` | Register command nodes, add prerequisite edges, derive deterministic topological order, and reject dependency cycles. The scene command adapter derives dependencies for entity creation, rename, and transform sequencing. | `CommandDependencyGraph::AddCommand`, `AddDependency`, `BuildExecutionOrder`, and `FromCommands`; public header `include/GPlatform/Scene/CommandDependencyGraph.hpp`. | The parsed `std::vector<SceneCommand>` supplied by the scene command pipeline; the graph stores command indices and dependency edges, not scene entities. | `tests/CommandDependencyGraphTests.cpp`; CTest `GPlatform.CommandDependencyGraph`; root CMake adds the module. Scene command execution builds and orders the parsed batch through this graph. |
+| **102 — Command Permission System** `CommandPermissionSystem/` | Authorize rename, transform, and create operations using Viewer, Editor, Builder, and Administrator roles, explicit grants/denials, and optional entity scope. Explicit denial overrides role/grant permission. | `CommandPermissionEvaluator::Authorize(commands, context, selectedEntity)`; `CommandPermissionContext`, `CommandRole`, and `CommandPermission`; public header `include/GPlatform/Scene/CommandPermissionSystem.hpp`. User-originated entry point: `SceneCommandProcessor::ApplyAuthorized(..., permission, ...)`. | Trusted host session supplies `subjectId` and role; caller supplies grants, denials, and allowed entity IDs. The evaluator does not authenticate users or own a user database. | `tests/CommandPermissionSystemTests.cpp`; CTest `GPlatform.CommandPermissionSystem`; root CMake adds the module and links it to `GPlatformRuntime`. The authorized processor preflights the complete batch before calling the mutation pipeline. |
+| **103 — Transactional Command Execution** `TransactionalCommandExecution/` | Capture the active target's name, Transform presence/value, scene dirty flag, and created entities; explicitly commit or roll back uncommitted scene changes. | `SceneCommandExecutionTransaction(scene, initialTarget)`, `TrackCreated(entity)`, `Commit()`, and `Rollback()`; public header `include/GPlatform/Scene/SceneCommandExecutionTransaction.hpp`. | Level 3 `Scene`, `World`, entity name, Transform component, created-entity IDs, and scene dirty flag. Rollback is limited to these captured scene mutations and is not a durable or cross-thread transaction. | `tests/TransactionalCommandExecutionTests.cpp`; CTest `GPlatform.TransactionalCommandExecution`; root CMake adds the module and links it to `GPlatformRuntime`. The scene command processor commits after the batch or rolls back on execution failure. |
+| **104 — Conditional Command Execution** `ConditionalCommandExecution/` | Resolve `IF`, `ELSEIF`, `ELSE`, and `ENDIF`; evaluate bounded nested boolean/comparison expressions; retain only the selected command branch. | `ConditionalCommandProcessor::Resolve(source, scene, selectedEntity)`; public header `include/GPlatform/Scene/ConditionalCommandProcessor.hpp`. | Read-only `Scene`/`World` state and selected entity, including entity existence/name, entity count, and Transform position/rotation/scale values. It does not mutate the scene. | `tests/ConditionalCommandExecutionTests.cpp` and `docs/CONDITIONAL_COMMAND_EXECUTION.md` exist. The module CMake file currently declares only an INTERFACE library and does not declare a test executable or CTest registration. The scene command processor calls `Resolve` before parsing and mutation. |
+| **105 — Command Scheduling** `CommandScheduling/` | Schedule callbacks or scene instructions at steady-clock deadlines, wall-clock dates, or relative delays; repeat, pause, resume, reschedule, cancel, pump due work, inspect snapshots, and prune terminal jobs. | `SceneCommandScheduler::ScheduleAt`, `ScheduleAfter`, `ScheduleAtWallClock`, `ScheduleSceneCommandAt`, `ScheduleSceneCommandAfter`, `Pause`, `Resume`, `Reschedule`, `Cancel`, `CancelAll`, `Pump`, `Get`, `Snapshot`, and `PruneTerminal`; public header `include/GPlatform/Scene/SceneCommandScheduler.hpp`. | In-memory job records, monotonic deadlines, callback outcomes, execution counts, and diagnostics. Scene-bound callbacks reference the supplied `Scene`, which must outlive the job. Jobs are not restored after process restart. | `tests/CommandSchedulingTests.cpp`; CTest `GPlatform.CommandScheduling` in the module CMake file. The root CMake file does not currently add this module as a subdirectory; root-build registration and a concrete EditorUI call site are therefore not established here. |
+| **Command History Store** `CommandHistoryStore/` | Append command audit records; read all records; search command, target, or summary text; clear the store; ignore and truncate an incomplete final append frame on the next append. | `CommandHistoryStore::Append`, `ReadAll`, `Search`, `Clear`, `DefaultPath`, and `FilePath`; `CommandHistoryRecord` and `CommandHistoryOutcome`; public header `include/GPlatform/Scene/CommandHistoryStore.hpp`. | Append-only `GPH1` length-prefixed binary file at `%LOCALAPPDATA%/GPlatform/CommandHistory.gph` on Windows, with a `Saved/CommandHistory.gph` working-directory fallback. Stores UTF-8 command, target, outcome, counts, summary, and diagnostics. | `tests/CommandHistoryStoreTests.cpp`; CTest `GPlatform.CommandHistoryStore`; root CMake adds the module and its include directory. The scene command processor persists reports through `PersistCommandHistory`. |
+
+### End-to-end scene command path
+
+The existing scene command processor is the integration point for the
+scene-oriented command systems above. Its current path is:
+
+1. `SceneCommandProcessor::ApplyAuthorized` resolves conditional blocks,
+   parses the selected instructions, and authorizes the complete parsed batch
+   before it delegates to scene execution.
+2. `SceneCommandProcessor::Apply` resolves conditional instructions, parses
+   the batch, builds a `CommandDependencyGraph`, computes deterministic
+   execution order, and validates the ordered commands.
+3. Target-bound execution resolves the selected entity through
+   `EntityTargetResolver`; the transaction captures state before mutation,
+   tracks created entities, and commits only after the batch succeeds.
+4. Success, rejection, and rollback reports are persisted through
+   `CommandHistoryStore`. The scheduler can dispatch scene instructions by
+   invoking the same scene processor from its owner-thread `Pump`.
+
+This is an implementation trace for the scene command path, not evidence that
+every planned cross-level command, natural-language adapter, workflow graph,
+event trigger, or scheduler UI is available. In particular, the scheduler's
+module API and tests exist, but its root-build and UI-consumer registration
+must be verified separately before claiming a complete end-user scheduling
+workflow.
+
+### Test registration versus test execution
+
+A test source file, CMake target, or CTest registration proves that a test is
+declared in the repository. It does not prove that the target compiled or the
+test passed. The matrix records source and registration evidence only.
+Build/test execution status must be updated from actual run output, never
+inferred from the existence of test files or CMake declarations.
 
 ## Implementation status
 
-This level is introduced as an architectural directory and scope document.
-Concrete command schemas, language adapters, registries, execution services,
-workflow evaluators, triggers, schedulers, persistence, build targets, and
-tests must be added only when their implementations are established and
-verified. The presence of this directory does not mean that command-driven
-control or automation is already operational.
+The seven modules above contain concrete C++ public interfaces and test
+sources. The scene command processor integrates conditional evaluation,
+parsing, dependency ordering, validation, target resolution, transaction
+handling, authorization, and command-history persistence. Command scheduling
+has a concrete standalone module API and test source, but its root build and
+UI-consumer integration are not established by the current root CMake
+configuration. Conditional execution has a test source, but its module
+CMake file does not currently register that test.
+
+These facts do not establish that the full Level 11 roadmap is implemented.
+General command schemas/registry, natural-language interpretation, generic
+cross-subsystem workflow execution, event triggers, durable schedule recovery,
+workflow persistence/migration, and broad command coverage remain unverified
+or planned unless separately implemented and tested. Test declarations are
+not test execution results. No build or test pass is claimed by this document.
 
 ## GPlatform level architecture and canonical placement
 
