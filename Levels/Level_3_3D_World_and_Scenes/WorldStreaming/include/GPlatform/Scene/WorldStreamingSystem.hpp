@@ -4,6 +4,7 @@
 #include "GPlatform/Scene/WorldRegionKey.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -30,6 +31,12 @@ namespace GPlatform::Scene
         std::size_t maxConcurrentLoads = 2;
         std::size_t maxLoadsPerUpdate = 2;
         std::size_t maxResidentRegions = 32;
+        // A non-zero byte budget requires a conservative per-region upper-bound estimator.
+        std::size_t maxResidentBytes = 0;
+        // Bounds the aggregate in-memory copies held by asynchronous save jobs.
+        std::size_t maxConcurrentSaves = 2;
+        std::size_t maxSaveSnapshotBytes = 0;
+        std::function<std::size_t(WorldRegionKey)> estimateRegionBytes;
     };
 
     struct WorldStreamingStats
@@ -40,6 +47,12 @@ namespace GPlatform::Scene
         std::size_t loadedEntities = 0;
         std::size_t loadFailures = 0;
         std::size_t saveFailures = 0;
+        std::size_t cancelledLoads = 0;
+        std::size_t staleSaveResults = 0;
+        std::size_t memoryBudgetDeferrals = 0;
+        std::size_t residentBytes = 0;
+        std::size_t reservedBytes = 0;
+        std::size_t savingSnapshotBytes = 0;
     };
 
     struct WorldRegionLoadedEvent { WorldRegionKey region; std::size_t entities = 0; };
@@ -54,18 +67,32 @@ namespace GPlatform::Scene
     {
     public:
         using LoadRegion = std::function<bool(WorldRegionKey, World&, std::string&)>;
+        using CancellableLoadRegion = std::function<bool(
+            WorldRegionKey, World&, const std::atomic_bool&, std::string&)>;
         using SaveRegion = std::function<bool(WorldRegionKey, const World&, std::string&)>;
         using FocusProvider = std::function<std::array<float, 3>(const World&)>;
 
         WorldStreamingSystem(LoadRegion loader, SaveRegion saver,
             WorldStreamingConfig config = {})
-            : m_loader(std::move(loader)), m_saver(std::move(saver)), m_config(config)
+            : WorldStreamingSystem(AdaptLoader(std::move(loader)), std::move(saver), std::move(config))
+        {
+        }
+
+        WorldStreamingSystem(CancellableLoadRegion loader, SaveRegion saver,
+            WorldStreamingConfig config = {})
+            : m_loader(std::move(loader)), m_saver(std::move(saver)), m_config(std::move(config))
         {
             ValidateConfig();
         }
 
         WorldStreamingSystem(const WorldStreamingSystem&) = delete;
         WorldStreamingSystem& operator=(const WorldStreamingSystem&) = delete;
+
+        ~WorldStreamingSystem()
+        {
+            CancelAllLoads();
+            WaitForIo();
+        }
 
         // Call once per frame with the world-space focus position (usually the
         // player/camera). Region coordinates use floor(), including negatives.
@@ -87,9 +114,11 @@ namespace GPlatform::Scene
         {
             m_lastError.clear();
             if (!focus || !std::isfinite(focus[0]) || !std::isfinite(focus[2]))
+            {
+                CancelAllLoads();
                 return Fail(error, "Streaming focus must contain finite X/Z coordinates.");
+            }
 
-            PollLoads(world);
             PollSaves(world);
 
             const double regionX = std::floor(static_cast<double>(focus[0]) / m_config.regionSize);
@@ -114,6 +143,22 @@ namespace GPlatform::Scene
                 return distanceA == distanceB ? a < b : distanceA < distanceB;
             });
 
+            // A request that is no longer in the desired window is cancelled. Legacy
+            // providers cannot stop work cooperatively, but their results are still discarded.
+            for (auto& [key, region] : m_regions)
+            {
+                const bool wanted = ContainsRegion(desired, key);
+                if ((wanted && !region.wasDesired) || (!wanted && region.wasDesired))
+                {
+                    region.loadRetryBlocked = false;
+                    region.saveRetryBlocked = false;
+                }
+                region.wasDesired = wanted;
+                if (!wanted && region.loading && region.cancellation)
+                    region.cancellation->store(true, std::memory_order_release);
+            }
+
+            PollLoads(world);
             std::size_t started = 0;
             std::size_t inFlight = CountLoading();
             std::size_t resident = CountResident();
@@ -123,15 +168,27 @@ namespace GPlatform::Scene
                     inFlight >= m_config.maxConcurrentLoads ||
                     resident + inFlight >= m_config.maxResidentRegions) break;
                 auto& region = m_regions[key];
-                if (region.resident || region.loading || region.saving) continue;
-                StartLoad(key, region);
+                region.wasDesired = true;
+                if (region.resident || region.loading || region.saving || region.loadRetryBlocked) continue;
+                const std::size_t estimate = EstimateBytes(key);
+                const std::size_t residentBytes = ResidentBytes();
+                const std::size_t reservedBytes = ReservedBytes();
+                if (m_config.maxResidentBytes != 0 &&
+                    (estimate > m_config.maxResidentBytes ||
+                     residentBytes > m_config.maxResidentBytes - estimate ||
+                     reservedBytes > m_config.maxResidentBytes - estimate - residentBytes))
+                {
+                    ++m_memoryBudgetDeferrals;
+                    continue;
+                }
+                StartLoad(key, region, estimate, world);
                 ++started;
                 ++inFlight;
             }
 
             for (auto& [key, region] : m_regions)
             {
-                if (!region.resident || region.loading || region.saving) continue;
+                if (!region.resident || region.loading || region.saving || region.saveRetryBlocked) continue;
                 const auto dx = std::abs(static_cast<std::int64_t>(key.x) - center.x);
                 const auto dz = std::abs(static_cast<std::int64_t>(key.z) - center.z);
                 if (std::max(dx, dz) > m_config.unloadRadius)
@@ -149,6 +206,12 @@ namespace GPlatform::Scene
             WorldStreamingStats result;
             result.loadFailures = m_loadFailures;
             result.saveFailures = m_saveFailures;
+            result.cancelledLoads = m_cancelledLoads;
+            result.staleSaveResults = m_staleSaveResults;
+            result.memoryBudgetDeferrals = m_memoryBudgetDeferrals;
+            result.residentBytes = ResidentBytes();
+            result.reservedBytes = ReservedBytes();
+            result.savingSnapshotBytes = SavingSnapshotBytes();
             for (const auto& [key, region] : m_regions)
             {
                 (void)key;
@@ -191,20 +254,42 @@ namespace GPlatform::Scene
             bool resident = false;
             bool loading = false;
             bool saving = false;
-            std::vector<EntityId> entities;
+            bool wasDesired = false;
+            bool loadRetryBlocked = false;
+            bool saveRetryBlocked = false;
+            std::vector<EntityHandle> entities;
+            std::shared_ptr<std::atomic_bool> cancellation;
+            std::size_t estimatedBytes = 0;
+            std::size_t reservedBytes = 0;
+            std::size_t snapshotBytes = 0;
+            std::uint64_t saveCursor = 0;
             std::future<LoadResult> load;
             std::future<bool> save;
             std::shared_ptr<World> saveSnapshot;
             std::string error;
         };
 
-        LoadRegion m_loader;
+        CancellableLoadRegion m_loader;
         SaveRegion m_saver;
         WorldStreamingConfig m_config;
         std::map<WorldRegionKey, RegionState> m_regions;
         std::size_t m_loadFailures = 0;
         std::size_t m_saveFailures = 0;
+        std::size_t m_cancelledLoads = 0;
+        std::size_t m_staleSaveResults = 0;
+        std::size_t m_memoryBudgetDeferrals = 0;
         std::string m_lastError;
+
+        static CancellableLoadRegion AdaptLoader(LoadRegion loader)
+        {
+            if (!loader) throw std::invalid_argument("World streaming requires a load provider.");
+            return [loader = std::move(loader)](WorldRegionKey key, World& payload,
+                const std::atomic_bool& cancelled, std::string& error)
+            {
+                if (cancelled.load(std::memory_order_acquire)) return false;
+                return loader(key, payload, error);
+            };
+        }
 
         void ValidateConfig()
         {
@@ -214,7 +299,9 @@ namespace GPlatform::Scene
                 m_config.loadRadius < 0 || m_config.loadRadius > 1024 ||
                 m_config.unloadRadius < m_config.loadRadius || m_config.unloadRadius > 2048 ||
                 m_config.maxConcurrentLoads == 0 || m_config.maxLoadsPerUpdate == 0 ||
-                m_config.maxResidentRegions == 0)
+                m_config.maxResidentRegions == 0 || m_config.maxConcurrentSaves == 0 ||
+                ((m_config.maxResidentBytes != 0 || m_config.maxSaveSnapshotBytes != 0) &&
+                 !m_config.estimateRegionBytes))
                 throw std::invalid_argument("Invalid world streaming configuration.");
         }
 
@@ -224,27 +311,55 @@ namespace GPlatform::Scene
                     static_cast<std::int32_t>(std::floor(z / m_config.regionSize))};
         }
 
-        void StartLoad(WorldRegionKey key, RegionState& region)
+        void StartLoad(WorldRegionKey key, RegionState& region, std::size_t estimate, World& world)
         {
             const auto loader = m_loader;
+            auto cancellation = std::make_shared<std::atomic_bool>(false);
             region.loading = true;
+            region.cancellation = cancellation;
+            region.reservedBytes = estimate;
             region.error.clear();
-            region.load = std::async(std::launch::async, [loader, key]()
+            try
             {
-                LoadResult result;
-                try { result.success = loader(key, result.payload, result.error); }
-                catch (const std::exception& e) { result.error = e.what(); }
-                catch (...) { result.error = "Unknown exception in region loader."; }
-                if (!result.success && result.error.empty())
-                    result.error = "Region loader rejected the request.";
-                return result;
-            });
+                region.load = std::async(std::launch::async, [loader, key, cancellation]()
+                {
+                    LoadResult result;
+                    try { result.success = loader(key, result.payload, *cancellation, result.error); }
+                    catch (const std::exception& e) { result.error = e.what(); }
+                    catch (...) { result.error = "Unknown exception in region loader."; }
+                    if (!result.success && result.error.empty())
+                        result.error = "Region loader rejected the request.";
+                    return result;
+                });
+            }
+            catch (const std::exception& e)
+            {
+                region.loading = false;
+                region.cancellation.reset();
+                region.reservedBytes = 0;
+                region.loadRetryBlocked = true;
+                region.error = std::string("Could not launch region load: ") + e.what();
+                m_lastError = region.error;
+                ++m_loadFailures;
+                world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, region.error});
+            }
         }
 
         void StartSave(WorldRegionKey key, RegionState& region, World& world)
         {
+            if (CountSaving() >= m_config.maxConcurrentSaves) return;
+            const std::size_t snapshotEstimate = region.estimatedBytes;
+            const std::size_t activeSnapshotBytes = SavingSnapshotBytes();
+            if (m_config.maxSaveSnapshotBytes != 0 &&
+                (snapshotEstimate > m_config.maxSaveSnapshotBytes ||
+                 activeSnapshotBytes > m_config.maxSaveSnapshotBytes - snapshotEstimate))
+            {
+                ++m_memoryBudgetDeferrals;
+                return;
+            }
             auto snapshot = std::make_shared<World>();
-            std::vector<EntityId> ids;
+            std::vector<EntityHandle> handles;
+            const std::uint64_t saveCursor = world.GetChangeCursor();
             for (const auto& entity : world.GetEntities())
             {
                 const auto* transform = world.GetComponent<TransformComponent>(entity.id);
@@ -263,28 +378,46 @@ namespace GPlatform::Scene
                 if (!world.CopyEntityComponentsTo(entity.id, *snapshot, copyId))
                 {
                     ++m_saveFailures;
+                    region.saveRetryBlocked = true;
                     region.error = "A region entity contains a component that cannot be copied.";
                     m_lastError = region.error;
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, false, region.error});
                     return;
                 }
-                ids.push_back(entity.id);
+                handles.push_back(world.GetHandle(entity.id));
             }
-            for (const EntityId id : ids)
+            for (const EntityHandle handle : handles)
             {
-                const EntityId parent = world.GetParent(id);
+                const EntityId parent = world.GetParent(handle.id);
                 if (parent != 0 && snapshot->FindEntity(parent))
-                    (void)snapshot->SetParent(id, parent);
+                    (void)snapshot->SetParent(handle.id, parent);
             }
 
             region.saving = true;
+            region.snapshotBytes = snapshotEstimate;
+            region.saveCursor = saveCursor;
             region.saveSnapshot = snapshot;
-            region.save = std::async(std::launch::async, [saver = m_saver, key, snapshot]()
+            try
             {
-                std::string reason;
-                try { return saver(key, *snapshot, reason); }
-                catch (...) { return false; }
-            });
-            region.entities = std::move(ids);
+                region.save = std::async(std::launch::async, [saver = m_saver, key, snapshot]()
+                {
+                    std::string reason;
+                    try { return saver(key, *snapshot, reason); }
+                    catch (...) { return false; }
+                });
+                region.entities = std::move(handles);
+            }
+            catch (const std::exception& e)
+            {
+                region.saving = false;
+                region.snapshotBytes = 0;
+                region.saveSnapshot.reset();
+                region.saveRetryBlocked = true;
+                region.error = std::string("Could not launch region save: ") + e.what();
+                m_lastError = region.error;
+                ++m_saveFailures;
+                world.PublishEvent(WorldRegionStreamingFailedEvent{key, false, region.error});
+            }
         }
 
         void PollLoads(World& world)
@@ -295,9 +428,20 @@ namespace GPlatform::Scene
                     region.load.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
                 LoadResult result = region.load.get();
                 region.loading = false;
+                const std::size_t completedEstimate = region.reservedBytes;
+                const bool cancelled = region.cancellation &&
+                    region.cancellation->load(std::memory_order_acquire);
+                region.cancellation.reset();
+                region.reservedBytes = 0;
+                if (cancelled)
+                {
+                    ++m_cancelledLoads;
+                    continue;
+                }
                 if (!result.success)
                 {
                     ++m_loadFailures;
+                    region.loadRetryBlocked = true;
                     region.error = result.error;
                     m_lastError = result.error;
                     world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, result.error});
@@ -331,6 +475,7 @@ namespace GPlatform::Scene
                 {
                     for (const EntityId id : restored) (void)world.DestroyEntity(id);
                     ++m_loadFailures;
+                    region.loadRetryBlocked = true;
                     m_lastError = region.error;
                     world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, region.error});
                     continue;
@@ -341,8 +486,13 @@ namespace GPlatform::Scene
                     if (parent != 0 && world.FindEntity(parent))
                         (void)world.SetParent(id, parent);
                 }
-                region.entities = std::move(restored);
+                region.entities.clear();
+                region.entities.reserve(restored.size());
+                for (const EntityId id : restored) region.entities.push_back(world.GetHandle(id));
                 region.resident = true;
+                region.loadRetryBlocked = false;
+                region.estimatedBytes = completedEstimate;
+                region.reservedBytes = 0;
                 world.PublishEvent(WorldRegionLoadedEvent{key, region.entities.size()});
             }
         }
@@ -355,21 +505,150 @@ namespace GPlatform::Scene
                     region.save.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
                 const bool saved = region.save.get();
                 region.saving = false;
+                region.snapshotBytes = 0;
                 region.saveSnapshot.reset();
                 if (!saved)
                 {
                     ++m_saveFailures;
+                    region.saveRetryBlocked = true;
                     region.error = "Region persistence provider failed; live entities were retained.";
                     m_lastError = region.error;
                     world.PublishEvent(WorldRegionStreamingFailedEvent{key, false, region.error});
                     continue;
                 }
-                for (const EntityId id : region.entities) (void)world.DestroyEntity(id);
+
+                // A successful asynchronous write is not permission to delete a newer
+                // live version. The bounded World journal makes this fail-safe: if the
+                // journal rolled over, or any saved entity changed/recycled, keep it live.
+                const WorldChangeBatch changes = world.ReadChangesSince(region.saveCursor);
+                bool stale = !changes.complete;
+                for (const auto& change : changes.changes)
+                {
+                    if (std::find(region.entities.begin(), region.entities.end(), change.entity)
+                            != region.entities.end() ||
+                        EntityBelongsToRegion(world, change.entity.id, key))
+                    {
+                        stale = true;
+                        break;
+                    }
+                }
+                for (const EntityHandle handle : region.entities)
+                    if (!world.IsAlive(handle)) { stale = true; break; }
+
+                if (stale)
+                {
+                    ++m_staleSaveResults;
+                    region.saveRetryBlocked = true;
+                    region.error = "Region changed while persistence was in flight; live entities were retained for a fresh save.";
+                    m_lastError = region.error;
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, false, region.error});
+                    continue;
+                }
+
+                for (const EntityHandle handle : region.entities)
+                    (void)world.DestroyEntity(handle);
                 const auto count = region.entities.size();
                 region.entities.clear();
+                region.estimatedBytes = 0;
+                region.saveRetryBlocked = false;
                 region.resident = false;
                 world.PublishEvent(WorldRegionUnloadedEvent{key, count});
             }
+        }
+
+        bool EntityBelongsToRegion(const World& world, EntityId id, WorldRegionKey key) const noexcept
+        {
+            const auto* transform = world.GetComponent<TransformComponent>(id);
+            if (!transform || !std::isfinite(transform->position[0]) ||
+                !std::isfinite(transform->position[2])) return false;
+            const double x = std::floor(static_cast<double>(transform->position[0]) / m_config.regionSize);
+            const double z = std::floor(static_cast<double>(transform->position[2]) / m_config.regionSize);
+            return x >= std::numeric_limits<std::int32_t>::min() &&
+                x <= std::numeric_limits<std::int32_t>::max() &&
+                z >= std::numeric_limits<std::int32_t>::min() &&
+                z <= std::numeric_limits<std::int32_t>::max() &&
+                WorldRegionKey{static_cast<std::int32_t>(x), static_cast<std::int32_t>(z)} == key;
+        }
+
+        void CancelAllLoads() noexcept
+        {
+            for (auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.loading && region.cancellation)
+                    region.cancellation->store(true, std::memory_order_release);
+            }
+        }
+
+        static bool ContainsRegion(const std::vector<WorldRegionKey>& regions, WorldRegionKey key)
+        {
+            return std::find(regions.begin(), regions.end(), key) != regions.end();
+        }
+
+        std::size_t EstimateBytes(WorldRegionKey key) const
+        {
+            if (m_config.maxResidentBytes == 0 && m_config.maxSaveSnapshotBytes == 0) return 0;
+            try { return m_config.estimateRegionBytes(key); }
+            catch (...) { return (std::numeric_limits<std::size_t>::max)(); }
+        }
+
+        std::size_t ResidentBytes() const noexcept
+        {
+            std::size_t total = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.resident)
+                {
+                    if (region.estimatedBytes > (std::numeric_limits<std::size_t>::max)() - total)
+                        return (std::numeric_limits<std::size_t>::max)();
+                    total += region.estimatedBytes;
+                }
+            }
+            return total;
+        }
+
+        std::size_t ReservedBytes() const noexcept
+        {
+            std::size_t total = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.loading)
+                {
+                    if (region.reservedBytes > (std::numeric_limits<std::size_t>::max)() - total)
+                        return (std::numeric_limits<std::size_t>::max)();
+                    total += region.reservedBytes;
+                }
+            }
+            return total;
+        }
+
+        std::size_t CountSaving() const noexcept
+        {
+            std::size_t count = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.saving) ++count;
+            }
+            return count;
+        }
+
+        std::size_t SavingSnapshotBytes() const noexcept
+        {
+            std::size_t total = 0;
+            for (const auto& [key, region] : m_regions)
+            {
+                (void)key;
+                if (region.saving)
+                {
+                    if (region.snapshotBytes > (std::numeric_limits<std::size_t>::max)() - total)
+                        return (std::numeric_limits<std::size_t>::max)();
+                    total += region.snapshotBytes;
+                }
+            }
+            return total;
         }
 
         std::size_t CountLoading() const noexcept

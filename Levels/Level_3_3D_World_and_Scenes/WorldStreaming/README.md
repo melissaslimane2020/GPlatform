@@ -9,7 +9,8 @@ System 30 — the single authoritative implementation of region-based world stre
 - Load nearby regions asynchronously into isolated staging worlds and commit them on the ECS owner thread.
 - Persist a complete region snapshot before removing its entities from the live world.
 - Retain live entities when persistence fails; expose load/unload/failure events and runtime statistics.
-- Bound load concurrency, per-update work, and resident-region count.
+- Bound load concurrency, per-update work, resident-region count, optional estimator-backed resident/in-flight bytes, and concurrent save snapshots.
+- Cancel obsolete loads, discard late results, and preserve live changes that race an asynchronous save.
 
 ## Layout
 
@@ -18,7 +19,7 @@ System 30 — the single authoritative implementation of region-based world stre
 - `tests/WorldStreamingSystemTests.cpp`: streaming and region-key integration coverage.
 - `docs/WORLD_STREAMING.md`: runtime/provider contract and integration guidance.
 
-The loader and saver providers are the persistence boundary. The saver must durably commit the snapshot before returning success. GPU resource work must be marshalled to the renderer thread.
+The loader and saver providers are the persistence boundary. The saver must durably commit the snapshot before returning success. Prefer the cancellable loader overload; legacy loaders remain compatible but cannot stop in-flight work. Save completion is guarded by world change-journal cursors and entity generations. Use managed World mutation APIs during saves so changes are journaled. Optional resident/load and save-snapshot byte budgets require a conservative estimateRegionBytes callback; the save path also has a concurrent-job limit. GPU resource work must be marshalled to the renderer thread.
 
 ## Build
 

@@ -12,6 +12,16 @@
 - `WorldRegionLoadedEvent`, `WorldRegionUnloadedEvent`, and `WorldRegionStreamingFailedEvent` expose observable transitions.
 - `maxResidentRegions`, `maxConcurrentLoads`, and `maxLoadsPerUpdate` bound resident region count and I/O pressure.
 
+## Cancellation, persistence races, and memory admission
+
+- Prefer the cancellable loader overload. Its cancellation flag is raised when a region leaves the desired focus window; providers should check it between I/O, decompression, validation, and staging steps and stop promptly. The legacy three-argument loader remains source-compatible, but it cannot stop work already running: its late result is discarded and never committed.
+- A load failure is not retried every frame. It remains blocked until the focus leaves and later re-enters that region, preventing a hot retry loop against a failing disk or asset source.
+- Every unload snapshot captures the live world's change-journal cursor and entity handles. After persistence succeeds, the streamer checks for changes or handle recycling before destroying anything. A changed region, or a journal window that overflowed before completion, remains resident and is not considered unloaded. The focus must leave and re-enter before a failed/stale save is retried.
+- Mutate components during asynchronous saves through World::UpdateComponent, World::MarkComponentChanged, World::NotifyComponentChanged, or World::NotifyEntityChanged. Direct writes through a mutable component pointer do not publish journal records and therefore cannot be detected by this guard.
+- maxResidentBytes enables a byte-admission budget. It requires estimateRegionBytes, which must return a conservative upper bound for each region. Both resident regions and in-flight load reservations count against the budget; oversized or currently inadmissible regions are deferred before invoking the loader.
+- maxConcurrentSaves bounds simultaneous snapshot writes. maxSaveSnapshotBytes independently bounds the aggregate estimated memory held by save snapshots and also requires the same conservative estimator. Snapshot work is deferred when either limit is reached. These are estimator-backed admission bounds, not hardware measurements of actual RAM/VRAM, and providers must keep estimates conservative.
+- WaitForIo() waits for provider jobs but does not commit results; call Update() on the owning thread to process completions. Destruction requests cancellation and waits for outstanding I/O before releasing callback state.
+
 ## Scheduler integration
 
 Create the streamer with real scene/asset persistence providers, then register it while the scheduler is mutable (before the world starts):
