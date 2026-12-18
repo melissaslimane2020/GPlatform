@@ -24,17 +24,21 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.sdk / "build-tools/36.0.0").mkdir(parents=True)
         (self.sdk / "platform-tools").mkdir()
         (self.sdk / "platform-tools/adb").write_text("test executable")
+        (self.sdk / "platform-tools/adb.exe").write_text("test executable")
         (self.sdk / "cmdline-tools/latest/bin").mkdir(parents=True)
         (self.sdk / "cmdline-tools/latest/bin/sdkmanager").write_text("test executable")
+        (self.sdk / "cmdline-tools/latest/bin/sdkmanager.bat").write_text("@echo off")
         ndk = self.sdk / "ndk/28.2.13676358"
         ndk.mkdir(parents=True)
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
         cmake = self.sdk / "cmake/3.31.6/bin"
         cmake.mkdir(parents=True)
         (cmake / "cmake").write_text("test executable")
+        (cmake / "cmake.exe").write_text("test executable")
         java = self.root / "jdk/bin"
         java.mkdir(parents=True)
         (java / "java").write_text("test executable")
+        (java / "java.exe").write_text("test executable")
         (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
         wrapper = self.project / "gradle/wrapper"
         wrapper.mkdir(parents=True)
@@ -53,6 +57,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (studio_root / "bin").mkdir(parents=True)
         self.studio = studio_root / "bin/studio"
         self.studio.write_text("test IDE executable")
+        (studio_root / "bin/studio64.exe").write_text("test IDE executable")
         (studio_root / "product-info.json").write_text(json.dumps({
             "version": "2026.1.4", "buildNumber": "AI-261.0000"
         }))
@@ -66,10 +71,10 @@ class AndroidToolchainTests(unittest.TestCase):
         self.temp.cleanup()
 
     def fake_run_version(self, command, patterns, timeout=12):
-        command = str(command[0])
-        if command.endswith("adb"):
+        command = Path(command[0]).stem
+        if command == "adb":
             return "1.0.41"
-        if command.endswith("cmake"):
+        if command == "cmake":
             return "3.31.6"
         return None
 
