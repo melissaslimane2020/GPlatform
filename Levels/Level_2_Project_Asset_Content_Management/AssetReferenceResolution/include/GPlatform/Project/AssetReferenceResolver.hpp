@@ -164,7 +164,8 @@ namespace GPlatform::Project
         StaleRegistry,
         StaleReferences,
         Applied,
-        Undone
+        Undone,
+        StaleAsset
     };
 
     struct RebindPlanEntry

@@ -129,6 +129,16 @@ int main()
     Require(openResolution.diagnostics.front().code == AssetResolutionDiagnosticCode::ContentIdentityMismatch);
     Require(openResolution.provenance.path == AssetResolutionPath::Guid);
     Require(!rejectedTamperedAsset.IsOpen());
+
+    // Direct rebinding must enforce the same live-byte verification as secure open.
+    AssetReference tamperedReference = direct;
+    const auto tamperedReferenceBefore = tamperedReference;
+    Require(!resolver.ResolveAndRebind(tamperedReference, &openResolution));
+    Require(openResolution.status == AssetReferenceStatus::ContentMismatch);
+    Require(tamperedReference.assetGuid == tamperedReferenceBefore.assetGuid);
+    Require(tamperedReference.lastKnownRelativePath == tamperedReferenceBefore.lastKnownRelativePath);
+    Require(tamperedReference.contentSha256 == tamperedReferenceBefore.contentSha256);
+    Require(tamperedReference.registryNamespace == tamperedReferenceBefore.registryNamespace);
     Write(root / "Assets" / "soldier.bin", "stable-asset-payload");
 
     // If the platform grants symlink creation, an indexed link to outside the asset
@@ -149,6 +159,11 @@ int main()
         AssetReference outsideLink{linkRecord->id, linkRecord->type,
             linkRecord->relativePath, linkRecord->metadata.sha256};
         Require(resolver.Resolve(outsideLink).status == AssetReferenceStatus::UnsafePath);
+        const auto outsideLinkBefore = outsideLink;
+        Require(!resolver.ResolveAndRebind(outsideLink));
+        Require(outsideLink.assetGuid == outsideLinkBefore.assetGuid);
+        Require(outsideLink.lastKnownRelativePath == outsideLinkBefore.lastKnownRelativePath);
+        Require(outsideLink.contentSha256 == outsideLinkBefore.contentSha256);
     }
 
     auto uppercaseDigest = direct;
@@ -201,6 +216,25 @@ int main()
     Require(resolved.status == AssetReferenceStatus::RecoveredByContent);
     Require(resolved.asset.relativePath.filename() == "alternate.bin");
 
+    // A conflicting GUID cannot be rebound through its old path by default.
+    AssetReference rejectedConflictRebind = conflictingIdentity;
+    const auto rejectedConflictBefore = rejectedConflictRebind;
+    Require(!resolver.ResolveAndRebind(rejectedConflictRebind));
+    Require(rejectedConflictRebind.assetGuid == rejectedConflictBefore.assetGuid);
+    Require(rejectedConflictRebind.lastKnownRelativePath == rejectedConflictBefore.lastKnownRelativePath);
+    Require(rejectedConflictRebind.contentSha256 == rejectedConflictBefore.contentSha256);
+
+    // Explicit migration may rebind only after the selected replacement is securely
+    // opened and its live bytes match the Registry's captured SHA-256.
+    AssetReference migratedConflict = conflictingIdentity;
+    AssetReferenceResolution migratedConflictResolution;
+    Require(resolver.ResolveAndRebind(migratedConflict, &migratedConflictResolution, migrationPolicy));
+    Require(migratedConflictResolution.status == AssetReferenceStatus::RecoveredByContent);
+    Require(migratedConflict.assetGuid == alternate->id);
+    Require(migratedConflict.lastKnownRelativePath == alternate->relativePath);
+    Require(migratedConflict.contentSha256 == alternate->metadata.sha256);
+    Require(migratedConflict.registryNamespace == rescannedSnapshot->registryNamespace);
+
     // A moved/renamed asset receives a new path identity on scan. Its verified
     // digest safely recovers the stale reference without relying on its filename.
     std::filesystem::rename(root / "Assets" / "soldier.bin", root / "Assets" / "infantry.bin");
@@ -234,9 +268,12 @@ int main()
     Require(resolved.provenance.path == AssetResolutionPath::None);
     Require(resolved.diagnostics.front().code == AssetResolutionDiagnosticCode::MultipleContentCandidates);
     Require(resolved.diagnostics.front().recoveryAction.find("do not automatically rebind") != std::string::npos);
-    const auto unchangedGuid = ambiguous.assetGuid;
+    const auto unchangedAmbiguousReference = ambiguous;
     Require(!resolver.ResolveAndRebind(ambiguous));
-    Require(ambiguous.assetGuid == unchangedGuid);
+    Require(ambiguous.assetGuid == unchangedAmbiguousReference.assetGuid);
+    Require(ambiguous.lastKnownRelativePath == unchangedAmbiguousReference.lastKnownRelativePath);
+    Require(ambiguous.contentSha256 == unchangedAmbiguousReference.contentSha256);
+    Require(ambiguous.registryNamespace == unchangedAmbiguousReference.registryNamespace);
 
     // A known digest cannot be rebound to an asset of the wrong declared type.
     AssetReference wrongType{"missing", AssetType::Texture, {}, original.metadata.sha256};
@@ -389,6 +426,32 @@ int main()
     Require(noOpPlan.entries.empty());
     Require(resolver.ApplyRebindPlan(alreadyCurrent, noOpPlan));
     Require(resolver.UndoRebindPlan(alreadyCurrent, noOpPlan));
+
+    // A file may change without advancing the Registry generation. Applying a
+    // previously reviewed plan must re-hash the live object and reject stale bytes.
+    const auto alternateForContent = std::find_if(registry.GetAssets().begin(), registry.GetAssets().end(),
+        [](const AssetRecord& asset) { return asset.relativePath.filename() == "alternate.bin"; });
+    Require(alternateForContent != registry.GetAssets().end());
+    AssetReference contentPlanCandidate{"retired-content-guid", AssetType::Unknown,
+        "Assets/old-alternate.bin", alternateForContent->metadata.sha256};
+    std::vector<AssetReference> contentPlanReferences{contentPlanCandidate};
+    RebindPlan changedContentPlan;
+    Require(resolver.BuildRebindPlan(contentPlanReferences, changedContentPlan));
+    Require(changedContentPlan.status == RebindPlanStatus::Ready);
+    Write(root / "Assets" / "alternate.bin", "changed-after-plan-preview");
+    Require(!resolver.ApplyRebindPlan(contentPlanReferences, changedContentPlan));
+    Require(changedContentPlan.status == RebindPlanStatus::StaleAsset);
+    Require(contentPlanReferences[0].assetGuid == contentPlanCandidate.assetGuid);
+    Require(contentPlanReferences[0].lastKnownRelativePath == contentPlanCandidate.lastKnownRelativePath);
+    Write(root / "Assets" / "alternate.bin", "alternate-payload");
+
+    // Restoring the captured bytes makes a fresh plan safe to apply.
+    RebindPlan restoredContentPlan;
+    Require(resolver.BuildRebindPlan(contentPlanReferences, restoredContentPlan));
+    Require(restoredContentPlan.status == RebindPlanStatus::Ready);
+    Require(resolver.ApplyRebindPlan(contentPlanReferences, restoredContentPlan));
+    Require(contentPlanReferences[0].assetGuid == alternateForContent->id);
+    Require(contentPlanReferences[0].lastKnownRelativePath == alternateForContent->relativePath);
 
     // A v4 project index is upgraded in place without discarding its legacy
     // records; the generated ProjectId is then stable across subsequent scans.

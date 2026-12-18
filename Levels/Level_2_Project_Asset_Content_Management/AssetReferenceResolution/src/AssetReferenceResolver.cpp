@@ -782,21 +782,36 @@ namespace GPlatform::Project
     {
         try
         {
-            const auto resolved = Resolve(reference, policy);
-            if (resolution) *resolution = resolved;
-            if (!resolved.IsResolved()) return false;
+            // Resolution metadata is only a preflight. Pin and hash the exact file
+            // object before changing the caller's durable identity, otherwise a file
+            // modified since the last Registry scan could be rebound using stale bytes.
+            SecureAssetHandle pinnedAsset;
+            AssetReferenceResolution verified{};
+            if (!OpenResolvedAsset(reference, pinnedAsset, &verified, policy))
+            {
+                if (resolution) *resolution = std::move(verified);
+                return false;
+            }
+
+            const auto digest = NormalizeSha256(verified.asset.metadata.sha256);
+            if (!digest)
+            {
+                verified.status = AssetReferenceStatus::HashUnavailable;
+                PopulateResolutionDiagnostics(verified, reference);
+                if (resolution) *resolution = std::move(verified);
+                return false;
+            }
 
             AssetReference updated = reference;
-            updated.assetGuid = resolved.asset.id;
-            updated.lastKnownRelativePath = resolved.asset.relativePath;
-            updated.registryNamespace = resolved.registryNamespace;
-            if (!resolved.asset.metadata.sha256.empty())
-            {
-                const auto digest = NormalizeSha256(resolved.asset.metadata.sha256);
-                if (!digest) return false;
-                updated.contentSha256 = *digest;
-            }
+            updated.assetGuid = verified.asset.id;
+            updated.lastKnownRelativePath = verified.asset.relativePath;
+            updated.registryNamespace = verified.registryNamespace;
+            updated.contentSha256 = *digest;
+
+            // Keep the validated handle alive through the reference assignment so
+            // Windows sharing rules prevent replacement/rename of the pinned object.
             reference = std::move(updated);
+            if (resolution) *resolution = std::move(verified);
             return true;
         }
         catch (...) { return false; }
@@ -906,6 +921,10 @@ namespace GPlatform::Project
             }
 
             auto staged = references;
+            // Retain every verified file handle until after the vector swap. This
+            // closes the gap between checking content and committing its new identity.
+            std::vector<SecureAssetHandle> pinnedAssets;
+            pinnedAssets.reserve(plan.entries.size());
             std::size_t previousIndex = 0;
             bool firstEntry = true;
             for (const auto& entry : plan.entries)
@@ -926,6 +945,45 @@ namespace GPlatform::Project
                 const auto expectedAfter = MakeReboundReference(entry.before, entry.resolution);
                 if (!SameReference(expectedAfter, entry.after))
                     return false;
+
+                // A Registry generation does not change when a file is edited in
+                // place. Re-open the planned identity through the secure adapter and
+                // verify the live bytes against the captured digest before applying.
+                AssetReference verificationReference{};
+                verificationReference.assetGuid = entry.resolution.asset.id;
+                verificationReference.expectedType = entry.resolution.asset.type;
+                verificationReference.lastKnownRelativePath = entry.resolution.asset.relativePath;
+                verificationReference.contentSha256 = entry.resolution.asset.metadata.sha256;
+                verificationReference.registryNamespace = entry.resolution.registryNamespace;
+
+                ResolutionPolicy verificationPolicy{};
+                verificationPolicy.allowLegacyPath = false;
+                verificationPolicy.allowContentRecovery = false;
+                verificationPolicy.allowRecoveryAfterGuidConflict = false;
+                verificationPolicy.allowLegacyNamespace = false;
+
+                SecureAssetHandle pinnedAsset;
+                AssetReferenceResolution verification{};
+                if (!OpenResolvedAsset(verificationReference, pinnedAsset,
+                    &verification, verificationPolicy) ||
+                    verification.registryGeneration != plan.registryGeneration ||
+                    verification.registryNamespace != plan.registryNamespace ||
+                    verification.asset.id != entry.resolution.asset.id ||
+                    verification.asset.relativePath != entry.resolution.asset.relativePath)
+                {
+                    plan.status = RebindPlanStatus::StaleAsset;
+                    return false;
+                }
+
+                const auto expectedDigest = NormalizeSha256(entry.resolution.asset.metadata.sha256);
+                const auto actualDigest = NormalizeSha256(verification.asset.metadata.sha256);
+                if (!expectedDigest || !actualDigest || *expectedDigest != *actualDigest)
+                {
+                    plan.status = RebindPlanStatus::StaleAsset;
+                    return false;
+                }
+
+                pinnedAssets.push_back(std::move(pinnedAsset));
                 staged[entry.referenceIndex] = entry.after;
                 previousIndex = entry.referenceIndex;
                 firstEntry = false;
