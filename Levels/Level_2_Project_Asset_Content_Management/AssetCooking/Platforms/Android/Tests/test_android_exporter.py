@@ -108,6 +108,18 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaises(exporter.ExportError):
             exporter.generate(self.manifest_path, self.root / "generated")
 
+    def test_rejects_unsafe_shader_identifier(self):
+        self.manifest["shaderArtifacts"][0]["id"] = "../escape"
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_unmapped_runtime_artifact_id(self):
+        self.manifest["integration"]["level6"]["runtimeArtifactIds"] = ["libmissing.so"]
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
     def test_never_overwrites_nonempty_output(self):
         output = self.root / "generated"
         output.mkdir()
