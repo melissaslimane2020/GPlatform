@@ -309,7 +309,7 @@ class ProfilingContracts(unittest.TestCase):
                 "buildId": build["buildId"], "exportId": build["exportId"],
                 "device": {"serialRef": agi.hashlib.sha256(serial.encode()).hexdigest()[:16]},
                 "stages": {name: True for name in (
-                    "deviceAuthorized", "artifactValidated", "installSucceeded",
+                    "deviceAuthorized", "previousProcessStopped", "artifactValidated", "installSucceeded",
                     "installVerified", "launchRequested", "processObserved",
                     "surfaceFramePresented", "runtimeReady", "smokeTestPassed")},
                 "artifact": {
