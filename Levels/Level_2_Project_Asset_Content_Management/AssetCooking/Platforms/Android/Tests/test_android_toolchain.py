@@ -102,12 +102,16 @@ class AndroidToolchainTests(unittest.TestCase):
         for name in ("host-platform", "android-studio", "android-sdk-platform",
                      "android-sdk-build-tools", "android-platform-tools",
                      "android-command-line-tools", "android-ndk", "cmake",
-                     "gradle-jdk", "gradle-wrapper", "android-gradle-plugin"):
+                     "gradle-jdk", "gradle-wrapper", "android-gradle-plugin",
+                     "android-sdk-root", "android-game-activity"):
             self.assertEqual(components[name]["status"], "compatible", components[name])
         self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
         self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
         self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
+        self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
+        self.assertEqual(components["android-sdk-root"]["status"], "compatible")
+        self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
 
     def test_wrong_wrapper_version_is_incompatible(self):
         props = self.project / "gradle/wrapper/gradle-wrapper.properties"
