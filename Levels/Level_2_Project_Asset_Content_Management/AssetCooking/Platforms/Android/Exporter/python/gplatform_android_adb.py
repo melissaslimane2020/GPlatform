@@ -258,6 +258,14 @@ def _verify_installed(adb: Path, serial: str, package: str) -> dict:
     return {"verified": True, "packagePaths": clean, "versionCode": version.group(1) if version else None}
 
 
+def _qualified_activity(package: str, activity: str) -> str:
+    if activity.startswith("."):
+        return package + activity
+    if activity.startswith(package + "."):
+        return activity
+    raise AdbError("InvalidLaunchComponent", "Activity must be package-relative or fully qualified within the expected package.", stage="ValidatingArtifact")
+
+
 def _launch_component(package: str, component: str) -> str:
     if not PACKAGE_RE.fullmatch(package):
         raise AdbError("InvalidPackageId", "Invalid applicationId.", stage="ValidatingArtifact")
@@ -283,13 +291,14 @@ def _pid(adb: Path, serial: str, package: str) -> str | None:
 
 def deploy(apk: Path, *, serial: str, package: str, component: str,
            expected_sha256: str, output: Path, project_dir: Path | None = None,
-           min_sdk: int | None = None, replace: bool = True,
+           min_sdk: int | None = None, export_id: str | None = None,
+           build_id: str | None = None, replace: bool = True,
            log_capture: bool = True, timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
     started = _utc()
     report: dict[str, Any] = {
         "schemaVersion": 1, "deploymentSessionId": session, "startedAtUtc": started,
-        "projectId": None, "exportId": None,
+        "projectId": None, "exportId": export_id, "buildId": build_id,
         "artifact": None, "adb": None, "device": {"serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
         "stages": {"deviceAuthorized": False, "artifactValidated": False, "installSucceeded": False,
                    "installVerified": False, "launchRequested": False, "processObserved": False,
@@ -332,6 +341,12 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         if not aapt2 or not aapt2.is_file() or not apksigner or not apksigner.is_file():
             raise AdbError("BuildToolsUnavailable", "Locked SDK Build-Tools aapt2/apksigner are required for APK metadata and signature validation.", stage="ValidatingArtifact")
         metadata = verify_apk_metadata(apk, aapt2, package, min_sdk)
+        requested_component = _launch_component(package, component)
+        if not metadata.get("launchableActivity"):
+            raise AdbError("LaunchActivityMissing", "APK manifest exposes no launchable Activity; deployment requires a generated launcher Activity contract.", stage="ValidatingArtifact")
+        manifest_component = _launch_component(package, metadata["launchableActivity"])
+        if requested_component != manifest_component:
+            raise AdbError("LaunchComponentMismatch", f"Requested Activity {requested_component} differs from manifest launcher {manifest_component}.", stage="ValidatingArtifact")
         signature = verify_signature(apk, apksigner, java)
         artifact["metadata"] = metadata
         artifact["signature"] = signature
@@ -369,7 +384,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["installVerification"] = _verify_installed(adb, serial, package)
         report["stages"]["installVerified"] = True
         report["status"] = "launching"
-        launch = _launch_component(package, component)
+        launch = requested_component
         launch_result = _adb(adb, serial, "shell", "am", "start", "-W", "-n", launch, timeout=45)
         report["stages"]["launchRequested"] = True
         report["launch"] = {"component": launch, "exitCode": launch_result.returncode,
@@ -494,6 +509,8 @@ def main(argv=None) -> int:
     deploy_p.add_argument("--package", required=True)
     deploy_p.add_argument("--activity", required=True)
     deploy_p.add_argument("--min-sdk", type=int)
+    deploy_p.add_argument("--export-id")
+    deploy_p.add_argument("--build-id")
     deploy_p.add_argument("--report", type=Path, required=True)
     deploy_p.add_argument("--no-replace", action="store_true")
     deploy_p.add_argument("--no-logcat", action="store_true")
@@ -527,8 +544,9 @@ def main(argv=None) -> int:
             result = deploy(args.apk, serial=args.serial, package=args.package,
                             component=args.activity, expected_sha256=args.sha256,
                             output=args.report, project_dir=args.project_dir,
-                            min_sdk=args.min_sdk, replace=not args.no_replace,
-                            log_capture=not args.no_logcat, timeout=args.timeout)
+                            min_sdk=args.min_sdk, export_id=args.export_id, build_id=args.build_id,
+                            replace=not args.no_replace, log_capture=not args.no_logcat,
+                            timeout=args.timeout)
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return 0 if result["status"] == "process_started_runtime_unverified" else 2
         elif args.command == "stop":
