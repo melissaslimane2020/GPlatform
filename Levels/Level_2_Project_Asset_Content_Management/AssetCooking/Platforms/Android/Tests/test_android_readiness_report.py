@@ -22,6 +22,9 @@ class AndroidReadinessReportTests(unittest.TestCase):
     def test_sdk_action_outcomes_are_recorded_in_json_and_markdown(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "report"
+            miniaudio = Path(temporary) / "miniaudio"
+            miniaudio.mkdir()
+            (miniaudio / "miniaudio.h").write_bytes(b"pinned dependency fixture")
             argv = [
                 "android_platform_readiness.py",
                 "--repo-root", str(ROOT),
@@ -30,6 +33,9 @@ class AndroidReadinessReportTests(unittest.TestCase):
                 "--sdk-packages-status", "skipped",
                 "--tests-status", "NOT RUN",
                 "--native-build-status", "NOT RUN",
+                "--miniaudio-include", str(miniaudio),
+                "--android-build-status", "BLOCKED",
+                "--device-smoke-status", "BLOCKED",
             ]
             with mock.patch.object(sys, "argv", argv), mock.patch.dict(
                 "os.environ", {"GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "123"}, clear=False
@@ -40,6 +46,9 @@ class AndroidReadinessReportTests(unittest.TestCase):
             records = {(item["area"], item["name"]): item["status"] for item in payload["records"]}
             self.assertEqual(records[("SDK bootstrap", "Android SDK command-line tools setup")], "FAIL")
             self.assertEqual(records[("SDK bootstrap", "Locked Android SDK package installation")], "NOT RUN")
+            self.assertEqual(records[("Native dependencies", "miniaudio.h")], "PASS")
+            self.assertEqual(records[("Packaging", "Generated Android APK build")], "BLOCKED")
+            self.assertEqual(records[("Device validation", "Android emulator install/launch/runtime smoke test")], "BLOCKED")
             self.assertEqual(payload["summary"]["FAIL"], 1)
             self.assertIn("Android SDK command-line tools setup", (output / "android-platform-readiness.md").read_text(encoding="utf-8"))
 
@@ -56,6 +65,11 @@ class AndroidReadinessReportTests(unittest.TestCase):
         self.assertIn("gplatform-android-readiness", workflow)
         self.assertIn("--sdk-setup-status", workflow)
         self.assertIn("--sdk-packages-status", workflow)
+        self.assertIn("vcpkg install miniaudio", workflow)
+        self.assertIn("./gradlew --no-daemon --stacktrace assembleDebug", workflow)
+        self.assertIn("GPLATFORM_ANDROID_RUNTIME_READY", workflow)
+        self.assertIn("GPLATFORM_ANDROID_SURFACE_FRAME_PRESENTED", workflow)
+        self.assertIn("ANDROID_BUILD_STATUS DEVICE_SMOKE_STATUS", workflow)
         self.assertIn("if-no-files-found: warn", workflow)
         self.assertNotIn(".gplatform-android-readiness", workflow)
         self.assertIn("'on':\n  workflow_dispatch:", workflow)
