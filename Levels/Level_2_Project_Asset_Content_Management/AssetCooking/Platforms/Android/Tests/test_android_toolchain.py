@@ -454,6 +454,17 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-studio-gradle-jdk"]["status"], "incompatible")
         self.assertEqual(components["android-studio-jbr"]["detectedVersion"], "17.0.13")
 
+
+    def test_platform_tools_resolver_reports_executable_version_and_digest(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(item for item in report["components"] if item["name"] == "android-platform-tools")
+        self.assertEqual(component["status"], "compatible")
+        self.assertEqual(component["diagnosticCode"], "compatible")
+        self.assertTrue(component["executable"])
+        self.assertRegex(component["sha256"], r"^[0-9a-f]{64}$")
+
     def test_build_tools_resolver_checks_revision_and_executable_paths(self):
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
