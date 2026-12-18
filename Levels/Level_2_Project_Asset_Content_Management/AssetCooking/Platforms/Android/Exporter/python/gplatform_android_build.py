@@ -199,7 +199,8 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
                                 expected_permissions: list[str], cwd: Path, env: dict, timeout: int,
                                 expected_min_sdk: int | None = None,
                                 expected_target_sdk: int | None = None,
-                                expected_debuggable: bool | None = None) -> dict:
+                                expected_debuggable: bool | None = None,
+                                expected_profileable: bool | None = None) -> dict:
     result = _run([str(aapt2), "dump", "badging", str(apk)], cwd=cwd, env=env, timeout=timeout)
     output = result.stdout + result.stderr
     require(result.returncode == 0, "aapt2 could not inspect packaged APK manifest: " + output[-4000:])
@@ -227,6 +228,25 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
     if expected_debuggable is not None:
         require(debuggable is expected_debuggable,
                 f"Packaged debuggable flag mismatch: expected {expected_debuggable}, got {debuggable}")
+    profileable = None
+    if expected_profileable is not None:
+        profile_result = _run([str(aapt2), "dump", "xmltree", str(apk), "--file", "AndroidManifest.xml"],
+                              cwd=cwd, env=env, timeout=timeout)
+        profile_output = profile_result.stdout + profile_result.stderr
+        require(profile_result.returncode == 0,
+                "aapt2 could not inspect the packaged APK merged manifest for profileable policy: " + profile_output[-3000:])
+        profileable_nodes = list(re.finditer(r"(?m)^\s*E: profileable(?:\s|$)", profile_output))
+        shell_true = False
+        for node in profileable_nodes:
+            next_element = re.search(r"(?m)^\s*E: ", profile_output[node.end():])
+            block_end = node.end() + next_element.start() if next_element else len(profile_output)
+            block = profile_output[node.start():block_end]
+            if re.search(r"(?m)^\s*A: android:shell(?:\([^)]*\))?=\(type 0x12\)0xffffffff\s*$", block):
+                shell_true = True
+                break
+        profileable = shell_true
+        require(profileable is expected_profileable,
+                f"Packaged profileable manifest policy mismatch: expected shell profileable={expected_profileable}, got {profileable}")
     actual_permissions = sorted(set(re.findall(
         r"^uses-permission(?:-[^:]+)?: name='([^']+)'", output, re.MULTILINE)))
     expected = sorted(set(expected_permissions))
@@ -235,7 +255,7 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
             f"missing={sorted(set(expected) - set(actual_permissions))}")
     return {"applicationId": package_match.group(1), "versionCode": version_code,
             "versionName": version_name, "minSdk": min_sdk, "targetSdk": target_sdk,
-            "debuggable": debuggable,
+            "debuggable": debuggable, "profileable": profileable,
             "permissions": actual_permissions, "leastPrivilegePolicy": "exact-match"}
 
 def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: str | None) -> Path:
@@ -436,6 +456,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                      tools: dict, env: dict, timeout: int,
                      selected_abis: list[str] | None = None,
                      expected_debuggable: bool | None = None,
+                     expected_profileable: bool | None = None,
                      expected_application_id: str | None = None) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
     require(zipfile.is_zipfile(artifact), f"Build output is not a valid ZIP-based {kind.upper()} artifact")
@@ -453,6 +474,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                 expected_min_sdk=manifest["android"].get("sdkPolicy", {}).get("minSdk"),
                 expected_target_sdk=manifest["android"].get("sdkPolicy", {}).get("targetSdk"),
                 expected_debuggable=expected_debuggable,
+                expected_profileable=expected_profileable,
                 cwd=project, env=env, timeout=timeout)
             native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
             runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
@@ -597,7 +619,11 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
 
 
 def _variant_requires_debuggable(variant: str) -> bool:
-    return variant in ("debug", "profile")
+    return variant == "debug"
+
+
+def _variant_requires_profileable(variant: str) -> bool:
+    return variant == "profile"
 
 
 def _variant_application_id(base_application_id: str, variant: str) -> str:
@@ -691,6 +717,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
                                        tools=tools, env=env, timeout=timeout,
                                        selected_abis=[abi] if abi else None,
                                        expected_debuggable=_variant_requires_debuggable(variant),
+                                       expected_profileable=_variant_requires_profileable(variant),
                                        expected_application_id=_variant_application_id(
                                            manifest["android"]["applicationId"], variant))
     if variant == "release":
