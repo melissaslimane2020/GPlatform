@@ -160,3 +160,7 @@ install(FILES
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
+
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../Levels/Level_5_Rendering_and_3D_Engine/ShaderPipeline/schema/gplatform-shader-interface-contract.v1.schema.json"
+    DESTINATION "share/GPlatform/ShaderPipeline/schema")
