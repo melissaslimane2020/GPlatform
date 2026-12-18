@@ -51,6 +51,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build.py")
     set_tests_properties(GPlatform.AndroidBuildArtifacts PROPERTIES
         LABELS "android;build;artifact;symbols" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidVulkanValidation
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_vulkan_validation.py")
+    set_tests_properties(GPlatform.AndroidVulkanValidation PROPERTIES
+        LABELS "android;vulkan;validation;layer;adb;release-gate" TIMEOUT 90)
     add_test(NAME GPlatform.AndroidNativeBuild
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_native_build.py")
     set_tests_properties(GPlatform.AndroidNativeBuild PROPERTIES
@@ -100,6 +104,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_emulator.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_gpu_profiling.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_apa_provider.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_vulkan_validation.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compare_android_visual_baseline.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
@@ -122,6 +127,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-metrics.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-visual-comparison.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-screenshot.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-vulkan-validation-lock.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
@@ -129,6 +135,7 @@ install(FILES
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_EMULATOR.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_GPU_PROFILING.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
