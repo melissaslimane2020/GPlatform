@@ -801,6 +801,10 @@ def deploy_profile_build_report(build_report: Path, *, serial: str, output: Path
     package = policy.get("applicationId")
     expected_hash = artifact.get("sha256")
     min_sdk = policy.get("minSdk")
+    if policy.get("debuggable") is not False:
+        raise AdbError("ProfileBuildDebuggable", "Profile deployment requires a non-debuggable APK.", stage="ValidatingArtifact")
+    if policy.get("profileable") is not True:
+        raise AdbError("ProfileBuildNotProfileable", "Profile deployment requires android:profileable android:shell=true in the merged APK manifest.", stage="ValidatingArtifact")
     if not isinstance(package, str) or not PACKAGE_RE.fullmatch(package):
         raise AdbError("BuildReportPackageInvalid", "Verified build report has no valid applicationId.", stage="ValidatingArtifact")
     if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash):
