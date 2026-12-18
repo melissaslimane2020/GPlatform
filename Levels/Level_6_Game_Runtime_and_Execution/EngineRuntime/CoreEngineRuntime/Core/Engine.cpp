@@ -150,8 +150,13 @@ void EngineRuntime::shutdown()noexcept{
  if(state_==EngineState::Stopped)return;
  if(state_==EngineState::Created){state_=EngineState::Stopped;observability_.set_engine_state("stopped");return;}
  state_=EngineState::Stopping;observability_.set_engine_state("stopping");
+ // Quiesce asynchronous producers first, then drain and join worker tasks while
+ // every subsystem they may reference is still initialized. Tearing down
+ // subsystem state before joining workers permits use-after-shutdown races.
+ advanced_events_.stop();
+ if(workers_){workers_->shutdown();workers_.reset();}
  while(!started_order_.empty()){const auto i=started_order_.back();started_order_.pop_back();systems_[i]->stop();}
  while(!initialized_order_.empty()){const auto i=initialized_order_.back();initialized_order_.pop_back();if(health_[i]==SubsystemHealth::Initialized){const auto begin=std::chrono::steady_clock::now();systems_[i]->shutdown();const auto ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count());observability_.record_shutdown(systems_[i]->name(),ns);}if(health_[i]!=SubsystemHealth::Quarantined)health_[i]=SubsystemHealth::Stopped;}
- advanced_events_.stop();if(workers_){workers_->shutdown();workers_.reset();}state_=EngineState::Stopped;observability_.set_engine_state("stopped");
+ state_=EngineState::Stopped;observability_.set_engine_state("stopped");
 }
 }
