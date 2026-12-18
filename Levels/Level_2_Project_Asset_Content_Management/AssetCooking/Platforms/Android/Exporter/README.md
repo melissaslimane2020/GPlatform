@@ -80,7 +80,7 @@ Current reviewed baseline (2026-12-18):
 | CMake | \`3.31.6\` | exact SDK-managed revision |
 | GameActivity | \`androidx.games:games-activity:4.4.2\` | exact dependency |
 
-The baseline is internally aligned with the official AGP 9.4 requirements (Gradle 9.6.0, JDK 17, Build-Tools 36.0.0 and default NDK 28.2.13676358). The reviewed Android Studio range is 2026.1.4 through 2026.2.3; both ends are checked against the locked AGP compatibility policy. The lock records the official compatibility references and review date. A new lock requires a compatibility review, fixture/test updates and a clean build/device validation; the lock alone is not proof of device support.
+The baseline is internally aligned with the official AGP 9.4 requirements (Gradle 9.6.0, JDK 17, Build-Tools 36.0.0 and default NDK 28.2.13676358). The reviewed Android Studio range is 2026.1.4 through 2026.2.3. The intersection of the official AGP support ranges across that IDE window is AGP 7.1 through 9.4.x, so the locked AGP 9.4.0 remains supported at both ends. The lock records the official compatibility references and review date. A new lock requires a compatibility review, fixture/test updates and a clean build/device validation; the lock alone is not proof of device support.
 
 ## Toolchain Resolver
 
