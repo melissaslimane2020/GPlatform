@@ -7,7 +7,7 @@ namespace Engine {
 void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;a=std::max(a,alignof(std::max_align_t));try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
 void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p){a=std::max(a,alignof(std::max_align_t));::operator delete(p,std::align_val_t(a));}}
 TrackingAllocator::~TrackingAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();live_bytes_=0;}
-void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=upstream_.allocate(n,a);if(!p)return nullptr;try{std::lock_guard l(mutex_);auto [it,inserted]=live_.emplace(p,AllocationRecord{n,a});if(!inserted){upstream_.deallocate(p,n,a);return nullptr;}live_bytes_+=n;peak_bytes_=std::max(peak_bytes_,live_bytes_);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
+void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=nullptr;try{p=upstream_.allocate(n,a);}catch(...){return nullptr;}if(!p)return nullptr;try{std::lock_guard l(mutex_);auto [it,inserted]=live_.emplace(p,AllocationRecord{n,a});if(!inserted){upstream_.deallocate(p,n,a);return nullptr;}live_bytes_+=n;peak_bytes_=std::max(peak_bytes_,live_bytes_);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
 void TrackingAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;AllocationRecord r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=i->second;live_bytes_-=r.bytes;live_.erase(i);}upstream_.deallocate(p,r.bytes,r.alignment);}
 std::vector<std::pair<void*,AllocationRecord>> TrackingAllocator::leaks()const{std::lock_guard l(mutex_);return {live_.begin(),live_.end()};}
 std::size_t TrackingAllocator::live_allocations()const{std::lock_guard l(mutex_);return live_.size();}
@@ -71,7 +71,7 @@ GovernedAllocator::~GovernedAllocator(){std::lock_guard l(mutex_);for(auto& [p,r
 void* GovernedAllocator::allocate(std::size_t n,std::size_t a){
  if(!n)return nullptr;
  auto reservation=governor_.try_reserve(category_,n);if(!reservation)return nullptr;
- void* p=upstream_.allocate(n,a);if(!p)return nullptr;
+ void* p=nullptr;try{p=upstream_.allocate(n,a);}catch(...){return nullptr;}if(!p)return nullptr;
  try{std::lock_guard l(mutex_);auto [it,ok]=live_.emplace(p,Record{n,a,std::move(reservation)});if(!ok){upstream_.deallocate(p,n,a);return nullptr;}}
  catch(...){upstream_.deallocate(p,n,a);return nullptr;}
  return p;
