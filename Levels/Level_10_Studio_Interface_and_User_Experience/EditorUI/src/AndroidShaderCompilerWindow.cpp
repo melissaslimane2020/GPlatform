@@ -264,7 +264,7 @@ namespace
         const auto optimizationMs = SumNumbers(report, "optimizationDurationMs");
         const auto preparationMs = SumNumbers(report, "preparationDurationMs");
         if (schema == "gplatform.android-shader-artifacts.v1" && status == "validated" &&
-            target.rfind("vulkan", 0) == 0 && count > 0)
+            target.rfind("vulkan", 0) == 0 && !compilerVersion.empty() && count > 0)
         {
             SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation, reflection and Level 5 ABI contract checks passed. Compiler: " +
                 compilerVersion + "; artifacts: " + std::to_string(count) + "; cache hits: " +
@@ -276,7 +276,8 @@ namespace
         }
         else if (schema == "gplatform.android-gles-shader-artifacts.v1" &&
                  status == "source-prepared" && target == "opengles3.0" &&
-                 validation == "source-policy-only" && JsonTrue(report, "runtimeCompilationRequired") && count > 0)
+                 validation == "source-policy-only" && !compilerVersion.empty() &&
+                 JsonTrue(report, "runtimeCompilationRequired") && count > 0)
         {
             SetStatus(state, ToWide("GLSL ES source prepared by cooker " + compilerVersion +
                 ". Artifacts: " + std::to_string(count) + "; cache hits: " +
