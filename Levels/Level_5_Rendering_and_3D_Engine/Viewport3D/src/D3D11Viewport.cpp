@@ -994,6 +994,14 @@ namespace GPlatform::Renderer
     {
         m_sceneForPicking = nullptr;
         m_hasPickMatrices = false;
+        m_modelingMesh = nullptr;
+        m_selectedSceneEntity = 0;
+        m_modelDragging = false;
+        m_boxSelecting = false;
+        m_entityTransformDragging = false;
+        m_orbitDragging = false;
+        m_modelPickBounds.clear();
+        m_modelPickMeshes.clear();
         m_sceneRenderer.Shutdown();
         m_videoPresenter.Shutdown();
         {
