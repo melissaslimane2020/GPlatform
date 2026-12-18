@@ -3,6 +3,7 @@
 
 #include <Windows.h>
 #include <commdlg.h>
+#include <objbase.h>
 #include <shlobj.h>
 #include <shellapi.h>
 
@@ -219,8 +220,8 @@ namespace GPlatform::Editor
         {
             SendMessageW(state.deviceCombo, CB_RESETCONTENT, 0, 0);
             state.serials.clear();
-            const std::regex object(R"(\{[^{}]*"serial"\s*:\s*"([^"]+)"[^{}]*"state"\s*:\s*"([^"]+)"[^{}]*\})");
-            const std::regex model(R"("model"\s*:\s*"([^"]*)")");
+            const std::regex object(R"rx(\{[^{}]*"serial"\s*:\s*"([^"]+)"[^{}]*"state"\s*:\s*"([^"]+)"[^{}]*\})rx");
+            const std::regex model(R"rx("model"\s*:\s*"([^"]*)")rx");
             for (std::sregex_iterator it(json.begin(), json.end(), object), end; it != end; ++it)
             {
                 const std::string serial = (*it)[1].str();
@@ -264,7 +265,7 @@ namespace GPlatform::Editor
                 PopulateDevices(state, output);
             if (success && state.operation == Operation::Begin)
             {
-                const std::regex sessionFile(R"("sessionFile"\s*:\s*"([^"]+)")");
+                const std::regex sessionFile(R"rx("sessionFile"\s*:\s*"([^"]+)")rx");
                 std::smatch match;
                 if (std::regex_search(output, match, sessionFile))
                 {
