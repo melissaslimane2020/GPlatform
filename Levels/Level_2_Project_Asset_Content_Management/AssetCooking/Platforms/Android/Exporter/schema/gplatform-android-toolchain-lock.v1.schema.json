@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-toolchain-lock.v1.schema.json",
+  "title": "GPlatform Android Toolchain Lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "lockVersion",
+    "reviewedOn",
+    "policy",
+    "androidStudio",
+    "sdk",
+    "jdk",
+    "gradle",
+    "agp",
+    "ndk",
+    "cmake",
+    "gameActivity",
+    "kotlinGradlePlugin",
+    "supportedHostPlatforms",
+    "compatibilitySources"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-toolchain-lock.v1"
+    },
+    "lockVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reviewedOn": {
+      "type": "string",
+      "format": "date"
+    },
+    "policy": {
+      "type": "string",
+      "minLength": 1
+    },
+    "androidStudio": {
+      "type": "object",
+      "required": [
+        "minimumVersion",
+        "recommendedVersion",
+        "agpCompatibility"
+      ],
+      "properties": {
+        "minimumVersion": {
+          "type": "string"
+        },
+        "recommendedVersion": {
+          "type": "string"
+        },
+        "agpCompatibility": {
+          "type": "object",
+          "required": [
+            "minimum",
+            "maximum"
+          ],
+          "properties": {
+            "minimum": {
+              "type": "string"
+            },
+            "maximum": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "sdk": {
+      "type": "object",
+      "required": [
+        "compileSdk",
+        "targetSdk",
+        "minSdk",
+        "buildTools",
+        "platformTools",
+        "commandLineTools",
+        "emulator"
+      ],
+      "properties": {
+        "compileSdk": {
+          "type": "integer"
+        },
+        "targetSdk": {
+          "type": "integer"
+        },
+        "minSdk": {
+          "type": "integer"
+        },
+        "buildTools": {
+          "type": "string"
+        },
+        "platformTools": {
+          "type": "object",
+          "required": [
+            "required",
+            "versionPolicy"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "versionPolicy": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "commandLineTools": {
+          "type": "object",
+          "required": [
+            "required",
+            "versionPolicy"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "versionPolicy": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "emulator": {
+          "type": "object",
+          "required": [
+            "required"
+          ],
+          "properties": {
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "jdk": {
+      "type": "object",
+      "required": [
+        "version",
+        "runtimeMajor"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "runtimeMajor": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gradle": {
+      "type": "object",
+      "required": [
+        "version",
+        "distribution",
+        "minimumForAgp",
+        "wrapperRequired"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "distribution": {
+          "enum": [
+            "bin",
+            "all"
+          ]
+        },
+        "minimumForAgp": {
+          "type": "string"
+        },
+        "wrapperRequired": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "agp": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ndk": {
+      "type": "object",
+      "required": [
+        "version",
+        "sideBySide"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "sideBySide": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "cmake": {
+      "type": "object",
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "gameActivity": {
+      "type": "object",
+      "required": [
+        "group",
+        "artifact",
+        "version"
+      ],
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "artifact": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "kotlinGradlePlugin": {
+      "type": [
+        "null",
+        "object"
+      ]
+    },
+    "supportedHostPlatforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string"
+      }
+    },
+    "compatibilitySources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "format": "uri"
+      }
+    }
+  }
+}
