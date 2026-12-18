@@ -147,7 +147,7 @@ Result<void> EngineRuntime::restore_snapshot(const EngineRuntimeSnapshot& snapsh
 }
 void EngineRuntime::shutdown()noexcept{
  std::unique_lock lock(snapshot_mutex_);
- if(state_==EngineState::Stopped)return;
+ if(state_==EngineState::Stopped||state_==EngineState::Stopping)return;
  if(state_==EngineState::Created){state_=EngineState::Stopped;observability_.set_engine_state("stopped");return;}
  state_=EngineState::Stopping;observability_.set_engine_state("stopping");
  // Quiesce asynchronous producers first, then drain and join worker tasks while
