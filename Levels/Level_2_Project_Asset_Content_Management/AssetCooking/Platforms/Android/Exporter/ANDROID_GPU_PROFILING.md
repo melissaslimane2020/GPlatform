@@ -34,7 +34,7 @@ python gplatform_android_apa_provider.py --project-dir <generated-android-projec
 python gplatform_android_apa_provider.py --project-dir <generated-android-project> begin --serial <adb-serial> --package <application-id> --apa <path-to-Android-Performance-Analyzer.exe> --build-report <verified-profile-build-report.json> --deployment-report <runtime-ready-deployment-report.json> --output <profiling-workspace> --scenario-id <stable-workload-id> --graphics-api Vulkan --resolution 1920x1080
 python gplatform_android_apa_provider.py launch --session <profiling-workspace/apa-session-UUID.json> --apa <path-to-Android-Performance-Analyzer.exe>
 python gplatform_android_apa_provider.py --project-dir <generated-android-project> complete --session <profiling-workspace/apa-session-UUID.json> --serial <adb-serial> --trace <profiling-workspace/capture.pftrace> --metrics <profiling-workspace/apa-metrics.json>
-python gplatform_android_apa_provider.py compare --baseline <baseline/apa-metrics.json> --candidate <candidate/apa-metrics.json> --require-session-provenance
+python gplatform_android_apa_provider.py compare --baseline <baseline/apa-metrics.json> --candidate <candidate/apa-metrics.json> --require-session-provenance --output <workspace>/apa-comparison.json
 \`\`\`
 
 The metrics contract requires at least 30 samples and binds device model, API,
