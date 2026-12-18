@@ -134,7 +134,8 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             version = subprocess.CompletedProcess(["bundletool"], 0, "1.18.2", "")
             decoded_xml = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
             decoded = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
-            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded]):
+            decoded_feature = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded, decoded_feature]):
                 report = build._verify_release_validation_exclusion(
                     archive, set(archive.namelist()), kind="aab", artifact=artifact,
                     aapt2=None, bundletool=bundletool, java=java,
