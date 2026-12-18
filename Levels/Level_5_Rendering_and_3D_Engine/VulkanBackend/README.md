@@ -37,3 +37,34 @@ Vulkan is selected only when a present-capable queue, swapchain extension, surfa
 - Exercise create/present/resize/surface-loss/recreate/device-loss on physical Vulkan devices and GLES-only devices.
 - Verify 16 KB ELF LOAD alignment for this library and every transitive native dependency.
 - Integrate the backend with Level 6's host coordinator and Level 5 scene renderer before setting playableRuntimeReady.
+
+
+## Vulkan Validation Layers integration
+
+The backend now exposes a versioned additive C ABI for configuring the
+Khronos validation profile before window attachment, querying layer/debug-utils
+state and diagnostic counters, and draining copied callback messages. Runtime
+validation is disabled by default. Layer enumeration is performed before
+`vkCreateInstance`; a required-but-missing layer fails initialization, while
+an optional missing layer is reported as unavailable. Best-practices,
+synchronization, and GPU-assisted features are chained through
+`VkValidationFeaturesEXT` only when the selected layer exposes the required
+extension. The debug messenger is torn down before the instance.
+
+The callback uses a bounded, non-blocking queue and reports dropped messages.
+The C ABI reports requested mode separately from actual layer enumeration and
+instance activation. GPU-Assisted is reported as configured, not as universal
+proof of hardware/driver instrumentation support. GLES fallback never reports
+Vulkan validation as active.
+
+Level 2 owns the reviewed layer lock, APK hash/signature/ELF/manifest/license
+verification, exact-serial per-app injection session, device-setting snapshot
+and restoration, and Release APK/AAB exclusion. See
+`../.. /../Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md`
+for the operational workflow (resolve the relative path from the repository
+root when navigating).
+
+The C++ contract test covers profile validation, default-disabled state, C ABI
+configuration/status, and empty diagnostic retrieval. It does not exercise a
+physical GPU, actual loader injection, synchronization hazards, or GPU-Assisted
+instrumentation. Those remain device qualification gates.
