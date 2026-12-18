@@ -126,6 +126,10 @@ def _verified_profile_build(path: Path, package: str) -> dict[str, Any]:
         raise ApaError("BuildArtifactMissing", "Verified Profile APK artifact is missing.")
     if not isinstance(policy, dict) or policy.get("applicationId") != package or policy.get("debuggable") is not True:
         raise ApaError("ProfilePolicyMismatch", "Profile APK package ID must match and final manifest must be debuggable.")
+    min_sdk, target_sdk = policy.get("minSdk"), policy.get("targetSdk")
+    if (not isinstance(min_sdk, int) or isinstance(min_sdk, bool) or min_sdk < 1
+            or not isinstance(target_sdk, int) or isinstance(target_sdk, bool) or target_sdk < min_sdk):
+        raise ApaError("ProfileSdkPolicyInvalid", "Verified Profile APK minSdk/targetSdk policy is invalid.")
     apk = Path(str(artifact.get("path", ""))).expanduser().resolve()
     expected_hash, expected_size = artifact.get("sha256"), artifact.get("sizeBytes")
     if not apk.is_file() or not isinstance(expected_hash, str) or not HASH_RE.fullmatch(expected_hash):
@@ -136,7 +140,7 @@ def _verified_profile_build(path: Path, package: str) -> dict[str, Any]:
         "buildId": build_id, "exportId": export_id, "sourceRevision": revision.lower(),
         "variant": "profile", "applicationId": package, "artifactSha256": expected_hash,
         "artifactSizeBytes": expected_size, "buildReportSha256": sha256_file(report_path),
-        "minSdk": policy.get("minSdk"), "targetSdk": policy.get("targetSdk"),
+        "minSdk": min_sdk, "targetSdk": target_sdk,
     }
 
 
@@ -244,6 +248,8 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str, apa_pa
     build = _verified_profile_build(build_report, package)
     deployment = _verified_deployment(deployment_report, serial, build)
     readiness = preflight(project_dir, serial, package, apa_path)
+    if readiness["device"]["apiLevel"] < build["minSdk"]:
+        raise ApaError("DeviceApiTooLow", "Selected Android device API is below the verified Profile APK minSdk.")
     adb, _ = _toolchain_adb(project_dir)
     output = output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
