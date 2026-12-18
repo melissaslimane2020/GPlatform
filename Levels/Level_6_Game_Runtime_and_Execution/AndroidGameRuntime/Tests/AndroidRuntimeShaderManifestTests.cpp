@@ -262,6 +262,36 @@ int main() {
 
     {
         auto api = MakeAssetApi();
+        AssetStore store;
+        GpAndroidRuntimeHostV1 host{};
+        host.struct_size = sizeof(host);
+        host.abi_version = GPLATFORM_ANDROID_RUNTIME_ABI_V1 + 1u;
+        host.asset_store = &store;
+        host.asset_api = &api;
+        host.runtime_manifest_asset_path = AndroidRuntimeShaderManifest::kAssetPath.data();
+        AndroidRuntimeShaderManifest runtimeManifest;
+        CHECK(!AndroidRuntimeShaderManifest::LoadFromHost(host, runtimeManifest, error));
+        CHECK(error.find("unsupported manifest path/ABI") != std::string::npos);
+        CHECK(store.opens == 0);
+    }
+
+    {
+        auto api = MakeAssetApi();
+        AssetStore store;
+        GpAndroidRuntimeHostV1 host{};
+        host.struct_size = sizeof(host);
+        host.abi_version = GPLATFORM_ANDROID_RUNTIME_ABI_V1;
+        host.asset_store = &store;
+        host.asset_api = &api;
+        host.runtime_manifest_asset_path = "gplatform/incorrect-path.json";
+        AndroidRuntimeShaderManifest runtimeManifest;
+        CHECK(!AndroidRuntimeShaderManifest::LoadFromHost(host, runtimeManifest, error));
+        CHECK(error.find("unsupported manifest path/ABI") != std::string::npos);
+        CHECK(store.opens == 0);
+    }
+
+    {
+        auto api = MakeAssetApi();
         api.abi_version = 77;
         AssetStore store;
         AndroidRuntimeShaderManifest runtimeManifest;
