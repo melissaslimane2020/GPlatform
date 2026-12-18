@@ -530,6 +530,19 @@ public:
         }
     }
 
+    [[nodiscard]] static bool LoadFromHost(
+        const GpAndroidRuntimeHostV1& host,
+        AndroidRuntimeShaderManifest& output, std::string& error) noexcept {
+        if (host.struct_size < sizeof(GpAndroidRuntimeHostV1) ||
+            host.abi_version != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
+            !host.asset_store || !host.asset_api || !host.runtime_manifest_asset_path ||
+            std::string_view(host.runtime_manifest_asset_path) != kAssetPath) {
+            error = "Level 6 runtime host contract is incomplete or has an unsupported manifest path/ABI.";
+            return false;
+        }
+        return LoadFromAssets(*host.asset_api, host.asset_store, output, error);
+    }
+
     [[nodiscard]] static bool LoadFromAssets(
         const GpAndroidAssetApiV1& assetApi, void* assetStore,
         AndroidRuntimeShaderManifest& output, std::string& error) noexcept {
