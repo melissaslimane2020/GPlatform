@@ -241,7 +241,10 @@ namespace
         {
             SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation and reflection passed. Compiler: " +
                 compilerVersion + "; artifacts: " + std::to_string(count) + "; cache hits: " +
-                std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) + " ms; target: " + target +
+                std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) +
+                " ms; compile/validate/reflect/optimize: " + std::to_string(compileMs) + "/" +
+                std::to_string(validationMs) + "/" + std::to_string(reflectionMs) + "/" +
+                std::to_string(optimizationMs) + " ms; target: " + target +
                 ". Device shader-module/pipeline and physical-GPU acceptance are still separate."));
         }
         else if (schema == "gplatform.android-gles-shader-artifacts.v1" &&
