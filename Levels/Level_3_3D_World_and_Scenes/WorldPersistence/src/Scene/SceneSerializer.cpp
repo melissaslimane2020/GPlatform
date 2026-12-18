@@ -34,6 +34,12 @@ namespace
         return result;
     }
 
+    bool HasOnlyWhitespaceRemaining(std::istringstream& row)
+    {
+        row >> std::ws;
+        return row.eof();
+    }
+
     bool ValidateSceneInputEnvelope(const std::filesystem::path& path)
     {
         // Reject oversized and adversarially structured archives before checksum
@@ -250,9 +256,18 @@ namespace GPlatform::Scene
             if (!hasChecksum && version >= SceneSchemaMigrationRegistry::CurrentVersion)
                 return false;
 
+            // Parse the envelope and SCENE metadata as complete physical lines.
+            // Formatted extraction alone would otherwise accept a second command
+            // appended to either header line.
+            std::string line;
+            if (!std::getline(file, line) || line.find_first_not_of(" \t\r") != std::string::npos)
+                return false;
+            if (!std::getline(file, line)) return false;
+            std::istringstream sceneRow(line);
             Scene candidate;
             std::string command, wideName;
-            if (!(file >> command >> std::quoted(candidate.id) >> std::quoted(wideName)) || command != "SCENE")
+            if (!(sceneRow >> command >> std::quoted(candidate.id) >> std::quoted(wideName)) ||
+                command != "SCENE" || !HasOnlyWhitespaceRemaining(sceneRow))
                 return false;
             candidate.name = FromUtf8(wideName);
 
@@ -260,8 +275,6 @@ namespace GPlatform::Scene
             std::unordered_set<EntityId> parentedEntities;
             std::unordered_set<std::string> audioSourceKeys;
             std::unordered_set<std::string> assetReferenceKeys;
-            std::string line;
-            std::getline(file, line);
             SceneSchemaMigrationRegistry::Records records;
             while (std::getline(file, line))
                 if (!line.empty()) records.push_back(line);
@@ -279,7 +292,8 @@ namespace GPlatform::Scene
                     int enabled = 1;
                     std::string name;
                     if (!(row >> id >> enabled >> std::quoted(name)) || id == 0 ||
-                        (enabled != 0 && enabled != 1) || candidate.world.FindEntity(id))
+                        (enabled != 0 && enabled != 1) || candidate.world.FindEntity(id) ||
+                        !HasOnlyWhitespaceRemaining(row))
                         return false;
                     const EntityId created = candidate.world.CreateEntity(name, id);
                     auto* entity = candidate.world.FindEntity(created);
@@ -291,7 +305,8 @@ namespace GPlatform::Scene
                     unsigned kind = 0;
                     if (!(row >> id >> kind) || !candidate.world.FindEntity(id) ||
                         kind > static_cast<unsigned>(ActorKind::Vehicle) ||
-                        candidate.world.GetComponent<ActorKindComponent>(id))
+                        candidate.world.GetComponent<ActorKindComponent>(id) ||
+                        !HasOnlyWhitespaceRemaining(row))
                         return false;
                     candidate.world.AddComponent<ActorKindComponent>(id,
                         ActorKindComponent{static_cast<ActorKind>(kind)});
@@ -301,7 +316,8 @@ namespace GPlatform::Scene
                     EntityId id = 0;
                     std::string assetGuid;
                     if (!(row >> id >> std::quoted(assetGuid)) || assetGuid.empty() ||
-                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<ModelComponent>(id))
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<ModelComponent>(id) ||
+                        !HasOnlyWhitespaceRemaining(row))
                         return false;
                     candidate.world.AddComponent<ModelComponent>(id, ModelComponent{std::move(assetGuid)});
                 }
@@ -309,7 +325,8 @@ namespace GPlatform::Scene
                 {
                     EntityId id = 0; std::string guid;
                     if (!(row >> id >> std::quoted(guid)) || guid.empty() ||
-                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<MaterialComponent>(id))
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<MaterialComponent>(id) ||
+                        !HasOnlyWhitespaceRemaining(row))
                         return false;
                     candidate.world.AddComponent<MaterialComponent>(id, MaterialComponent{std::move(guid)});
                 }
@@ -317,7 +334,8 @@ namespace GPlatform::Scene
                 {
                     EntityId id = 0; std::string guid;
                     if (!(row >> id >> std::quoted(guid)) || guid.empty() ||
-                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<TextureComponent>(id))
+                        !candidate.world.FindEntity(id) || candidate.world.GetComponent<TextureComponent>(id) ||
+                        !HasOnlyWhitespaceRemaining(row))
                         return false;
                     candidate.world.AddComponent<TextureComponent>(id, TextureComponent{std::move(guid)});
                 }
@@ -347,7 +365,7 @@ namespace GPlatform::Scene
                     source.looping = looping != 0;
                     source.stream = stream != 0;
                     source.spatialized = spatialized != 0;
-                    if (!IsValidAudioSource(source)) return false;
+                    if (!IsValidAudioSource(source) || !HasOnlyWhitespaceRemaining(row)) return false;
                     const std::string key = std::to_string(id) + ":" + source.sourceId;
                     if (!audioSourceKeys.insert(key).second) return false;
                     auto* component = candidate.world.GetComponent<AudioSourceComponent>(id);
@@ -415,7 +433,7 @@ namespace GPlatform::Scene
                     for (float& value : transform.position) if (!(row >> value)) return false;
                     for (float& value : transform.rotation) if (!(row >> value)) return false;
                     for (float& value : transform.scale) if (!(row >> value)) return false;
-                    if (!candidate.world.FindEntity(id)) return false;
+                    if (!candidate.world.FindEntity(id) || !HasOnlyWhitespaceRemaining(row)) return false;
                     for (const float value : transform.position)
                         if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
                     for (const float value : transform.rotation)
@@ -429,7 +447,7 @@ namespace GPlatform::Scene
                 {
                     EntityId child = 0, parent = 0;
                     if (!(row >> child >> parent) || child == 0 || parent == 0 ||
-                        !parentedEntities.insert(child).second)
+                        !HasOnlyWhitespaceRemaining(row) || !parentedEntities.insert(child).second)
                         return false;
                     parentRecords.emplace_back(child, parent);
                 }
