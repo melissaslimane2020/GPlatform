@@ -124,8 +124,10 @@ def _verified_profile_build(path: Path, package: str) -> dict[str, Any]:
     policy = artifact.get("manifestPolicy") if isinstance(artifact, dict) else None
     if not isinstance(artifact, dict) or artifact.get("kind") != "apk":
         raise ApaError("BuildArtifactMissing", "Verified Profile APK artifact is missing.")
-    if not isinstance(policy, dict) or policy.get("applicationId") != package or policy.get("debuggable") is not True:
-        raise ApaError("ProfilePolicyMismatch", "Profile APK package ID must match and final manifest must be debuggable.")
+    if (not isinstance(policy, dict) or policy.get("applicationId") != package
+            or policy.get("debuggable") is not False or policy.get("profileable") is not True):
+        raise ApaError("ProfilePolicyMismatch",
+                       "Profile APK must match the package, be non-debuggable, and declare shell profileability in its merged manifest.")
     min_sdk, target_sdk = policy.get("minSdk"), policy.get("targetSdk")
     if (not isinstance(min_sdk, int) or isinstance(min_sdk, bool) or min_sdk < 1
             or not isinstance(target_sdk, int) or isinstance(target_sdk, bool) or target_sdk < min_sdk):
