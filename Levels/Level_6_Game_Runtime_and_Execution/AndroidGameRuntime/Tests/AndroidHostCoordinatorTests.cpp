@@ -9,8 +9,8 @@ static_assert(std::is_standard_layout_v<GpAndroidRuntimeApiV1>);
 static_assert(GPLATFORM_ANDROID_ASSET_API_V1 == 1u);
 static_assert(sizeof(((GpAndroidInputPointerV1*)nullptr)->axes) / sizeof(float) == GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT);
 static_assert(sizeof(((GpAndroidInputEventV1*)nullptr)->edge_flags) == sizeof(std::int32_t));
-static_assert(std::is_same_v<decltype(((GpAndroidRuntimeHostV1*)nullptr)->asset_api), const GpAndroidAssetApiV1*>);
-static_assert(std::is_same_v<decltype(((GpAndroidRuntimeHostV1*)nullptr)->asset_store), void*>);
+static_assert(std::is_same_v<std::remove_reference_t<decltype(((GpAndroidRuntimeHostV1*)nullptr)->asset_api)>, const GpAndroidAssetApiV1*>);
+static_assert(std::is_same_v<std::remove_reference_t<decltype(((GpAndroidRuntimeHostV1*)nullptr)->asset_store)>, void*>);
 #include <cstdlib>
 #include <limits>
 #include <iostream>
