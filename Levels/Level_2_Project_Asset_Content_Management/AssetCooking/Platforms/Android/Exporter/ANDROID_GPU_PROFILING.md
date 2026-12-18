@@ -61,7 +61,7 @@ python gplatform_android_gpu_profiling.py --project-dir <generated-project> doct
 
 Preflight checks the locked ADB resolver, exact serial, authorization/online
 state, Android API level (30+), installed package, that the package is debuggable
-(via \`run-as\`), AGI executable integrity and available GPU/driver properties. It does **not** claim that the GPU driver is
+(via `run-as`), AGI executable integrity and available GPU/driver properties. It does **not** claim that the GPU driver is
 capture-compatible. AGI's own device/driver validation must pass in its UI
 before capture; the session records this as pending/not performed.
 
@@ -98,13 +98,13 @@ the analysis notes; it is not the game's native backend.
 After AGI reports device/driver validation success, record that explicit result
 before accepting a trace:
 
-\`\`\`bash
+```bash
 python gplatform_android_gpu_profiling.py driver-validation \\
   --session <session-json> --result passed \\
   --notes "AGI device validation passed; device and driver identified in AGI UI"
-\`\`\`
+```
 
-A failed result is recorded with \`--result failed\` and blocks trace completion.
+A failed result is recorded with `--result failed` and blocks trace completion.
 The tool intentionally requires this operator attestation because it does not
 have a documented stable AGI validation API.
 
