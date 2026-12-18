@@ -302,19 +302,22 @@ def validate_prepared_session(session: dict) -> None:
 def complete_session(*, session_path: Path, trace_path: Path, output: Path,
                      metrics_path: Path | None = None, odpm_status: str = "not-verified",
                      odpm_scope: str = "unknown") -> dict:
-    session = read_json(session_path.resolve(strict=True), "Profiler session")
-    validate_prepared_session(session)
+    # Reject unsafe evidence types and false power-attribution claims before
+    # inspecting session completeness. A heap dump must never be treated as a
+    # trace merely because the accompanying session document is malformed.
     trace = trace_path.resolve(strict=True)
     if trace.suffix.lower() not in TRACE_SUFFIXES or trace.suffix.lower() in (".hprof", ".heapdump"):
         raise ProfilerError("ProfilerTraceTypeInvalid",
             "Import a supported Android Studio/Perfetto trace file; heap dumps are not accepted as trace artifacts.")
-    if not trace.is_file() or trace.stat().st_size <= 0 or trace.stat().st_size > MAX_TRACE_BYTES:
-        raise ProfilerError("ProfilerTraceSizeInvalid", "Trace must be a non-empty file no larger than 2 GiB.")
     if odpm_status not in ("available", "unsupported", "not-verified"):
         raise ProfilerError("OdpmStatusInvalid", "ODPM status must be available, unsupported or not-verified.")
     if odpm_status == "available" and odpm_scope != "device":
         raise ProfilerError("OdpmScopeInvalid",
             "Power-rail readings must be labelled device-level; app-exclusive attribution is not accepted.")
+    session = read_json(session_path.resolve(strict=True), "Profiler session")
+    validate_prepared_session(session)
+    if not trace.is_file() or trace.stat().st_size <= 0 or trace.stat().st_size > MAX_TRACE_BYTES:
+        raise ProfilerError("ProfilerTraceSizeInvalid", "Trace must be a non-empty file no larger than 2 GiB.")
     trace_record = {"fileName": trace.name, "format": trace.suffix.lower().lstrip("."),
                     "sizeBytes": trace.stat().st_size, "sha256": sha256_file(trace)}
     metrics_record = None
