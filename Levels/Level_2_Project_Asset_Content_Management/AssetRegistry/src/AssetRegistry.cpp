@@ -180,6 +180,7 @@ namespace GPlatform::Project
         struct KnownAsset
         {
             std::string id;
+            std::filesystem::path relativePath;
             AssetType type = AssetType::Unknown;
             std::uintmax_t sizeBytes = 0;
             std::int64_t modifiedTime = 0;
@@ -551,6 +552,7 @@ namespace GPlatform::Project
                         !IsValidAssetId(id)) return false;
                     KnownAsset metadata{};
                     metadata.id = id;
+                    metadata.relativePath = storedPath;
                     unsigned storedType = 0;
                     if (record >> storedType >> metadata.sizeBytes >> metadata.modifiedTime) {
                         metadata.type = storedType <= static_cast<unsigned>(AssetType::Video)
@@ -662,7 +664,7 @@ namespace GPlatform::Project
                         << asset.modifiedTime;
                     WriteMetadataTail(file, asset.metadata);
                     file << '\n';
-                    writtenPaths.emplace(asset.relativePath.generic_wstring(), true);
+                    writtenPaths.emplace(PathKey(asset.relativePath), true);
                 }
                 // Keep path-to-GUID tombstones so restoring a trashed file to its
                 // original location preserves its identifier and cached metadata.
@@ -679,7 +681,7 @@ namespace GPlatform::Project
                 for (const auto& storedPath : tombstonePaths)
                 {
                     const auto& metadata = known.at(storedPath);
-                    const std::string encodedPath = PathToUtf8(std::filesystem::path(storedPath));
+                    const std::string encodedPath = PathToUtf8(metadata.relativePath);
                     file << std::quoted(encodedPath) << ' ' << std::quoted(metadata.id) << ' '
                         << static_cast<unsigned>(metadata.type) << ' ' << metadata.sizeBytes << ' '
                         << metadata.modifiedTime;
