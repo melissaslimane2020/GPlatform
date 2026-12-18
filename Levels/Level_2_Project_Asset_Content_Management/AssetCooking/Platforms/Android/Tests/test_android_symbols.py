@@ -50,7 +50,8 @@ def elf64_with_build_id(build_id: bytes, *, machine: int = 183, dwarf: bool = Tr
     sections[shstr_section + 4:shstr_section + 8] = (3).to_bytes(4, "little")
     sections[shstr_section + 24:shstr_section + 32] = strings_offset.to_bytes(8, "little")
     sections[shstr_section + 32:shstr_section + 40] = len(strings).to_bytes(8, "little")
-    return bytes(header) + bytes(program) + note + strings + b"\0" * 8 + bytes(sections)
+    padding = b"\0" * (section_offset - (data_offset + 8))
+    return bytes(header) + bytes(program) + note + strings + b"\0" * 8 + padding + bytes(sections)
 
 
 class AndroidNativeSymbolTests(unittest.TestCase):
