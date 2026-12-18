@@ -208,6 +208,8 @@ class AdbContractTests(unittest.TestCase):
             self.assertEqual(adb._validate_build_report(
                 report_path, apk, variant="profile", **arguments)["variant"], "profile")
             report["variant"] = "release"
+            report["artifact"]["manifestPolicy"]["debuggable"] = True
+            report["artifact"]["manifestPolicy"]["profileable"] = False
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaises(adb.AdbError) as error:
                 adb._validate_build_report(report_path, apk, variant="release", **arguments)
