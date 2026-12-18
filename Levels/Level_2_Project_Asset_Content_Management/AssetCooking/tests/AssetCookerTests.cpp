@@ -79,7 +79,7 @@ namespace
         const std::string payload = "version-four-payload";
         const std::string digest = corruptDigest
             ? std::string(64, '0')
-            : "9b3a1c0d9d0d7f6b6d3f4b2e8e8d9e0f4d3c2b1a09876543210fedcba9876543";
+            : "e1ce2f87c22cc5e631face6a91c76902715db0746a4036528c30e2c5d461e7b3";
         const auto pathSize = static_cast<std::uint32_t>(entryPath.size());
         const auto payloadSize = static_cast<std::uint64_t>(payload.size());
         output.write(magic.data(), static_cast<std::streamsize>(magic.size()));
