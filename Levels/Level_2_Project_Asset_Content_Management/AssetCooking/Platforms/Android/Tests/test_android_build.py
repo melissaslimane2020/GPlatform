@@ -3,6 +3,7 @@
 from __future__ import annotations
 import struct
 import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -50,6 +51,38 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             path.write_bytes(elf64(16384)[:64])
             with self.assertRaises(build.BuildError):
                 build._elf_load_alignment(path)
+
+    def test_aab_signature_verification_requires_strict_jarsigner_success(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary) / "game.aab"
+            bundle.write_bytes(b"bundle")
+            completed = subprocess.CompletedProcess(["jarsigner"], 0, "jar verified.", "")
+            with mock.patch.object(build, "_run", return_value=completed) as run:
+                report = build._verify_bundle_signature(bundle, Path("jarsigner"),
+                    cwd=Path(temporary), env={}, timeout=10)
+            self.assertTrue(report["verified"])
+            self.assertIn("-strict", run.call_args.args[0])
+
+    def test_aab_signature_verification_rejects_unsigned_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            bundle = Path(temporary) / "unsigned.aab"
+            bundle.write_bytes(b"bundle")
+            completed = subprocess.CompletedProcess(["jarsigner"], 1, "jar is unsigned.", "")
+            with mock.patch.object(build, "_run", return_value=completed):
+                with self.assertRaises(build.BuildError):
+                    build._verify_bundle_signature(bundle, Path("jarsigner"),
+                        cwd=Path(temporary), env={}, timeout=10)
+
+    def test_every_native_archive_entry_is_checked_for_16k_alignment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive_path = Path(temporary) / "native.zip"
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("base/lib/arm64-v8a/libgame.so", elf64(16384))
+                archive.writestr("base/lib/arm64-v8a/libthirdparty.so", elf64(4096))
+            with zipfile.ZipFile(archive_path) as archive:
+                with self.assertRaises(build.BuildError):
+                    build._verify_native_archive_entries(
+                        archive, archive.namelist(), project=Path(temporary))
 
     def test_subprocess_is_invoked_without_shell(self):
         with tempfile.TemporaryDirectory() as temporary:
