@@ -105,11 +105,13 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             bundletool.write_text("fixture", encoding="utf-8")
             java.write_text("fixture", encoding="utf-8")
             version = subprocess.CompletedProcess(["bundletool"], 0, "1.18.2", "")
+            clean_base = '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>'
             decoded_xml = ('<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
                            '<application><meta-data android:name="com.android.graphics.injectLayers.enable" '
                            'android:value="true"/></application></manifest>')
-            decoded = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
-            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded]):
+            decoded_base = subprocess.CompletedProcess(["bundletool"], 0, clean_base, "")
+            decoded_feature = subprocess.CompletedProcess(["bundletool"], 0, decoded_xml, "")
+            with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", side_effect=[version, decoded_base, decoded_feature]):
                 with self.assertRaisesRegex(build.BuildError, "injection metadata"):
                     build._verify_release_validation_exclusion(
                         archive, set(archive.namelist()), kind="aab", artifact=artifact,
