@@ -33,10 +33,10 @@ The game-specific Level 6 runtime artifact must be `libgplatform_runtime.so` and
 
 ## Android shader runtime asset path
 
-Level 6 now provides a concrete runtime-side shader artifact path without claiming a complete game-session implementation:
+Level 6 now provides a concrete runtime-side shader artifact path without claiming a complete game-session implementation. The versioned host contract explicitly carries the borrowed Level 2 asset store and `GpAndroidAssetApiV1` callback table; the motion event contract also includes `edge_flags` and the complete 48-axis pointer array consumed by the GameActivity bridge:
 
 - `AndroidAssetApiAdapter::CreateAndroidAssetApiV1` exposes the real Level 2 `AndroidAssetProvider` C functions through the versioned Level 6 asset function table. `AndroidRuntimeShaderManifest` reads the generated `gplatform-runtime-manifest.json` through that provider. It bounds the document to 16 MiB, rejects duplicate JSON keys and duplicate shader IDs, and validates backend agreement, packaged `shaders/` paths, hashes, byte counts, Vulkan ABI/interface metadata, and the explicit GLES source-only contract.
-- The JSON reader has bounded nesting, node and container counts, rejects malformed escapes, unpaired Unicode surrogates, invalid numbers and trailing data, and does not add a third-party JSON dependency to the NDK target.
+- The JSON reader validates the runtime export/project/Android-host identity and asset-closure envelope, has bounded nesting, node and container counts, rejects duplicate keys, malformed escapes, unpaired Unicode surrogates, invalid numbers and trailing data, and does not add a third-party JSON dependency to the NDK target. `LoadFromHost` consumes the exact host struct passed by GameActivity, rather than requiring a separately assembled asset API.
 - `LoadVulkanShaderModule` resolves an artifact by ID, checks the active Level 5 device/ABI profile, reads the packaged asset with exact-size and partial-read handling, and calls Level 5's SHA-256/SPIR-V/device-target-verified shader-module API.
 - `LoadedAndroidShaderModule` owns the Level 5 token and releases it through RAII. A loaded module must be destroyed before its renderer/device.
 - Level 6 contract tests cover manifest parsing, duplicate keys/IDs, unsafe paths, target mismatch, GLES fail-closed behavior, provider partial reads, module creation and destruction, and invalid provider ABI.
