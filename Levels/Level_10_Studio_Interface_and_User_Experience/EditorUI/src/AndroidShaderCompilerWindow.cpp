@@ -255,6 +255,7 @@ namespace
         const auto target = JsonString(report, "targetEnvironment");
         const auto validation = JsonString(report, "validationLevel");
         const auto compilerVersion = JsonString(report, "compilerVersion");
+        const auto shaderAbiVersion = JsonString(report, "engineShaderAbiVersion");
         const auto count = ArtifactCount(report);
         const auto cacheHits = CountTrue(report, "cacheHit");
         const auto durationMs = JsonNumber(report, "totalDurationMs");
@@ -264,7 +265,8 @@ namespace
         const auto optimizationMs = SumNumbers(report, "optimizationDurationMs");
         const auto preparationMs = SumNumbers(report, "preparationDurationMs");
         if (schema == "gplatform.android-shader-artifacts.v1" && status == "validated" &&
-            target.rfind("vulkan", 0) == 0 && !compilerVersion.empty() && count > 0)
+            target.rfind("vulkan", 0) == 0 && !compilerVersion.empty() &&
+            !shaderAbiVersion.empty() && count > 0)
         {
             SetStatus(state, ToWide("Vulkan host compilation, SPIR-V validation, reflection and Level 5 ABI contract checks passed. Compiler: " +
                 compilerVersion + "; artifacts: " + std::to_string(count) + "; cache hits: " +
