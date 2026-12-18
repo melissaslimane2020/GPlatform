@@ -219,7 +219,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_unapproved_jdk_vendor_is_rejected(self):
         with mock.patch.object(resolver, "_run_version", side_effect=lambda command, patterns, timeout=12:
                                "Oracle Corporation" if "java.vendor" in patterns[0] else
-                               self.fake_run_version(command, patterns, timeout)), \\
+                               self.fake_run_version(command, patterns, timeout)), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-jdk")
@@ -231,7 +231,7 @@ class AndroidToolchainTests(unittest.TestCase):
         with mock.patch.object(resolver, "_run_version", side_effect=lambda command, patterns, timeout=12:
                                "Eclipse Adoptium" if "java.vendor" in patterns[0] else
                                ("aarch64" if resolver._host()["architecture"] != "aarch64" else "amd64")
-                               if "os.arch" in patterns[0] else self.fake_run_version(command, patterns, timeout)), \\
+                               if "os.arch" in patterns[0] else self.fake_run_version(command, patterns, timeout)), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-jdk")
@@ -241,7 +241,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_missing_javac_makes_runtime_jdk_incomplete(self):
         suffix = ".exe" if resolver._host()["os"] == "windows" else ""
         (self.root / "jdk/bin" / ("javac" + suffix)).unlink()
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "java-compiler-and-jdk-tools")
@@ -262,7 +262,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_wrong_gradle_daemon_jvm_criteria_is_rejected(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
         criteria.write_text("toolchainVersion=21\n", encoding="utf-8")
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
@@ -271,7 +271,7 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_missing_gradle_daemon_jvm_criteria_is_reported_not_crashed(self):
         (self.project / "gradle/gradle-daemon-jvm.properties").unlink()
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
@@ -281,7 +281,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_daemon_jvm_criteria_rejects_wrong_vendor(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
         criteria.write_text("toolchainVersion=17\ntoolchainVendor=ORACLE\n", encoding="utf-8")
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
@@ -290,7 +290,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_daemon_jvm_criteria_rejects_implicit_download_urls(self):
         criteria = self.project / "gradle/gradle-daemon-jvm.properties"
         criteria.write_text("toolchainVersion=17\ntoolchainUrl.LINUX.X86_64=https\\://example.invalid/jdk\n", encoding="utf-8")
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
@@ -299,7 +299,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_unapproved_plugin_repository_is_rejected(self):
         settings = self.project / "settings.gradle.kts"
         settings.write_text(settings.read_text().replace("google()", "google()\n        gradlePluginPortal()", 1))
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
@@ -310,7 +310,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_module_cannot_redeclare_android_plugin_version(self):
         app_build = self.project / "app/build.gradle.kts"
         app_build.write_text('plugins { id("com.android.application") version "9.4.0" }\n')
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(x for x in report["components"] if x["name"] == "android-application-plugin-wiring")
@@ -443,7 +443,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / ".gradle/config.properties").write_text("java.home=" + str(selected_jdk.parent) + "\n")
         def java_version(java):
             return "21.0.1" if "selected-jdk" in str(java) else "17.0.13"
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", side_effect=java_version):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
@@ -456,7 +456,7 @@ class AndroidToolchainTests(unittest.TestCase):
 
 
     def test_platform_tools_resolver_reports_executable_version_and_digest(self):
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-platform-tools")
@@ -469,7 +469,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_platform_tools_resolver_reports_missing_adb_executable(self):
         adb = self.sdk / "platform-tools" / ("adb.exe" if resolver._host()["os"] == "windows" else "adb")
         adb.unlink()
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-platform-tools")
@@ -478,7 +478,7 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertFalse(component["executable"])
 
     def test_build_tools_resolver_checks_revision_and_executable_paths(self):
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
@@ -488,7 +488,7 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(component["missingExecutables"], [])
 
     def test_resolver_reports_ndk_lldb_and_ndk_stack(self):
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
@@ -503,7 +503,7 @@ class AndroidToolchainTests(unittest.TestCase):
                 resolver._ndk_host_tags(resolver._host())[0] / "bin" /
                 ("lldb.exe" if resolver._host()["os"] == "windows" else "lldb.sh"))
         lldb.unlink()
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-lldb")
@@ -513,7 +513,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_build_tools_resolver_rejects_revision_mismatch(self):
         properties = self.sdk / "build-tools/36.0.0/source.properties"
         properties.write_text("Pkg.Revision = 35.0.0\n", encoding="utf-8")
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
@@ -523,7 +523,7 @@ class AndroidToolchainTests(unittest.TestCase):
     def test_build_tools_resolver_reports_missing_executable(self):
         (self.sdk / "build-tools/36.0.0" /
          ("aapt2.exe" if resolver._host()["os"] == "windows" else "aapt2")).unlink(missing_ok=True)
-        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
