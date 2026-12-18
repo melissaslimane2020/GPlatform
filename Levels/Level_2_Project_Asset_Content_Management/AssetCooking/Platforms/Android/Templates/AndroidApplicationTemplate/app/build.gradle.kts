@@ -81,7 +81,7 @@ android {
             }
             externalNativeBuild {
                 cmake {
-                    cppFlags += listOf("-O2", "-g")
+                    cppFlags += listOf("-O2", "-g", "-DGPLATFORM_GPU_PROFILING=1")
                 }
             }
         }
