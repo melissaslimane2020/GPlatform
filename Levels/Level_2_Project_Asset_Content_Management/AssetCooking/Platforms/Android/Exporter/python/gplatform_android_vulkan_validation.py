@@ -99,8 +99,9 @@ def load_lock(path: Path) -> dict:
             "Validation layer upstream must be the official Khronos repository")
     asset_url = lock.get("assetUrl")
     require(isinstance(asset_url, str)
-            and asset_url.startswith(f"https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/{release}/"),
-            "assetUrl must identify an immutable asset under the pinned official Khronos release")
+            and asset_url.startswith(f"https://github.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/{release}/")
+            and asset_url.lower().endswith(".apk") and "?" not in asset_url,
+            "assetUrl must identify an immutable APK asset under the pinned official Khronos release")
     package = lock.get("package")
     require(isinstance(package, dict) and PACKAGE_RE.fullmatch(str(package.get("name", ""))),
             "Lock must pin the external layer APK package name")
@@ -112,8 +113,10 @@ def load_lock(path: Path) -> dict:
             "Lock must pin the layer APK signing-certificate SHA-256")
     license_info = lock.get("license")
     require(isinstance(license_info, dict) and license_info.get("spdxId") == "Apache-2.0"
-            and isinstance(license_info.get("archivePath"), str),
-            "Lock must record the upstream Apache-2.0 license notice path")
+            and isinstance(license_info.get("archivePath"), str)
+            and not PurePosixPath(license_info["archivePath"]).is_absolute()
+            and ".." not in PurePosixPath(license_info["archivePath"]).parts,
+            "Lock must record a safe archive path for the upstream Apache-2.0 license notice")
     artifacts = lock.get("artifacts")
     require(isinstance(artifacts, dict) and artifacts
             and set(artifacts) <= set(ABI_MACHINES),
@@ -141,12 +144,15 @@ def _tools(project_dir: Path) -> tuple[Path, Path, Path | None]:
     records = {item.get("name"): item for item in report.get("components", [])}
     build_tools = records.get("android-sdk-build-tools", {})
     java = records.get("gradle-jdk", {})
-    root = Path(build_tools.get("resolvedPath", ""))
+    raw_root = build_tools.get("resolvedPath")
+    require(isinstance(raw_root, str) and raw_root, "Locked Android SDK Build-Tools path is unresolved")
+    root = Path(raw_root)
     require(root.is_dir(), "Locked Android SDK Build-Tools directory is unavailable")
     aapt2 = root / ("aapt2.exe" if os.name == "nt" else "aapt2")
     apksigner = root / ("lib/apksigner.jar" if os.name == "nt" else "apksigner")
     require(aapt2.is_file() and apksigner.is_file(), "Locked aapt2/apksigner executables are missing")
-    java_root = Path(java.get("resolvedPath", ""))
+    java_raw = java.get("resolvedPath")
+    java_root = Path(java_raw) if isinstance(java_raw, str) and java_raw else Path(".")
     java_path = java_root / ("bin/java.exe" if os.name == "nt" else "bin/java")
     return aapt2, apksigner, java_path if java_path.is_file() else None
 
@@ -204,8 +210,10 @@ def verify_package(layer_apk: Path, lock_path: Path, project_dir: Path) -> dict:
         require(isinstance(layer_record, dict) and layer_record.get("name") == LAYER_NAME,
                 "Validation layer manifest does not identify VK_LAYER_KHRONOS_validation")
         library = layer_record.get("library_path") or layer_record.get("libraryPath")
-        require(isinstance(library, str) and PurePosixPath(library).name == LAYER_LIBRARY,
-                "Validation layer manifest does not reference the expected Khronos library")
+        require(isinstance(library, str) and not PurePosixPath(library).is_absolute()
+                and ".." not in PurePosixPath(library).parts
+                and PurePosixPath(library).name == LAYER_LIBRARY,
+                "Validation layer manifest does not reference the expected Khronos library safely")
         license_path = lock["license"]["archivePath"]
         require(license_path in names, "Validation layer APK is missing the locked license notice")
         license_text = archive.read(license_path).decode("utf-8", "replace")
@@ -266,11 +274,19 @@ def begin_session(project_dir: Path, serial: str, package: str, layer_apk: Path,
     require(PACKAGE_RE.fullmatch(package or "") is not None, "Target application package ID is invalid")
     require(re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", serial or "") is not None,
             "An explicit, valid ADB serial is required")
+    project_dir = project_dir.resolve(strict=True)
+    require(project_dir.is_dir(), "project-dir must be a directory")
+    session_path = session_path.resolve()
+    require(not session_path.is_relative_to(project_dir),
+            "Validation session files must be stored outside the generated project/source tree")
     require(not session_path.exists(), f"Refusing to overwrite existing validation session: {session_path}")
     provenance = verify_package(layer_apk, lock_path, project_dir)
     adb, _ = _toolchain_adb(project_dir)
     device = device_details(adb, serial)
     require(device["apiLevel"] >= 28, "Android external Vulkan validation layers require Android 9/API 28 or newer")
+    run_as = _adb(adb, serial, "shell", "run-as", package, "pwd", timeout=12, check=False)
+    require(run_as.returncode == 0,
+            "Target app is not installed and debuggable; refusing external layer injection into a non-debuggable app")
     supported = set(device["abis"])
     compatible = sorted(supported & set(provenance["artifacts"]))
     require(compatible, "No validation layer binary in the pinned APK matches this device's supported ABIs")
@@ -350,7 +366,7 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
         raise ValidationError(f"Cannot read validation session: {exc}") from exc
     require(session.get("schema") == "gplatform.android-vulkan-validation-session.v1",
             "Unsupported Vulkan validation session schema")
-    require(session.get("state") in ("active", "cleanup-required", "cleanup-failed"),
+    require(session.get("state") in ("active", "cleanup-required", "cleanup-failed", "restoring"),
             f"Session is not active or awaiting cleanup (state={session.get('state')!r})")
     serial_ref = hashlib.sha256(serial.encode("utf-8")).hexdigest()[:16]
     require(serial_ref == session.get("serialRef"),
