@@ -61,6 +61,25 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             with self.assertRaises(build.BuildError):
                 build._elf_load_alignment(path)
 
+    def test_apk_manifest_policy_checks_package_and_exact_permissions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            apk = Path(temporary) / "game.apk"
+            apk.write_bytes(b"apk")
+            output = ("package: name='com.example.game' versionCode='1'\\n"
+                      "uses-permission: name='android.permission.INTERNET'\\n")
+            completed = subprocess.CompletedProcess(["aapt2"], 0, output, "")
+            with mock.patch.object(build, "_run", return_value=completed):
+                report = build._verify_apk_manifest_policy(
+                    apk, Path("aapt2"), expected_package="com.example.game",
+                    expected_permissions=["android.permission.INTERNET"],
+                    cwd=Path(temporary), env={}, timeout=10)
+            self.assertEqual(report["leastPrivilegePolicy"], "exact-match")
+            with mock.patch.object(build, "_run", return_value=completed):
+                with self.assertRaises(build.BuildError):
+                    build._verify_apk_manifest_policy(
+                        apk, Path("aapt2"), expected_package="com.example.game",
+                        expected_permissions=[], cwd=Path(temporary), env={}, timeout=10)
+
     def test_aab_signature_verification_requires_strict_jarsigner_success(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "game.aab"
