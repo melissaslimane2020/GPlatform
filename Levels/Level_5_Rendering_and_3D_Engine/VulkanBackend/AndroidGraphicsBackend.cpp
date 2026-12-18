@@ -535,7 +535,7 @@ bool AndroidGraphicsBackend::CompileOpenGLESProgram(const char* vertexSource,std
   return false;
  }
  std::uint64_t handle=0;
- for(std::size_t attempt=0;attempt<=m_impl->glesPrograms.size();++attempt) {
+ for(std::size_t attempt=0;attempt<=m_impl->glesPrograms.size()+1;++attempt) {
   const auto candidate=m_impl->nextGlesProgramHandle++;
   if(candidate==0)continue;
   const bool alreadyUsed=std::any_of(m_impl->glesPrograms.begin(),m_impl->glesPrograms.end(),
@@ -632,8 +632,20 @@ bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std
    CopyShaderDiagnostic(message.str(),diagnostic,diagnosticCapacity,requiredBytes);
    return false;
   }
-  std::uint64_t handle=m_impl->nextShaderModuleHandle++;
-  if(handle==0)handle=m_impl->nextShaderModuleHandle++;
+  std::uint64_t handle=0;
+  for(std::size_t attempt=0;attempt<=m_impl->shaderModules.size()+1;++attempt) {
+   const auto candidate=m_impl->nextShaderModuleHandle++;
+   if(candidate==0)continue;
+   const bool alreadyUsed=std::any_of(m_impl->shaderModules.begin(),m_impl->shaderModules.end(),
+    [candidate](const auto& item){return item.first==candidate;});
+   if(!alreadyUsed){handle=candidate;break;}
+  }
+  if(handle==0) {
+   vkDestroyShaderModule(m_impl->device,createdModule,nullptr);
+   createdModule=VK_NULL_HANDLE;
+   CopyShaderDiagnostic("No unique Vulkan shader-module handle is available.",diagnostic,diagnosticCapacity,requiredBytes);
+   return false;
+  }
   m_impl->shaderModules.emplace_back(handle,createdModule);
   createdModule=VK_NULL_HANDLE;
   *moduleHandle=handle;
