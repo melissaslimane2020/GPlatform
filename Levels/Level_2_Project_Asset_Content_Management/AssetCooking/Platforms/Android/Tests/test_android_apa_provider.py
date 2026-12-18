@@ -175,7 +175,7 @@ class ApaProviderContracts(unittest.TestCase):
                 "artifact": {"kind": "apk", "path": str(apk), "sha256": apa.sha256_file(apk),
                     "sizeBytes": apk.stat().st_size,
                     "manifestPolicy": {"applicationId": "com.example.game.profile",
-                        "debuggable": True, "minSdk": 26, "targetSdk": 35}},
+                        "debuggable": False, "profileable": True, "minSdk": 26, "targetSdk": 35}},
             }
             stages = {name: True for name in (
                 "deviceAuthorized", "previousProcessStopped", "artifactValidated",
