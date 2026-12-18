@@ -75,6 +75,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gpu_profiling.py")
     set_tests_properties(GPlatform.AndroidGPUProfiling PROPERTIES
         LABELS "android;agi;gpu;profiling;device" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidAPAProvider
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_apa_provider.py")
+    set_tests_properties(GPlatform.AndroidAPAProvider PROPERTIES
+        LABELS "android;apa;perfetto;gpu;cpu;memory;thermal" TIMEOUT 60)
     add_test(NAME GPlatform.AndroidGradleContract
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gradle_contract.py")
     set_tests_properties(GPlatform.AndroidGradleContract PROPERTIES
@@ -91,6 +95,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_adb.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_emulator.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_gpu_profiling.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_apa_provider.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
@@ -108,6 +113,8 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-profiles.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-session.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-gpu-profile-session.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-session.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-metrics.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
