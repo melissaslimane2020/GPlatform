@@ -396,8 +396,8 @@ namespace GPlatform::Editor
                 destination = PickFile(state.window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
                 if (!destination.empty()) WriteText(state.window, VisualBaselineEdit, destination.wstring());
             }
-            if (serial.empty() || destination.empty())
-            { SetStatus(state, L"Select one authorized device and a PNG destination."); return; }
+            if (serial.empty() || destination.empty() || scenario.empty())
+            { SetStatus(state, L"Select one authorized device, a scenario ID and a PNG destination."); return; }
             if (!baseline && !ReadPath(state.window, VisualBaselineEdit).empty()
                 && destination.lexically_normal() == ReadPath(state.window, VisualBaselineEdit).lexically_normal())
             { SetStatus(state, L"Baseline and candidate screenshots must use different files."); return; }
