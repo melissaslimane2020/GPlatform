@@ -123,6 +123,21 @@ def _verify_native_archive_entries(archive: zipfile.ZipFile, names: list[str], *
     require(checked, "Artifact contains no native libraries to validate")
     return {"status": "passed", "pageSizeBytes": 16384, "libraries": checked}
 
+def _required_native_names(manifest: dict, abi: str) -> list[str]:
+    records = manifest.get("nativeLibraries", {}).get(abi)
+    require(isinstance(records, list), f"Export manifest has no native-library inventory for ABI {abi}")
+    names = []
+    for record in records:
+        require(isinstance(record, dict), f"Invalid native-library record for ABI {abi}")
+        value = record.get("name") or record.get("path")
+        require(isinstance(value, str) and value, f"Native-library record has no name/path for ABI {abi}")
+        name = Path(value).name
+        require(name.endswith(".so") and name.startswith("lib"),
+                f"Invalid native library filename for ABI {abi}: {name}")
+        names.append(name)
+    require(len(names) == len(set(names)), f"Duplicate native-library names in ABI {abi} inventory")
+    return names
+
 def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str,
                                 expected_permissions: list[str], cwd: Path, env: dict, timeout: int) -> dict:
     result = _run([str(aapt2), "dump", "badging", str(apk)], cwd=cwd, env=env, timeout=timeout)
@@ -169,6 +184,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             for abi in required_abis:
                 require(f"lib/{abi}/libgplatform_android_game.so" in names,
                         f"APK is missing GameActivity host library for {abi}")
+                for library in _required_native_names(manifest, abi):
+                    require(f"lib/{abi}/{library}" in names,
+                            f"APK is missing declared native library {library} for {abi}")
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
@@ -181,6 +199,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             for abi in required_abis:
                 require(f"base/lib/{abi}/libgplatform_android_game.so" in names,
                         f"AAB is missing GameActivity host library for {abi}")
+                for library in _required_native_names(manifest, abi):
+                    require(f"base/lib/{abi}/{library}" in names,
+                            f"AAB is missing declared native library {library} for {abi}")
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
