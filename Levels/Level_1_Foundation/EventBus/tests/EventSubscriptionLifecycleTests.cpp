@@ -284,5 +284,21 @@ int main() {
         assert(bus.Snapshot().state == EventBusState::Stopped);
     }
 
+    {
+        EventBus bus;
+        std::atomic<bool> shutdownReturned{false};
+        auto subscription = bus.Subscribe<ShutdownEvent>(
+            [&](const ShutdownEvent&) {
+                bus.Shutdown();
+                shutdownReturned.store(true, std::memory_order_release);
+            });
+
+        const auto result = bus.Publish(ShutdownEvent{});
+        assert(result.status == EventStatus::Delivered);
+        assert(result.delivered == 1);
+        assert(shutdownReturned.load(std::memory_order_acquire));
+        assert(bus.Snapshot().state == EventBusState::Stopped);
+    }
+
     return 0;
 }
