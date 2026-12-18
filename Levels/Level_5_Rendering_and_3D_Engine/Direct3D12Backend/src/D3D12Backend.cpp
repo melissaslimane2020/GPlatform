@@ -95,6 +95,10 @@ void D3D12Backend::Shutdown() noexcept {
 }
 bool D3D12Backend::CheckRenderThread() const noexcept { return m_renderThread==std::this_thread::get_id(); }
 bool D3D12Backend::IsReady() const noexcept { return m_initialized && m_device && m_queue && m_fence && m_fenceEvent; }
+void* D3D12Backend::MappedData(BackendResourceHandle h) const noexcept {
+ if(!IsReady() || !CheckRenderThread() || h.generation!=m_generation) return nullptr;
+ const auto it=m_buffers.find(h.id); return it==m_buffers.end() || it->second.retired?nullptr:it->second.mapped;
+}
 ID3D12Resource* D3D12Backend::GetBuffer(BackendResourceHandle h) const noexcept {
  if(!IsReady() || !CheckRenderThread() || h.generation!=m_generation) return nullptr;
  const auto it=m_buffers.find(h.id); return it==m_buffers.end() || it->second.retired?nullptr:it->second.resource.Get();
