@@ -60,7 +60,7 @@ Vulkan validation as active.
 Level 2 owns the reviewed layer lock, APK hash/signature/ELF/manifest/license
 verification, exact-serial per-app injection session, device-setting snapshot
 and restoration, and Release APK/AAB exclusion. See
-`../.. /../Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md`
+`../../../Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md`
 for the operational workflow (resolve the relative path from the repository
 root when navigating).
 
