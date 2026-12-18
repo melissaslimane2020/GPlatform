@@ -222,7 +222,7 @@ def _install_gradle_wrapper(stage, template_root, lock=None):
     expected_url = f"https\\://services.gradle.org/distributions/gradle-{version}-{gradle['distribution']}.zip"
     require(f"distributionUrl={expected_url}" in properties, "Gradle Wrapper template distributionUrl differs from the toolchain lock.")
     require(f"distributionSha256Sum={expected_distribution}" in properties, "Gradle Wrapper template distribution checksum differs from the toolchain lock.")
-    (wrapper_dir / "gradle-wrapper.properties").write_text(properties, encoding="utf-8", newline="\\n")
+    (wrapper_dir / "gradle-wrapper.properties").write_text(properties, encoding="utf-8", newline="\n")
 
     cache_file = _wrapper_cache_path(version)
     if not _wrapper_jar_is_valid(cache_file, expected_jar):
