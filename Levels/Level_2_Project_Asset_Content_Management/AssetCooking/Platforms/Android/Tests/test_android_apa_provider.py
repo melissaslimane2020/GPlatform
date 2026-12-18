@@ -157,6 +157,33 @@ class ApaProviderContracts(unittest.TestCase):
         self.assertEqual(report["status"], "no-regression-detected")
         self.assertTrue(any("visual correctness" in item for item in report["limitations"]))
 
+    def test_optional_gpu_and_power_coverage_can_flag_power_regression(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, candidate = root / "baseline.json", root / "candidate.json"
+            before, after = metrics(build_id="a" * 24), metrics(build_id="b" * 24)
+            before["metrics"]["gpuFrameTimeP95Ms"] = 8.0
+            before["metrics"]["batteryPowerMw"] = 1200.0
+            after["metrics"]["gpuFrameTimeP95Ms"] = 8.2
+            after["metrics"]["batteryPowerMw"] = 1400.0
+            baseline.write_text(json.dumps(before), encoding="utf-8")
+            candidate.write_text(json.dumps(after), encoding="utf-8")
+            report = apa.compare_metrics(baseline, candidate)
+        self.assertEqual(report["status"], "regression")
+        self.assertIn("battery power regressed beyond threshold", report["reasons"])
+
+    def test_optional_metrics_missing_from_one_run_make_comparison_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, candidate = root / "baseline.json", root / "candidate.json"
+            before, after = metrics(build_id="a" * 24), metrics(build_id="b" * 24)
+            before["metrics"]["gpuBusyPercent"] = 55.0
+            baseline.write_text(json.dumps(before), encoding="utf-8")
+            candidate.write_text(json.dumps(after), encoding="utf-8")
+            report = apa.compare_metrics(baseline, candidate)
+        self.assertEqual(report["status"], "incomplete-coverage")
+        self.assertIn("gpuBusyPercent", report["optionalMetricsNotComparable"])
+
     def test_apa_launch_uses_no_undocumented_command_line_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
