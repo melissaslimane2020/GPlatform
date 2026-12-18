@@ -2,38 +2,228 @@
 
 ## Purpose
 
-Level 5 transforms the scene and 3D content supplied by the lower levels into
-images presented on the display. It owns the runtime rendering pipeline: from
-renderable scene data and GPU-facing resources through drawing, frame composition,
-and final presentation.
+Level 5 turns the scene and 3D content supplied by the lower levels into images
+presented on a display. It owns the rendering pipeline from renderer-side asset
+representations and GPU resources through frame submission, composition, and
+presentation.
 
-This directory defines the architectural boundary for rendering and the 3D
-graphics engine. Its documentation does not claim that every capability below
-has already been implemented.
+**Level 5 is not a single renderer module.** The current implementation is
+distributed across four separately owned modules: **Direct3D11RenderCore**,
+**ModelRendering**, **RuntimeRenderer**, and **Viewport3D**. They have distinct
+responsibilities and integration contracts. ModelRendering is the model/mesh
+submission subsystem, not the sole implementation or owner of all Level 5
+rendering.
+
+This document describes the modules and contracts that exist in the repository.
+It does not imply that every capability in the broader rendering roadmap is
+implemented or production-complete.
 
 ## Ownership and scope
 
 Level 5 is responsible for:
 
-- Rendering orchestration and frame lifecycle, including visibility collection,
-  render queues, sorting, batching, and submission.
+- Rendering orchestration and frame lifecycle, including render submission,
+  visibility collection, render queues, sorting, batching, and presentation.
 - GPU-facing geometry, vertex/index data, material bindings, texture and
-  sampler bindings, and synchronization of render resources, while using the
-  lower-level memory and device facilities rather than replacing them.
-- Graphics device integration and capability-aware rendering paths for desktop
-  graphics APIs and Android graphics APIs.
+  sampler bindings, and synchronization of renderer-side resources, without
+  replacing lower-level asset ownership.
+- Graphics device integration and capability-aware rendering paths for the
+  graphics APIs actually implemented by a module.
 - Shader programs, shader interfaces, pipeline/state configuration, and
   validation of shader/resource compatibility.
 - Render passes and frame targets: depth/stencil, shadow maps, off-screen
   targets, HDR-capable targets, and framebuffer completeness handling.
 - Lighting and shading execution, including physically based shading,
-  environment/ image-based lighting, shadows, and supported material models.
+  environment/image-based lighting, shadows, and supported material models.
 - Camera and view/projection consumption, visibility and culling, depth handling,
   and scene-to-render submission.
 - Frame composition and post-processing, such as exposure, tone mapping,
   color-space conversion, and final display presentation.
 - Render diagnostics, GPU capability reporting, resource lifetime coordination,
-  and performance instrumentation specific to rendering.
+  and rendering-specific performance instrumentation.
+
+The list above defines the level's architectural scope. It is not a claim that
+every listed capability is already implemented.
+
+## Current implementation modules
+
+The following modules are present under this level's canonical directory.
+Each is the sole authoritative home for the responsibility described.
+
+| System | Module | Responsibility and ownership | Current integration |
+|---|---|---|---|
+| **System 43 — Direct3D 11 Render Core** | [Direct3D11RenderCore/](./Direct3D11RenderCore/README.md) | Owns the shared D3D11 device and immediate context, DXGI swap chain, back-buffer/depth targets, frame begin/present/resize, low-level buffer/texture/view creation, device-loss recovery callbacks, and GPU submission/resource-retirement lifetime queue. | Consumed by ModelRendering, RuntimeRenderer, and Viewport3D. Its public contracts are in `Direct3D11RenderCore/include/GPlatform/Renderer/`. |
+| **System 45 — Model Rendering** | [ModelRendering/](./ModelRendering/README.md) | Owns scene/model draw preparation and submission, preview mesh upload, GPU vertex/index resources, model/material/texture GPU representations, and renderer-side model resource maps. | Exposes `D3D11SceneRenderer`, which is constructed with a reference to the shared D3D11RenderCore and used by RuntimeRenderer and Viewport3D. |
+| **System 49 — Runtime Renderer** | [RuntimeRenderer/](./RuntimeRenderer/README.md) | Owns standalone game/player rendering orchestration, runtime asset synchronization, runtime frame rendering/resize/shutdown, and the `GPlatformPlayer` host targets. | `D3D11RuntimeRenderer` composes D3D11RenderCore, D3D11SceneRenderer, and RuntimeAssetResolver. The player host owns the window/message loop and invokes the renderer. |
+| **System 48 — 3D Viewport** | [Viewport3D/](./Viewport3D/README.md) | Owns the editor's native 3D viewport window, camera interaction, scene/model picking and selection, transform gizmos, editor overlays, preview integration, and viewport-specific rendering lifecycle. | `D3D11Viewport` composes D3D11RenderCore, D3D11SceneRenderer, and D3D11VideoFramePresenter. The editor host owns and invokes the viewport; it is not a second viewport implementation. |
+
+### Module-level source of truth
+
+- **Direct3D11RenderCore**
+  - Public interfaces: `Direct3D11RenderCore/include/GPlatform/Renderer/D3D11RenderCore.hpp`,
+    `D3D11GpuLifetime.hpp`, and `D3D11VideoFramePresenter.hpp`.
+  - Implementations: `Direct3D11RenderCore/src/Renderer/`.
+  - Build target: `GPlatformD3D11RenderCore`.
+  - The render core provides a D3D11 backend foundation. It is not the scene
+    renderer, editor viewport, runtime host, or a complete render graph.
+
+- **ModelRendering**
+  - Public scene/model API: `ModelRendering/include/GPlatform/Renderer/D3D11SceneRenderer.hpp`.
+  - Implementation: `ModelRendering/src/Renderer/D3D11SceneRenderer.cpp`.
+  - Build target: `GPlatformModelRendering`.
+  - This module owns GPU representations and draw submission for models. It
+    does not own the D3D11 device/swap chain, runtime project snapshot loading,
+    editor interaction, or authoritative source assets.
+
+- **RuntimeRenderer**
+  - Public APIs: `RuntimeRenderer/include/GPlatform/Renderer/D3D11RuntimeRenderer.hpp`
+    and `RuntimeAssetResolver.hpp`.
+  - Implementations: `RuntimeRenderer/src/Renderer/`, plus the player host
+    sources under `RuntimeRenderer/src/`.
+  - Build targets: `GPlatformD3D11RuntimeRenderer`,
+    `GPlatformPlayerHost`, and `GPlatformPlayer`.
+  - RuntimeAssetResolver bridges immutable runtime project snapshots to
+    asynchronous CPU resource residency and publishes completed asset payloads
+    to D3D11SceneRenderer. It is not a second asset registry or GPU backend.
+
+- **Viewport3D**
+  - Public API: `Viewport3D/include/GPlatform/Renderer/D3D11Viewport.hpp`.
+  - Implementation: `Viewport3D/src/D3D11Viewport.cpp`.
+  - The editor host remains outside this module and owns the viewport instance.
+    Viewport3D owns the viewport implementation and its interaction state; it
+    does not own project/scene authority or a second D3D11 core.
+
+The module READMEs and architecture/roadmap documents are the detailed
+module-level references. When a source file, build target, or public contract
+changes, update the owning module documentation as well as this level map.
+
+## Rendering composition and integration contracts
+
+### Shared low-level backend contract
+
+`D3D11RenderCore` is the shared low-level D3D11 mechanism layer:
+
+- Its owner creates, initializes, resizes, presents, recovers, and shuts down
+  the device/swap-chain/frame-target lifecycle.
+- It exposes the device/context and active frame targets to its renderer
+  consumers, along with validated low-level resource creation helpers.
+- Immediate-context work and GPU lifetime processing are render-thread
+  operations. Producers may enqueue work and retire resources through
+  `D3D11GpuLifetime`; retained resources are released only after the completion
+  fence reports completion, or are abandoned on device loss.
+- Device-resource owners register loss/restoration callbacks. Each consumer
+  must release old-generation device objects on loss and rebuild them from its
+  own authoritative CPU/asset source after recovery.
+- Consumers must not create a competing device, swap chain, or frame-target
+  owner for the same rendering surface.
+
+The public API currently uses D3D11/Win32 types. It is a Windows Direct3D 11
+backend contract, not a backend-neutral or cross-platform graphics API.
+
+### Model submission contract
+
+`D3D11SceneRenderer` is the shared model/scene draw adapter:
+
+- It is constructed with a reference to an initialized `D3D11RenderCore`;
+  it does not create or own that core.
+- Callers initialize it after the core is ready, supply scene and preview/model
+  asset data through its public methods, invoke scene rendering within the
+  caller's active frame, and shut it down before the core is destroyed.
+- It owns renderer-side GPU buffers, shader/pipeline objects, texture views,
+  and model/material resource maps. Source mesh/material/texture definitions
+  remain owned by their source asset systems.
+- Model/material/texture set/remove/clear operations synchronize the
+  renderer-side representation; callers must not bypass the module by creating
+  parallel model GPU caches.
+- Its current public interface is D3D11-specific. The presence of this adapter
+  does not establish support for another graphics backend.
+
+### Runtime application contract
+
+`D3D11RuntimeRenderer` is the standalone game-rendering orchestrator:
+
+- The player host owns the HWND, message pump, input, project/package loading,
+  and application lifecycle.
+- The runtime renderer owns its D3D11RenderCore, D3D11SceneRenderer, and
+  RuntimeAssetResolver instances.
+- The host initializes the renderer for its window, forwards resize events,
+  supplies the current scene/runtime during rendering, and calls shutdown
+  before destroying the host window.
+- RuntimeAssetResolver reads the runtime's current immutable project snapshot
+  and scene references, requests CPU asset residency asynchronously, and
+  publishes completed model/material/texture payloads to D3D11SceneRenderer.
+  Asset identity, source data, project registry, and project lifecycle remain
+  with the owning lower-level systems.
+- The standalone player links the runtime renderer and engine runtime, not the
+  editor executable or editor panels.
+
+### Editor viewport contract
+
+`D3D11Viewport` is the editor-facing viewport and interaction adapter:
+
+- The editor host creates the viewport, forwards scene/render and resize
+  operations, installs selection/context/transform callbacks, and destroys it
+  before its parent host is torn down.
+- The viewport owns camera interaction state, selection/picking state,
+  transform gizmo interaction, editor overlays, and viewport-local GPU objects.
+- It composes the shared D3D11RenderCore and D3D11SceneRenderer, and uses
+  D3D11VideoFramePresenter for decoded-frame preview on the viewport/render
+  thread. Decoder workers publish pending CPU frames; they do not issue D3D11
+  immediate-context operations.
+- Scene entities and transforms remain authoritative in Level 3. Editable
+  mesh data and modeling operations remain authoritative in Level 4. The
+  viewport reports user interaction through callbacks and does not become a
+  replacement scene or modeling system.
+- The editor host is the owner of the viewport instance, not a second
+  implementation of viewport rendering.
+
+### End-to-end paths
+
+Standalone runtime:
+
+```text
+Player Host (HWND, messages, input, project/runtime lifecycle)
+        |
+        v
+D3D11RuntimeRenderer
+        |                         RuntimeAssetResolver
+        |                                  |
+        |                         Runtime snapshot + scene refs
+        |                                  |
+        |                         asynchronous CPU asset residency
+        |                                  |
+        +---------------------- D3D11SceneRenderer <--- model/material/texture payloads
+                                   |
+                                   v
+                             D3D11RenderCore
+                       (device, context, frame targets,
+                        GPU lifetime, present/recovery)
+                                   |
+                                   v
+                                Display
+```
+
+Editor viewport:
+
+```text
+Editor Host
+    |
+    v
+D3D11Viewport (camera, picking, selection, gizmos, overlays)
+    |                         |
+    |                         +--> D3D11VideoFramePresenter (decoded preview)
+    |
+    +--> D3D11SceneRenderer
+              |
+              v
+        D3D11RenderCore
+              |
+              v
+           Viewport
+```
+
+These diagrams describe ownership and the current composition, not a promise
+that every planned rendering feature is present.
 
 ## Boundaries with lower levels
 
@@ -59,6 +249,10 @@ Level 5 is responsible for:
 - Levels 1–4 must not depend on Level 5.
 - Rendering-specific interfaces exposed to higher-level applications must not
   create reverse dependencies into the lower levels.
+- Same-level dependencies must use documented public contracts and remain
+  acyclic. In particular, ModelRendering consumes Direct3D11RenderCore;
+  RuntimeRenderer consumes the render core and ModelRendering; Viewport3D
+  consumes the render core and ModelRendering.
 - Circular dependencies are forbidden.
 
 ## Architectural invariants
@@ -76,13 +270,55 @@ Level 5 is responsible for:
    tone-mapping stage.
 6. Desktop and Android implementations may differ by backend, but must preserve
    the same documented rendering contracts and clearly state platform limits.
+   The modules listed above currently establish a Windows/Direct3D 11 path;
+   they do not establish a verified Android renderer.
 7. Rendering diagnostics must distinguish implemented, partially supported,
    fallback, and unavailable features.
+8. Each module is the sole authoritative owner of its stated responsibility.
+   Composition by reference/dependency is preferred over duplicate device,
+   asset-cache, runtime-host, or viewport implementations.
 
-## Suggested internal areas
+## Current implementation status and limitations
 
-These are architectural areas, not claims that corresponding modules already
-exist:
+The repository contains real source files and build targets for all four modules.
+The following status distinctions prevent the architecture map from overstating
+what those implementations deliver:
+
+| Area | Evidence in current module | Status boundary |
+|---|---|---|
+| D3D11 device/context, swap chain, back-buffer/depth targets, resize and present | Direct3D11RenderCore public API and implementation | Implemented D3D11 foundation; not a complete render graph or production graphics abstraction. |
+| GPU submission/retirement and device recovery callbacks | D3D11GpuLifetime and D3D11RenderCore | Implemented lifecycle mechanism. The module README records its tests as added but not built or run in that change. |
+| Model vertex/index upload, model/material/texture GPU representations and scene draw submission | D3D11SceneRenderer | Implemented baseline model-rendering path; advanced PBR, LOD, instancing, streaming and other roadmap items must not be inferred. |
+| Runtime snapshot-to-asset residency and player renderer orchestration | RuntimeAssetResolver and D3D11RuntimeRenderer | Implemented runtime integration path; verify each asset type, failure mode and device-recovery path independently. |
+| Editor viewport window, camera, picking/selection, transform interaction and overlays | D3D11Viewport | Implemented editor viewport path; roadmap items such as full multi-viewport support and complete advanced tooling are not implied. |
+| Video-frame presentation | D3D11VideoFramePresenter consumed by RuntimeRenderer/Viewport3D | Implemented narrow decoded-frame presentation path; not a complete video color-management or media scheduling system. |
+| PBR, HDR pipeline, shadow system, post-processing graph, GPU-driven rendering, cross-platform backends | Not established as complete by the four module READMEs/build targets | Planned, partial, or not verified until an owning implementation, integration and relevant tests demonstrate support. |
+
+A successful library build or a clear/present operation alone does not establish
+visual correctness, production performance, full device-loss resilience, or
+support for every asset/format/device. Module-level architecture documents
+contain the detailed gap analysis and staged roadmaps.
+
+## Build and integration map
+
+The root CMake project integrates these modules as distinct targets:
+
+- `GPlatformD3D11RenderCore` — shared D3D11 backend and GPU lifetime services.
+- `GPlatformModelRendering` — scene/model GPU representation and submission.
+- `GPlatformD3D11RuntimeRenderer` — standalone runtime renderer and asset resolver.
+- `GPlatformPlayerHost` and `GPlatformPlayer` — standalone player host and executable.
+- Viewport3D is included as the editor viewport implementation through the
+  repository's editor/root build integration.
+
+Keep each source file in its owning module. A consumer should link the owning
+target and include its public headers rather than compile a second copy of an
+implementation file. Build dependency order must follow the public contracts
+and remain acyclic.
+
+## Suggested future areas
+
+These remain architectural areas for future implementation, not claims that
+corresponding modules already exist:
 
 - Render Core and Frame Orchestration
 - Graphics Device and Backend Abstraction
@@ -95,26 +331,50 @@ exist:
 - Post-Processing and Display Output
 - Render Diagnostics and Profiling
 
-## Implementation status
+## Implementation and change policy
 
-This level is introduced as an architectural directory and scope document.
-Concrete modules, build targets, APIs, platform backends, and tests must be
-added only when their implementations are established and verified.
+- Make changes in the module that owns the affected responsibility. Update this
+  level README when module ownership, public integration, build targets, or
+  system status changes.
+- Before adding a module or source file, search for an existing owner and reuse
+  its public contract. Do not create a parallel authoritative implementation.
+- Preserve dependency direction and avoid same-level cycles.
+- Keep public contracts explicit about initialization order, thread affinity,
+  frame ownership, resource lifetime, resize, device loss/recovery, shutdown,
+  error reporting, and source-data authority.
+- Do not advertise a feature as supported until implementation, consumer
+  integration, and relevant verification exist.
+- Record platform and hardware limits. The current modules describe a Windows
+  D3D11 path; do not infer Android or other backend support from the general
+  Level 5 scope.
+- Document compatibility and migration impact when a public contract changes.
 
+## GPlatform repository operating rules
 
-## Current implementation modules
+- Official repository: https://github.com/melissaslimane2020/GPlatform
+- All changes are made directly on the `main` branch only.
+- Do not create or switch to another branch, and do not merge changes from
+  another branch.
+- After a commit/push, do not run, rerun, dispatch, or otherwise trigger GitHub
+  Actions or any workflow. The user is solely responsible for starting
+  workflows manually.
+- Do not claim that a build, test, runtime, hardware, or visual verification
+  succeeded unless it was actually executed and its result was observed.
 
-- **System 45 — Model Rendering** is maintained exclusively in
-  `ModelRendering/`. It owns the current Direct3D 11 model GPU upload/draw
-  implementation and runtime synchronization of model, material, and texture
-  asset references. Its public headers, sources, module build definition, and
-  module documentation are kept together there.
+## Canonical references
 
-## GPlatform level architecture and canonical placement
+- [System 43 — Direct3D11RenderCore](./Direct3D11RenderCore/README.md)
+- [System 45 — ModelRendering](./ModelRendering/README.md)
+- [System 49 — RuntimeRenderer](./RuntimeRenderer/README.md)
+- [System 48 — Viewport3D](./Viewport3D/README.md)
+- [Level 5 architecture and roadmap](./Direct3D11RenderCore/ARCHITECTURE_AND_ROADMAP.md)
+- [Runtime Renderer architecture and roadmap](./RuntimeRenderer/RUNTIME_RENDERER_ARCHITECTURE_AND_ROADMAP.md)
+- [Viewport3D architecture and roadmap](./Viewport3D/ARCHITECTURE_AND_ROADMAP.md)
+- [Model Rendering architecture and roadmap](./ModelRendering/MODEL_RENDERING_ARCHITECTURE_AND_ROADMAP.md)
 
-- **Dependency direction:** Level 5 may depend on systems in Level 5 and all lower levels (Levels 1 through 4). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+## External technical references
+
+- [Direct3D 11 Graphics Pipeline — Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-graphics-pipeline)
+- [Direct3D 11 Devices and Feature Levels — Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3d11/overviews-direct3d-11-devices-downlevel-intro)
+- [DXGI presentation — Microsoft Learn](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-1-2-presentation-improvements)
+
