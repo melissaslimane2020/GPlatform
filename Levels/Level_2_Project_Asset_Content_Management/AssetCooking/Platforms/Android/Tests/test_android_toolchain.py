@@ -123,6 +123,8 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
         self.assertEqual(lock["cmake"]["version"], "3.31.6")
         self.assertEqual(lock["sdk"]["buildTools"], "36.0.0")
+        self.assertEqual(lock["repositories"]["pluginManagement"], ["google"])
+        self.assertEqual(lock["repositories"]["dependencyResolutionManagement"], ["google", "mavenCentral"])
         self.assertEqual(lock["androidStudio"]["maximumVersion"], "2026.2.3")
         self.assertEqual(lock["androidStudio"]["agpCompatibility"]["minimum"], "7.1.0")
         self.assertEqual(lock["androidStudio"]["agpCompatibility"]["maximum"], "9.4.x")
@@ -138,6 +140,12 @@ class AndroidToolchainTests(unittest.TestCase):
             resolver._version_tuple(lock["androidStudio"]["minimumVersion"]),
             (2026, 1, 4),
         )
+
+    def test_lock_rejects_unapproved_gradle_plugin_repository(self):
+        self.lock["repositories"]["pluginManagement"].append("gradlePluginPortal")
+        self.lock_path.write_text(json.dumps(self.lock), encoding="utf-8")
+        with self.assertRaisesRegex(resolver.ToolchainError, "plugin repositories"):
+            resolver.load_lock(self.lock_path)
 
     def test_local_properties_and_exact_toolchain_are_resolved(self):
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
