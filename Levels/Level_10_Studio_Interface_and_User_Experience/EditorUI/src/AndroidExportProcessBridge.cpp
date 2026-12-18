@@ -95,6 +95,7 @@ namespace GPlatform::Editor
 
         try
         {
+            m_logPath = logPath;
             std::wstring commandLine = QuoteWindowsArgument(executable.wstring());
             if (!arguments.empty()) commandLine += L" " + arguments;
             std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
@@ -118,8 +119,9 @@ namespace GPlatform::Editor
                 &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (nullInput == INVALID_HANDLE_VALUE)
             {
+                const DWORD code = GetLastError();
                 CloseHandle(logFile);
-                if (error) *error = Win32Error(L"CreateFileW(NUL)");
+                if (error) *error = Win32Error(L"CreateFileW(NUL)", code);
                 return false;
             }
             if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeBytes))
@@ -162,7 +164,6 @@ namespace GPlatform::Editor
             CloseHandle(process.hThread);
             m_process = process.hProcess;
             m_processId = process.dwProcessId;
-            m_logPath = logPath;
             return true;
         }
         catch (const std::exception&)
@@ -267,10 +268,11 @@ namespace GPlatform::Editor
         if (!m_process) return true;
         if (!TerminateProcess(m_process, ERROR_CANCELLED))
         {
+            const DWORD terminateError = GetLastError();
             const DWORD wait = WaitForSingleObject(m_process, 0);
             if (wait != WAIT_OBJECT_0)
             {
-                if (error) *error = Win32Error(L"TerminateProcess");
+                if (error) *error = Win32Error(L"TerminateProcess", terminateError);
                 return false;
             }
         }
