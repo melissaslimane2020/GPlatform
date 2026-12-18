@@ -25,6 +25,10 @@ android {
         }
     }
 
+    buildFeatures {
+        prefab = true
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -48,4 +52,8 @@ android {
             useLegacyPackaging = false
         }
     }
+}
+
+dependencies {
+    implementation("androidx.games:games-activity:4.4.2")
 }

@@ -1,52 +1,85 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 namespace GPlatform::Runtime::Android {
 
 enum class LifecycleEvent : std::uint8_t {
+    Start,
     Resume,
     Pause,
+    Stop,
+    FocusGained,
+    FocusLost,
     SurfaceCreated,
     SurfaceDestroyed,
-    Stop
+    Destroy
 };
 
+// Platform-neutral projection of Android activity and native-window state.
+// Stop is reversible (a later Start/Resume is legal); Destroy is terminal.
 struct LifecycleState final {
-    bool foreground{false};
+    bool started{false};
+    bool resumed{false};
+    bool focused{false};
     bool surfaceAvailable{false};
-    bool stopped{false};
+    bool destroyed{false};
+    std::uint64_t surfaceGeneration{0};
 
-    // Returns false for an event that cannot be applied after Stop.
     [[nodiscard]] constexpr bool apply(LifecycleEvent event) noexcept {
-        if (stopped && event != LifecycleEvent::Stop) {
+        if (destroyed) {
             return false;
         }
 
         switch (event) {
+        case LifecycleEvent::Start:
+            started = true;
+            break;
         case LifecycleEvent::Resume:
-            foreground = true;
+            started = true;
+            resumed = true;
             break;
         case LifecycleEvent::Pause:
-            foreground = false;
+            resumed = false;
+            break;
+        case LifecycleEvent::Stop:
+            resumed = false;
+            started = false;
+            focused = false;
+            break;
+        case LifecycleEvent::FocusGained:
+            focused = true;
+            break;
+        case LifecycleEvent::FocusLost:
+            focused = false;
             break;
         case LifecycleEvent::SurfaceCreated:
+            if (!surfaceAvailable && surfaceGeneration != std::numeric_limits<std::uint64_t>::max()) {
+                ++surfaceGeneration;
+            }
             surfaceAvailable = true;
             break;
         case LifecycleEvent::SurfaceDestroyed:
             surfaceAvailable = false;
             break;
-        case LifecycleEvent::Stop:
-            foreground = false;
+        case LifecycleEvent::Destroy:
+            started = false;
+            resumed = false;
+            focused = false;
             surfaceAvailable = false;
-            stopped = true;
+            destroyed = true;
             break;
         }
         return true;
     }
 
     [[nodiscard]] constexpr bool canPresent() const noexcept {
-        return foreground && surfaceAvailable && !stopped;
+        return started && resumed && surfaceAvailable && !destroyed;
+    }
+
+    [[nodiscard]] constexpr bool canAcceptGameplayInput() const noexcept {
+        return canPresent() && focused;
     }
 };
 

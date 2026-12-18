@@ -6,12 +6,11 @@
 
     <application
         android:allowBackup="false"
-        android:hasCode="false"
         android:label="GPlatform Exported Game"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
         <activity
-            android:name="android.app.NativeActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:name="com.gplatform.exportedgame.GPlatformGameActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode"
             android:exported="true"
             android:label="GPlatform Exported Game"
             android:screenOrientation="unspecified">
