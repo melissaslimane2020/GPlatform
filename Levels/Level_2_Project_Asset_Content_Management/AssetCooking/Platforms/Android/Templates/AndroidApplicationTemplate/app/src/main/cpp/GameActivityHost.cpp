@@ -8,6 +8,7 @@
 #include <android/input.h>
 #include <android/log.h>
 #include <android/native_window.h>
+#include <android/trace.h>
 #include <dlfcn.h>
 #include <algorithm>
 #include <array>
@@ -42,6 +43,26 @@ template<class T> T get(void* library, const char* name) noexcept {
     return library ? reinterpret_cast<T>(dlsym(library, name)) : nullptr;
 }
 
+class ScopedTraceSection final {
+public:
+    explicit ScopedTraceSection(const char* name) noexcept { ATrace_beginSection(name); }
+    ~ScopedTraceSection() { ATrace_endSection(); }
+    ScopedTraceSection(const ScopedTraceSection&) = delete;
+    ScopedTraceSection& operator=(const ScopedTraceSection&) = delete;
+};
+
+class ScopedAsyncTraceSection final {
+public:
+    ScopedAsyncTraceSection(const char* name, std::int32_t cookie) noexcept
+        : name_(name), cookie_(cookie) { ATrace_beginAsyncSection(name_, cookie_); }
+    ~ScopedAsyncTraceSection() { ATrace_endAsyncSection(name_, cookie_); }
+    ScopedAsyncTraceSection(const ScopedAsyncTraceSection&) = delete;
+    ScopedAsyncTraceSection& operator=(const ScopedAsyncTraceSection&) = delete;
+private:
+    const char* name_;
+    std::int32_t cookie_;
+};
+
 class Session final : public IAndroidGameSession {
 public:
     Session(const GpAndroidRuntimeApiV1* api, void* runtime) : api_(api), runtime_(runtime) {}
@@ -50,6 +71,7 @@ public:
     void Resume() noexcept override { if (api_ && runtime_) api_->resume(runtime_); }
     void Stop() noexcept override { if (api_ && runtime_) api_->stop(runtime_); }
     bool AdvanceFrame(double dt) noexcept override {
+        ScopedTraceSection trace("GPlatform.Runtime.AdvanceFrame");
         return api_ && runtime_ && std::isfinite(dt) && dt > 0.0 &&
                api_->advance_frame(runtime_, dt) != 0;
     }
@@ -70,6 +92,7 @@ public:
         return p_ && w && resize_ && resize_(p_, static_cast<ANativeWindow*>(w)) != 0;
     }
     bool RenderFrame() noexcept override {
+        ScopedTraceSection trace("GPlatform.Renderer.Present");
         return p_ && present_ && present_(p_, 0.025f, 0.035f, 0.055f, 1.0f) != 0;
     }
 private:
@@ -195,6 +218,7 @@ void enableInputAxes() {
 // GameActivity input is buffered. Swap, dispatch by event timestamp, then clear both queues.
 void processInputEvents(State* s) {
     if (!s || !s->app) return;
+    ScopedTraceSection trace("GPlatform.InputDispatch");
     android_input_buffer* input = android_app_swap_input_buffers(s->app);
     if (!input) return;
     constexpr std::size_t kCapacity =
@@ -223,6 +247,7 @@ void processInputEvents(State* s) {
 
 void onFrame(long frameTimeNanos, void* context) {
     auto* s = static_cast<State*>(context);
+    ScopedTraceSection frameSection("GPlatform.FrameCallback");
     if (!s) return;
     s->framePosted = false;
     if (!s->app || s->app->destroyRequested || !s->host || !s->host->State().canPresent()) return;
@@ -232,6 +257,11 @@ void onFrame(long frameTimeNanos, void* context) {
     s->lastFrameTime = frameTimeNanos;
     s->hasFrameTime = true;
     processInputEvents(s);
+    const auto currentFrame = s->host->FrameIndex();
+    const auto nextFrame = currentFrame == std::numeric_limits<std::uint64_t>::max()
+        ? currentFrame : currentFrame + 1;
+    ScopedAsyncTraceSection frameIdentity("GPlatform.Frame",
+        static_cast<std::int32_t>(nextFrame & 0x7fffffffULL));
     if (!s->host->OnFrame(dt)) {
         if (!s->failureLogged) {
             __android_log_print(ANDROID_LOG_ERROR, kTag, "Runtime frame advancement/presentation failed; scheduling stopped.");
@@ -266,6 +296,7 @@ void postFrame(State* s) {
 
 void onAppCommand(android_app* app, std::int32_t cmd) {
     auto* s = app ? static_cast<State*>(app->userData) : nullptr;
+    ScopedTraceSection lifecycleSection("GPlatform.AndroidHost.Lifecycle");
     if (!s || !s->host) return;
     bool ok = true;
     switch (cmd) {
