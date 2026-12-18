@@ -346,7 +346,7 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
     forbidden = []
     for entry in sorted(names):
         basename = PurePosixPath(entry).name.lower()
-        if (re.fullmatch(r"libvklayer_[a-z0-9_.+-]*validation[a-z0-9_.+-]*\\.so", basename)
+        if (re.fullmatch(r"libvklayer_[a-z0-9_.+-]*validation[a-z0-9_.+-]*\.so", basename)
                 or basename == "libvklayer_khronos_validation.so"):
             forbidden.append(entry)
             continue
