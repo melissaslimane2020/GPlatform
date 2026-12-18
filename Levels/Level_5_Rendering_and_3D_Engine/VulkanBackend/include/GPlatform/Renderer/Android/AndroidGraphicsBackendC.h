@@ -10,6 +10,7 @@ extern "C" {
 #endif
 typedef void* GpAndroidRendererHandle;
 #define GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1 1u
+#define GPLATFORM_ANDROID_SHADER_RUNTIME_ABI_V1 1u
 #define GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENUMERATED (1u << 0)
 #define GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENABLED (1u << 1)
 #define GPLATFORM_ANDROID_VULKAN_DEBUG_UTILS_ENABLED (1u << 2)
@@ -37,6 +38,14 @@ GpAndroidRendererHandle gplatform_android_renderer_create(void);
 void gplatform_android_renderer_destroy(GpAndroidRendererHandle handle);
 int32_t gplatform_android_renderer_attach_window(GpAndroidRendererHandle handle, ANativeWindow* window, int32_t prefer_vulkan);
 void gplatform_android_renderer_detach_window(GpAndroidRendererHandle handle);
+int32_t gplatform_android_renderer_create_gles_program(GpAndroidRendererHandle handle,
+    const char* vertex_source, uint32_t vertex_bytes, const char* fragment_source, uint32_t fragment_bytes,
+    uint32_t* program, char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
+void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint32_t program);
+int32_t gplatform_android_renderer_create_vulkan_shader_module(GpAndroidRendererHandle handle,
+    const void* spirv_bytes, uint32_t byte_count, const char* target_environment, uint64_t* module_handle,
+    char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
+void gplatform_android_renderer_destroy_vulkan_shader_module(GpAndroidRendererHandle handle, uint64_t module_handle);
 int32_t gplatform_android_renderer_present_clear(GpAndroidRendererHandle handle, float red, float green, float blue, float alpha);
 int32_t gplatform_android_renderer_resize(GpAndroidRendererHandle handle, ANativeWindow* window);
 uint32_t gplatform_android_renderer_api(GpAndroidRendererHandle handle);
