@@ -63,6 +63,56 @@ class ApaProviderContracts(unittest.TestCase):
                 apa.resolve_apa(Path(directory) / "missing.exe")
         self.assertEqual(error.exception.code, "ApaMissing")
 
+    def test_profile_build_verification_binds_apk_hash_size_and_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "profile.apk"
+            apk.write_bytes(b"verified profile apk")
+            report_path = root / "build-report.json"
+            report = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "variant": "profile", "artifactKind": "apk",
+                "buildId": "a" * 24, "exportId": "export-1", "sourceRevision": "b" * 40,
+                "artifact": {"kind": "apk", "path": str(apk), "sha256": apa.sha256_file(apk),
+                    "sizeBytes": apk.stat().st_size,
+                    "manifestPolicy": {"applicationId": "com.example.game.profile",
+                        "debuggable": True, "minSdk": 26, "targetSdk": 35}},
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            result = apa._verified_profile_build(report_path, "com.example.game.profile")
+            self.assertEqual(result["artifactSha256"], apa.sha256_file(apk))
+            apk.write_bytes(b"tampered")
+            with self.assertRaises(apa.ApaError) as error:
+                apa._verified_profile_build(report_path, "com.example.game.profile")
+        self.assertEqual(error.exception.code, "ProfileArtifactChanged")
+
+    def test_deployment_verification_requires_all_runtime_ready_stages_and_matching_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report_path = root / "deployment.json"
+            build = {"buildId": "a" * 24, "exportId": "export-1", "artifactSha256": "c" * 64}
+            stages = {name: True for name in (
+                "deviceAuthorized", "previousProcessStopped", "artifactValidated",
+                "installSucceeded", "installVerified", "launchRequested", "processObserved",
+                "surfaceFramePresented", "runtimeReady", "smokeTestPassed")}
+            report = {
+                "schemaVersion": 1, "status": "runtime-ready",
+                "device": {"serialRef": __import__("hashlib").sha256(b"serial").hexdigest()[:16]},
+                "stages": stages, "buildId": build["buildId"], "exportId": build["exportId"],
+                "deploymentSessionId": "deployment-1",
+                "artifact": {"sha256": build["artifactSha256"], "variant": "profile",
+                    "buildProvenance": {"buildId": build["buildId"], "exportId": build["exportId"],
+                        "variant": "profile", "artifactSha256": build["artifactSha256"]}},
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            result = apa._verified_deployment(report_path, "serial", build)
+            self.assertTrue(result["runtimeReady"])
+            report["stages"]["runtimeReady"] = False
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(apa.ApaError) as error:
+                apa._verified_deployment(report_path, "serial", build)
+        self.assertEqual(error.exception.code, "DeploymentStagesIncomplete")
+
     def test_metrics_require_at_least_thirty_samples_and_complete_environment(self):
         value = metrics()
         value["sampleCount"] = 29
