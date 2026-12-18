@@ -181,7 +181,7 @@ class AndroidToolchainTests(unittest.TestCase):
         with mock.patch.object(resolver, "_studio_candidates", return_value=[]), \
              mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=env)
         components = {item["name"]: item for item in report["components"]}
         self.assertEqual(components["android-studio"]["status"], "missing")
         self.assertFalse(components["android-studio"]["required"])
