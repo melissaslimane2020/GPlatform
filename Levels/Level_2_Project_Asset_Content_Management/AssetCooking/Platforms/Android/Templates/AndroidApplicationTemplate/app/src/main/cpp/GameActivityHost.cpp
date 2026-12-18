@@ -181,15 +181,14 @@ void dispatchMotion(State* s, const GameActivityMotionEvent& motion) {
         dst.axis_rz = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_RZ);
         dst.axis_vscroll = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_VSCROLL);
         dst.axis_hscroll = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_HSCROLL);
+        for (std::uint32_t axis = 0; axis < GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT; ++axis)
+            dst.axes[axis] = GameActivityPointerAxes_getAxisValue(&src, static_cast<std::int32_t>(axis));
     }
     (void)s->runtimeApi->on_input_event(s->runtime, &out);
 }
 
 void enableInputAxes() {
-    for (const auto axis : {AMOTION_EVENT_AXIS_PRESSURE, AMOTION_EVENT_AXIS_SIZE,
-             AMOTION_EVENT_AXIS_HAT_X, AMOTION_EVENT_AXIS_HAT_Y,
-             AMOTION_EVENT_AXIS_Z, AMOTION_EVENT_AXIS_RZ,
-             AMOTION_EVENT_AXIS_VSCROLL, AMOTION_EVENT_AXIS_HSCROLL})
+    for (std::int32_t axis = 0; axis < static_cast<std::int32_t>(GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT); ++axis)
         GameActivityPointerAxes_enableAxis(axis);
 }
 
@@ -362,9 +361,12 @@ extern "C" void android_main(android_app* app) {
             hostInfo.asset_api = &kAssetApi;
             hostInfo.runtime_manifest_asset_path = kManifest;
             void* runtime = nullptr;
-            if (api->create(&hostInfo, &runtime) != 0 && runtime) {
+            const auto createStatus = api->create(&hostInfo, &runtime);
+            if (createStatus != 0 && runtime) {
                 s.runtimeApi = api;
                 s.runtime = runtime;
+            } else if (runtime) {
+                api->destroy(runtime);
             }
         }
     }

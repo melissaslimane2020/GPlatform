@@ -9,6 +9,7 @@ extern "C" {
 
 #define GPLATFORM_ANDROID_RUNTIME_ABI_V1 1u
 #define GPLATFORM_ANDROID_RUNTIME_MAX_POINTERS 16u
+#define GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT 48u
 
 typedef struct GpAndroidAssetApiV1 {
     uint32_t struct_size;

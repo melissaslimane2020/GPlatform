@@ -212,6 +212,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("android_app_clear_motion_events", host)
         self.assertIn("android_app_clear_key_events", host)
         self.assertIn("GameActivityPointerAxes_enableAxis", host)
+        self.assertIn("GPLATFORM_ANDROID_RUNTIME_AXIS_COUNT", host)
         self.assertNotIn("app->onInputEvent", host)
         self.assertNotIn("AInputEvent_get", host)
         self.assertIn("APP_CMD_CONFIG_CHANGED", host)
@@ -262,6 +263,23 @@ class AndroidExporterTests(unittest.TestCase):
         record["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
         self.save()
         with self.assertRaisesRegex(exporter.ExportError, "must provide exactly one Level 6 runtime library named libgplatform_runtime.so"):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_rejects_renderer_library_name_mismatch_with_host_abi(self):
+        payload = b"renderer-library"
+        source = self.root / "native/arm64-v8a/libwrong_renderer.so"
+        source.write_bytes(payload)
+        self.manifest["nativeLibraries"]["arm64-v8a"].append({
+            "artifactId": "renderer-wrong",
+            "name": source.name,
+            "path": "arm64-v8a/" + source.name,
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "role": "renderer",
+            "ownerLevel": 5,
+        })
+        self.manifest["integration"]["level5"]["rendererArtifactIds"] = ["renderer-wrong"]
+        self.save()
+        with self.assertRaisesRegex(exporter.ExportError, "renderer host artifact must use the canonical name libgplatform_renderer.so"):
             exporter.generate(self.manifest_path, self.root / "generated")
 
     def test_rejects_toolchain_drift_from_repository_lock(self):

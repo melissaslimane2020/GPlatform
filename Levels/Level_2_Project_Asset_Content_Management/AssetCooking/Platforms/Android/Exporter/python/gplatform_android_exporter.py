@@ -136,6 +136,10 @@ def validate(m, path):
         runtime_libraries = [item for item in libs if item.get("role") == "runtime"]
         require(len(runtime_libraries) == 1 and runtime_libraries[0].get("name") == "libgplatform_runtime.so",
                 f"{abi} must provide exactly one Level 6 runtime library named libgplatform_runtime.so exporting the AndroidGameSessionApi v1 contract")
+        for role, expected_name in (("renderer", "libgplatform_renderer.so"), ("audio", "libgplatform_audio.so")):
+            role_libraries = [item for item in libs if item.get("role") == role]
+            require(len(role_libraries) <= 1 and all(item.get("name") == expected_name for item in role_libraries),
+                    f"{abi} {role} host artifact must use the canonical name {expected_name}")
     shader_ids = set()
     for shader in m["shaderArtifacts"]:
         require(isinstance(shader, dict), "shader artifact entries must be objects")
