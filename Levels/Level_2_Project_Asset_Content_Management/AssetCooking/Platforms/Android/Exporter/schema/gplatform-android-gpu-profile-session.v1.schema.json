@@ -128,19 +128,15 @@
       "type": "object",
       "required": [
         "status",
-        "path",
         "version",
         "versionStatus",
         "sha256",
-        "host"
+        "host",
+        "executableName"
       ],
       "properties": {
         "status": {
           "const": "Available"
-        },
-        "path": {
-          "type": "string",
-          "minLength": 1
         },
         "version": {
           "type": [
@@ -160,6 +156,10 @@
         },
         "host": {
           "type": "object"
+        },
+        "executableName": {
+          "type": "string",
+          "minLength": 1
         }
       },
       "additionalProperties": true
