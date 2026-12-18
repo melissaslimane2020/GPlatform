@@ -150,6 +150,7 @@ def _adb(adb: Path, serial: str | None, *args: str, timeout: int = 30,
 def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
     if not SERIAL_RE.fullmatch(serial or ""):
         raise AdbError("InvalidDeviceSerial", "Select one explicit ADB serial.", stage="ValidatingDevice")
+    device = device_details(adb, serial)
     command = [str(adb), "-s", serial, "exec-out", "screencap", "-p"]
     try:
         result = subprocess.run(command, capture_output=True, timeout=35, shell=False)
@@ -180,10 +181,34 @@ def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
             temporary.unlink()
         except FileNotFoundError:
             pass
-    return {"path": str(destination), "sha256": hashlib.sha256(data).hexdigest(),
+    image_hash = hashlib.sha256(data).hexdigest()
+    serial_ref = hashlib.sha256(serial.encode()).hexdigest()[:16]
+    captured_at = _utc()
+    sidecar = {
+        "schema": "gplatform.android-screenshot.v1",
+        "image": {"path": destination.name, "sha256": image_hash, "sizeBytes": len(data),
+                  "width": width, "height": height},
+        "device": {key: value for key, value in device.items() if key != "serial"},
+        "serialRef": serial_ref, "capturedAtUtc": captured_at,
+    }
+    sidecar_path = destination.with_name(destination.name + ".capture.json")
+    sidecar_temporary = sidecar_path.with_name(sidecar_path.name + ".tmp")
+    try:
+        with sidecar_temporary.open("w", encoding="utf-8", newline="\\n") as stream:
+            json.dump(sidecar, stream, indent=2, ensure_ascii=False, allow_nan=False)
+            stream.write("\\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(sidecar_temporary, sidecar_path)
+    finally:
+        try:
+            sidecar_temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return {"path": str(destination), "sha256": image_hash, "sidecar": str(sidecar_path),
             "sizeBytes": len(data), "width": width, "height": height,
-            "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16],
-            "capturedAtUtc": _utc(), "deviceLogsCleared": False}
+            "serialRef": serial_ref, "device": sidecar["device"],
+            "capturedAtUtc": captured_at, "deviceLogsCleared": False}
 
 
 def list_devices(adb: Path) -> list[dict]:
