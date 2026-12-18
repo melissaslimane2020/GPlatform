@@ -558,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     compare = sub.add_parser("compare")
     compare.add_argument("--baseline", type=Path, required=True); compare.add_argument("--candidate", type=Path, required=True)
     compare.add_argument("--require-session-provenance", action="store_true")
+    compare.add_argument("--output", type=Path, help="Optional atomic JSON comparison report path.")
     args = parser.parse_args(argv)
     try:
         if args.command == "doctor":
@@ -573,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = compare_metrics(args.baseline, args.candidate,
                                      require_session_provenance=args.require_session_provenance)
+            if args.output:
+                atomic_json(args.output, result)
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
         return 0
     except (AdbError, ApaError, OSError, ValueError, KeyError, TypeError) as exc:
