@@ -488,10 +488,10 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
 
                 metadata.averageBitrate = std::max(metadata.averageBitrate, stream.averageBitrate);
                 metadata.audioChannelMask |= stream.channelMask;
-                if (stream.majorType == "Audio" && !stream.channelLayout.empty()) metadata.audioChannelLayout = stream.channelLayout;
+                if (stream.majorType == "Audio" && metadata.audioChannelLayout.empty() && !stream.channelLayout.empty()) metadata.audioChannelLayout = stream.channelLayout;
                 if (stream.averageBitrate) {
                     const auto parsedBitrate = MetadataFields::ParseBitrate(std::to_string(stream.averageBitrate));
-                    if (parsedBitrate) metadata.typedMetadataTags.push_back({"MediaFoundation", "normalized/averageBitrate",
+                    if (parsedBitrate) metadata.typedMetadataTags.push_back({"MediaFoundation", "normalized/averageBitrate/" + std::to_string(stream.streamIndex),
                         "GPlatform.FieldNormalizer", MetadataFields::FormatBitrate(*parsedBitrate), std::to_string(*parsedBitrate)});
                 }
                 metadata.streams.push_back(std::move(stream));
@@ -861,6 +861,19 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
             appendProvenance("image.width", "IWICBitmapFrameDecode", "GetSize.width",
                 std::to_string(result.metadata.width), "pixels",
                 result.metadata.width ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing);
+            if (result.metadata.iccProfile.headerValid)
+            {
+                appendProvenance("image.icc.deviceClass", "ICC.Profile", "header.deviceClass",
+                    result.metadata.iccProfile.deviceClass, "", MetadataFieldStatus::Present);
+                appendProvenance("image.icc.colorSpace", "ICC.Profile", "header.colorSpace",
+                    result.metadata.iccProfile.colorSpace, "", MetadataFieldStatus::Present);
+                appendProvenance("image.icc.connectionSpace", "ICC.Profile", "header.connectionSpace",
+                    result.metadata.iccProfile.connectionSpace, "", MetadataFieldStatus::Present);
+                appendProvenance("image.icc.version", "ICC.Profile", "header.version",
+                    result.metadata.iccProfile.profileVersion, "", MetadataFieldStatus::Present);
+                appendProvenance("image.icc.renderingIntent", "ICC.Profile", "header.renderingIntent",
+                    result.metadata.iccProfile.renderingIntent, "", MetadataFieldStatus::Present);
+            }
             appendProvenance("image.height", "IWICBitmapFrameDecode", "GetSize.height",
                 std::to_string(result.metadata.height), "pixels",
                 result.metadata.height ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing);
@@ -885,6 +898,12 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                 appendProvenance("stream.duration", "IMFSample", "sample timestamp + sample duration",
                     std::to_string(stream.duration100ns), "100ns",
                     stream.duration100ns ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
+                appendProvenance("stream.colorPrimaries", ns, "MF_MT_VIDEO_PRIMARIES", stream.colorPrimaries, "MF-video-enum",
+                    stream.colorPrimaries.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                appendProvenance("stream.yuvMatrix", ns, "MF_MT_YUV_MATRIX", stream.yuvMatrix, "MF-video-enum",
+                    stream.yuvMatrix.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
+                appendProvenance("stream.nominalRange", ns, "MF_MT_VIDEO_NOMINAL_RANGE", stream.nominalRange, "MF-video-enum",
+                    stream.nominalRange.empty() ? MetadataFieldStatus::Missing : MetadataFieldStatus::Present, true, index);
                 appendProvenance("stream.averageBitrate", ns, "MF_MT_AVG_BITRATE",
                     std::to_string(stream.averageBitrate), "bits/s",
                     stream.averageBitrate ? MetadataFieldStatus::Present : MetadataFieldStatus::Missing, true, index);
