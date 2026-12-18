@@ -113,7 +113,7 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
         if path.stat().st_size > 4 * 1024 * 1024:
             raise GlesShaderPipelineError(f"Shader source/include exceeds the 4 MiB file limit: {path.relative_to(root)}")
         try:
-            text = path.read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8").replace("\\r\\n", "\\n").replace("\\r", "\\n")
         except (OSError, UnicodeError) as error:
             raise GlesShaderPipelineError(f"Cannot read UTF-8 shader source {path}: {error}") from error
         if not is_root and re.search(r"^\s*#\s*version\b", text, re.M):
@@ -220,7 +220,11 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
             raise GlesShaderPipelineError(f"{shader_id}: requiredCapabilities must be unique")
         source_path = safe_path(root, item.get("source", ""), shader_id + ".source")
         expanded, dependencies = expand_includes(source_path, root, include_dirs)
-        versions = VERSION_DIRECTIVE.findall(strip_comments(expanded))
+        cleaned_source = strip_comments(expanded)
+        first_source_line = next((line.strip() for line in cleaned_source.splitlines() if line.strip()), "")
+        if not VERSION_DIRECTIVE.fullmatch(first_source_line):
+            raise GlesShaderPipelineError(f"{shader_id}: #version 300 es must be the first non-comment source line")
+        versions = VERSION_DIRECTIVE.findall(cleaned_source)
         if len(versions) != 1:
             raise GlesShaderPipelineError(f"{shader_id}: exactly one GLSL ES #version directive is required")
         version_number, es_suffix = versions[0]
