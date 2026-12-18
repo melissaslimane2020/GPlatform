@@ -197,6 +197,12 @@
           },
           "diagnosticCode": {
             "type": "string"
+          },
+          "serverPathsByAbi": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
