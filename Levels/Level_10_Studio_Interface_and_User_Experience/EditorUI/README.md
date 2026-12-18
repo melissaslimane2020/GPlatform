@@ -34,9 +34,9 @@ Do not add parallel Editor UI implementations elsewhere in the repository. New E
 The Android Devices & Performance Analysis window now includes a separate
 Vulkan validation section for the reviewed layer lock, Khronos Android binary
 ZIP and LICENSE.txt, device-bound validation session JSON, Begin layer session, and
-Restore/End. Begin verifies the pinned archive and target app eligibility before copying
+Restore/End. Begin requires the target app to be installed, debuggable and stopped. It verifies the pinned archive and target app eligibility before copying
 the locked ABI library into app-private storage and changing per-app GPU debug
-settings. End restores the prior settings and removes only the temporary
+settings. Close the app before End; it restores the prior settings and removes only the temporary
 private layer file installed by that session.
 
 The UI does not label the layer as active after provisioning. It explicitly
