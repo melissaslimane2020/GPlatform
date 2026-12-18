@@ -36,6 +36,7 @@ namespace GPlatform::Renderer
 
         static UINT Width(const D3D11Viewport& viewport) noexcept { return viewport.m_width; }
         static UINT Height(const D3D11Viewport& viewport) noexcept { return viewport.m_height; }
+        static bool IsMinimized(const D3D11Viewport& viewport) noexcept { return viewport.m_minimized; }
     };
 }
 
@@ -69,11 +70,15 @@ namespace
 
         // Minimize notifications carry zero dimensions and must preserve valid targets.
         SendMessageW(viewport.GetWindow(), WM_SIZE, SIZE_MINIMIZED, MAKELPARAM(0, 0));
+        assert(Renderer::D3D11ViewportTestAccess::IsMinimized(viewport));
         assert(Renderer::D3D11ViewportTestAccess::Width(viewport) == 512);
         assert(Renderer::D3D11ViewportTestAccess::Height(viewport) == 384);
         assert(viewport.IsReady());
-
         viewport.Render(nullptr);
+
+        SendMessageW(viewport.GetWindow(), WM_SIZE, SIZE_RESTORED, MAKELPARAM(512, 384));
+        assert(!Renderer::D3D11ViewportTestAccess::IsMinimized(viewport));
+        assert(viewport.IsReady());
         viewport.Destroy();
         DestroyWindow(parent);
     }
