@@ -43,6 +43,23 @@ class EmulatorCatalogTests(unittest.TestCase):
             self.assertEqual(result[0]["package"], "system-images;android-36;google_apis;x86_64")
             self.assertEqual(result[0]["revision"], "5.1.0")
 
+    def test_existing_avd_with_incomplete_config_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk = Path(tmp)
+            package = sdk / "system-images/android-36/google_apis/x86_64"
+            package.mkdir(parents=True)
+            (package / "package.xml").write_text(
+                '<repository><localPackage path="system-images;android-36;google_apis;x86_64"><revision><major>1</major></revision></localPackage></repository>',
+                encoding="utf-8")
+            profile = {"profileId": "test", "avdName": "GPlatform_Test", "minimumApi": 36,
+                       "systemImagePackage": "system-images;android-36;google_apis;x86_64",
+                       "graphics": {"gpu": "auto"}}
+            with mock.patch.object(emu, "_list_avds", return_value=["GPlatform_Test"]), \
+                 mock.patch.object(emu, "_avd_config", return_value={"abi.type": "x86_64"}):
+                with self.assertRaises(emu.EmulatorError) as caught:
+                    emu._resolve_profile(sdk, Path("emulator"), profile)
+            self.assertEqual(caught.exception.code, "AvdConfigIncomplete")
+
     def test_missing_image_fails_closed_before_avd_mutation(self):
         profile = {"profileId": "test", "avdName": "GPlatform_Test", "minimumApi": 29,
                    "systemImagePackage": "system-images;android-36;google_apis;x86_64",
