@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -709,6 +710,84 @@ int main()
         boundarySync.Stats().snapshotFailures != 1)
         return 60;
     if (!boundarySync.UnregisterFrom(boundaryScheduler)) return 61;
+
+
+    // Cancellation from a peer thread while a callback is in flight must be
+    // observed before acknowledgement. The retry is dispatched on the same
+    // owner thread and succeeds after the shared token is re-armed.
+    SceneManager concurrentCancelScenes;
+    Scene& concurrentCancelScene = concurrentCancelScenes.NewScene(L"Concurrent Cancellation");
+    SystemScheduler concurrentCancelScheduler;
+    SceneRuntimeSynchronization concurrentCancelSync;
+    SceneRuntimeSynchronization::CancellationSource concurrentCancellation;
+    SceneRuntimeSynchronization::ConsumerOptions concurrentCancelOptions;
+    concurrentCancelOptions.cancellation = concurrentCancellation.Token();
+    std::mutex concurrentCancelMutex;
+    std::condition_variable concurrentCancelCondition;
+    bool concurrentCallbackEntered = false;
+    bool releaseConcurrentCallback = false;
+    bool retryConcurrentDelivery = false;
+    bool firstConcurrentDispatchDone = false;
+    int concurrentCancelCalls = 0;
+    (void)concurrentCancelSync.RegisterConsumer("concurrent-cancellation",
+        [&](const World&, const SceneRuntimeSyncContext&)
+        {
+            ++concurrentCancelCalls;
+            if (concurrentCancelCalls == 1)
+            {
+                std::unique_lock<std::mutex> lock(concurrentCancelMutex);
+                concurrentCallbackEntered = true;
+                concurrentCancelCondition.notify_all();
+                concurrentCancelCondition.wait(lock, [&] { return releaseConcurrentCallback; });
+            }
+        }, concurrentCancelOptions);
+    (void)concurrentCancelSync.RegisterWith(concurrentCancelScheduler, concurrentCancelScenes);
+    std::thread concurrentCancelDispatcher([&]
+    {
+        concurrentCancelScheduler.Update(concurrentCancelScene.world, 1.0f / 60.0f);
+        std::unique_lock<std::mutex> lock(concurrentCancelMutex);
+        firstConcurrentDispatchDone = true;
+        concurrentCancelCondition.notify_all();
+        concurrentCancelCondition.wait(lock, [&] { return retryConcurrentDelivery; });
+        lock.unlock();
+        concurrentCancelScheduler.Update(concurrentCancelScene.world, 1.0f / 60.0f);
+    });
+    {
+        std::unique_lock<std::mutex> lock(concurrentCancelMutex);
+        concurrentCancelCondition.wait(lock, [&] { return concurrentCallbackEntered; });
+    }
+    concurrentCancellation.Cancel();
+    {
+        std::lock_guard<std::mutex> lock(concurrentCancelMutex);
+        releaseConcurrentCallback = true;
+    }
+    concurrentCancelCondition.notify_all();
+    {
+        std::unique_lock<std::mutex> lock(concurrentCancelMutex);
+        concurrentCancelCondition.wait(lock, [&] { return firstConcurrentDispatchDone; });
+    }
+    const auto cancelledInFlight = concurrentCancelSync.Diagnostics();
+    if (concurrentCancelSync.Stats().cancelledDeliveries != 1 ||
+        cancelledInFlight.consumers.size() != 1 ||
+        cancelledInFlight.consumers[0].initialized)
+    {
+        concurrentCancelDispatcher.join();
+        return 62;
+    }
+    concurrentCancellation.Reset();
+    {
+        std::lock_guard<std::mutex> lock(concurrentCancelMutex);
+        retryConcurrentDelivery = true;
+    }
+    concurrentCancelCondition.notify_all();
+    concurrentCancelDispatcher.join();
+    const auto retriedConcurrent = concurrentCancelSync.Diagnostics();
+    if (concurrentCancelCalls != 2 ||
+        concurrentCancelSync.Stats().deliveredBatches != 1 ||
+        retriedConcurrent.consumers.size() != 1 ||
+        !retriedConcurrent.consumers[0].initialized)
+        return 63;
+    if (!concurrentCancelSync.UnregisterFrom(concurrentCancelScheduler)) return 64;
 
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
