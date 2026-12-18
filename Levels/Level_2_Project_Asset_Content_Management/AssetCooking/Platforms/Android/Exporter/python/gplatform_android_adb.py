@@ -70,7 +70,7 @@ def _filter_logcat(data: bytes, package: str) -> bytes:
             selected.append(line)
             if any(marker in lower for marker in ("fatal exception", "signal ", "tombstone", "crash_dump")):
                 continuation = 40
-    return ("\\n".join(selected) + ("\\n" if selected else "")).encode("utf-8")
+    return ("\n".join(selected) + ("\n" if selected else "")).encode("utf-8")
 
 
 def _redact_logcat(data: bytes) -> tuple[bytes, int]:
