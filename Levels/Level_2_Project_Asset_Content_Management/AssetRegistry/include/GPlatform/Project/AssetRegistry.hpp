@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
 #include <string>
@@ -61,7 +62,7 @@ namespace GPlatform::Project
     public:
         void Clear();
         [[nodiscard]] bool Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory);
-        // Legacy view: not safe to retain across Scan/Clear. Concurrent consumers must
+        // Legacy view: not safe during concurrent Scan/Clear. Concurrent consumers must
         // capture one immutable snapshot and retain it for the full operation.
         [[nodiscard]] const std::vector<AssetRecord>& GetAssets() const noexcept { return m_assets; }
         [[nodiscard]] std::shared_ptr<const AssetRegistrySnapshot> CaptureSnapshot() const;
@@ -74,6 +75,9 @@ namespace GPlatform::Project
             const std::string& id, const std::filesystem::path& projectRoot,
             Core::ResourceManager& resources) const;
     private:
+        // Serialize scans and Clear for this instance. The implementation also
+        // serializes scans targeting the same canonical project root across instances.
+        mutable std::mutex m_scanMutex;
         mutable std::shared_mutex m_mutex;
         std::uint64_t m_generation = 0;
         RegistryNamespace m_registryNamespace;
