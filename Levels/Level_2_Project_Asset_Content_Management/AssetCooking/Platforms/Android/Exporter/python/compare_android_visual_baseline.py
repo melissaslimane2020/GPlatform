@@ -15,6 +15,7 @@ from typing import Any
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 128 * 1024 * 1024
 MAX_DIMENSION = 16384
+MAX_DECODED_BYTES = 256 * 1024 * 1024
 
 
 class VisualCompareError(ValueError):
@@ -82,9 +83,13 @@ def decode_png(path: Path) -> tuple[int, int, bytes]:
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
     row_bytes = width * channels
     expected_size = height * (row_bytes + 1)
+    if expected_size > MAX_DECODED_BYTES:
+        raise VisualCompareError("PNG decoded image exceeds the 256 MiB processing budget.")
     try:
         decoder = zlib.decompressobj()
         decoded = decoder.decompress(bytes(compressed), expected_size + 1)
+        if len(decoded) > expected_size or decoder.unconsumed_tail:
+            raise VisualCompareError("PNG expands beyond its declared image dimensions.")
         decoded += decoder.flush()
     except zlib.error as exc:
         raise VisualCompareError(f"PNG image decompression failed: {exc}") from exc
@@ -127,18 +132,24 @@ def decode_png(path: Path) -> tuple[int, int, bytes]:
         if color_type == 6:
             rgba[target:target + 4] = reconstructed[source:source + 4]
         elif color_type == 2:
-            rgba[target:target + 3] = reconstructed[source:source + 3]
-            rgba[target + 3] = 255
+            rgb = reconstructed[source:source + 3]
+            rgba[target:target + 3] = rgb
+            transparent_rgb = (tuple(struct.unpack(">HHH", transparency))
+                               if transparency is not None and len(transparency) == 6 else None)
+            rgba[target + 3] = 0 if transparent_rgb is not None and tuple(rgb) == transparent_rgb else 255
         elif color_type == 0:
             gray = reconstructed[source]
-            rgba[target:target + 4] = bytes((gray, gray, gray, 255))
+            transparent_gray = (struct.unpack(">H", transparency)[0]
+                                if transparency is not None and len(transparency) == 2 else None)
+            alpha = 0 if transparent_gray == gray else 255
+            rgba[target:target + 4] = bytes((gray, gray, gray, alpha))
         elif color_type == 4:
             gray, alpha = reconstructed[source:source + 2]
             rgba[target:target + 4] = bytes((gray, gray, gray, alpha))
         else:
             palette_index = reconstructed[source]
-            if palette is None or palette_index * 3 + 2 >= len(palette):
-                raise VisualCompareError("Indexed PNG references a missing palette entry.")
+            if palette is None or len(palette) % 3 != 0 or palette_index * 3 + 2 >= len(palette):
+                raise VisualCompareError("Indexed PNG references a missing or malformed palette entry.")
             rgba[target:target + 3] = palette[palette_index * 3:palette_index * 3 + 3]
             rgba[target + 3] = transparency[palette_index] if transparency and palette_index < len(transparency) else 255
     return width, height, bytes(rgba)
