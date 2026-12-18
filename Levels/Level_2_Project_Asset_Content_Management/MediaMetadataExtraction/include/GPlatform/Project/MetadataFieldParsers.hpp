@@ -6,6 +6,9 @@
 #include <vector>
 namespace GPlatform::Project::MetadataFields {
 struct IccHeader { std::uint32_t declaredBytes=0; std::string deviceClass,colorSpace,connectionSpace,version,renderingIntent; };
+std::optional<std::string> NormalizeExifTag(std::string_view key,std::string_view raw);
+std::optional<std::string> NormalizeIptcTag(std::string_view key,std::string_view raw);
+std::optional<std::string> NormalizeXmpTag(std::string_view key,std::string_view raw);
 std::optional<std::string> NormalizeTag(std::string_view nameSpace,std::string_view key,std::string_view raw);
 std::optional<double> ParseRational(std::string_view raw);
 std::optional<std::uint64_t> ParseBitrate(std::string_view raw);
