@@ -161,19 +161,12 @@ def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
 
-def studio_executable():
-    candidates = []
-    if os.environ.get("ANDROID_STUDIO"):
-        p = Path(os.environ["ANDROID_STUDIO"]).expanduser()
-        candidates += [p, p / "bin/studio", p / "bin/studio64.exe", p / "Contents/MacOS/studio"]
-    for command in ("studio", "studio64.exe"):
-        if shutil.which(command): candidates.append(Path(shutil.which(command)))
-    if platform.system() == "Windows":
-        for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
-            if root: candidates.append(Path(root) / "Android/Android Studio/bin/studio64.exe")
-    elif platform.system() == "Darwin": candidates.append(Path("/Applications/Android Studio.app/Contents/MacOS/studio"))
-    else: candidates += [Path("/opt/android-studio/bin/studio"), Path.home() / ".local/share/Google/AndroidStudio/bin/studio"]
-    return next((p.resolve() for p in candidates if p.is_file()), None)
+def studio_executable(project_dir=None):
+    report = resolve_toolchain(project_dir=project_dir)
+    component = next((item for item in report["components"] if item["name"] == "android-studio"), None)
+    if not component or component["status"] != "compatible" or not component["resolvedPath"]:
+        return None
+    return Path(component["resolvedPath"]).resolve()
 
 def _version(command, pattern):
     try:
@@ -383,16 +376,16 @@ def main(argv=None):
             require(args.manifest is None and args.output is None and not args.open_android_studio and not args.bootstrap_gradle_wrapper, "--open-existing cannot be combined with generation arguments")
             project = args.open_existing.resolve(strict=True)
             require(project.is_dir(), "--open-existing must identify a generated project directory")
-            studio = studio_executable()
-            require(studio is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
+            studio = studio_executable(project)
+            require(studio is not None, "A compatible Android Studio version was not found. Install the locked minimum or inspect the toolchain report.")
             subprocess.Popen([str(studio), str(project)], shell=False, close_fds=True)
             print(json.dumps({"status": "opened", "project": str(project), "androidStudio": str(studio)}, indent=2))
             return 0
         require(args.manifest is not None and args.output is not None, "manifest and --output are required for generation")
         report = generate(args.manifest, args.output, args.bootstrap_gradle_wrapper)
         if args.open_android_studio:
-            candidates = studio_executable()
-            require(candidates is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
+            candidates = studio_executable(args.output.resolve())
+            require(candidates is not None, "A compatible Android Studio version was not found. Install the locked minimum or inspect gplatform-generation-report.json.")
             subprocess.Popen([str(candidates), str(args.output.resolve())], shell=False, close_fds=True)
             report["androidStudio"] = {"status": "launched", "executable": str(candidates)}
             write(args.output / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
