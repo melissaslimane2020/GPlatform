@@ -53,6 +53,32 @@ int main(int argc,char** argv){
   Engine::EngineRuntime never_started;never_started.shutdown();assert(never_started.state()==Engine::EngineState::Stopped);
   return 0;
  }
+ if(mode=="pending-init-failure"){
+  struct InitProbe final:Engine::ISubsystem{
+   Engine::EngineRuntime* runtime;std::vector<int>* order;std::atomic_bool* task_started;std::atomic_bool* release;std::atomic_bool* failure_entered;bool fail;
+   InitProbe(Engine::EngineRuntime* r,std::vector<int>* o,std::atomic_bool* started,std::atomic_bool* go,std::atomic_bool* failed,bool should_fail)
+    :runtime(r),order(o),task_started(started),release(go),failure_entered(failed),fail(should_fail){}
+   std::string_view name()const noexcept override{return fail?"failing":"initialized";}
+   Engine::Result<void> initialize()override{
+    if(fail){failure_entered->store(true,std::memory_order_release);return Engine::Result<void>::failure(Engine::ErrorCode::Internal,"injected initialization failure");}
+    runtime->workers()->submit([this]{task_started->store(true,std::memory_order_release);while(!release->load(std::memory_order_acquire))std::this_thread::yield();order->push_back(1);});
+    while(!task_started->load(std::memory_order_acquire))std::this_thread::yield();
+    return Engine::Result<void>::success();
+   }
+   void update(double)override{}
+   void shutdown()noexcept override{order->push_back(fail?3:2);}
+  };
+  Engine::EngineRuntime runtime;std::vector<int> order;order.reserve(3);
+  std::atomic_bool task_started{},release{},failure_entered{};
+  assert(runtime.add_subsystem(std::make_unique<InitProbe>(&runtime,&order,&task_started,&release,&failure_entered,false)));
+  assert(runtime.add_subsystem(std::make_unique<InitProbe>(&runtime,&order,&task_started,&release,&failure_entered,true),{"initialized"}));
+  std::thread releaser([&]{while(!failure_entered.load(std::memory_order_acquire))std::this_thread::yield();release.store(true,std::memory_order_release);});
+  auto result=runtime.initialize(1);releaser.join();
+  assert(!result);assert(runtime.state()==Engine::EngineState::Failed);
+  assert((order==std::vector<int>{1,3,2}));
+  runtime.shutdown();assert(runtime.state()==Engine::EngineState::Stopped);
+  return 0;
+ }
  if(mode=="pending-shutdown"){
   struct ShutdownProbe final:Engine::ISubsystem{
    std::vector<int>* order;
