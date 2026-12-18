@@ -53,7 +53,7 @@ public:
      const char* fragmentSource, std::size_t fragmentBytes, const char* expectedVertexSha256,
      const char* expectedFragmentSha256, std::uint32_t* program,
      char* diagnostic, std::uint32_t diagnosticCapacity, std::uint32_t* requiredBytes) noexcept;
- void DestroyOpenGLESProgram(std::uint32_t program) noexcept;
+ void DestroyOpenGLESProgram(std::uint64_t programHandle) noexcept;
  [[nodiscard]] bool CreateVulkanShaderModule(const void* spirvBytes, std::size_t byteCount,
      const char* targetEnvironment, const char* expectedSha256, std::uint64_t* moduleHandle, char* diagnostic,
      std::uint32_t diagnosticCapacity, std::uint32_t* requiredBytes) noexcept;
