@@ -145,9 +145,19 @@ namespace
         HWND parent = CreateParentWindow();
         Renderer::D3D11Viewport viewport;
         assert(viewport.Create(parent, GetModuleHandleW(nullptr)));
+
+        auto retainedMesh = std::make_shared<Project::MeshAsset>();
+        Project::MeshVertex a{}, b{}, c{};
+        a.position[0] = -0.5f; a.position[1] = -0.5f;
+        b.position[0] = 0.5f;  b.position[1] = -0.5f;
+        c.position[1] = 0.5f;
+        retainedMesh->vertices = {a, b, c};
+        retainedMesh->indices = {0, 1, 2};
+        assert(viewport.SetPreviewMesh(retainedMesh));
+        assert(viewport.SetModelAsset("device-recovery-test-model", retainedMesh));
+
         const std::uint64_t previousGeneration =
             Renderer::D3D11ViewportTestAccess::DeviceGeneration(viewport);
-
         assert(Renderer::D3D11ViewportTestAccess::ReportDeviceLoss(viewport));
         assert(!viewport.IsReady());
 
