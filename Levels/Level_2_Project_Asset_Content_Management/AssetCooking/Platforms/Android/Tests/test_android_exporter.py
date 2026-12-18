@@ -388,6 +388,7 @@ class AndroidExporterTests(unittest.TestCase):
         runtime_manifest = json.loads(
             (output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").read_text()
         )
+        self.assertTrue(exporter.validate_runtime_manifest(runtime_manifest))
         shader = runtime_manifest["shaderArtifacts"][0]
         self.assertEqual(shader["path"], "shaders/basic.spv")
         self.assertEqual(shader["targetEnvironment"], "vulkan1.1")
@@ -397,6 +398,15 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertEqual(shader["interfaceHash"], "f" * 64)
         self.assertEqual(shader["reflection"]["entryPoints"][0]["name"], "main")
         self.assertEqual(shader["dependencyHashes"]["Shaders/Common.glsl"], "e" * 64)
+
+    def test_runtime_manifest_rejects_shader_asset_path_not_bound_to_artifact_id(self):
+        output = self.root / "runtime-manifest-path"
+        exporter.generate(self.manifest_path, output)
+        runtime_path = output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json"
+        runtime_manifest = json.loads(runtime_path.read_text(encoding="utf-8"))
+        runtime_manifest["shaderArtifacts"][0]["path"] = "shaders/other.spv"
+        with self.assertRaises(exporter.ExportError):
+            exporter.validate_runtime_manifest(runtime_manifest)
 
     def test_android_asset_provider_rejects_unsafe_paths_and_uses_asset_manager(self):
         provider = SOURCE.parents[1] / "native" / "AndroidAssetProvider.cpp"
