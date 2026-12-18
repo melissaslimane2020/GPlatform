@@ -327,7 +327,7 @@ def _pid(adb: Path, serial: str, package: str) -> str | None:
 def deploy(apk: Path, *, serial: str, package: str, component: str,
            expected_sha256: str, output: Path, project_dir: Path | None = None,
            min_sdk: int | None = None, export_id: str | None = None,
-           build_id: str | None = None, variant: str = "debug",
+           build_id: str | None = None, variant: str,
            expected_cert_sha256: str | None = None, replace: bool = True,
            log_capture: bool = True, timeout: int = 180) -> dict:
     session = str(uuid.uuid4())
