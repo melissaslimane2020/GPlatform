@@ -178,6 +178,30 @@ namespace GPlatform::Editor
         }
     }
 
+    bool AndroidExportProcess::StartScriptCommand(const std::filesystem::path& pythonExecutable,
+        const std::filesystem::path& script, const std::vector<std::wstring>& arguments,
+        const std::filesystem::path& workingDirectory, const std::filesystem::path& logPath,
+        std::wstring* error)
+    {
+        if (!IsFile(script))
+        {
+            SetError(error, L"The requested Level 2 Android CLI script does not exist.");
+            return false;
+        }
+        if (!IsDirectory(workingDirectory))
+        {
+            SetError(error, L"The Android CLI working directory does not exist.");
+            return false;
+        }
+        std::wstring commandArguments = QuoteWindowsArgument(script.wstring());
+        for (const auto& argument : arguments)
+        {
+            commandArguments.push_back(L' ');
+            commandArguments += QuoteWindowsArgument(argument);
+        }
+        return Start(pythonExecutable, workingDirectory, commandArguments, logPath, error);
+    }
+
     bool AndroidExportProcess::StartManifestComposition(const AndroidExportRequest& request,
         std::wstring* error)
     {
