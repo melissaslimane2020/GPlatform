@@ -592,7 +592,13 @@ namespace GPlatform::Editor
                         L"An Android operation is running. Cancel it and close this window?",
                         L"GPlatform Android Performance", MB_YESNO | MB_ICONWARNING);
                     if (answer != IDYES) return 0;
-                    (void)state->process.Cancel();
+                    std::wstring cancelError;
+                    if (!state->process.Cancel(&cancelError))
+                    {
+                        MessageBoxW(window, cancelError.empty() ? L"Could not cancel the active Android operation." : cancelError.c_str(),
+                            L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
+                        return 0;
+                    }
                     KillTimer(window, TimerId);
                 }
                 DestroyWindow(window);
