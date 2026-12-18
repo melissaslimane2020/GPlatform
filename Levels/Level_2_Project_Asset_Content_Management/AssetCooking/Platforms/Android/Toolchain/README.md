@@ -18,4 +18,9 @@ Owns discovery and validation of externally installed Android build tools.
 - Keep signing credentials outside source control.
 
 ## Planned components
+
+
+## Android Studio
+
+Android Studio is documented and integrated as an optional IDE under [IDE/AndroidStudio](../IDE/AndroidStudio/DOC/README.md), not as a vendored toolchain distribution. Its SDK Manager can install developer tools, while this Toolchain module discovers and validates the SDK/NDK/JDK/CMake requirements used by Gradle builds.
 `AndroidSDK/`, `AndroidNDK/`, `CMake/`, and `Gradle/` are logical discovery adapters, not folders for vendored tool installations. Implement them as small version/path resolvers with unit tests.
