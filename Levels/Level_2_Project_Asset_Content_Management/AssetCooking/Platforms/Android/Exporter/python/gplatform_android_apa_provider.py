@@ -449,7 +449,8 @@ def _verified_completed_session(metrics_path: Path, metrics: dict[str, Any]) -> 
 
 def compare_metrics(baseline_path: Path, candidate_path: Path,
                     frame_regression: float = 0.05, memory_regression: float = 0.10,
-                    thermal_delta_c: float = 2.0, power_regression: float = 0.10,\n                    require_session_provenance: bool = False) -> dict[str, Any]:
+                    thermal_delta_c: float = 2.0, power_regression: float = 0.10,
+                    require_session_provenance: bool = False) -> dict[str, Any]:
     baseline, candidate = validate_metrics(read_json(baseline_path)), validate_metrics(read_json(candidate_path))
     baseline_environment = baseline["environment"]
     candidate_environment = candidate["environment"]
@@ -561,7 +562,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "complete":
             result = complete_session(args.session, args.serial, args.trace, args.project_dir, args.metrics)
         else:
-            result = compare_metrics(args.baseline, args.candidate,\n                                     require_session_provenance=args.require_session_provenance)
+            result = compare_metrics(args.baseline, args.candidate,
+                                     require_session_provenance=args.require_session_provenance)
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
         return 0
     except (AdbError, ApaError, OSError, ValueError, KeyError, TypeError) as exc:
