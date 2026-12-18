@@ -62,9 +62,13 @@ namespace GPlatform::Project
     public:
         void Clear();
         [[nodiscard]] bool Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory);
-        // Legacy view: not safe during concurrent Scan/Clear. Concurrent consumers must
-        // capture one immutable snapshot and retain it for the full operation.
-        [[nodiscard]] const std::vector<AssetRecord>& GetAssets() const noexcept { return m_assets; }
+        // Return an owned copy so callers cannot race Scan/Clear through a borrowed
+        // reference. Prefer CaptureSnapshot when several indexed lookups must agree.
+        [[nodiscard]] std::vector<AssetRecord> GetAssets() const
+        {
+            std::shared_lock lock(m_mutex);
+            return m_assets;
+        }
         [[nodiscard]] std::shared_ptr<const AssetRegistrySnapshot> CaptureSnapshot() const;
         [[nodiscard]] const AssetRecord* FindById(const std::string& id) const noexcept;
         [[nodiscard]] const AssetRecord* FindByPath(const std::filesystem::path& path) const;
