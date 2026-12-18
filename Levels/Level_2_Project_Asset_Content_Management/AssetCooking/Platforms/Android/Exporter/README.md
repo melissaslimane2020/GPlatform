@@ -7,6 +7,7 @@ The host-side generator extends the existing AssetCooking owner. It is not a sec
 - python/compose_android_export_manifest.py: converts the existing Level 2 gplatform.export-manifest.v1 output plus a versioned Android profile into gplatform.android-export.v1. It preserves the Level 2 dependency closure, calculates its canonical digest, and fingerprints Project.gproj plus all packaged Scene/Timeline documents.
 - python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
 - schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
+- schema/gplatform-android-profile.v1.schema.json: versioned Level 10/Android-profile input contract.
 - ../Tests/test_android_exporter.py: host-side contract/generator tests using Python 3.10+ standard library only.
 
 ## Invocation
@@ -48,7 +49,7 @@ ANDROID_STUDIO may point to the executable or installation directory. Otherwise 
 - Level 5 contributes renderer backend/capabilities, native renderer libraries and backend-specific shader artifacts.
 - Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity class is application glue, not the runtime.
 - Level 7 contributes native audio backend artifacts.
-- Level 10 supplies integration.level10.requestId, invokes the Level 2 CLI asynchronously and presents the report. Its Open in Android Studio action invokes the explicit flag only after user consent.
+- Level 10 supplies integration.level10.requestId, invokes the Level 2 CLI asynchronously and presents the report. Its Open in Android Studio action invokes --open-existing only after user consent.
 
 Level 2 does not depend upward on Levels 5/6/7/10. Their artifacts and versions enter through the versioned manifest.
 
