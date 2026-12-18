@@ -99,6 +99,14 @@ namespace GPlatform::Project
             return true;
         }
 
+        bool IsValidSha256(const std::string& value)
+        {
+            if (value.empty()) return true;
+            if (value.size() != 64) return false;
+            return std::all_of(value.begin(), value.end(), [](unsigned char ch)
+                { return std::isxdigit(ch) != 0; });
+        }
+
         std::shared_ptr<std::mutex> ProjectScanMutex(const std::filesystem::path& canonicalRoot)
         {
             static std::mutex registryMutex;
@@ -254,10 +262,10 @@ namespace GPlatform::Project
                 >> metadata.audioSampleRate >> metadata.audioChannels >> metadata.audioBitsPerSample
                 >> std::quoted(metadata.videoCodec) >> std::quoted(metadata.audioCodec)
                 >> image >> media;
-            if (!record) return false;
+            if (!record || image > 1 || media > 1) return false;
             metadata.imageMetadataAvailable = image != 0;
             metadata.mediaMetadataAvailable = media != 0;
-            if (!(record >> std::quoted(metadata.sha256))) return false;
+            if (!(record >> std::quoted(metadata.sha256)) || !IsValidSha256(metadata.sha256)) return false;
             std::size_t tagCount = 0;
             if (!(record >> tagCount) || tagCount > 4096) return false;
             for (std::size_t i = 0; i < tagCount; ++i)
@@ -457,8 +465,19 @@ namespace GPlatform::Project
 
     const std::vector<std::size_t>* AssetRegistrySnapshot::FindBySha256(const std::string& digest) const noexcept
     {
-        const auto found = bySha256.find(digest);
-        return found == bySha256.end() ? nullptr : &found->second;
+        try
+        {
+            std::string key = digest;
+            for (auto& ch : key)
+            {
+                const auto value = static_cast<unsigned char>(ch);
+                if (!std::isxdigit(value)) return nullptr;
+                ch = static_cast<char>(std::tolower(value));
+            }
+            const auto found = bySha256.find(key);
+            return found == bySha256.end() ? nullptr : &found->second;
+        }
+        catch (...) { return nullptr; }
     }
 
     void AssetRegistry::Clear()
