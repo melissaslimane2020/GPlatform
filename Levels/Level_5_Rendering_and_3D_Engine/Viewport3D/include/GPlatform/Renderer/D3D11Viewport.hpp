@@ -68,6 +68,7 @@ namespace GPlatform::Renderer
         friend struct D3D11ViewportTestAccess;
         static LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
         [[nodiscard]] bool CreateDeviceAndSwapChain() noexcept;
+        void CancelActiveInteraction() noexcept;
         HWND m_window = nullptr;
         D3D11RenderCore m_core;
         D3D11SceneRenderer m_sceneRenderer;
