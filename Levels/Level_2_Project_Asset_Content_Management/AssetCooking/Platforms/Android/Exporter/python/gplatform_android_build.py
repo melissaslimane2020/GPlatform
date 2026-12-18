@@ -354,12 +354,16 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
         if basename.startswith("vklayer_") and basename.endswith(".json") and "validation" in basename:
             forbidden.append(entry)
             continue
-        if entry.lower().endswith(".json"):
+        if entry.lower().endswith(".json") and ("vklayer" in basename or "validation" in basename):
             try:
-                payload = archive.read(entry)
-            except (KeyError, OSError, RuntimeError):
+                with archive.open(entry) as stream:
+                    payload = stream.read(1024 * 1024 + 1)
+            except (KeyError, OSError, RuntimeError, zipfile.BadZipFile):
+                forbidden.append(entry)
                 continue
-            if len(payload) <= 1024 * 1024 and b"VK_LAYER_KHRONOS_validation" in payload:
+            require(len(payload) <= 1024 * 1024,
+                    f"Release validation manifest exceeds the 1 MiB audit limit: {entry}")
+            if b"VK_LAYER_KHRONOS_validation" in payload:
                 forbidden.append(entry)
     require(not forbidden,
             "Release artifact contains Vulkan validation-layer payload/manifest entries: "
