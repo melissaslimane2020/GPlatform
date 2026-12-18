@@ -30,3 +30,4 @@ JDK توفر JVM وأدوات Java لتشغيل Gradle وAGP على جهاز ا�
 Android SDK مجموعة حزم مستقلة لواجهات Android وأدوات البناء والأجهزة. Android NDK مجموعة أدوات ومكتبات لبناء كود C/C++ الأصلي لكل ABI. يجب اكتشاف الأدوات والتحقق من توافقها عبر Level 2 Toolchain، مع إبقاء تثبيتها خارج المستودع وفصلها عن Android Studio.
 
 هذه الوثائق تصف المعمارية المطلوبة وخطة الوصول إلى الإنتاج. وجود الوثائق أو فتح مشروع في Android Studio أو نجاح Gradle Sync لا يعني أن تصدير ألعاب GPlatform أصبح مكتملاً. يتطلب إثبات الإنتاج بناء APK/AAB والتحقق منه وتثبيت لعبة فعلية وتشغيلها على أجهزة Android ممثلة.
+17. [16 - دليل ADB: تثبيت ألعاب Android وتشغيلها والتواصل مع الأجهزة والتكامل الإنتاجي](16_ADB_Android_Device_Deployment_Communication_and_Production_Integration_Guide.md)
