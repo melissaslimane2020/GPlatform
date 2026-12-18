@@ -338,7 +338,9 @@ namespace GPlatform::Project
                     currentWidth != width || currentHeight != height) return false;
                 const std::uint64_t rowBytes = static_cast<std::uint64_t>(width) * 4ULL;
                 const std::uint64_t frameBytes = rowBytes * height;
-                if (frameBytes > 256ULL * 1024ULL * 1024ULL ||
+                // Bound both the decoder sample and the BGRA conversion allocation.
+                constexpr std::uint64_t maximumDecodedFrameBytes = 16ULL * 1024ULL * 1024ULL;
+                if (frameBytes > maximumDecodedFrameBytes ||
                     rowBytes > static_cast<std::uint64_t>((std::numeric_limits<LONG>::max)())) return false;
 
                 ComPtr<IMFSample> sample;

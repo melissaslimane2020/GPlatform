@@ -281,7 +281,7 @@ namespace GPlatform::Project
 
         const auto hardware = static_cast<std::size_t>(std::thread::hardware_concurrency());
         const auto requested = workerCount == 0 ? (hardware > 1 ? hardware - 1 : 1) : workerCount;
-        const auto count = std::clamp(requested, std::size_t{1}, std::size_t{8});
+        const auto count = std::clamp(requested, std::size_t{1}, MaxWorkerCount);
         m_stopping = false;
         m_accepting = true;
         try
@@ -311,11 +311,13 @@ namespace GPlatform::Project
         std::scoped_lock lock(m_mutex);
         if (!m_accepting || m_stopping || !IsSafeAssetId(asset.id) ||
             static_cast<unsigned>(priority) > static_cast<unsigned>(MediaJobPriority::Critical) ||
-            m_jobs.size() >= 4096 || m_queue.size() >= 1024) return 0;
+            m_jobs.size() >= MaxTrackedJobs || m_queue.size() >= MaxQueuedJobs) return 0;
         std::error_code error;
         const auto source = std::filesystem::weakly_canonical(m_projectRoot / asset.relativePath, error);
         if (error || !IsWithin(source, m_assetRoot) ||
             !std::filesystem::is_regular_file(source, error) || error) return 0;
+        const auto sourceBytes = std::filesystem::file_size(source, error);
+        if (error || sourceBytes > MaxSourceFileBytes) return 0;
 
         if (m_nextJobId == 0 || m_nextJobId == (std::numeric_limits<std::uint64_t>::max)() ||
             m_nextSequence == 0 || m_nextSequence == (std::numeric_limits<std::uint64_t>::max)()) return 0;
@@ -357,9 +359,10 @@ namespace GPlatform::Project
         if (job.result.state == MediaJobState::Completed ||
             job.result.state == MediaJobState::Failed ||
             job.result.state == MediaJobState::Cancelled) return false;
-        job.cancelled.store(true, std::memory_order_relaxed);
+        job.cancelled.store(true, std::memory_order_release);
         if (job.result.state == MediaJobState::Queued)
         {
+            m_queue.erase(std::remove(m_queue.begin(), m_queue.end(), found->second), m_queue.end());
             job.result.state = MediaJobState::Cancelled;
             job.result.error = "Cancelled before processing started.";
         }
@@ -536,7 +539,7 @@ namespace GPlatform::Project
         input.read(reinterpret_cast<char*>(&count), sizeof(count));
         constexpr char expected[8] = { 'G','P','M','J','O','B','0','2' };
         if (!input || std::memcmp(magic, expected, sizeof(expected)) != 0 ||
-            nextId == 0 || count > 1024) return false;
+            nextId == 0 || count > MaxQueuedJobs + MaxWorkerCount) return false;
         std::uint64_t maximumId = 0;
         std::unordered_set<std::uint64_t> seenJobIds;
         for (std::uint32_t i = 0; i < count; ++i)
@@ -680,8 +683,18 @@ namespace GPlatform::Project
         };
         try
         {
-            if (job->cancelled.load(std::memory_order_relaxed))
+            if (job->cancelled.load(std::memory_order_acquire))
             { finishCancelled(); return; }
+
+            std::error_code sourceSizeError;
+            const auto sourceBytes = std::filesystem::file_size(job->sourcePath, sourceSizeError);
+            if (sourceSizeError || sourceBytes > MaxSourceFileBytes)
+            {
+                std::scoped_lock lock(m_mutex);
+                job->result.state = MediaJobState::Failed;
+                job->result.error = "Source file is unavailable or exceeds the media processing size limit.";
+                return;
+            }
 
             AssetMetadata metadata;
             std::filesystem::path thumbnailPath, waveformPath;
@@ -813,6 +826,12 @@ namespace GPlatform::Project
             (void)m_artifactCache.EnforceQuota();
             progress(99);
             std::scoped_lock lock(m_mutex);
+            if (job->cancelled.load(std::memory_order_acquire))
+            {
+                job->result.state = MediaJobState::Cancelled;
+                job->result.error = "Processing cancelled.";
+                return;
+            }
             job->result.metadata = std::move(metadata);
             job->result.thumbnailPath = std::move(thumbnailPath);
             job->result.waveformPath = std::move(waveformPath);
@@ -825,6 +844,12 @@ namespace GPlatform::Project
         catch (const std::exception& exception)
         {
             std::scoped_lock lock(m_mutex);
+            if (job->cancelled.load(std::memory_order_acquire))
+            {
+                job->result.state = MediaJobState::Cancelled;
+                job->result.error = "Processing cancelled.";
+                return;
+            }
             job->result.state = MediaJobState::Failed;
             job->result.error = exception.what();
             job->retryableFailure = true;
@@ -832,6 +857,12 @@ namespace GPlatform::Project
         catch (...)
         {
             std::scoped_lock lock(m_mutex);
+            if (job->cancelled.load(std::memory_order_acquire))
+            {
+                job->result.state = MediaJobState::Cancelled;
+                job->result.error = "Processing cancelled.";
+                return;
+            }
             job->result.state = MediaJobState::Failed;
             job->result.error = "Unknown media processing failure.";
             job->retryableFailure = true;

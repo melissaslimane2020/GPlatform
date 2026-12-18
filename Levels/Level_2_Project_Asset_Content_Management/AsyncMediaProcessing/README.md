@@ -57,3 +57,12 @@ Media Library owns project-scoped file operations only. Asset Registry owns asse
 The integration executable now includes deterministic priority ordering with an injected gated backend, transient failure/retry verification, restart recovery with stable job IDs, multi-worker queue pressure with concurrent producers and cancellation, traversal/symlink rejection, malformed audio/video container handling, corrupt-journal fail-closed behavior, and the generated-AVI/WIC thumbnail check.
 
 **Verification status:** Build = `NOT_RUN`; CTest = `NOT_RUN`; Runtime = `NOT_RUN`. The expanded tests are source-registered but have not been executed on Windows.
+
+
+### Bounded execution, backpressure and cancellation
+
+- Admission is capped at 256 queued jobs and 1024 tracked jobs; a full queue rejects new work instead of growing without bound.
+- The worker pool is capped at two concurrent decoders. Source files larger than 512 MiB are rejected both at enqueue and immediately before processing, protecting against files that change while queued.
+- Video decoding rejects decoded frames larger than 16 MiB before allocating the BGRA conversion buffer. With two workers, service-owned video frame/conversion buffers are bounded to 64 MiB in aggregate; codec-internal allocations remain implementation-specific.
+- Cancelling a queued job removes it from the queue immediately and returns capacity. Running cancellation is checked again under the completion lock, closing the race that could previously publish Completed after Cancel.
+- Regression coverage now exercises running and queued cancellation, immediate queue-capacity recovery, rejection under sustained backpressure, and sparse oversized-source rejection.

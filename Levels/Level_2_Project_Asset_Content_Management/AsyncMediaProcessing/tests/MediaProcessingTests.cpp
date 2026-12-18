@@ -202,7 +202,9 @@ namespace
                 {
                     m_entered = true;
                     m_condition.notify_all();
-                    m_condition.wait(lock, [this] { return m_released; });
+                    while (!m_released && !cancelled.load(std::memory_order_acquire))
+                        m_condition.wait_for(lock, std::chrono::milliseconds(10));
+                    if (cancelled.load(std::memory_order_acquire)) return false;
                 }
             }
             return m_inner->ComputeSha256(source, cancelled, digest, progress);
@@ -452,6 +454,100 @@ int main()
     Require(dispatchOrder[2] == "high.wav");
     Require(dispatchOrder[3] == "low.wav");
     scheduler.Shutdown();
+
+    // Cancellation while a backend is blocked must release the worker, remove queued
+    // work immediately, and never allow the completion path to overwrite Cancelled.
+    const auto cancellationRoot = root / L"Cancellation";
+    fs::create_directories(cancellationRoot / L"Assets");
+    const auto cancellationBlocker = cancellationRoot / L"Assets" / L"blocker.wav";
+    WriteWave(cancellationBlocker);
+    auto cancellationBackend = std::make_unique<GatedBackend>();
+    auto* cancellationControl = cancellationBackend.get();
+    GPlatform::Project::MediaProcessingService cancellationService(std::move(cancellationBackend));
+    Require(cancellationService.Start(cancellationRoot, fs::path(L"Assets"), 1));
+    const auto runningCancelId = cancellationService.Enqueue(
+        makeRecord(cancellationBlocker, "running-cancel"));
+    Require(runningCancelId != 0);
+    cancellationControl->WaitForFirstJob();
+
+    const auto queuedCancelPath = cancellationRoot / L"Assets" / L"queued-cancel.wav";
+    WriteWave(queuedCancelPath);
+    const auto queuedCancelId = cancellationService.Enqueue(
+        makeRecord(queuedCancelPath, "queued-cancel"));
+    Require(queuedCancelId != 0 && cancellationService.PendingCount() == 1);
+    Require(cancellationService.Cancel(queuedCancelId));
+    Require(cancellationService.PendingCount() == 0);
+    GPlatform::Project::MediaProcessingSnapshot cancelledQueued{};
+    Require(cancellationService.GetSnapshot(queuedCancelId, cancelledQueued));
+    Require(cancelledQueued.state == GPlatform::Project::MediaJobState::Cancelled);
+
+    Require(cancellationService.Cancel(runningCancelId));
+    const auto cancellationDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    GPlatform::Project::MediaProcessingSnapshot cancelledRunning{};
+    do
+    {
+        Require(cancellationService.GetSnapshot(runningCancelId, cancelledRunning));
+        if (cancelledRunning.state == GPlatform::Project::MediaJobState::Cancelled) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    } while (std::chrono::steady_clock::now() < cancellationDeadline);
+    Require(cancelledRunning.state == GPlatform::Project::MediaJobState::Cancelled);
+    Require(cancelledRunning.thumbnailPath.empty() && cancelledRunning.waveformPath.empty());
+    cancellationService.Shutdown();
+
+    // A stalled worker cannot cause unbounded queue growth. Cancelling queued work
+    // returns capacity immediately, and sparse oversized sources are rejected at admission.
+    const auto pressureRoot = root / L"Backpressure";
+    fs::create_directories(pressureRoot / L"Assets");
+    const auto pressureBlocker = pressureRoot / L"Assets" / L"blocker.wav";
+    WriteWave(pressureBlocker);
+    auto pressureBackend = std::make_unique<GatedBackend>();
+    auto* pressureControl = pressureBackend.get();
+    GPlatform::Project::MediaProcessingService pressureService(std::move(pressureBackend));
+    Require(pressureService.Start(pressureRoot, fs::path(L"Assets"), 1));
+    const auto pressureBlockerId = pressureService.Enqueue(
+        makeRecord(pressureBlocker, "pressure-blocker"));
+    Require(pressureBlockerId != 0);
+    pressureControl->WaitForFirstJob();
+    std::vector<std::uint64_t> pressureIds;
+    pressureIds.reserve(GPlatform::Project::MediaProcessingService::MaxQueuedJobs);
+    for (std::size_t i = 0; i < GPlatform::Project::MediaProcessingService::MaxQueuedJobs; ++i)
+    {
+        const auto path = pressureRoot / L"Assets" / (L"queued-" + std::to_wstring(i) + L".wav");
+        fs::copy_file(pressureBlocker, path, fs::copy_options::overwrite_existing);
+        const auto id = pressureService.Enqueue(makeRecord(path, "pressure-" + std::to_string(i)));
+        Require(id != 0);
+        pressureIds.push_back(id);
+    }
+    const auto overflowPath = pressureRoot / L"Assets" / L"overflow.wav";
+    fs::copy_file(pressureBlocker, overflowPath, fs::copy_options::overwrite_existing);
+    Require(pressureService.Enqueue(makeRecord(overflowPath, "pressure-overflow")) == 0);
+    Require(pressureService.PendingCount() == GPlatform::Project::MediaProcessingService::MaxQueuedJobs);
+    Require(pressureService.Cancel(pressureIds.front()));
+    Require(pressureService.PendingCount() + 1 ==
+        GPlatform::Project::MediaProcessingService::MaxQueuedJobs);
+    const auto admittedAfterCancel = pressureService.Enqueue(
+        makeRecord(overflowPath, "pressure-after-cancel"));
+    Require(admittedAfterCancel != 0);
+    Require(pressureService.Cancel(admittedAfterCancel));
+    for (const auto id : pressureIds) (void)pressureService.Cancel(id);
+    Require(pressureService.PendingCount() == 0);
+    Require(pressureService.Cancel(pressureBlockerId));
+    GPlatform::Project::MediaProcessingSnapshot pressureCancelled{};
+    const auto pressureDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    do
+    {
+        Require(pressureService.GetSnapshot(pressureBlockerId, pressureCancelled));
+        if (pressureCancelled.state == GPlatform::Project::MediaJobState::Cancelled) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    } while (std::chrono::steady_clock::now() < pressureDeadline);
+    Require(pressureCancelled.state == GPlatform::Project::MediaJobState::Cancelled);
+
+    const auto oversizedPath = pressureRoot / L"Assets" / L"oversized.wav";
+    { std::ofstream oversized(oversizedPath, std::ios::binary); Require(static_cast<bool>(oversized)); }
+    fs::resize_file(oversizedPath,
+        GPlatform::Project::MediaProcessingService::MaxSourceFileBytes + 1);
+    Require(pressureService.Enqueue(makeRecord(oversizedPath, "oversized-source")) == 0);
+    pressureService.Shutdown();
 
     // Retry policy: transient hash failures are retried twice, then succeed on attempt three.
     const auto retryRoot = root / L"Retry";

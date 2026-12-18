@@ -5,6 +5,7 @@
 #include "GPlatform/Project/IMediaProcessingBackend.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -54,6 +55,13 @@ namespace GPlatform::Project
     class MediaProcessingService final
     {
     public:
+        // Admission limits bound retained job metadata, queued work, source size and
+        // concurrent decoder work. These are service policy, not caller hints.
+        static constexpr std::size_t MaxQueuedJobs = 256;
+        static constexpr std::size_t MaxTrackedJobs = 1024;
+        static constexpr std::size_t MaxWorkerCount = 2;
+        static constexpr std::uintmax_t MaxSourceFileBytes = 512ULL * 1024ULL * 1024ULL;
+
         explicit MediaProcessingService(std::unique_ptr<IMediaProcessingBackend> backend = {});
         ~MediaProcessingService();
 
