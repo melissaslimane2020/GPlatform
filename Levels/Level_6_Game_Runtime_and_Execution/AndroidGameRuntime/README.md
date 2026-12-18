@@ -31,6 +31,18 @@ The generated host uses the `android_native_app_glue` implementation packaged by
 
 The game-specific Level 6 runtime artifact must be `libgplatform_runtime.so` and export `gplatform_android_runtime_get_api(1)` using `AndroidGameSessionApi.h`. The versioned function table creates the runtime from the borrowed GameActivity `android_app`, Android `AAssetManager`, and Level 2 asset-store/function table. The host validates that `gplatform/gplatform-runtime-manifest.json` exists and is non-empty before calling runtime create. The runtime receives the provider-relative manifest path `gplatform-runtime-manifest.json`; the Level 2 provider safely prefixes `gplatform/`. The asset store and API table remain valid until the runtime destroy callback. The create/start/pause/resume/stop/input/display callbacks must be bounded and non-blocking; long asset/scene loading belongs on a worker and is reflected through `is_ready`. It must copy/queue input data before returning and must not block the GameActivity callback thread. `is_ready` is the runtime's explicit startup-content readiness signal; Activity launch, process existence and a presented clear frame are not readiness.
 
+## Android shader runtime asset path
+
+Level 6 now provides a concrete runtime-side shader artifact path without claiming a complete game-session implementation:
+
+- `AndroidRuntimeShaderManifest` reads the generated `gplatform-runtime-manifest.json` through the Level 2 `GpAndroidAssetApiV1` provider. It bounds the document to 16 MiB, rejects duplicate JSON keys and duplicate shader IDs, and validates backend agreement, packaged `shaders/` paths, hashes, byte counts, Vulkan ABI/interface metadata, and the explicit GLES source-only contract.
+- The JSON reader has bounded nesting, node and container counts, rejects malformed escapes, unpaired Unicode surrogates, invalid numbers and trailing data, and does not add a third-party JSON dependency to the NDK target.
+- `LoadVulkanShaderModule` resolves an artifact by ID, checks the active Level 5 device/ABI profile, reads the packaged asset with exact-size and partial-read handling, and calls Level 5's SHA-256/SPIR-V/device-target-verified shader-module API.
+- `LoadedAndroidShaderModule` owns the Level 5 token and releases it through RAII. A loaded module must be destroyed before its renderer/device.
+- Level 6 contract tests cover manifest parsing, duplicate keys/IDs, unsafe paths, target mismatch, GLES fail-closed behavior, provider partial reads, module creation and destruction, and invalid provider ABI.
+
+This is the manifest-to-Level-5-shader-module integration boundary. It does not create Vulkan graphics/compute pipelines, descriptor layouts, material bindings, or scene submissions. A concrete `libgplatform_runtime.so` must still own its session composition and invoke this loader as part of its material/shader resource lifecycle.
+
 ## Current limitations
 The Level 6 host bridge now routes GameActivity lifecycle, surface, focus, input, display metrics and frame callbacks through the coordinator and versioned runtime ABI. The repository still does not contain a concrete game-specific `libgplatform_runtime.so` implementation that instantiates `GameSessionController`, loads the exported scene, or drives the Level 5 scene renderer. Level 5's current Android C ABI clears/presents a surface only, not a 3D scene. Text/IME composition, process-state persistence, real gameplay first-frame proof, audio-route changes and physical-device acceptance remain separate gates. A launchable shell or a cleared surface is not a playable game.
 
