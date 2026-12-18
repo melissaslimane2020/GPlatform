@@ -21,8 +21,11 @@ class AndroidExporterTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        for folder in ("assets", "native/arm64-v8a", "shaders"):
+        for folder in ("assets/Scenes", "assets/Timelines", "native/arm64-v8a", "shaders"):
             (self.root / folder).mkdir(parents=True)
+        (self.root / "assets/Project.gproj").write_text("project-manifest", encoding="utf-8")
+        (self.root / "assets/Scenes/main.gscene").write_text("scene-document", encoding="utf-8")
+        (self.root / "assets/Timelines/main.gtimeline").write_text("timeline-document", encoding="utf-8")
         self.payloads = {
             "assets/scene.bin": b"scene-data",
             "native/arm64-v8a/libgplatform_runtime.so": b"runtime-library",
@@ -48,6 +51,11 @@ class AndroidExporterTests(unittest.TestCase):
             },
             "build": {"variant": "debug", "signingPolicy": "debug"},
             "roots": {"assets": "assets", "nativeArtifacts": "native", "shaderArtifacts": "shaders"},
+            "contentDocuments": [
+                {"documentId": "Project.gproj", "type": "project", "path": "Project.gproj", "sizeBytes": len(b"project-manifest"), "sha256": hashlib.sha256(b"project-manifest").hexdigest()},
+                {"documentId": "Scenes/main.gscene", "type": "scene", "path": "Scenes/main.gscene", "sizeBytes": len(b"scene-document"), "sha256": hashlib.sha256(b"scene-document").hexdigest()},
+                {"documentId": "Timelines/main.gtimeline", "type": "timeline", "path": "Timelines/main.gtimeline", "sizeBytes": len(b"timeline-document"), "sha256": hashlib.sha256(b"timeline-document").hexdigest()},
+            ],
             "assets": {"dependencies": [{"assetId": "asset-scene", "path": "scene.bin", "sizeBytes": len(self.payloads["assets/scene.bin"]), "sha256": asset_hash, "dependencies": []}]},
             "nativeLibraries": {"arm64-v8a": [{"name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
             "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
@@ -100,6 +108,7 @@ class AndroidExporterTests(unittest.TestCase):
         android_manifest = self.root / "android-export.json"
         composed = composer.compose(project_manifest, profile_path, self.root / "assets", android_manifest)
         self.assertEqual(composed["schema"], exporter.SCHEMA)
+        self.assertEqual(len(composed["contentDocuments"]), 3)
         report = exporter.generate(android_manifest, self.root / "generated-from-level2")
         self.assertEqual(report["status"], "generated")
 
@@ -114,7 +123,9 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("APP_CMD_INIT_WINDOW", host)
         self.assertIn("surfaceGeneration", host)
         self.assertTrue((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").is_file())
-        self.assertEqual((output / "app/src/main/assets/gplatform/scene.bin").read_bytes(), self.payloads["assets/scene.bin"])
+        self.assertEqual((output / "app/src/main/assets/gplatform/assets/scene.bin").read_bytes(), self.payloads["assets/scene.bin"])
+        self.assertTrue((output / "app/src/main/assets/gplatform/project/Scenes/main.gscene").is_file())
+        self.assertTrue((output / "app/src/main/assets/gplatform/project/Timelines/main.gtimeline").is_file())
         self.assertFalse(report["playableRuntimeReady"])
 
     def test_rejects_traversal(self):
