@@ -13,14 +13,14 @@ The audited stages are:
 3. Destination existence inspection.
 4. Reading and validating the current primary before any overwrite.
 5. Copying the current primary to a unique sibling staging file.
-6. Reading and validating the staged backup.
+6. Reading and validating the staged backup, including matching its scene identity to the primary.
 7. Atomically promoting the staged backup to `.txn.bak`.
 8. Serializing and atomically writing the new scene.
 9. Reading the committed file back.
 10. Validating the committed scene identity.
 11. Staging the rollback copy.
 12. Atomically promoting the rollback copy to the primary destination.
-13. Reading and verifying the restored primary.
+13. Reading and verifying the restored primary, including matching the previous scene identity.
 14. Removing an invalid destination after a failed first save.
 
 A failure during stages 1-8 leaves the original primary untouched. Failures during committed read-back or identity validation initiate rollback. If rollback itself fails, its exact stage is reported independently and the verified `.txn.bak` is retained when available. A first-save failure removes the invalid new destination; cleanup failure is reported as a rollback failure rather than a successful rollback.
@@ -29,10 +29,10 @@ A failure during stages 1-8 leaves the original primary untouched. Failures duri
 
 1. Save attempts are serialized within the process by a persistence mutex.
 2. If a destination already exists, it must first deserialize successfully. An unreadable or corrupt primary is never overwritten by this API.
-3. The previous committed file is copied to a unique sibling staging file, read back through SceneSerializer, and atomically promoted to `.txn.bak` using a same-volume write-through move.
+3. The previous committed file is copied to a unique sibling staging file, read back through SceneSerializer, checked against the primary scene identity, and atomically promoted to `.txn.bak` using a same-volume write-through move.
 4. The new scene is written by SceneSerializer, which writes a sibling temporary file and replaces the primary using `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`.
 5. The new primary is read back and its scene identity is checked before the operation reports success.
-6. If post-write validation fails, the verified `.txn.bak` generation is copied to a fresh sibling staging file and atomically restored. A first-time save with no previous primary removes the invalid new file.
+6. If post-write validation fails, the verified `.txn.bak` generation is copied to a fresh sibling staging file and atomically restored. The restored file must deserialize and match the previous scene identity. A first-time save with no previous primary removes the invalid new file.
 
 ## Ownership and integration
 
@@ -46,7 +46,7 @@ A failure during stages 1-8 leaves the original primary untouched. Failures duri
 - A failed serializer write does not replace the primary because the serializer's own temporary-file replacement is atomic.
 - The previous generation is preserved before the new write begins.
 - A successful result means the new primary passed read-back deserialization and scene-ID validation.
-- A rollback is reported as successful only after the restored file can be deserialized.
+- A rollback is reported as successful only after the restored file can be deserialized and its identity matches the previous committed scene.
 - The mutex coordinates writers in this process. It is not a cross-process file lock.
 - The backup is a single previous-generation slot, not an unlimited history.
 - Windows/MSVC durability semantics depend on the underlying filesystem and storage device honoring flush/write-through requests.
