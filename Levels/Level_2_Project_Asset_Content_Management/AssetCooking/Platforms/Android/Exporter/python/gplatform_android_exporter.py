@@ -465,7 +465,7 @@ def generate(manifest_path, output):
             require(source_header.is_file(), f"Level 6 Android runtime contract header is missing: {header_name}")
             shutil.copy2(source_header, runtime_include / header_name)
         abis = ", ".join(json.dumps(x) for x in m["android"]["abis"])
-        write(stage / "settings.gradle.kts", 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "GPlatformExport"\ninclude(":app")\n')
+        write(stage / "settings.gradle.kts", 'pluginManagement { repositories { google() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "GPlatformExport"\ninclude(":app")\n')
         write(stage / "build.gradle.kts", f'plugins {{ id("com.android.application") version "{m["android"]["toolchain"]["agp"]}" apply false }}\n')
         write(stage / "gradle.properties", "org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8\norg.gradle.parallel=true\norg.gradle.caching=true\nandroid.useAndroidX=true\nandroid.nonTransitiveRClass=true\nandroid.prefabVersion=2.0.0\n")
         sdk = m["android"]["sdkPolicy"]; tool = m["android"]["toolchain"]
@@ -548,9 +548,9 @@ public final class GPlatformGameActivity extends GameActivity {{
                 dst = app / "src/main/jniLibs" / abi / lib["name"]; dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(file_at(native, lib, "native library"), dst)
         shader_manifest = []
         for shader in m["shaderArtifacts"]:
-            src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
+            src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / Path(*relative(shader["path"], "shader.path").parts)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
-            shader_manifest.append({k: v for k, v in shader.items() if k not in ("path", "sha256")} | {"path": "shaders/" + dst.name, "sha256": shader["sha256"]})
+            shader_manifest.append({k: v for k, v in shader.items() if k not in ("path", "sha256")} | {"path": "shaders/" + Path(*relative(shader["path"], "shader.path").parts).as_posix(), "sha256": shader["sha256"]})
         runtime_assets = [dict(item, packagedPath="assets/" + item["path"]) for item in m["assets"]["dependencies"]]
         runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
         runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}
