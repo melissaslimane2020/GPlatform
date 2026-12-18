@@ -171,7 +171,7 @@ def _device_gpu_metadata(adb: Path, serial: str) -> dict[str, str | None]:
         values[key] = value or None
     surface = _adb(adb, serial, "shell", "dumpsys", "SurfaceFlinger", timeout=25,
                    check=False, max_output=2 * 1024 * 1024)
-    renderer = re.search(r"(?im)^\\s*GLES:\\s*(.+)$", surface.stdout)
+    renderer = re.search(r"(?im)^\s*GLES:\s*(.+)$", surface.stdout)
     values["surfaceFlingerGles"] = renderer.group(1).strip()[:512] if renderer else None
     return values
 
