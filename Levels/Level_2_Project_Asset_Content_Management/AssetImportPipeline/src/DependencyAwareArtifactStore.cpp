@@ -534,11 +534,12 @@ std::vector<std::string> DependencyAwareArtifactStore::FindInvalidatedDependents
         if(!it->is_regular_file(error)||error||it->path().extension()!=L".manifest") continue;
         const auto manifest=ReadManifest(it->path());
         if(!manifest) continue;
-        const auto tool=currentImporterVersions
-            ? currentImporterVersions->find(manifest.value->importerId)
-            : std::unordered_map<std::string,std::uint32_t>::const_iterator{};
-        const bool toolChanged=currentImporterVersions &&
-            (tool==currentImporterVersions->end() || tool->second!=manifest.value->importerVersion);
+        bool toolChanged=false;
+        if(currentImporterVersions) {
+            const auto tool=currentImporterVersions->find(manifest.value->importerId);
+            toolChanged=tool==currentImporterVersions->end() ||
+                tool->second!=manifest.value->importerVersion;
+        }
         if(toolChanged || !IsFresh(manifest.value->assetId,limits))
             invalidated.push_back(manifest.value->assetId);
     }
