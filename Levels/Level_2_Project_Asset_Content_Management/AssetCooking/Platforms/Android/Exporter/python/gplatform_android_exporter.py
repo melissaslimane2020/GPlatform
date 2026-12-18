@@ -103,6 +103,10 @@ def validate(m, path):
         normalized = document["path"].casefold()
         require(normalized not in document_paths, "duplicate/case-colliding project content path")
         document_paths.add(normalized)
+        doc_path = PurePosixPath(document["path"])
+        if document["type"] == "project": require(doc_path.as_posix().casefold() == "project.gproj", "project content document must be Project.gproj")
+        if document["type"] == "scene": require(doc_path.parts[0].casefold() == "scenes" and doc_path.suffix.casefold() == ".gscene", "scene content documents must be .gscene files under Scenes/")
+        if document["type"] == "timeline": require(doc_path.parts[0].casefold() == "timelines" and doc_path.suffix.casefold() == ".gtimeline", "timeline content documents must be .gtimeline files under Timelines/")
         document_types.add(document["type"])
     require({"project", "scene", "timeline"} <= document_types, "contentDocuments must include Project.gproj, scene documents and timeline documents")
     native_map = m["nativeLibraries"]
@@ -114,8 +118,8 @@ def validate(m, path):
             require(isinstance(lib, dict), f"nativeLibraries.{abi} entries must be objects")
             p = file_at(native, lib, f"nativeLibraries.{abi}")
             artifact_id, name, role = lib.get("artifactId"), lib.get("name"), lib.get("role")
-            require(isinstance(artifact_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", artifact_id) and artifact_id not in artifact_ids, f"native library artifactId is invalid or duplicated for {abi}")
-            artifact_ids.add(artifact_id)
+            require(isinstance(artifact_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", artifact_id) and artifact_id.casefold() not in artifact_ids, f"native library artifactId is invalid or duplicated for {abi}")
+            artifact_ids.add(artifact_id.casefold())
             require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name) and p.name == name, "invalid native library name")
             require(name.casefold() not in names, f"duplicate/case-colliding native library {name} for {abi}"); names.add(name.casefold())
             target_name = re.sub(r"[^A-Za-z0-9_]", "_", name[:-3])
@@ -138,10 +142,10 @@ def validate(m, path):
     require(integration["level6"].get("runtimeApiVersion") == m["runtime"]["apiVersion"], "Level 6 runtime API mismatch")
     require(bool(integration["level2"].get("exporterVersion")) and bool(integration["level6"].get("hostContractVersion")) and bool(integration["level10"].get("requestId")), "integration version/request identity missing")
     require(isinstance(integration["level5"].get("rendererArtifactIds"), list) and all(isinstance(x, str) for x in integration["level5"]["rendererArtifactIds"]) and isinstance(integration["level6"].get("runtimeArtifactIds"), list) and all(isinstance(x, str) for x in integration["level6"]["runtimeArtifactIds"]) and isinstance(integration["level7"].get("audioArtifactIds"), list) and all(isinstance(x, str) for x in integration["level7"]["audioArtifactIds"]), "Level 5/6/7 artifact IDs must be string arrays")
-    declared_role_ids = {"renderer": set(integration["level5"]["rendererArtifactIds"]), "runtime": set(integration["level6"]["runtimeArtifactIds"]), "audio": set(integration["level7"]["audioArtifactIds"])}
+    declared_role_ids = {"renderer": {x.casefold() for x in integration["level5"]["rendererArtifactIds"]}, "runtime": {x.casefold() for x in integration["level6"]["runtimeArtifactIds"]}, "audio": {x.casefold() for x in integration["level7"]["audioArtifactIds"]}}
     for abi, libs in native_map.items():
         for role, expected_ids in declared_role_ids.items():
-            actual_ids = {lib["artifactId"] for lib in libs if lib["role"] == role}
+            actual_ids = {lib["artifactId"].casefold() for lib in libs if lib["role"] == role}
             require(actual_ids == expected_ids, f"{abi} {role} artifact IDs do not match the Level {ROLES[role]} integration contract")
     return assets, native, shaders
 
