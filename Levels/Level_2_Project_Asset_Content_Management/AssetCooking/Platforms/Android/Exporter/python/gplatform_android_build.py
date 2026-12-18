@@ -607,6 +607,25 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     build_id = hashlib.sha256(
         f"{manifest['exportId']}:{manifest.get('sourceRevision', 'unversioned')}:{artifact_report['sha256']}".encode("utf-8")
     ).hexdigest()[:24]
+    lldb_client = _component(resolver, "android-lldb")
+    lldb_server = _component(resolver, "android-lldb-server")
+    adb_component = _component(resolver, "android-platform-tools")
+    debugger_report = {
+        "hostLldb": {"status": lldb_client.get("status", "missing"),
+                     "resolvedPath": lldb_client.get("resolvedPath"),
+                     "diagnosticCode": lldb_client.get("diagnosticCode")},
+        "deviceLldbServer": {"status": lldb_server.get("status", "missing"),
+                             "serverPathsByAbi": lldb_server.get("serverPathsByAbi", {}),
+                             "diagnosticCode": lldb_server.get("diagnosticCode")},
+        "adb": {"status": adb_component.get("status", "missing"),
+                "resolvedPath": adb_component.get("resolvedPath")},
+        "hostDebuggerReady": lldb_client.get("status") == "compatible",
+        "perAbiDebuggerTransportReady": lldb_server.get("status") == "compatible",
+        "deviceAttached": "not-checked",
+        "nativeAttach": "not-run",
+        "sourceLevelBreakpoint": "not-run",
+        "symbols": native_symbol_report["status"]
+    }
     result = {"schema": "gplatform.android-build-report.v1", "status": "verified",
               "buildId": build_id, "sourceRevision": manifest.get("sourceRevision"),
               "exportId": manifest["exportId"], "variant": variant, "artifactKind": kind,
@@ -614,6 +633,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
               "gradleJvm": gradle_jvm,
               "gradleLog": str(log_path), "toolchainReport": resolver,
               "artifact": artifact_report, "nativeSymbols": symbols_report,
+              "debugger": debugger_report,
               "deviceRuntimeTested": False,
               "releaseGate": {"artifactChecks": "passed", "deviceSmokeTest": "not-run",
                               "publicationReady": False},
