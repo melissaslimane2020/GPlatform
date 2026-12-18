@@ -487,6 +487,10 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
     }
 
 
+def _variant_requires_debuggable(variant: str) -> bool:
+    return variant in ("debug", "profile")
+
+
 def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
           timeout: int = 1800, abi: str | None = None) -> dict:
     project = project_dir.resolve(strict=True)
@@ -570,7 +574,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout,
                                        selected_abis=[abi] if abi else None,
-                                       expected_debuggable=(variant in ("debug", "profile")))
+                                       expected_debuggable=_variant_requires_debuggable(variant))
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
         actual = artifact_report.get("signature", {}).get("certificateSha256")
