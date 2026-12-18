@@ -105,6 +105,22 @@ Android Studio and Emulator are optional components for command-line builds. A m
 
 The resolver does not install packages, download distributions, change PATH, write \`local.properties\`, change IDE preferences, or read signing secrets. It only reports. It does not launch Android Studio.
 
+## JDK runtime, daemon and Java compilation contract
+
+The lock keeps JDK 17 as the Android build baseline and records distinct policies under **jdk.runtime**, **jdk.javaCompiler** and **jdk.androidJava**. The generated project includes **gradle/gradle-daemon-jvm.properties** with **toolchainVersion=17**. This is Gradle's native Daemon JVM criteria mechanism. It selects the Gradle Daemon JVM independently of the JVM that launches the Wrapper. The file intentionally contains no **toolchainUrl.*** entries and no Foojay resolver plugin: GPlatform does not silently download or provision a JDK.
+
+The selection contract is:
+
+- **JAVA_HOME** (or **java** on PATH when JAVA_HOME is absent) identifies the JVM that launches the Gradle Wrapper client. An explicitly invalid JAVA_HOME is reported as an error and is never silently replaced with PATH Java.
+- **gradle/gradle-daemon-jvm.properties** selects the Gradle Daemon feature version. Gradle's Daemon JVM criteria take precedence over **org.gradle.java.home** for the daemon; the resolver therefore does not misreport that daemon-only property as the Wrapper launcher JVM.
+- Android Studio's bundled JBR, the IDE's selected Gradle JDK and the CLI launcher JDK are reported as separate components. JBR is for running the IDE and is not automatically treated as the project compiler toolchain.
+- The resolver verifies runtime major 17, reads **java.vendor** and **os.arch**, checks host/JDK architecture compatibility, and requires a complete JDK containing **javac**, **jar**, **javadoc**, **jarsigner** and **keytool**. The **javac** feature version must match the locked runtime major.
+- The Android app explicitly sets Java source and bytecode targets to Java 17 through **compileOptions**. No Kotlin Gradle Plugin is locked and no Kotlin target is inferred. These compiler targets do not change Android API availability, minSdk or ART behavior.
+
+The build orchestrator runs the generated Wrapper's **--version** command before the Android task, validates the reported Launcher JVM and Daemon JVM against the locked feature version, includes both in **gradleJvm** in the build report, and preserves the preflight output in the Gradle log. A static criteria-file check alone is not treated as proof of the selected runtime.
+
+**Distribution provenance boundary:** an already-installed JDK does not reveal a trustworthy installer origin or prove its original archive checksum. The report records the vendor and architecture observed from the JVM but explicitly marks distribution integrity as **not-verifiable-from-existing-installation**. Do not interpret this as signed vendor provenance. A hardened CI/release image must separately attest its JDK package using the image/package manager's trusted signature or checksum process before it is approved for release builds.
+
 ## Generated Gradle Wrapper and trust chain
 
 Every successful export contains both launchers (`gradlew`, `gradlew.bat`), the locked `gradle-wrapper.properties`, and the official `gradle-wrapper.jar`. The generator does not invoke `gradle` from PATH; Wrapper creation is part of every successful export.
