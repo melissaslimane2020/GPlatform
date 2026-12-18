@@ -6,7 +6,7 @@ This directory is the single authoritative home for GPlatform's typed entity-to-
 
 The module owns:
 - Typed relationships: references, ownership, and dependencies.
-- Endpoint and entity-liveness validation before graph mutation.
+- Endpoint and entity-liveness validation before graph mutation, using generation-aware handles so direct deletion and ID reuse cannot resurrect stale edges.
 - Duplicate-edge prevention and relationship removal.
 - Incoming/outgoing relationship queries and owner/owned-entity queries.
 - Cycle prevention for ownership and dependency graphs.
