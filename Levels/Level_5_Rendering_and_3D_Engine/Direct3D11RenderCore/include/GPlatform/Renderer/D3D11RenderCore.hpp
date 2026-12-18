@@ -1,7 +1,7 @@
 #pragma once
 #include <Windows.h>
 #include <d3d11.h>
-#include <dxgi.h>
+#include <dxgi1_6.h>
 #include <wrl/client.h>
 #include "GPlatform/Renderer/D3D11GpuLifetime.hpp"
 #include <cstdint>
@@ -10,6 +10,18 @@
 
 namespace GPlatform::Renderer
 {
+    // Reports device/output format capabilities only; it does not imply that the corresponding render passes are implemented.
+    struct D3D11RenderCapabilities
+    {
+        bool deviceReady = false;
+        bool floatingPointRenderTarget = false;
+        bool floatingPointShaderSampling = false;
+        bool depthStencilTexture = false;
+        bool shaderModel5 = false;
+        bool hdrMonitor = false;
+        bool hdrSwapChainPresentation = false;
+    };
+
     // Shared D3D11 device, swap-chain, frame-target and low-level resource factory.
     // Scene pipelines and editor interaction remain consumers of this platform core.
     class D3D11RenderCore final
@@ -31,6 +43,7 @@ namespace GPlatform::Renderer
         void UnregisterDeviceResourceCallbacks(std::uint64_t callbackId) noexcept;
         [[nodiscard]] D3D11GpuLifetime& GpuLifetime() noexcept { return m_gpuLifetime; }
         [[nodiscard]] bool IsDeviceLost() const noexcept { return m_deviceLost; }
+        [[nodiscard]] D3D11RenderCapabilities QueryCapabilities() const noexcept;
         [[nodiscard]] HRESULT DeviceFailureReason() const noexcept { return m_deviceFailureReason; }
         [[nodiscard]] std::uint64_t DeviceGeneration() const noexcept { return m_deviceGeneration; }
         void Shutdown() noexcept;
