@@ -1,6 +1,6 @@
 # Android Export Tests
 
-Host-side tests are registered with CTest when Python 3 is available. They use only the Python standard library and do not require Android Studio, SDK/NDK or a device.
+Host-side tests are registered with CTest when Python 3.10 or newer is available. They use only the Python standard library and do not require Android Studio, SDK/NDK or a device.
 
 The current contract suite covers:
 - Gradle project layout and runtime/shader manifest generation.
