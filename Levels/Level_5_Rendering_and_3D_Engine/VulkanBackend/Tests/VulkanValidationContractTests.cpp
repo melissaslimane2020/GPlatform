@@ -50,6 +50,28 @@ int main() {
         gplatform_android_renderer_destroy(handle);
         return EXIT_FAILURE;
     }
+    char shaderDiagnostic[256]{};
+    std::uint32_t shaderDiagnosticBytes = 0;
+    const char vertexSource[] = "#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n";
+    const char fragmentSource[] = "#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(1.0); }\n";
+    std::uint32_t glesProgram = 99;
+    if (gplatform_android_renderer_create_gles_program(handle, vertexSource,
+            static_cast<std::uint32_t>(sizeof(vertexSource) - 1), fragmentSource,
+            static_cast<std::uint32_t>(sizeof(fragmentSource) - 1), &glesProgram,
+            shaderDiagnostic, sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
+        glesProgram != 0 || shaderDiagnosticBytes == 0) {
+        gplatform_android_renderer_destroy(handle);
+        return EXIT_FAILURE;
+    }
+    const std::uint32_t invalidSpirv[5] = {};
+    std::uint64_t shaderModule = 99;
+    if (gplatform_android_renderer_create_vulkan_shader_module(handle, invalidSpirv,
+            sizeof(invalidSpirv), "vulkan1.1", &shaderModule, shaderDiagnostic,
+            sizeof(shaderDiagnostic), &shaderDiagnosticBytes) != 0 ||
+        shaderModule != 0 || shaderDiagnosticBytes == 0) {
+        gplatform_android_renderer_destroy(handle);
+        return EXIT_FAILURE;
+    }
     char message[16]{};
     std::uint32_t requiredBytes = 0;
     if (gplatform_android_renderer_pop_validation_message(handle, message,
