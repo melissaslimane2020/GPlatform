@@ -30,7 +30,7 @@ bool ValidPath(const char* path, std::string& normalized) {
 }
 }
 extern "C" {
-uint32_t gplatform_android_assets_abi_version(void) { return 1; }
+uint32_t gplatform_android_assets_abi_version(void) { return GPLATFORM_ANDROID_ASSET_PROVIDER_ABI_V1; }
 GpAndroidAssetStore gplatform_android_asset_store_create(AAssetManager* manager) {
     if (!manager) return nullptr;
     return static_cast<GpAndroidAssetStore>(new (std::nothrow) AssetStore{manager});
