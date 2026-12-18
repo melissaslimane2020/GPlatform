@@ -254,13 +254,14 @@ struct AndroidAssetCloser {
         std::array<char, 1024> rendererDiagnostic{};
         std::uint32_t requiredBytes = 0;
         std::uint64_t moduleHandle = 0;
-        if (!device.CreateShaderModule(bytes.data(),
-                static_cast<std::uint32_t>(bytes.size()),
-                std::string(artifact.targetEnvironment).c_str(),
-                std::string(artifact.sha256).c_str(),
-                &moduleHandle, rendererDiagnostic.data(),
-                static_cast<std::uint32_t>(rendererDiagnostic.size()), &requiredBytes) ||
-            moduleHandle == 0) {
+        const bool created = device.CreateShaderModule(bytes.data(),
+            static_cast<std::uint32_t>(bytes.size()),
+            std::string(artifact.targetEnvironment).c_str(),
+            std::string(artifact.sha256).c_str(),
+            &moduleHandle, rendererDiagnostic.data(),
+            static_cast<std::uint32_t>(rendererDiagnostic.size()), &requiredBytes);
+        if (!created || moduleHandle == 0) {
+            if (moduleHandle != 0) device.DestroyShaderModule(moduleHandle);
             const auto message = rendererDiagnostic[0]
                 ? std::string_view(rendererDiagnostic.data())
                 : std::string_view("Level 5 rejected Vulkan shader module creation.");
