@@ -177,6 +177,15 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertFalse(report["gradleWrapperBootstrapRequested"])
         self.assertEqual(report["toolchain"]["schema"], "gplatform.android-toolchain-report.v1")
 
+    def test_android_asset_provider_rejects_unsafe_paths_and_uses_asset_manager(self):
+        provider = SOURCE.parents[1] / "native" / "AndroidAssetProvider.cpp"
+        source = provider.read_text(encoding="utf-8")
+        self.assertIn('value.front() == \'/\'', source)
+        self.assertIn('part == ".."', source)
+        self.assertIn('part.empty()', source)
+        self.assertIn('AAssetManager_open', source)
+        self.assertIn('AAsset_seek64', source)
+
     def test_rejects_toolchain_drift_from_repository_lock(self):
         self.manifest["android"]["toolchain"]["gradle"] = "9.6"
         self.save()
