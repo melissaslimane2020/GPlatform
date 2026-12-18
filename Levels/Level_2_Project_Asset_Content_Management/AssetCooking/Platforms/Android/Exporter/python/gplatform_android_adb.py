@@ -422,7 +422,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         "schemaVersion": 1, "deploymentSessionId": session, "startedAtUtc": started,
         "projectId": None, "exportId": export_id, "buildId": build_id,
         "artifact": None, "adb": None, "device": {"serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
-        "stages": {"deviceAuthorized": False, "artifactValidated": False, "installSucceeded": False,
+        "stages": {"deviceAuthorized": False, "previousProcessStopped": False, "artifactValidated": False, "installSucceeded": False,
                    "installVerified": False, "launchRequested": False, "processObserved": False,
                    "activityResumed": "not-checked", "nativeRuntimeInitialized": "not-verified",
                    "surfaceFramePresented": False, "runtimeReady": False, "smokeTestPassed": False},
@@ -498,9 +498,12 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["artifact"] = artifact
         report["stages"]["artifactValidated"] = True
         report["status"] = "installing"
+        if require_runtime_ready:
+            _adb(adb, serial, "shell", "am", "force-stop", package, timeout=20)
+            report["stages"]["previousProcessStopped"] = True
         if log_capture:
             # Capture begins before installation/launch; no global log buffer is cleared.
-            log_process = subprocess.Popen([str(adb), "-s", serial, "logcat", "-v", "threadtime"],
+            log_process = subprocess.Popen([str(adb), "-s", serial, "logcat", "-v", "threadtime", "-T", "1"],
                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            bufsize=0, shell=False)
             def drain_logcat():
