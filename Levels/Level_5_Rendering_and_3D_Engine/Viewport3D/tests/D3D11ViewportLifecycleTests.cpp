@@ -197,6 +197,16 @@ namespace
         assert(Renderer::D3D11ViewportTestAccess::DeviceGeneration(viewport) > previousGeneration);
         viewport.Render(nullptr);
 
+        // A resize arriving while the device is lost must recover first, then apply the new size.
+        const std::uint64_t recoveredGeneration =
+            Renderer::D3D11ViewportTestAccess::DeviceGeneration(viewport);
+        assert(Renderer::D3D11ViewportTestAccess::ReportDeviceLoss(viewport));
+        viewport.Resize(800, 600);
+        assert(viewport.IsReady());
+        assert(Renderer::D3D11ViewportTestAccess::DeviceGeneration(viewport) > recoveredGeneration);
+        assert(Renderer::D3D11ViewportTestAccess::Width(viewport) == 800);
+        assert(Renderer::D3D11ViewportTestAccess::Height(viewport) == 600);
+
         viewport.Destroy();
         DestroyWindow(parent);
     }
