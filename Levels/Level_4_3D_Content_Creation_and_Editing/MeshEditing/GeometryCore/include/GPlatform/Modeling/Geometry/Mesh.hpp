@@ -64,9 +64,14 @@ namespace GPlatform::Modeling
         SelectionMode selectionMode = SelectionMode::Vertex;
     };
 
-    struct PrimitiveSettings;\n\n    class PrimitiveFactory final
+    struct PrimitiveSettings;
+
+    class PrimitiveFactory final
     {
     public:
+        [[nodiscard]] static bool Validate(const PrimitiveSettings& settings, std::string* reason = nullptr);
+        // Output is replaced only after successful validation and generation.
+        [[nodiscard]] static bool TryCreate(const PrimitiveSettings& settings, Mesh& output, std::string* reason = nullptr);
         [[nodiscard]] static Mesh Cube(float size = 1.0f);
         [[nodiscard]] static Mesh Plane(float size = 1.0f);
         [[nodiscard]] static Mesh Circle(std::uint32_t segments = 32, float radius = 1.0f);
