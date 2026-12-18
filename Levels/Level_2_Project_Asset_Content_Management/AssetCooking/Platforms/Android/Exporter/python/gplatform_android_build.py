@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from gplatform_android_toolchain import ToolchainError, resolve_toolchain
 
@@ -223,6 +223,61 @@ def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: st
     return matches[0]
 
 
+def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: dict, *,
+                            module_prefix: str, native_prefix: str) -> dict:
+    """Verify every manifest-declared game asset/document/shader/native payload in the package."""
+    def verify_record(record: dict, packaged_prefix: str, label: str) -> dict:
+        packaged = record.get("packagedPath")
+        require(isinstance(packaged, str) and packaged and
+                not PurePosixPath(packaged).is_absolute() and
+                all(part not in ("", ".", "..") for part in PurePosixPath(packaged).parts),
+                f"{label} has an unsafe or missing packagedPath")
+        entry = module_prefix + packaged
+        require(entry in names, f"Package is missing declared {label}: {entry}")
+        digest = hashlib.sha256()
+        size = 0
+        with archive.open(entry) as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+                size += len(block)
+        expected_digest = record.get("sha256")
+        require(isinstance(expected_digest, str) and re.fullmatch(r"[0-9a-f]{64}", expected_digest)
+                and digest.hexdigest() == expected_digest,
+                f"Packaged {label} SHA-256 mismatch: {entry}")
+        if "sizeBytes" in record:
+            require(record["sizeBytes"] == size, f"Packaged {label} size mismatch: {entry}")
+        return {"path": entry, "sizeBytes": size, "sha256": digest.hexdigest()}
+
+    assets = runtime.get("assets", {}).get("dependencies")
+    documents = runtime.get("contentDocuments")
+    shaders = runtime.get("shaderArtifacts")
+    require(isinstance(assets, list) and isinstance(documents, list) and isinstance(shaders, list),
+            "Runtime manifest asset/document/shader inventories are malformed")
+    checked_assets = [verify_record(item, module_prefix, "game asset") for item in assets]
+    checked_documents = [verify_record(item, module_prefix, "project content document") for item in documents]
+    checked_shaders = [verify_record(item, module_prefix, "shader artifact") for item in shaders]
+    native = runtime.get("nativeLibraries")
+    require(isinstance(native, dict) and native, "Runtime manifest has no native library inventory")
+    checked_native = []
+    for abi, libraries in native.items():
+        require(isinstance(abi, str) and isinstance(libraries, list) and libraries,
+                f"Runtime native inventory is invalid for ABI {abi!r}")
+        for library in libraries:
+            require(isinstance(library, dict), f"Invalid native library record for ABI {abi}")
+            name = library.get("name")
+            require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\\.so", name),
+                    f"Invalid native library name for ABI {abi}")
+            entry = native_prefix + abi + "/" + name
+            require(entry in names, f"Package is missing declared native library: {entry}")
+            digest = hashlib.sha256(archive.read(entry)).hexdigest()
+            expected = library.get("sha256")
+            require(isinstance(expected, str) and digest == expected,
+                    f"Packaged native library SHA-256 mismatch: {entry}")
+            checked_native.append({"path": entry, "sha256": digest})
+    return {"assets": len(checked_assets), "contentDocuments": len(checked_documents),
+            "shaders": len(checked_shaders), "nativeLibraries": checked_native}
+
+
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
@@ -245,6 +300,10 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             dex_paths = sorted(name for name in names if re.fullmatch(r"classes(?:[2-9]|[1-9][0-9]+)?\.dex", name))
             require("classes.dex" in dex_paths, "APK is missing the primary DEX file")
             runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
+            require(runtime.get("schema") == "gplatform.android-runtime-manifest.v1",
+                    "Packaged GPlatform runtime manifest schema is unsupported")
+            content_report = _verify_runtime_content(
+                archive, names, runtime, module_prefix="assets/gplatform/", native_prefix="lib/")
             package = manifest["android"]["applicationId"]
             require(runtime.get("android", {}).get("applicationId") == package, "Packaged runtime applicationId mismatch")
             required_abis = set(manifest["android"]["abis"])
@@ -259,8 +318,13 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
-            require(any(name.startswith("base/assets/gplatform/") and name.endswith("gplatform-runtime-manifest.json") for name in names),
-                    "AAB is missing the GPlatform runtime manifest")
+            runtime_manifest = "base/assets/gplatform/gplatform-runtime-manifest.json"
+            require(runtime_manifest in names, "AAB is missing the GPlatform runtime manifest")
+            runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
+            require(runtime.get("schema") == "gplatform.android-runtime-manifest.v1",
+                    "Packaged GPlatform runtime manifest schema is unsupported")
+            content_report = _verify_runtime_content(
+                archive, names, runtime, module_prefix="base/assets/gplatform/", native_prefix="base/lib/")
             dex_paths = sorted(name for name in names
                                if re.fullmatch(r"base/dex/classes(?:[2-9]|[1-9][0-9]+)?\.dex", name))
             require("base/dex/classes.dex" in dex_paths, "AAB is missing the primary base-module DEX file")
@@ -278,7 +342,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
               "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
-              "dexFiles": dex_paths,
+              "dexFiles": dex_paths, "contentIntegrity": content_report,
               "nativePageSizeCompatibility": elf_report}
     if kind == "apk":
         result["manifestPolicy"] = apk_manifest_policy
