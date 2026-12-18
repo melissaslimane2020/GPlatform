@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Level 2 Android project generator. Standard-library only; no editor/runtime dependencies."""
 from __future__ import annotations
-import argparse, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile, urllib.request, zipfile
 from pathlib import Path, PurePosixPath
 from gplatform_android_toolchain import ToolchainError, load_lock, resolve_toolchain
 
@@ -181,7 +181,78 @@ def toolchain_report(m, project_dir=None):
     report["manifestSdkPolicy"] = m["android"]["sdkPolicy"]
     return report
 
-def generate(manifest_path, output, bootstrap_gradle_wrapper=False):
+def _wrapper_jar_is_valid(path, expected_sha256):
+    candidate = Path(path)
+    if not candidate.is_file() or candidate.stat().st_size == 0:
+        return False
+    digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    if digest != expected_sha256 or not zipfile.is_zipfile(candidate):
+        return False
+    try:
+        with zipfile.ZipFile(candidate) as archive:
+            return "org/gradle/wrapper/GradleWrapperMain.class" in archive.namelist() and archive.testzip() is None
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _wrapper_cache_path(version):
+    if os.name == "nt":
+        root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+    else:
+        root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    return root / "GPlatform" / "GradleWrapper" / version / "gradle-wrapper.jar"
+
+
+def _install_gradle_wrapper(stage, template_root, lock=None):
+    lock = lock or load_lock()
+    gradle = lock["gradle"]
+    version = gradle["version"]
+    expected_jar = gradle["wrapperJarSha256"]
+    expected_distribution = gradle["distributionSha256Sum"]
+    wrapper_dir = Path(stage) / "gradle/wrapper"
+    wrapper_dir.mkdir(parents=True, exist_ok=True)
+    template_wrapper = Path(template_root) / "gradle/wrapper"
+    for name in ("gradlew", "gradlew.bat"):
+        source = Path(template_root) / name
+        require(source.is_file(), f"Gradle Wrapper launcher template is missing: {source}")
+        shutil.copy2(source, Path(stage) / name)
+    properties_source = template_wrapper / "gradle-wrapper.properties"
+    require(properties_source.is_file(), "Gradle Wrapper properties template is missing.")
+    properties = properties_source.read_text(encoding="utf-8")
+    expected_url = f"https\\://services.gradle.org/distributions/gradle-{version}-{gradle['distribution']}.zip"
+    require(f"distributionUrl={expected_url}" in properties, "Gradle Wrapper template distributionUrl differs from the toolchain lock.")
+    require(f"distributionSha256Sum={expected_distribution}" in properties, "Gradle Wrapper template distribution checksum differs from the toolchain lock.")
+    (wrapper_dir / "gradle-wrapper.properties").write_text(properties, encoding="utf-8", newline="\\n")
+
+    cache_file = _wrapper_cache_path(version)
+    if not _wrapper_jar_is_valid(cache_file, expected_jar):
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        url = gradle["wrapperJarUrl"]
+        require(url == f"https://services.gradle.org/distributions/gradle-{version}-wrapper.jar",
+                "Gradle Wrapper JAR URL must use the official pinned Gradle distribution endpoint.")
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "GPlatform-Android-Exporter/1.0"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = response.read(2 * 1024 * 1024 + 1)
+        except (OSError, TimeoutError) as exc:
+            raise ExportError(f"Cannot obtain the official Gradle {version} Wrapper JAR. Check network access to services.gradle.org or restore the verified cache: {exc}") from exc
+        require(0 < len(payload) <= 2 * 1024 * 1024, "Downloaded Gradle Wrapper JAR has an invalid size.")
+        actual = hashlib.sha256(payload).hexdigest()
+        require(actual == expected_jar, f"Gradle Wrapper JAR SHA-256 mismatch: expected {expected_jar}, received {actual}.")
+        temporary = cache_file.with_suffix(".jar.tmp")
+        temporary.write_bytes(payload)
+        require(_wrapper_jar_is_valid(temporary, expected_jar), "Downloaded Gradle Wrapper JAR is not a valid official wrapper archive.")
+        temporary.replace(cache_file)
+    destination = wrapper_dir / "gradle-wrapper.jar"
+    shutil.copy2(cache_file, destination)
+    if os.name != "nt":
+        launcher = Path(stage) / "gradlew"
+        launcher.chmod(launcher.stat().st_mode | 0o111)
+    require(_wrapper_jar_is_valid(destination, expected_jar), "Staged Gradle Wrapper JAR failed final integrity validation.")
+    return {"version": version, "jarSha256": expected_jar, "distributionSha256": expected_distribution}
+
+
+def generate(manifest_path, output):
     manifest_path = Path(manifest_path).resolve(strict=True)
     m = json.loads(manifest_path.read_text(encoding="utf-8"))
     assets, native, shaders = validate(m, manifest_path)
@@ -194,6 +265,7 @@ def generate(manifest_path, output, bootstrap_gradle_wrapper=False):
         java_dir = app / "src/main/java" / package.replace(".", "/"); cpp = app / "src/main/cpp"
         java_dir.mkdir(parents=True); cpp.mkdir(parents=True)
         repository_root = Path(__file__).resolve().parents[7]
+        template_root = repository_root / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate"
         asset_provider_root = repository_root / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/native"
         asset_provider_header = asset_provider_root / "include/GPlatform/Android/AndroidAssetProvider.h"
         asset_provider_source = asset_provider_root / "AndroidAssetProvider.cpp"
@@ -469,30 +541,16 @@ extern "C" void android_main(android_app* app) {
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
         write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
-        wrapper = "bootstrap-required"
-        wrapper_message = "No wrapper bootstrap was requested. Use --bootstrap-gradle-wrapper only after confirming the pinned Gradle 9.6.0 distribution is installed; no tools are downloaded or PATH entries changed automatically."
-        gradle_bootstrap_version = None
-        if bootstrap_gradle_wrapper:
-            gradle = shutil.which("gradle")
-            gradle_bootstrap_version = _version([gradle, "--version"], r"Gradle\s+([\d.]+)") if gradle else None
-            require(gradle_bootstrap_version == tool["gradle"], f"Explicit wrapper bootstrap requires global Gradle {tool['gradle']}; detected {gradle_bootstrap_version or 'missing'}. No wrapper files were generated.")
-            try:
-                p = subprocess.run([gradle, "wrapper", "--gradle-version", tool["gradle"], "--distribution-type", load_lock()["gradle"]["distribution"]], cwd=stage, capture_output=True, text=True, timeout=180)
-                launcher = stage / ("gradlew.bat" if os.name == "nt" else "gradlew")
-                wrapper_jar = stage / "gradle/wrapper/gradle-wrapper.jar"
-                if p.returncode == 0 and launcher.is_file() and wrapper_jar.is_file() and wrapper_jar.stat().st_size > 0:
-                    wrapper, wrapper_message = "generated", "Pinned Gradle Wrapper scripts, properties and JAR generated by the explicitly requested bootstrap."
-                else:
-                    wrapper, wrapper_message = "failed", (p.stderr or p.stdout or "Gradle wrapper task failed or produced incomplete files")[-3000:]
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                wrapper, wrapper_message = "failed", str(exc)
+        wrapper_info = _install_gradle_wrapper(stage, template_root, load_lock())
+        wrapper = "generated"
+        wrapper_message = "Official Gradle Wrapper JAR downloaded or restored from the verified local cache, SHA-256 checked against the repository lock, and paired with the checked-in cross-platform launchers."
         missing_by_abi = {abi: [role for role in ("runtime", "renderer", "audio") if role not in {x.get("role") for x in libs}] for abi, libs in m["nativeLibraries"].items()}
         missing = [f"{abi}:{role}" for abi, roles in missing_by_abi.items() for role in roles]
         signing_policy = m["build"]["signingPolicy"]
         external_signing_ready = all(os.environ.get(key) for key in ("GPLATFORM_ANDROID_KEYSTORE", "GPLATFORM_ANDROID_KEYSTORE_PASSWORD", "GPLATFORM_ANDROID_KEY_ALIAS", "GPLATFORM_ANDROID_KEY_PASSWORD")) and Path(os.environ["GPLATFORM_ANDROID_KEYSTORE"]).is_file() if signing_policy == "external" else False
         signing_ready = signing_policy == "debug" or (signing_policy == "external" and external_signing_ready)
         signing_diagnostic = ("Gradle debug keystore is used; this is not a release signing identity." if signing_policy == "debug" else "External keystore and signing environment are configured." if external_signing_ready else "External keystore/password/alias environment variables and an existing keystore file are required." if signing_policy == "external" else "Unsigned policy intentionally leaves release outputs unsigned; signing must be completed separately.")
-        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "gradleWrapperBootstrapRequested": bool(bootstrap_gradle_wrapper), "gradleBootstrapVersion": gradle_bootstrap_version, "toolchain": toolchain_report(m, stage), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
+        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "gradleTask": "assemble" + m["build"]["variant"].capitalize(), "signingPolicy": m["build"]["signingPolicy"], "signingReady": signing_ready, "signingDiagnostic": signing_diagnostic, "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "gradleWrapperSource": "official-verified-artifact", "gradleWrapperJarSha256": wrapper_info["jarSha256"], "gradleDistributionSha256": wrapper_info["distributionSha256"], "toolchain": toolchain_report(m, stage), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "missingNativeIntegrationRolesByAbi": missing_by_abi, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
         write(stage / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         write(stage / ".gitignore", ".gradle/\nbuild/\n**/build/\nlocal.properties\n*.jks\n*.keystore\n.idea/\n")
         write(stage / "README-GPlatform-Export.md", "# Generated GPlatform Android project\n\nGradle is the build authority. Android Studio is optional. SDK/NDK/JDK/CMake and signing credentials remain external. For external signing, set GPLATFORM_ANDROID_KEYSTORE, GPLATFORM_ANDROID_KEYSTORE_PASSWORD, GPLATFORM_ANDROID_KEY_ALIAS and GPLATFORM_ANDROID_KEY_PASSWORD in the build environment. Never put these secrets in the export manifest or source control. A generated project is not evidence of a playable game.\n")
@@ -509,12 +567,11 @@ def main(argv=None):
     parser.add_argument("--output", type=Path)
     parser.add_argument("--open-android-studio", action="store_true", help="Open generated project after generation; explicit user request only.")
     parser.add_argument("--open-existing", type=Path, help="Open an already generated project without regenerating it.")
-    parser.add_argument("--bootstrap-gradle-wrapper", action="store_true", help="Explicitly use an already-installed exact-version Gradle 9.6.0 once to generate the Wrapper; may resolve build plugins from configured repositories.")
     args = parser.parse_args(argv)
     try:
         require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
         if args.open_existing:
-            require(args.manifest is None and args.output is None and not args.open_android_studio and not args.bootstrap_gradle_wrapper, "--open-existing cannot be combined with generation arguments")
+            require(args.manifest is None and args.output is None and not args.open_android_studio, "--open-existing cannot be combined with generation arguments")
             project = args.open_existing.resolve(strict=True)
             require(project.is_dir(), "--open-existing must identify a generated project directory")
             studio = studio_executable(project)
@@ -523,7 +580,7 @@ def main(argv=None):
             print(json.dumps({"status": "opened", "project": str(project), "androidStudio": str(studio)}, indent=2))
             return 0
         require(args.manifest is not None and args.output is not None, "manifest and --output are required for generation")
-        report = generate(args.manifest, args.output, args.bootstrap_gradle_wrapper)
+        report = generate(args.manifest, args.output)
         if args.open_android_studio:
             candidates = studio_executable(args.output.resolve())
             require(candidates is not None, "A compatible Android Studio version was not found. Install the locked minimum or inspect gplatform-generation-report.json.")
