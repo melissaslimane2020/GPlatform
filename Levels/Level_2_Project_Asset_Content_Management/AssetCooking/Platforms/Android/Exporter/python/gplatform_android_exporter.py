@@ -420,6 +420,8 @@ extern "C" void android_main(android_app* app) {
  android_app_set_motion_event_filter(app, nullptr);
  if (!state.renderer)
   __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Level 5 renderer artifact/libgplatform_renderer.so is missing or does not expose the required ABI.");
+ if (!state.audio)
+  __android_log_print(ANDROID_LOG_WARN, kLogTag, "Level 7 audio artifact/libgplatform_audio.so is missing or does not expose the required ABI.");
  while (app->destroyRequested == 0) {
   int events = 0;
   android_poll_source* source = nullptr;
