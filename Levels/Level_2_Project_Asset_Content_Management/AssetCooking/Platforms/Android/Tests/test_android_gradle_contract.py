@@ -23,7 +23,7 @@ class AndroidGradleContractTests(unittest.TestCase):
     def test_profile_variant_is_release_optimized_but_debuggable(self):
         self.assertIn('create("profile")', self.script)
         self.assertIn('initWith(getByName("release"))', self.script)
-        self.assertNotIn('applicationIdSuffix = ".profile"', self.script)
+        self.assertIn('applicationIdSuffix = ".profile"', self.script)
         self.assertIn("isDebuggable = true", self.script)
         self.assertIn("isJniDebuggable = true", self.script)
         self.assertIn('signingConfig = signingConfigs.getByName("debug")', self.script)
