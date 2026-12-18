@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cmath>
 #include <functional>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -618,7 +619,7 @@ namespace GPlatform::Scene
             return std::is_same_v<Value, bool> || std::is_same_v<Value, std::string> ||
                 (std::is_integral_v<Value> && std::is_signed_v<Value> && !std::is_same_v<Value, bool>) ||
                 (std::is_integral_v<Value> && std::is_unsigned_v<Value> && !std::is_same_v<Value, bool>) ||
-                std::is_floating_point_v<Value>;
+                (std::is_same_v<Value, float> || std::is_same_v<Value, double>);
         }
 
         template<class T>
