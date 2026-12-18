@@ -169,6 +169,10 @@ def _device_gpu_metadata(adb: Path, serial: str) -> dict[str, str | None]:
     for key in keys:
         value = _adb(adb, serial, "shell", "getprop", key, timeout=12).stdout.strip()
         values[key] = value or None
+    surface = _adb(adb, serial, "shell", "dumpsys", "SurfaceFlinger", timeout=25,
+                   check=False, max_output=2 * 1024 * 1024)
+    renderer = re.search(r"(?im)^\\s*GLES:\\s*(.+)$", surface.stdout)
+    values["surfaceFlingerGles"] = renderer.group(1).strip()[:512] if renderer else None
     return values
 
 
@@ -193,6 +197,9 @@ def preflight(project_dir: Path | None, serial: str, package: str,
     package_path = _adb(adb, serial, "shell", "pm", "path", package, timeout=15, check=False)
     if package_path.returncode != 0 or "package:" not in package_path.stdout:
         raise ProfilingError("ApplicationNotInstalled", f"Package {package} is not installed on the selected device.", "preflight")
+    debuggable = _adb(adb, serial, "shell", "run-as", package, "id", timeout=15, check=False)
+    if debuggable.returncode != 0 or "uid=" not in debuggable.stdout:
+        raise ProfilingError("ProfileBuildNotDebuggable", "AGI profiling requires an installed debuggable Profile build; run-as could not enter the selected package.", "preflight")
     agi = resolve_agi(agi_path, agi_version)
     if agi["status"] != "Available":
         raise ProfilingError(agi["status"], agi["remediation"], "resolving-agi")
