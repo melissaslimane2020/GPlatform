@@ -573,10 +573,14 @@ namespace GPlatform::Editor
                 case CancelOperation:
                 {
                     std::wstring error;
-                    if (!state->process.Cancel(&error)) SetStatus(*state, error);
+                    if (!state->process.Cancel(&error))
+                    {
+                        SetStatus(*state, error.empty() ? L"Cancellation failed; the operation remains active." : error);
+                        return 0;
+                    }
                     KillTimer(window, TimerId);
                     state->operation = Operation::None;
-                    SetStatus(*state, L"Cancellation requested. Inspect the operation log for the final process state.");
+                    SetStatus(*state, L"Operation was cancelled. The partial log is available for inspection.");
                     return 0;
                 }
                 }
