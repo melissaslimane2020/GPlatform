@@ -296,7 +296,9 @@ def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str
         raise AdbError("BuildReportArtifactPathMismatch", "Selected APK path is not the exact artifact recorded in the build report.", stage="ValidatingArtifact")
     if artifact.get("sha256") != expected_sha256 or _sha256(apk) != expected_sha256:
         raise AdbError("BuildReportArtifactHashMismatch", "APK SHA-256 does not match the verified build report.", stage="ValidatingArtifact")
-    if policy.get("applicationId") != package or policy.get("versionCode") != int(metadata["versionCode"]):
+    if (policy.get("applicationId") != package
+            or policy.get("versionCode") != int(metadata["versionCode"])
+            or policy.get("versionName") != metadata["versionName"]):
         raise AdbError("BuildReportPackageMismatch", "APK package/version metadata differs from the verified build report.", stage="ValidatingArtifact")
     if policy.get("minSdk") != metadata["minSdk"]:
         raise AdbError("BuildReportMinSdkMismatch", "APK minSdk differs from the verified build report.", stage="ValidatingArtifact")
