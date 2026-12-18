@@ -11,10 +11,10 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import stat
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from gplatform_android_toolchain import resolve_toolchain, ToolchainError
 from gplatform_android_adb import _adb, _toolchain_adb, device_details, AdbError
 
 SCHEMA = "gplatform.android-vulkan-validation-lock.v1"
@@ -133,8 +133,10 @@ def _elf_machine(data: bytes) -> int:
 
 def verify_archive(archive_path: Path, lock_path: Path, license_file: Path) -> dict:
     lock = load_lock(lock_path)
-    require(archive_path.is_file() and zipfile.is_zipfile(archive_path),
-            "Khronos Android validation binary archive is missing or is not a ZIP file")
+    require(archive_path.is_file() and archive_path.stat().st_size > 0
+            and archive_path.stat().st_size <= 1024 * 1024 * 1024
+            and zipfile.is_zipfile(archive_path),
+            "Khronos Android validation binary archive is missing, oversized, or is not a ZIP file")
     archive_hash = _sha256(archive_path)
     require(archive_hash == lock["archiveSha256"],
             "Khronos Android binary archive SHA-256 differs from the reviewed lock")
@@ -147,12 +149,35 @@ def verify_archive(archive_path: Path, lock_path: Path, license_file: Path) -> d
             "Khronos license text does not match the locked Apache-2.0 declaration")
     checked = {}
     with zipfile.ZipFile(archive_path) as archive:
-        bad_entry = archive.testzip()
-        require(bad_entry is None, f"Khronos binary archive ZIP integrity failed at {bad_entry}")
-        names = set(archive.namelist())
+        infos = archive.infolist()
+        require(0 < len(infos) <= 8192, "Khronos archive has an invalid or excessive entry count")
+        total_uncompressed = 0
+        names = set()
+        for info in infos:
+            name = info.filename
+            safe = PurePosixPath(name)
+            require(name and "\\" not in name and not safe.is_absolute()
+                    and ".." not in safe.parts,
+                    f"Khronos archive contains an unsafe path: {name!r}")
+            require(name not in names, f"Khronos archive contains a duplicate path: {name!r}")
+            names.add(name)
+            mode = info.external_attr >> 16
+            require(not stat.S_ISLNK(mode), f"Khronos archive contains a symbolic link: {name!r}")
+            require(info.file_size <= 512 * 1024 * 1024,
+                    f"Khronos archive entry is oversized: {name!r}")
+            total_uncompressed += info.file_size
+            require(total_uncompressed <= 2 * 1024 * 1024 * 1024,
+                    "Khronos archive expands beyond the 2 GiB safety limit")
+            if info.file_size and info.compress_size:
+                require(info.file_size <= info.compress_size * 1000,
+                        f"Khronos archive entry has an unsafe compression ratio: {name!r}")
+        names = set(names)
         for abi, record in lock["artifacts"].items():
             entry = record["path"]
             require(entry in names, f"Khronos archive is missing the locked {abi} binary: {entry}")
+            info = archive.getinfo(entry)
+            require(info.file_size <= 256 * 1024 * 1024,
+                    f"Validation layer binary is larger than the 256 MiB limit for {abi}")
             binary = archive.read(entry)
             require(_sha256_bytes(binary) == record["sha256"],
                     f"Validation layer binary SHA-256 mismatch for {abi}")
@@ -243,7 +268,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
             "A layer binary already exists in the target app's private storage; refusing to overwrite user data")
     previous = _snapshot_settings(adb, serial)
     serial_ref = hashlib.sha256(serial.encode("utf-8")).hexdigest()[:16]
-    remote_temp = f"/data/local/tmp/gplatform-vulkan-validation-{serial_ref}.so"
+    session_ref = hashlib.sha256((str(session_path) + serial_ref).encode("utf-8")).hexdigest()[:16]
+    remote_temp = f"/data/local/tmp/gplatform-vulkan-validation-{session_ref}.so"
     session = {
         "schema": SESSION_SCHEMA,
         "state": "provisioning",
@@ -264,8 +290,8 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
         "cleanup": "pending",
     }
     _atomic_json(session_path, session)
-    pushed = False
-    copied = False
+    push_attempted = False
+    copy_attempted = False
     temporary_binary = None
     try:
         with zipfile.ZipFile(archive_path) as archive:
@@ -273,17 +299,17 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
         with tempfile.NamedTemporaryFile(prefix="gplatform-vulkan-layer-", suffix=".so", delete=False) as stream:
             stream.write(binary)
             temporary_binary = Path(stream.name)
+        push_attempted = True
         push = _adb(adb, serial, "push", str(temporary_binary), remote_temp, timeout=90)
         require(push.returncode == 0, "ADB could not stage the verified validation layer binary")
-        pushed = True
+        copy_attempted = True
         _adb(adb, serial, "shell", "run-as", package, "cp", remote_temp, LAYER_LIBRARY, timeout=30)
-        copied = True
         verify_file = _adb(adb, serial, "shell", "run-as", package, "ls", LAYER_LIBRARY,
                            timeout=15, check=False)
         require(verify_file.returncode == 0,
                 "The validation layer binary was not readable from the target app's private storage")
         _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
-        pushed = False
+        push_attempted = False
         desired = {
             "enable_gpu_debug_layers": "1",
             "gpu_debug_app": package,
@@ -313,11 +339,12 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     except Exception as exc:
         session["state"] = "cleanup-required"
         session["failure"] = str(exc)
+        session["localLayerFileInstalled"] = copy_attempted
         try:
             _restore_settings(adb, serial, session)
-            if copied:
+            if copy_attempted:
                 _remove_app_private_layer(adb, serial, package)
-            if pushed:
+            if push_attempted:
                 _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
             session["localLayerFileInstalled"] = False
             session["cleanup"] = "restored"
@@ -389,7 +416,7 @@ def main() -> int:
             result = end_session(args.project_dir.resolve(), args.serial, args.session.resolve())
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
-    except (ValidationError, AdbError, ToolchainError, OSError, ValueError) as exc:
+    except (ValidationError, AdbError, OSError, ValueError) as exc:
         print(json.dumps({"status": "failed", "error": str(exc)}, indent=2, ensure_ascii=False), file=sys.stderr)
         return 2
 
