@@ -69,12 +69,13 @@ android {
             }
         }
         create("profile") {
-            // Performance-oriented diagnostic build: Release-like optimization with
-            // debuggability and JNI attach enabled only for this non-publishing variant.
+            // Low-overhead profiling build: optimized and non-debuggable, with shell
+            // profiling enabled only by the profile source-set manifest overlay.
+            // Use Debug for LLDB/JNI attach and deep debugger-only inspection.
             initWith(getByName("release"))
             isMinifyEnabled = false
-            isDebuggable = true
-            isJniDebuggable = true
+            isDebuggable = false
+            isJniDebuggable = false
             applicationIdSuffix = ".profile"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
