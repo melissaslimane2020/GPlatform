@@ -8,7 +8,31 @@
 struct ANativeWindow;
 namespace GPlatform::Renderer::Android {
 enum class GraphicsApi : std::uint8_t { None, Vulkan, OpenGLES };
-// Validation layer contract placeholder.
+enum VulkanValidationMode : std::uint32_t {
+ VulkanValidationDisabled = 0,
+ VulkanValidationCore = 1u << 0,
+ VulkanValidationBestPractices = 1u << 1,
+ VulkanValidationSynchronization = 1u << 2,
+ VulkanValidationGpuAssisted = 1u << 3
+};
+struct VulkanValidationConfig {
+ std::uint32_t mode{VulkanValidationDisabled};
+ bool requireLayer{false};
+ bool requireRequestedFeatures{false};
+ bool enableDebugUtils{true};
+};
+struct VulkanValidationStatus {
+ std::uint32_t requestedMode{VulkanValidationDisabled};
+ bool layerEnumerated{false};
+ bool layerEnabled{false};
+ bool debugUtilsEnabled{false};
+ bool validationFeaturesEnabled{false};
+ bool gpuAssistedRequested{false};
+ bool gpuAssistedEnabled{false};
+ std::uint64_t errorCount{0};
+ std::uint64_t warningCount{0};
+ std::uint64_t droppedMessageCount{0};
+};
 struct GraphicsCapabilities {
  GraphicsApi api{GraphicsApi::None};
  std::uint32_t majorVersion{0}, minorVersion{0};
@@ -28,6 +52,10 @@ public:
  [[nodiscard]] GraphicsApi Api() const noexcept;
  [[nodiscard]] GraphicsCapabilities Capabilities() const noexcept;
  [[nodiscard]] const std::string& LastError() const noexcept;
+ [[nodiscard]] bool ConfigureValidation(const VulkanValidationConfig& config) noexcept;
+ [[nodiscard]] VulkanValidationStatus ValidationStatus() const noexcept;
+ [[nodiscard]] bool TryPopValidationMessage(char* destination, std::uint32_t capacity,
+                                             std::uint32_t* requiredBytes) noexcept;
 private:
  struct Impl;
  std::unique_ptr<Impl> m_impl;
