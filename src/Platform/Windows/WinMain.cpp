@@ -212,6 +212,14 @@ namespace
 
     std::filesystem::path FindGPlatformSourceRoot()
     {
+        std::array<wchar_t, 32768> configuredRoot{};
+        const DWORD configuredLength = GetEnvironmentVariableW(L"GPLATFORM_ROOT", configuredRoot.data(),
+            static_cast<DWORD>(configuredRoot.size()));
+        if (configuredLength != 0 && configuredLength < configuredRoot.size())
+        {
+            const std::filesystem::path configured(configuredRoot.data());
+            if (std::filesystem::is_directory(configured)) return configured;
+        }
         std::array<wchar_t, 32768> executable{};
         const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
             static_cast<DWORD>(executable.size()));
@@ -221,7 +229,10 @@ namespace
             L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\gplatform_android_exporter.py";
         while (!current.empty())
         {
-            if (std::filesystem::is_regular_file(current / generator)) return current;
+            std::error_code error;
+            if (std::filesystem::is_regular_file(current / generator, error) && !error) return current;
+            error.clear();
+            if (std::filesystem::is_regular_file(current / L"GPlatform/AndroidExporter/gplatform_android_exporter.py", error) && !error) return current;
             const auto parent = current.parent_path();
             if (parent == current) break;
             current = parent;
