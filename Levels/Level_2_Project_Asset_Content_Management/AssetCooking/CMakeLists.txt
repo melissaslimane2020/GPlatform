@@ -103,12 +103,14 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-native-symbol-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-profiles.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-session.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-gpu-profile-session.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/profiles")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_EMULATOR.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_GPU_PROFILING.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
