@@ -184,7 +184,7 @@ class AndroidToolchainTests(unittest.TestCase):
             '<project><component><option name="gradleJvm" value="#GRADLE_LOCAL_JAVA_HOME" /></component></project>'
         )
         (self.project / ".gradle").mkdir()
-        (self.project / ".gradle/config.properties").write_text("java.home=" + str(selected_jdk.parent) + "\\n")
+        (self.project / ".gradle/config.properties").write_text("java.home=" + str(selected_jdk.parent) + "\n")
         def java_version(java):
             return "21.0.1"
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
