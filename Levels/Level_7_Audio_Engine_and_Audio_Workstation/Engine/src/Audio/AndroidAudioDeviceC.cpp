@@ -16,7 +16,8 @@ template<class F> int32_t Guard(F&& operation) noexcept {
 extern "C" {
 uint32_t gplatform_android_audio_abi_version(void) { return 1; }
 GpAndroidAudioHandle gplatform_android_audio_create(void) {
-    return static_cast<GpAndroidAudioHandle>(new (std::nothrow) AndroidAudioInstance());
+    try { return static_cast<GpAndroidAudioHandle>(new (std::nothrow) AndroidAudioInstance()); }
+    catch (...) { return nullptr; }
 }
 void gplatform_android_audio_destroy(GpAndroidAudioHandle handle) {
     auto* instance = static_cast<AndroidAudioInstance*>(handle);
