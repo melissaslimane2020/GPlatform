@@ -13,13 +13,19 @@ namespace {
 int failures=0;
 #define CHECK(x) do { if(!(x)){std::cerr<<"FAIL " #x " line "<<__LINE__<<'\n';++failures;} } while(false)
 struct Session final : IAndroidGameSession { int starts=0,pauses=0,resumes=0,stops=0,frames=0; double lastDelta=0.0; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} bool AdvanceFrame(double delta) noexcept override{++frames;lastDelta=delta;return true;} };
-struct Renderer final : IAndroidRendererHost { int attaches=0,detaches=0,resizes=0,renders=0; std::uint64_t lastFrameIndex=0; bool AttachWindow(void* w,std::uint64_t) noexcept override{++attaches;return w!=nullptr;} void DetachWindow(std::uint64_t) noexcept override{++detaches;} bool ResizeWindow(void* w) noexcept override{++resizes;return w!=nullptr;} bool RenderFrame() noexcept override{++renders;return true;} bool RenderFrame(std::uint64_t index) noexcept override{lastFrameIndex=index;return RenderFrame();} };
+struct Renderer final : IAndroidRendererHost { int attaches=0,detaches=0,resizes=0,renders=0,configureCalls=0,order=0,configureOrder=0,attachOrder=0; std::uint32_t configuredMode=0; bool configureAccepted=true; std::uint64_t lastFrameIndex=0; bool ConfigureVulkanValidation(const AndroidVulkanValidationProfile& profile) noexcept override{++configureCalls;configureOrder=++order;configuredMode=profile.mode;return configureAccepted;} bool AttachWindow(void* w,std::uint64_t) noexcept override{++attaches;attachOrder=++order;return w!=nullptr;} void DetachWindow(std::uint64_t) noexcept override{++detaches;} bool ResizeWindow(void* w) noexcept override{++resizes;return w!=nullptr;} bool RenderFrame() noexcept override{++renders;return true;} bool RenderFrame(std::uint64_t index) noexcept override{lastFrameIndex=index;return RenderFrame();} };
 struct Audio final : IAndroidAudioHost { int starts=0,pauses=0,resumes=0,stops=0,focusChanges=0; bool focused=true; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} void SetFocused(bool value) noexcept override{focused=value;++focusChanges;} };
 }
 int main(){
  Session s; Renderer r; Audio a; AndroidHostCoordinator host(s,r,a);
  CHECK(!host.OnFrame(1.0));
+ AndroidVulkanValidationProfile validationProfile{};
+ validationProfile.mode=VulkanValidationCore|VulkanValidationSynchronization;
+ validationProfile.requireLayer=true;
+ validationProfile.enableDebugUtils=true;
+ CHECK(host.SetVulkanValidationProfile(validationProfile));
  CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(1)));
+ CHECK(r.configureCalls==1 && r.configuredMode==validationProfile.mode && r.configureOrder<r.attachOrder);
  CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(1)) && r.attaches==1);
  CHECK(host.OnWindowChanged(reinterpret_cast<void*>(1)) && r.resizes==1);
  CHECK(!host.OnWindowChanged(nullptr));
@@ -36,9 +42,15 @@ int main(){
  CHECK(host.Apply(LifecycleEvent::SurfaceDestroyed)); CHECK(!host.OnFrame(1.0/60.0));
  CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(2)));
  CHECK(host.State().surfaceGeneration==2 && host.OnFrame(1.0/60.0));
+ CHECK(r.configureCalls==2 && r.configuredMode==validationProfile.mode);
  CHECK(r.lastFrameIndex==3 && host.FrameIndex()==3);
  CHECK(host.Apply(LifecycleEvent::Destroy)); CHECK(s.stops==1 && a.stops==1);
  CHECK(!host.Apply(LifecycleEvent::Start) && !host.OnFrame(1.0/60.0));
+ Session rejectedSession; Renderer rejectingRenderer; rejectingRenderer.configureAccepted=false;
+ Audio rejectedAudio; AndroidHostCoordinator rejectingHost(rejectedSession,rejectingRenderer,rejectedAudio);
+ CHECK(rejectingHost.SetVulkanValidationProfile(validationProfile));
+ CHECK(!rejectingHost.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(3)));
+ CHECK(rejectingRenderer.configureCalls==1 && rejectingRenderer.attaches==0);
  if(failures){std::cerr<<failures<<" failed\n";return EXIT_FAILURE;}
  std::cout<<"Android host coordinator checks passed\n";return EXIT_SUCCESS;
 }
