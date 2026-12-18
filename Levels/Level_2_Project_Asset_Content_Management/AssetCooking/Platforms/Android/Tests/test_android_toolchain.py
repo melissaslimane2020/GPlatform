@@ -27,7 +27,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (platform_dir / "android.jar").write_bytes(b"android platform stub")
         build_tools = self.sdk / "build-tools/36.0.0"
         build_tools.mkdir(parents=True)
-        (build_tools / "source.properties").write_text("Pkg.Revision = 36.0.0\\n", encoding="utf-8")
+        (build_tools / "source.properties").write_text("Pkg.Revision = 36.0.0\n", encoding="utf-8")
         (build_tools / "lib").mkdir()
         (build_tools / "lib/apksigner.jar").write_bytes(b"apksigner test JAR")
         for tool in ("aapt2", "zipalign", "apksigner", "aapt2.exe", "zipalign.exe", "apksigner.bat"):
@@ -452,7 +452,7 @@ class AndroidToolchainTests(unittest.TestCase):
 
     def test_build_tools_resolver_rejects_revision_mismatch(self):
         properties = self.sdk / "build-tools/36.0.0/source.properties"
-        properties.write_text("Pkg.Revision = 35.0.0\\n", encoding="utf-8")
+        properties.write_text("Pkg.Revision = 35.0.0\n", encoding="utf-8")
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
             report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
