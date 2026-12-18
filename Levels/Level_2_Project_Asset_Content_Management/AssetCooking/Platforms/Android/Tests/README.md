@@ -93,7 +93,8 @@ python -m unittest discover -s Tests -p "test_android_adb.py" -v
 
 The APA provider suite verifies executable identity, Profile APK and
 runtime-ready deployment provenance, device/session binding, trace and metrics
-hashes, optional GPU/power metric coverage and A/B regression thresholds. The
+hashes, optional GPU/power metric coverage, A/B regression thresholds, and
+completed-session/trace hash binding to the same physical device across distinct builds. The
 ADB suite includes explicit-device screenshot capture, PNG signature/dimension
 checks and report-driven Profile deployment. The visual suite synthesizes PNG
 fixtures to exercise identical-image acceptance, changed-pixel regression,
