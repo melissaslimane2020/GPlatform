@@ -474,8 +474,15 @@ namespace GPlatform::Renderer
         {
             const UINT width = LOWORD(lParam);
             const UINT height = HIWORD(lParam);
-            if (width > 0 && height > 0)
-                self->Resize(static_cast<int>(width), static_cast<int>(height));
+            if (width == 0 || height == 0)
+            {
+                self->m_minimized = true;
+                self->m_hasPickMatrices = false;
+                self->m_sceneForPicking = nullptr;
+                return 0;
+            }
+            self->m_minimized = false;
+            self->Resize(static_cast<int>(width), static_cast<int>(height));
             return 0;
         }
         case WM_ERASEBKGND:
@@ -510,7 +517,19 @@ namespace GPlatform::Renderer
         m_height = static_cast<UINT>((std::max)(1L, client.bottom - client.top));
 
         m_deviceResourceCallbackId = m_core.RegisterDeviceResourceCallbacks(
-            [this]() noexcept { m_editorOverlayConstantBuffer.Reset(); },
+            [this]() noexcept
+            {
+                m_editorOverlayConstantBuffer.Reset();
+                m_hasPickMatrices = false;
+                m_sceneForPicking = nullptr;
+                m_modelDragging = false;
+                m_boxSelecting = false;
+                m_entityTransformDragging = false;
+                m_orbitDragging = false;
+                m_dragAxis = -1;
+                m_entityTransformAxis = -1;
+                m_rightClickCandidate = false;
+            },
             [this](ID3D11Device* device, std::uint64_t) noexcept
             {
                 if (!device) return false;
@@ -841,6 +860,7 @@ namespace GPlatform::Renderer
     void D3D11Viewport::Resize(const int width, const int height) noexcept
     {
         if (width <= 0 || height <= 0) return;
+        m_minimized = false;
         const UINT requestedWidth = static_cast<UINT>(width);
         const UINT requestedHeight = static_cast<UINT>(height);
 
@@ -943,6 +963,12 @@ namespace GPlatform::Renderer
 
     void D3D11Viewport::Render(Scene::Scene* scene) noexcept
     {
+        if (m_minimized)
+        {
+            m_sceneForPicking = nullptr;
+            m_hasPickMatrices = false;
+            return;
+        }
         if (m_core.IsDeviceLost()) (void)m_core.RecoverDevice();
         m_sceneForPicking = scene;
         m_hasPickMatrices = false;
@@ -1002,6 +1028,8 @@ namespace GPlatform::Renderer
         m_orbitDragging = false;
         m_modelPickBounds.clear();
         m_modelPickMeshes.clear();
+        m_minimized = false;
+        m_modelingUndo.Clear();
         m_sceneRenderer.Shutdown();
         m_videoPresenter.Shutdown();
         {
