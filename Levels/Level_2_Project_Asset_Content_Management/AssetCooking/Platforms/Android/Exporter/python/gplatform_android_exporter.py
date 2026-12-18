@@ -127,6 +127,8 @@ def validate(m, path):
         for lib in libs:
             require(isinstance(lib, dict), f"nativeLibraries.{abi} entries must be objects")
             p = file_at(native, lib, f"nativeLibraries.{abi}")
+            require(type(lib.get("sizeBytes")) is int and lib["sizeBytes"] == p.stat().st_size and lib["sizeBytes"] > 0,
+                    f"native library {lib.get('name', '<unknown>')} must declare its exact non-zero sizeBytes")
             artifact_id, name, role = lib.get("artifactId"), lib.get("name"), lib.get("role")
             require(isinstance(artifact_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", artifact_id) and artifact_id.casefold() not in artifact_ids, f"native library artifactId is invalid or duplicated for {abi}")
             artifact_ids.add(artifact_id.casefold())
