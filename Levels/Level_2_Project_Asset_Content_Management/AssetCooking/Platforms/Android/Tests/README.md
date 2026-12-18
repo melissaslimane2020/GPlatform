@@ -31,8 +31,7 @@ python -m unittest discover -s Tests -p "test_android_build.py" -v
 
 The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU
 build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol
-rejection. Toolchain tests verify LLDB/ndk-stack discovery and fail-closed
-diagnostics when LLDB is absent. These are deterministic host-side tests.
+rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-server and ndk-stack discovery, plus fail-closed diagnostics when the host debugger is absent. Build tests verify that packaged Debug APKs are debuggable while Release APKs are not. These are deterministic host-side tests.
 They do not prove Android Studio attach, device-side lldb-server operation,
 source stepping in a live process, or symbolication of a production tombstone.
 Those remain explicit device/integration acceptance gates.
