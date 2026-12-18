@@ -36,3 +36,22 @@ If Android Studio is not installed, display the diagnostic and keep the generate
 - Level 10 owns export request identity, UI progress/error presentation and explicit consent for external IDE launch.
 
 Level 10 consumes only Level 2's public process/manifest/report boundary. It must not import private headers from Levels 2, 5, 6 or 7.
+
+
+## ADB Deploy process boundary (Level 2 implementation, Level 10 UI wiring pending)
+
+Level 2 provides `Exporter/python/gplatform_android_adb.py` as the host-side device/deployment CLI. Level 10 must call it as an asynchronous child process using an argument vector, never by concatenating shell text:
+
+```sh
+python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_adb.py --project-dir <generated-project> devices
+python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_adb.py --project-dir <generated-project> device --serial <selected-serial>
+python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_adb.py --project-dir <generated-project> deploy --serial <selected-serial> --apk <validated-apk> --sha256 <build-report-artifact-sha256> --package <applicationId> --activity <manifest-launch-component> --min-sdk <manifest-minSdk> --export-id <export-id> --build-id <build-id> --report <deployment-report.json>
+```
+
+The device list is informational only. The UI must require a user-selected serial and must not silently choose the first connected device. Show unauthorized/offline devices as non-deployable with their typed state. Before enabling Deploy, display the selected model, transport, API level and ABI list alongside the exact APK path, SHA-256, package ID, versionCode, minSdk and signing certificate fingerprint.
+
+The Level 2 deploy operation resolves the SDK-selected ADB and Build-Tools, verifies APK ZIP integrity/hash/manifest metadata/signature and ABI/API compatibility, installs the exact APK, verifies Package Manager path and installed versionCode, launches the explicit manifest launcher Activity, observes the process and writes a session report. Logcat capture starts before install/launch, is bounded, locally stored and best-effort redacted; it does not clear the shared device log buffer.
+
+Render the report stages independently: device authorization, artifact validation, install, install verification, launch request and process observation. The status `process_started_runtime_unverified` is not a green "Game Ready" state. The current Level 2 report explicitly leaves Activity-resumed proof, native runtime initialization, Level 6 runtime readiness and Level 5/7 smoke tests unverified. The UI must preserve those distinctions and link the local deployment report and Logcat file without uploading them automatically.
+
+The current AndroidGameExportUI directory contains this workflow specification but no executable ADB UI implementation. Therefore the CLI is implemented, while device-picker widgets, progress/cancel UI, deployment-session locking, split-APK/bundletool orchestration, wireless pairing management and Level 6 runtime-ready/3D smoke-test integration remain pending. Do not advertise a complete one-click Deploy UI until those pieces are implemented and device-tested.
