@@ -235,30 +235,8 @@ def _java_version(java):
     return _run_version([str(java), "-version"], [r'version "([^"]+)"', r'openjdk version "([^"]+)"'])
 
 
-def _gradle_java_home(project_dir, env, studio):
+def _cli_gradle_java_home(project_dir, env):
     if project_dir:
-        selected = None
-        gradle_idea = project_dir / ".idea/gradle.xml"
-        if gradle_idea.is_file():
-            try:
-                root = ET.parse(gradle_idea).getroot()
-                for node in root.iter("option"):
-                    if node.attrib.get("name") == "gradleJvm":
-                        selected = node.attrib.get("value")
-                        break
-            except (OSError, ET.ParseError):
-                selected = None
-        if selected in ("#GRADLE_LOCAL_JAVA_HOME", "GRADLE_LOCAL_JAVA_HOME"):
-            local_config = _parse_local_properties(project_dir / ".gradle/config.properties")
-            value = local_config.get("java.home")
-            if value and Path(value).expanduser().is_dir():
-                return Path(value).expanduser().resolve(), f".gradle/config.properties (Android Studio Gradle JDK: {selected})"
-        if selected and not selected.startswith("#") and Path(selected).expanduser().is_dir():
-            return Path(selected).expanduser().resolve(), ".idea/gradle.xml:gradleJvm"
-        if selected in ("#JAVA_HOME", "JAVA_HOME") and env.get("JAVA_HOME"):
-            candidate = Path(env["JAVA_HOME"]).expanduser()
-            if candidate.is_dir():
-                return candidate.resolve(), ".idea/gradle.xml selects JAVA_HOME"
         for file in (project_dir / "gradle.properties", Path.home() / ".gradle/gradle.properties"):
             props = _parse_local_properties(file)
             value = props.get("org.gradle.java.home")
@@ -270,16 +248,49 @@ def _gradle_java_home(project_dir, env, studio):
         candidate = Path(env["JAVA_HOME"]).expanduser()
         if candidate.is_dir():
             return candidate.resolve(), "environment:JAVA_HOME"
-    if studio:
-        root = _studio_root(studio)
-        for candidate in (root / "jbr", root / "jre", root / "Contents/jbr/Contents/Home"):
-            if candidate.is_dir():
-                return candidate.resolve(), "android-studio-bundled-JBR"
     java = shutil.which("java")
     if java:
         return Path(java).resolve().parent.parent, "PATH:java"
     return None, None
 
+
+def _android_studio_gradle_java_home(project_dir, env, studio):
+    if project_dir:
+        selected = None
+        gradle_idea = project_dir / ".idea/gradle.xml"
+        if gradle_idea.is_file():
+            try:
+                root = ET.parse(gradle_idea).getroot()
+                for node in root.iter("option"):
+                    if node.attrib.get("name") == "gradleJvm":
+                        selected = node.attrib.get("value")
+                        break
+            except (OSError, ET.ParseError):
+                return None, f".idea/gradle.xml could not be parsed: {gradle_idea}"
+        if selected in ("#GRADLE_LOCAL_JAVA_HOME", "GRADLE_LOCAL_JAVA_HOME"):
+            local_config = _parse_local_properties(project_dir / ".gradle/config.properties")
+            value = local_config.get("java.home")
+            if value and Path(value).expanduser().is_dir():
+                return Path(value).expanduser().resolve(), f".gradle/config.properties (Android Studio Gradle JDK: {selected})"
+            return None, ".idea/gradle.xml selects GRADLE_LOCAL_JAVA_HOME but .gradle/config.properties java.home is missing or invalid"
+        if selected in ("#JAVA_HOME", "JAVA_HOME"):
+            candidate = Path(env["JAVA_HOME"]).expanduser() if env.get("JAVA_HOME") else None
+            if candidate and candidate.is_dir():
+                return candidate.resolve(), ".idea/gradle.xml selects JAVA_HOME"
+            return None, ".idea/gradle.xml selects JAVA_HOME but JAVA_HOME is missing or invalid"
+        if selected and not selected.startswith("#"):
+            candidate = Path(selected).expanduser()
+            if candidate.is_dir():
+                return candidate.resolve(), ".idea/gradle.xml:gradleJvm"
+            return None, ".idea/gradle.xml gradleJvm path is missing or invalid"
+        if selected == "#USE_PROJECT_JDK":
+            return None, ".idea/gradle.xml selects the project JDK; resolve the configured Project SDK in Android Studio"
+    if studio:
+        root = _studio_root(studio)
+        for candidate in (root / "jbr", root / "jre", root / "Contents/jbr/Contents/Home"):
+            if candidate.is_dir():
+                return candidate.resolve(), "android-studio-bundled-JBR (IDE Gradle JDK fallback)"
+    return None, None
 
 def _gradle_wrapper(project_dir, expected, distribution="bin", host_os=None):
     if not project_dir:
@@ -374,14 +385,22 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     cmake_version = _run_version([str(cmake_path), "--version"], [r"cmake version\s+([0-9.]+)"]) if cmake_path else None
     records.append(_record("cmake", True, lock["cmake"]["version"], cmake_version, cmake_path or cmake_bin, sdk_source, cmake_version == lock["cmake"]["version"],
         f"Install CMake {lock['cmake']['version']} using Android SDK Manager."))
-    java_home, java_source = _gradle_java_home(project_dir, env, studio)
+    java_home, java_source = _cli_gradle_java_home(project_dir, env)
     java = java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if java_home else None
     java_version = _java_version(java) if java and java.is_file() else None
     java_major_match = re.match(r"(\d+)", java_version or "")
     java_major = int(java_major_match.group(1)) if java_major_match else None
     jdk_ok = java_major == lock["jdk"]["runtimeMajor"]
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
-        f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or set JAVA_HOME / org.gradle.java.home. IDE JBR and Gradle JDK are distinct settings."))
+        f"Set JDK {lock['jdk']['version']} using org.gradle.java.home or JAVA_HOME for CLI builds."))
+    ide_java_home, ide_java_source = _android_studio_gradle_java_home(project_dir, env, studio)
+    ide_java = ide_java_home / "bin" / ("java.exe" if host["os"] == "windows" else "java") if ide_java_home else None
+    ide_java_version = _java_version(ide_java) if ide_java and ide_java.is_file() else None
+    ide_java_major_match = re.match(r"(\d+)", ide_java_version or "")
+    ide_java_major = int(ide_java_major_match.group(1)) if ide_java_major_match else None
+    records.append(_record("android-studio-gradle-jdk", False, lock["jdk"]["version"], ide_java_version, ide_java_home, ide_java_source, ide_java_major == lock["jdk"]["runtimeMajor"],
+        f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or configure the project's .idea/gradle.xml and .gradle/config.properties."))
+
     if project_dir:
         gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
