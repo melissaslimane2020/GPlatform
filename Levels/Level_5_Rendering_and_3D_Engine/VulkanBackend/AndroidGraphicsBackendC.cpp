@@ -54,6 +54,8 @@ int32_t gplatform_android_renderer_get_validation_status(
     if (!backend || !status || status->struct_size < sizeof(GpAndroidVulkanValidationStatusV1) ||
         status->abi_version != GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1) return 0;
     const auto native = backend->ValidationStatus();
+    status->struct_size = sizeof(GpAndroidVulkanValidationStatusV1);
+    status->abi_version = GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1;
     status->requested_mode = native.requestedMode;
     status->flags = 0;
     if (native.layerEnumerated) status->flags |= GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENUMERATED;
