@@ -97,6 +97,35 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                         apk, Path("aapt2"), expected_package="com.example.game",
                         expected_permissions=[], cwd=Path(temporary), env={}, timeout=10)
 
+    def test_apk_manifest_policy_enforces_debuggable_flag_by_variant(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            apk = Path(temporary) / "game.apk"
+            apk.write_bytes(b"apk")
+            base = ("package: name='com.example.game' versionCode='1' versionName='1.0'\\n"
+                    "sdkVersion:'29'\\n"
+                    "targetSdkVersion:'36'\\n")
+            debug_output = base + "application-debuggable\\n"
+            debug_result = subprocess.CompletedProcess(["aapt2"], 0, debug_output, "")
+            release_result = subprocess.CompletedProcess(["aapt2"], 0, base, "")
+            with mock.patch.object(build, "_run", return_value=debug_result):
+                report = build._verify_apk_manifest_policy(
+                    apk, Path("aapt2"), expected_package="com.example.game",
+                    expected_permissions=[], expected_debuggable=True,
+                    cwd=Path(temporary), env={}, timeout=10)
+            self.assertTrue(report["debuggable"])
+            with mock.patch.object(build, "_run", return_value=release_result):
+                report = build._verify_apk_manifest_policy(
+                    apk, Path("aapt2"), expected_package="com.example.game",
+                    expected_permissions=[], expected_debuggable=False,
+                    cwd=Path(temporary), env={}, timeout=10)
+            self.assertFalse(report["debuggable"])
+            with mock.patch.object(build, "_run", return_value=debug_result):
+                with self.assertRaisesRegex(build.BuildError, "debuggable flag mismatch"):
+                    build._verify_apk_manifest_policy(
+                        apk, Path("aapt2"), expected_package="com.example.game",
+                        expected_permissions=[], expected_debuggable=False,
+                        cwd=Path(temporary), env={}, timeout=10)
+
     def test_aab_signature_verification_extracts_certificate_fingerprint(self):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "game.aab"
