@@ -119,6 +119,36 @@ class EmulatorReadinessTests(unittest.TestCase):
                 self.assertEqual(emu._release_avd_lock(lock, "session-one"), "released")
                 self.assertFalse(lock.exists())
 
+    def test_deploy_uses_only_the_session_owned_emulator_and_keeps_runtime_unverified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lock = root / "avd.lock"
+            lock.write_text(json.dumps({"schema": "gplatform.android-avd-lock.v1", "sessionId": "session-one"}), encoding="utf-8")
+            session = root / "session.json"
+            session.write_text(json.dumps({
+                "schema": emu.SCHEMA, "sessionId": "session-one", "avdName": "GPlatform_Test",
+                "process": {"pid": 123, "executable": "/sdk/emulator", "port": 5554, "ownedBySession": True},
+                "device": {"serial": "emulator-5554"},
+                "avdLock": {"path": str(lock), "sessionId": "session-one"},
+                "stages": {"runtimeReady": "NOT_RUN", "testSuite": "NOT_RUN"}
+            }), encoding="utf-8")
+            deployed = {"status": "process_started_runtime_unverified", "deploymentSessionId": "deploy-one",
+                        "stages": {"installSucceeded": True, "installVerified": True, "launchRequested": True}}
+            with mock.patch.object(emu, "_process_matches", return_value=True), \
+                 mock.patch.object(emu, "_toolchain_adb", return_value=(Path("adb"), {})), \
+                 mock.patch.object(emu, "_adb", return_value=subprocess.CompletedProcess([], 0, "device", "")), \
+                 mock.patch.object(emu, "deploy_apk", return_value=deployed) as deploy_call:
+                result = emu.deploy_session(session, apk=root / "game.apk", expected_sha256="a" * 64,
+                    build_report=root / "build.json", package="com.example.game", activity=".GameActivity",
+                    variant="debug", report_path=root / "deploy.json")
+            deploy_call.assert_called_once()
+            self.assertEqual(result["deploymentStatus"], "process_started_runtime_unverified")
+            updated = json.loads(session.read_text(encoding="utf-8"))
+            self.assertTrue(updated["stages"]["artifactInstalled"])
+            self.assertTrue(updated["stages"]["activityLaunched"])
+            self.assertEqual(updated["stages"]["runtimeReady"], "NOT_RUN")
+            self.assertEqual(updated["stages"]["testSuite"], "NOT_RUN")
+
     def test_stop_refuses_unowned_or_mismatched_process(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "session.json"
