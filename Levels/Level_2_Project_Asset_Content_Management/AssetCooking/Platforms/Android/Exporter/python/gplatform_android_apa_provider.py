@@ -512,7 +512,8 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
                            if (metric in b) != (metric in c)]
     optional_unavailable = [metric for metric in OPTIONAL_METRIC_FIELDS
                             if metric not in b and metric not in c]
-    status = "regression" if reasons else ("incomplete-coverage" if optional_uncompared else "no-regression-detected")
+    status = "regression" if reasons else (
+        "incomplete-coverage" if optional_uncompared or optional_unavailable else "no-regression-detected")
     return {
         "schema": "gplatform.android-apa-comparison.v1",
         "status": status,
