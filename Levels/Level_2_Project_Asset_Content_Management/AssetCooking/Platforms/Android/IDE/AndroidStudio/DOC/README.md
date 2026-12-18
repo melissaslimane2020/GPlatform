@@ -23,6 +23,8 @@
 17. [16 - دليل ADB: تثبيت ألعاب Android وتشغيلها والتواصل مع الأجهزة والتكامل الإنتاجي](16_ADB_Android_Device_Deployment_Communication_and_Production_Integration_Guide.md)
 18. [17 - دليل Android Emulator: إنشاء الأجهزة الافتراضية وإدارة AVD والاختبار الإنتاجي والتكامل مع مستويات GPlatform](17_Android_Emulator_Integration_and_Production_Testing_Guide.md)
 
+19. [18 - دليل Android GameActivity: ربط دورة حياة Android بمحرك GPlatform الأصلي والتكامل الإنتاجي مع المستويات](18_Android_GameActivity_Native_Runtime_Integration_and_Production_Guide.md)
+
 ## مبدأ أساسي
 
 Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle هو منسق البناء العام، وAndroid Gradle Plugin (AGP) يضيف قواعد Android والـ variants ومعالجة Manifest والموارد والتعبئة والتوقيع. CMake/NDK يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
