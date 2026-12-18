@@ -52,6 +52,27 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _filter_logcat(data: bytes, package: str) -> bytes:
+    lines = data.decode("utf-8", "replace").splitlines()
+    system_markers = ("androidruntime", "activitytaskmanager", "activitymanager",
+                      "fatal exception", " tombstoned", "crash_dump", "libc",
+                      "linker", "vulkan", "opengles", "openglrenderer",
+                      "audiotrack", "gameactivity", "gplatform", "debug:")
+    selected = []
+    continuation = 0
+    for line in lines:
+        lower = line.lower()
+        if continuation:
+            selected.append(line)
+            continuation -= 1
+            continue
+        if package.lower() in lower or any(marker in lower for marker in system_markers):
+            selected.append(line)
+            if any(marker in lower for marker in ("fatal exception", "signal ", "tombstone", "crash_dump")):
+                continuation = 40
+    return ("\\n".join(selected) + ("\\n" if selected else "")).encode("utf-8")
+
+
 def _redact_logcat(data: bytes) -> tuple[bytes, int]:
     text = data.decode("utf-8", "replace")
     patterns = [
@@ -455,6 +476,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                     log_reader.join(timeout=3)
                 data = b"".join(log_chunks)
                 truncated = log_size[0] >= MAX_CAPTURE_BYTES
+                data = _filter_logcat(data, package)
                 data, redacted_count = _redact_logcat(data)
                 log_path = output.with_name(output.stem + "-logcat.txt")
                 log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -463,6 +485,7 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
                                   "sha256": hashlib.sha256(data).hexdigest(),
                                   "bytes": len(data), "truncated": truncated,
                                   "redactedMatches": redacted_count,
+                                  "filter": "selected-package-and-Android-runtime/graphics/audio/crash-tags",
                                   "captureStartedBeforeInstall": True}
             except (OSError, subprocess.TimeoutExpired) as exc:
                 try:
