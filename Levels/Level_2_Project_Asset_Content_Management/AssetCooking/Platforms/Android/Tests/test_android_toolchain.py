@@ -54,9 +54,13 @@ class AndroidToolchainTests(unittest.TestCase):
         java.mkdir(parents=True)
         (java / "java").write_text("test executable")
         (java / "java.exe").write_text("test executable")
+        for tool in ("javac", "jar", "javadoc", "jarsigner", "keytool"):
+            (java / tool).write_text("test JDK tool")
+            (java / (tool + ".exe")).write_text("test JDK tool")
         (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
         wrapper = self.project / "gradle/wrapper"
         wrapper.mkdir(parents=True)
+        (self.project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=17\\n", encoding="utf-8")
         jar_path = wrapper / "gradle-wrapper.jar"
         with zipfile.ZipFile(jar_path, "w") as archive:
             archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"test fixture only")
@@ -112,6 +116,8 @@ class AndroidToolchainTests(unittest.TestCase):
             return "1.0.41"
         if command == "cmake":
             return "3.31.6"
+        if command == "javac":
+            return "17.0.13"
         return None
 
     def test_locked_stack_is_coherent(self):
@@ -120,6 +126,9 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["gradle"]["version"], "9.6.0")
         self.assertEqual(lock["gradle"]["minimumForAgp"], "9.6.0")
         self.assertEqual(lock["jdk"]["version"], "17")
+        self.assertEqual(lock["jdk"]["runtime"]["featureVersion"], 17)
+        self.assertTrue(lock["jdk"]["runtime"]["daemonJvmCriteriaRequired"])
+        self.assertEqual(lock["jdk"]["javaCompiler"]["featureVersion"], 17)
         self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
         self.assertEqual(lock["cmake"]["version"], "3.31.6")
         self.assertEqual(lock["sdk"]["buildTools"], "36.0.0")
@@ -157,13 +166,16 @@ class AndroidToolchainTests(unittest.TestCase):
         for name in ("host-platform", "android-studio", "android-sdk-platform",
                      "android-sdk-build-tools", "android-platform-tools",
                      "android-command-line-tools", "android-ndk", "android-ndk-toolchain", "cmake",
-                     "gradle-jdk", "gradle-wrapper", "android-gradle-plugin",
+                     "gradle-jdk", "java-compiler-and-jdk-tools", "gradle-daemon-jvm-criteria",
+                     "gradle-wrapper", "android-gradle-plugin",
                      "android-gradle-repository-policy", "android-application-plugin-wiring",
                      "android-sdk-root", "android-game-activity"):
             self.assertEqual(components[name]["status"], "compatible", components[name])
         self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
         self.assertEqual(components["android-command-line-tools"]["detectedVersion"], "19.0.0")
         self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
+        self.assertEqual(components["java-compiler-and-jdk-tools"]["detectedVersion"], "17.0.13")
+        self.assertEqual(components["gradle-daemon-jvm-criteria"]["detectedVersion"], "17")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
         self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
         report_schema_path = EXPORTER.parent / "schema/gplatform-android-toolchain-report.v1.schema.json"
@@ -175,6 +187,25 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
         self.assertEqual(components["android-sdk-root"]["status"], "compatible")
         self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
+
+    def test_wrong_gradle_daemon_jvm_criteria_is_rejected(self):
+        criteria = self.project / "gradle/gradle-daemon-jvm.properties"
+        criteria.write_text("toolchainVersion=21\\n", encoding="utf-8")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertFalse(report["ready"])
+
+    def test_daemon_jvm_criteria_rejects_implicit_download_urls(self):
+        criteria = self.project / "gradle/gradle-daemon-jvm.properties"
+        criteria.write_text("toolchainVersion=17\\ntoolchainUrl.LINUX.X86_64=https\\://example.invalid/jdk\\n", encoding="utf-8")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-daemon-jvm-criteria")
+        self.assertEqual(component["status"], "incompatible")
 
     def test_unapproved_plugin_repository_is_rejected(self):
         settings = self.project / "settings.gradle.kts"
