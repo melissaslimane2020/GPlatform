@@ -180,7 +180,7 @@ namespace GPlatform::Editor
     bool AndroidExportProcess::StartManifestComposition(const AndroidExportRequest& request,
         std::wstring* error)
     {
-        const auto script = request.gplatformRoot / ComposerRelativePath;
+        const auto script = ResolveExporterScript(request.gplatformRoot, ComposerRelativePath, L"compose_android_export_manifest.py");
         if (!IsFile(script) || !IsFile(request.projectExportManifest) || !IsFile(request.androidProfile) ||
             !IsDirectory(request.extractedProjectRoot) || !IsDirectory(request.workspaceRoot) ||
             request.androidProfile.parent_path().lexically_normal() != request.workspaceRoot.lexically_normal())
@@ -202,7 +202,7 @@ namespace GPlatform::Editor
     bool AndroidExportProcess::StartProjectGeneration(const AndroidExportRequest& request,
         std::wstring* error)
     {
-        const auto script = request.gplatformRoot / GeneratorRelativePath;
+        const auto script = ResolveExporterScript(request.gplatformRoot, GeneratorRelativePath, L"gplatform_android_exporter.py");
         const auto manifest = request.workspaceRoot / L"android-export.json";
         if (!IsFile(script) || !IsFile(manifest) || !IsDirectory(request.workspaceRoot) || request.generatedProject.empty())
         {
