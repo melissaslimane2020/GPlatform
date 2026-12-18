@@ -117,8 +117,11 @@ APK/AAB artifacts:
   in the packaged Android manifest.
 
 The audit inspects the final APK/AAB contents and manifest, not a Gradle
-property. A failed audit blocks the build report from becoming verified.
-Debug/Profile diagnostic variants remain separate from Release.
+property. APK manifests are decoded with aapt2; AAB protobuf manifests are
+decoded for every module with the pinned bundletool version. A missing or
+mismatched bundletool pin fails the AAB Release audit closed. A failed audit
+blocks the build report from becoming verified. Debug/Profile diagnostic
+variants remain separate from Release.
 
 ## Current acceptance boundary
 
