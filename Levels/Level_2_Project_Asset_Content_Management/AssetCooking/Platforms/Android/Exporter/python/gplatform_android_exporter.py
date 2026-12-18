@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, html, json, os, platform, re, shutil, subprocess, sys, tempfile
 from pathlib import Path, PurePosixPath
-from gplatform_android_toolchain import load_lock, resolve_toolchain
+from gplatform_android_toolchain import ToolchainError, load_lock, resolve_toolchain
 
 SCHEMA = "gplatform.android-export.v1"
 ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
@@ -395,7 +395,7 @@ def main(argv=None):
             report["androidStudio"] = {"status": "launched", "executable": str(candidates)}
             write(args.output / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
         print(json.dumps(report, indent=2, ensure_ascii=False)); return 0
-    except (ExportError, OSError, ValueError, json.JSONDecodeError) as exc:
+    except (ExportError, ToolchainError, OSError, ValueError, json.JSONDecodeError) as exc:
         print(json.dumps({"schema": "gplatform.android-project-generation-report.v1", "status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 2
 
