@@ -365,8 +365,8 @@ public:
             const auto* artifactsValue = shader_manifest_detail::Member(root, "shaderArtifacts");
             const auto* artifacts = artifactsValue
                 ? std::get_if<shader_manifest_detail::JsonValue::Array>(&artifactsValue->value) : nullptr;
-            if (!artifacts) {
-                error = "Runtime manifest shaderArtifacts must be an array.";
+            if (!artifacts || artifacts->size() > 4096) {
+                error = "Runtime manifest shaderArtifacts must be an array of at most 4096 entries.";
                 return false;
             }
 
@@ -403,7 +403,8 @@ public:
                 artifact.sha256 = *sha;
                 artifact.sizeBytes = *size;
 
-                if (!GPlatform::Renderer::Shaders::Android::IsStableShaderId(artifact.id) || artifact.backend != parsed.m_backend ||
+                if (artifact.id.size() > 128 ||
+                    !GPlatform::Renderer::Shaders::Android::IsStableShaderId(artifact.id) || artifact.backend != parsed.m_backend ||
                     !detail::IsSafeShaderAssetPath(artifact.assetPath) ||
                     !GPlatform::Renderer::Shaders::Android::IsSha256Hex(artifact.sha256) || artifact.sizeBytes == 0 ||
                     artifact.sizeBytes > 16u * 1024u * 1024u) {
@@ -419,12 +420,19 @@ public:
                 const auto* capsValue = shader_manifest_detail::Member(item, "requiredCapabilities");
                 if (capsValue) {
                     const auto* caps = std::get_if<shader_manifest_detail::JsonValue::Array>(&capsValue->value);
-                    if (!caps) { error = "requiredCapabilities must be an array."; return false; }
+                    if (!caps || caps->size() > 256) {
+                        error = "requiredCapabilities must be an array of at most 256 entries.";
+                        return false;
+                    }
+                    std::unordered_set<std::string> uniqueCapabilities;
                     for (const auto& capability : *caps) {
                         const auto* name = std::get_if<std::string>(&capability.value);
-                        if (!name || name->empty() ||
-                            std::find(artifact.requiredCapabilities.begin(),
-                                      artifact.requiredCapabilities.end(), *name) != artifact.requiredCapabilities.end()) {
+                        const bool safeName = name && !name->empty() && name->size() <= 128 &&
+                            std::all_of(name->begin(), name->end(), [](unsigned char ch) {
+                                return (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+                                       (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
+                            });
+                        if (!safeName || !uniqueCapabilities.emplace(*name).second) {
                             error = "requiredCapabilities contains an invalid or duplicate value.";
                             return false;
                         }
@@ -464,6 +472,7 @@ public:
                         !language || *language != "glsl-es" ||
                         !languageVersion || *languageVersion != "300 es" ||
                         !runtimeCompileFlag || !*runtimeCompileFlag ||
+                        artifact.entryPoint != "main" ||
                         (artifact.stage != "vert" && artifact.stage != "frag")) {
                         error = "GLES runtime shader artifact violates the source-only/runtime-compilation contract.";
                         return false;
