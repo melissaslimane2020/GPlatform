@@ -156,6 +156,17 @@ def validate(m, path):
         shader_path = file_at(shaders, shader, "shader artifact")
         if shader.get("backend") == "vulkan":
             require(shader_path.suffix.casefold() == ".spv", "Vulkan shader artifacts must be SPIR-V .spv files")
+        elif shader.get("backend") == "opengles":
+            require(shader_path.suffix.casefold() == ".glsl", "OpenGL ES shader artifacts must be GLSL ES .glsl source files")
+            require(shader.get("target") == "opengles3.0" and
+                    shader.get("targetEnvironment") == "opengles3.0" and
+                    shader.get("language") == "glsl-es" and
+                    shader.get("languageVersion") == "300 es" and
+                    shader.get("stage") in ("vert", "frag") and
+                    shader.get("entryPoint") == "main" and
+                    shader.get("validationLevel") == "source-policy-only" and
+                    shader.get("runtimeCompilationRequired") is True,
+                    "OpenGL ES shader artifact is missing its explicit GLSL ES 3.0 runtime-compilation contract")
         if "sizeBytes" in shader:
             require(isinstance(shader["sizeBytes"], int) and shader["sizeBytes"] == shader_path.stat().st_size,
                     "shader artifact sizeBytes does not match its file")
