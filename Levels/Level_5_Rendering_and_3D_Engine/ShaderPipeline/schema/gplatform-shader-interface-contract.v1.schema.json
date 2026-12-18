@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/shader-interface-contract.v1.schema.json",
+  "title": "GPlatform Level 5 Shader Interface Contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "shaderId",
+    "backend",
+    "stage",
+    "entryPoint",
+    "engineShaderAbiVersion",
+    "expectedInterfaceHash",
+    "expectedReflection",
+    "requiredCapabilities"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.shader-interface-contract.v1"
+    },
+    "shaderId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+$"
+    },
+    "backend": {
+      "const": "vulkan"
+    },
+    "stage": {
+      "enum": [
+        "vert",
+        "frag",
+        "comp",
+        "geom",
+        "tesc",
+        "tese",
+        "mesh",
+        "task"
+      ]
+    },
+    "entryPoint": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "engineShaderAbiVersion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "expectedInterfaceHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "expectedReflection": {
+      "type": "object"
+    },
+    "requiredCapabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    }
+  }
+}
