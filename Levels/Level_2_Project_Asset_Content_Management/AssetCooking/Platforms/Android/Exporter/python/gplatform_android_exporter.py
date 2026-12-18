@@ -71,6 +71,10 @@ def validate(m, path):
     require(m["build"].get("signingPolicy") in ("debug", "external", "unsigned"), "build.signingPolicy is invalid")
     if m["build"]["variant"] == "debug": require(m["build"]["signingPolicy"] == "debug", "debug variant must use debug signing policy")
     if m["build"]["variant"] == "release": require(m["build"]["signingPolicy"] in ("external", "unsigned"), "release variant must use external or unsigned signing policy")
+    if m["build"]["variant"] in ("profile", "release"):
+        require(isinstance(m.get("sourceRevision"), str) and
+                re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", m["sourceRevision"]),
+                "Profile and Release exports must pin a full sourceRevision")
     for permission in android.get("permissions", []):
         require(isinstance(permission, str) and re.fullmatch(r"[A-Za-z0-9_.]+", permission), "invalid Android permission")
     for feature in android.get("features", []):
