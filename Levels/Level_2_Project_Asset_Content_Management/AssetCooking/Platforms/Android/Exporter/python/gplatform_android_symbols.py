@@ -163,7 +163,8 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
     require(artifact_sha256 is None or re.fullmatch(r"[0-9a-f]{64}", artifact_sha256) is not None,
             "artifactSha256 must be a lowercase SHA-256 digest when supplied")
 
-    selected_abis = set(abis) if abis is not None else set(SUPPORTED_ABIS)
+    selected_abis = (set(abis) if abis is not None else
+                     {abi for abi in SUPPORTED_ABIS if (libraries_root / abi).is_dir()})
     require(selected_abis and selected_abis <= SUPPORTED_ABIS,
             "Requested ABI inventory is empty or contains an unsupported Android ABI")
     entries = []
