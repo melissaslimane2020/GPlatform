@@ -248,7 +248,8 @@ def _device_compatible(device: dict, artifact: dict, metadata: dict) -> None:
         raise AdbError("NoMatchingAbi", "APK native ABIs do not intersect the selected device ABI list.", stage="ValidatingDevice")
 
 
-def _verify_installed(adb: Path, serial: str, package: str) -> dict:
+def _verify_installed(adb: Path, serial: str, package: str,
+                      expected_version_code: str | None = None) -> dict:
     paths = _adb(adb, serial, "shell", "pm", "path", package, timeout=20).stdout.splitlines()
     clean = [line.partition(":")[2].strip() for line in paths if line.startswith("package:")]
     if not clean:
@@ -381,7 +382,8 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["stages"]["installSucceeded"] = True
         report["install"] = {"exitCode": installed.returncode, "message": (installed.stdout + installed.stderr).strip()[-2000:], "replace": replace}
         report["status"] = "verifying-install"
-        report["installVerification"] = _verify_installed(adb, serial, package)
+        report["installVerification"] = _verify_installed(
+            adb, serial, package, metadata["versionCode"])
         report["stages"]["installVerified"] = True
         report["status"] = "launching"
         launch = requested_component
