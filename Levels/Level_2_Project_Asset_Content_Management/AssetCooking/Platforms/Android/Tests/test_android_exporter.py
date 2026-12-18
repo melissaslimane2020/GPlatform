@@ -186,8 +186,11 @@ class AndroidExporterTests(unittest.TestCase):
         project = self.root / "already-generated"
         project.mkdir()
         output = io.StringIO()
-        with mock.patch.object(exporter, "studio_executable", return_value=executable), \\
-             mock.patch.object(exporter.subprocess, "Popen") as launch, contextlib.redirect_stdout(output):
+        with (
+            mock.patch.object(exporter, "studio_executable", return_value=executable),
+            mock.patch.object(exporter.subprocess, "Popen") as launch,
+            contextlib.redirect_stdout(output),
+        ):
             result = exporter.main(["--open-existing", str(project)])
         self.assertEqual(result, 0)
         launch.assert_called_once_with([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=(os.name != "nt"))
