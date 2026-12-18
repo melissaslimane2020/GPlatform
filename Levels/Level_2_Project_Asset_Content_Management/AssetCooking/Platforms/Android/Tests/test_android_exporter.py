@@ -126,8 +126,16 @@ class AndroidExporterTests(unittest.TestCase):
         payload = {"schema": "gplatform.export-manifest.v1", "projectId": "project-001", "projectName": "Sample Game", "package": "sample.gpack", "dependencies": self.manifest["assets"]["dependencies"]}
         project_manifest.write_text(json.dumps(payload), encoding="utf-8")
         (self.root / "assets/GPlatformExportManifest.json").write_text(json.dumps({**payload, "projectName": "Tampered"}), encoding="utf-8")
+        profile = {
+            "schema": "gplatform.android-profile.v1", "exportId": "export-001", "projectVersion": "1.0.0",
+            "entrySceneId": "scene-main", "runtime": self.manifest["runtime"], "renderer": self.manifest["renderer"],
+            "android": self.manifest["android"], "build": self.manifest["build"],
+            "nativeArtifactsRoot": "native", "shaderArtifactsRoot": "shaders",
+            "nativeLibraries": self.manifest["nativeLibraries"], "shaderArtifacts": self.manifest["shaderArtifacts"],
+            "integration": self.manifest["integration"],
+        }
         profile_path = self.root / "android-profile.json"
-        profile_path.write_text(json.dumps({"schema": "gplatform.android-profile.v1"}), encoding="utf-8")
+        profile_path.write_text(json.dumps(profile), encoding="utf-8")
         with self.assertRaises(composer.ComposeError):
             composer.compose(project_manifest, profile_path, self.root / "assets", self.root / "android-export.json")
 
