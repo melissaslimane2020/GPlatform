@@ -281,9 +281,12 @@ def _load_deployment_report(path: Path, serial: str, package: str,
     if report.get("status") != "runtime-ready":
         raise ProfilingError("RuntimeNotReady", "Deployment report must prove the Profile app emitted first-frame and runtime-ready markers.")
     expected_serial_ref = hashlib.sha256(serial.encode()).hexdigest()[:16]
-    if report.get("device", {}).get("serialRef") != expected_serial_ref:
+    device = report.get("device")
+    if not isinstance(device, dict) or device.get("serialRef") != expected_serial_ref:
         raise ProfilingError("DeploymentDeviceMismatch", "Deployment report belongs to a different ADB serial.")
-    stages = report.get("stages", {})
+    stages = report.get("stages")
+    if not isinstance(stages, dict):
+        raise ProfilingError("DeploymentStagesIncomplete", "Deployment report has no stage inventory.")
     required_stages = ("deviceAuthorized", "artifactValidated", "installSucceeded",
                        "installVerified", "launchRequested", "processObserved",
                        "surfaceFramePresented", "runtimeReady", "smokeTestPassed")
@@ -302,11 +305,14 @@ def _load_deployment_report(path: Path, serial: str, package: str,
             or artifact.get("sha256") != build_identity["artifactSha256"]
             or provenance.get("artifactSha256") != build_identity["artifactSha256"]):
         raise ProfilingError("DeploymentBuildMismatch", "Installed Profile APK does not match the verified Profile build report.")
-    metadata = artifact.get("metadata", {})
-    if metadata.get("applicationId") not in (None, package):
+    metadata = artifact.get("metadata")
+    if isinstance(metadata, dict) and metadata.get("applicationId") not in (None, package):
         raise ProfilingError("DeploymentPackageMismatch", "Deployment report package ID differs from the requested application.")
+    deployment_session_id = report.get("deploymentSessionId")
+    if not isinstance(deployment_session_id, str) or not deployment_session_id:
+        raise ProfilingError("DeploymentSessionIdentityMissing", "Deployment report has no session identity.")
     return {
-        "deploymentSessionId": report.get("deploymentSessionId"),
+        "deploymentSessionId": deployment_session_id,
         "deploymentReportSha256": sha256_file(report_path),
         "artifactSha256": build_identity["artifactSha256"],
         "runtimeReady": True,
