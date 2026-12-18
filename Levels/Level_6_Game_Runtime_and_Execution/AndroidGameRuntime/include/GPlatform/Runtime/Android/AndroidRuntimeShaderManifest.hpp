@@ -388,8 +388,12 @@ public:
             const auto* abis = abisValue
                 ? std::get_if<shader_manifest_detail::JsonValue::Array>(&abisValue->value) : nullptr;
             const auto* host = shader_manifest_detail::Member(root, "androidHost");
-            const auto hostAbi = host ? shader_manifest_detail::Unsigned(*host, "abiVersion") : std::nullopt;
-            const auto assetAbi = host ? shader_manifest_detail::Unsigned(*host, "assetProviderApiVersion") : std::nullopt;
+            std::optional<std::uint64_t> hostAbi;
+            std::optional<std::uint64_t> assetAbi;
+            if (host) {
+                hostAbi = shader_manifest_detail::Unsigned(*host, "abiVersion");
+                assetAbi = shader_manifest_detail::Unsigned(*host, "assetProviderApiVersion");
+            }
             const auto* runtimeLibrary = host ? shader_manifest_detail::String(*host, "runtimeLibrary") : nullptr;
             const auto* gameActivityVersion = host ? shader_manifest_detail::String(*host, "gameActivityVersion") : nullptr;
             const auto* manifestPath = host ? shader_manifest_detail::String(*host, "runtimeManifestProviderPath") : nullptr;
