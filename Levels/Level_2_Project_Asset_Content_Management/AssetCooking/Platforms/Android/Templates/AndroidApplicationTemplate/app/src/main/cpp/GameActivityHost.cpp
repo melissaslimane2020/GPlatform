@@ -2,6 +2,7 @@
 #include <GPlatform/Android/AndroidAssetProvider.h>
 #include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
 #include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
+#include <game-activity/GameActivity.h>
 #include <android/choreographer.h>
 #include <android/configuration.h>
 #include <android/input.h>
@@ -9,6 +10,7 @@
 #include <android/native_window.h>
 #include <dlfcn.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -122,43 +124,88 @@ void publishMetrics(State* s) {
     s->runtimeApi->on_display_metrics(s->runtime, &m);
 }
 
-std::int32_t onInput(android_app* app, AInputEvent* event) {
-    auto* s = app ? static_cast<State*>(app->userData) : nullptr;
-    if (!s || !event || !s->host || !s->runtimeApi || !s->runtime ||
-        !s->host->State().canAcceptGameplayInput()) return 0;
+struct PendingInput { std::int64_t time{}; bool key{}; std::uint64_t index{}; };
+
+void dispatchKey(State* s, const GameActivityKeyEvent& key) {
+    if (!s || !s->host || !s->runtimeApi || !s->runtime ||
+        !s->host->State().canAcceptGameplayInput()) return;
     GpAndroidInputEventV1 out{};
-    out.struct_size = sizeof(out);
-    out.source = AInputEvent_getSource(event);
-    out.device_id = AInputEvent_getDeviceId(event);
-    out.event_time_nanos = AInputEvent_getEventTime(event);
-    const auto type = AInputEvent_getType(event);
-    if (type == AINPUT_EVENT_TYPE_KEY) {
-        out.kind = 1;
-        out.action = AKeyEvent_getAction(event);
-        out.key_code = AKeyEvent_getKeyCode(event);
-        out.meta_state = AKeyEvent_getMetaState(event);
-        out.repeat_count = AKeyEvent_getRepeatCount(event);
-    } else if (type == AINPUT_EVENT_TYPE_MOTION) {
-        out.kind = 2;
-        out.action = AMotionEvent_getAction(event);
-        const auto count = AMotionEvent_getPointerCount(event);
-        out.pointer_count = static_cast<std::uint32_t>(
-            std::min<std::size_t>(count, GPLATFORM_ANDROID_RUNTIME_MAX_POINTERS));
-        for (std::uint32_t i = 0; i < out.pointer_count; ++i) {
-            auto& p = out.pointers[i];
-            p.id = AMotionEvent_getPointerId(event, i);
-            p.x = AMotionEvent_getX(event, i);
-            p.y = AMotionEvent_getY(event, i);
-            p.pressure = AMotionEvent_getPressure(event, i);
-            p.size = AMotionEvent_getSize(event, i);
-            p.axis_x = AMotionEvent_getAxisValue(AMOTION_EVENT_AXIS_X, event, i);
-            p.axis_y = AMotionEvent_getAxisValue(AMOTION_EVENT_AXIS_Y, event, i);
-            p.axis_hat_x = AMotionEvent_getAxisValue(AMOTION_EVENT_AXIS_HAT_X, event, i);
-            p.axis_hat_y = AMotionEvent_getAxisValue(AMOTION_EVENT_AXIS_HAT_Y, event, i);
-        }
-    } else return 0;
-    // This payload is stack-owned. The runtime callback must copy or queue it before returning.
-    return s->runtimeApi->on_input_event(s->runtime, &out) != 0 ? 1 : 0;
+    out.struct_size = sizeof(out); out.kind = 1; out.action = key.action;
+    out.source = key.source; out.device_id = key.deviceId; out.key_code = key.keyCode;
+    out.meta_state = key.metaState; out.repeat_count = key.repeatCount;
+    out.flags = key.flags; out.modifiers = key.modifiers;
+    out.down_time_nanos = key.downTime; out.event_time_nanos = key.eventTime;
+    (void)s->runtimeApi->on_input_event(s->runtime, &out);
+}
+
+void dispatchMotion(State* s, const GameActivityMotionEvent& motion) {
+    if (!s || !s->host || !s->runtimeApi || !s->runtime ||
+        !s->host->State().canAcceptGameplayInput()) return;
+    GpAndroidInputEventV1 out{};
+    out.struct_size = sizeof(out); out.kind = 2; out.action = motion.action;
+    out.source = motion.source; out.device_id = motion.deviceId;
+    out.meta_state = motion.metaState; out.event_time_nanos = motion.eventTime;
+    out.down_time_nanos = motion.downTime; out.flags = motion.flags;
+    out.button_state = motion.buttonState; out.action_button = motion.actionButton;
+    out.classification = motion.classification;
+    out.precision_x = motion.precisionX; out.precision_y = motion.precisionY;
+    out.pointer_count = std::min<std::uint32_t>(motion.pointerCount,
+        GPLATFORM_ANDROID_RUNTIME_MAX_POINTERS);
+    for (std::uint32_t i = 0; i < out.pointer_count; ++i) {
+        auto& dst = out.pointers[i];
+        auto& src = const_cast<GameActivityPointerAxes&>(motion.pointers[i]);
+        dst.id = src.id;
+        dst.x = GameActivityPointerAxes_getX(&src);
+        dst.y = GameActivityPointerAxes_getY(&src);
+        dst.pressure = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_PRESSURE);
+        dst.size = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_SIZE);
+        dst.axis_x = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_X);
+        dst.axis_y = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_Y);
+        dst.axis_hat_x = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_HAT_X);
+        dst.axis_hat_y = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_HAT_Y);
+        dst.axis_z = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_Z);
+        dst.axis_rz = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_RZ);
+        dst.axis_vscroll = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_VSCROLL);
+        dst.axis_hscroll = GameActivityPointerAxes_getAxisValue(&src, AMOTION_EVENT_AXIS_HSCROLL);
+    }
+    (void)s->runtimeApi->on_input_event(s->runtime, &out);
+}
+
+void enableInputAxes() {
+    for (const auto axis : {AMOTION_EVENT_AXIS_PRESSURE, AMOTION_EVENT_AXIS_SIZE,
+             AMOTION_EVENT_AXIS_HAT_X, AMOTION_EVENT_AXIS_HAT_Y,
+             AMOTION_EVENT_AXIS_Z, AMOTION_EVENT_AXIS_RZ,
+             AMOTION_EVENT_AXIS_VSCROLL, AMOTION_EVENT_AXIS_HSCROLL})
+        GameActivityPointerAxes_enableAxis(axis);
+}
+
+// GameActivity input is buffered. Swap, dispatch by event timestamp, then clear both queues.
+void processInputEvents(State* s) {
+    if (!s || !s->app) return;
+    android_input_buffer* input = android_app_swap_input_buffers(s->app);
+    if (!input) return;
+    constexpr std::size_t kCapacity =
+        NATIVE_APP_GLUE_MAX_NUM_KEY_EVENTS + NATIVE_APP_GLUE_MAX_NUM_MOTION_EVENTS;
+    std::array<PendingInput, kCapacity> pending{};
+    std::size_t count = 0;
+    const auto keyCount = std::min<std::uint64_t>(
+        input->keyEventsCount, NATIVE_APP_GLUE_MAX_NUM_KEY_EVENTS);
+    const auto motionCount = std::min<std::uint64_t>(
+        input->motionEventsCount, NATIVE_APP_GLUE_MAX_NUM_MOTION_EVENTS);
+    for (std::uint64_t i = 0; i < keyCount; ++i)
+        pending[count++] = {input->keyEvents[i].eventTime, true, i};
+    for (std::uint64_t i = 0; i < motionCount; ++i)
+        pending[count++] = {input->motionEvents[i].eventTime, false, i};
+    std::stable_sort(pending.begin(), pending.begin() + count,
+        [](const PendingInput& x, const PendingInput& y) { return x.time < y.time; });
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto& item = pending[i];
+        if (item.key) dispatchKey(s, input->keyEvents[item.index]);
+        else dispatchMotion(s, input->motionEvents[item.index]);
+    }
+    // Always drain queues, including while paused/unfocused, to prevent stale replay.
+    android_app_clear_motion_events(input);
+    android_app_clear_key_events(input);
 }
 
 void onFrame(long frameTimeNanos, void* context) {
@@ -308,9 +355,9 @@ extern "C" void android_main(android_app* app) {
     s.host = &coordinator;
     app->userData = &s;
     app->onAppCmd = onAppCommand;
-    app->onInputEvent = onInput;
     android_app_set_key_event_filter(app, nullptr);
     android_app_set_motion_event_filter(app, nullptr);
+    enableInputAxes();
 
     if (!s.runtime) __android_log_print(ANDROID_LOG_ERROR, kTag,
         "Level 6 runtime %s is missing, incompatible, or failed to initialize.", kRuntime);
@@ -323,9 +370,9 @@ extern "C" void android_main(android_app* app) {
         android_poll_source* source = nullptr;
         const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
         if (result >= 0 && source) source->process(app, source);
+        processInputEvents(&s);
     }
     if (!coordinator.State().destroyed) (void)coordinator.Apply(LifecycleEvent::Destroy);
-    app->onInputEvent = nullptr;
     app->onAppCmd = nullptr;
     app->userData = nullptr;
     if (s.runtime && s.runtimeApi) s.runtimeApi->destroy(s.runtime);

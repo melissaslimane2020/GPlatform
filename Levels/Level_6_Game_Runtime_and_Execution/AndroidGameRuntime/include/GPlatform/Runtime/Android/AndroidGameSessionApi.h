@@ -28,6 +28,10 @@ typedef struct GpAndroidInputPointerV1 {
     float axis_y;
     float axis_hat_x;
     float axis_hat_y;
+    float axis_z;
+    float axis_rz;
+    float axis_vscroll;
+    float axis_hscroll;
 } GpAndroidInputPointerV1;
 
 typedef struct GpAndroidInputEventV1 {
@@ -39,6 +43,14 @@ typedef struct GpAndroidInputEventV1 {
     int32_t key_code;
     int32_t meta_state;
     int32_t repeat_count;
+    int32_t flags;
+    int32_t modifiers;
+    int32_t button_state;
+    int32_t action_button;
+    int32_t classification;
+    float precision_x;
+    float precision_y;
+    int64_t down_time_nanos;
     int64_t event_time_nanos;
     uint32_t pointer_count;
     GpAndroidInputPointerV1 pointers[GPLATFORM_ANDROID_RUNTIME_MAX_POINTERS];
