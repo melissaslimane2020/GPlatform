@@ -47,6 +47,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_shader_pipeline.py")
     set_tests_properties(GPlatform.AndroidShaderPipeline PROPERTIES
         LABELS "android;shader;vulkan;spirv;asset-pipeline" TIMEOUT 120)
+    add_test(NAME GPlatform.AndroidGlesShaderPipeline
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gles_shader_pipeline.py")
+    set_tests_properties(GPlatform.AndroidGlesShaderPipeline PROPERTIES
+        LABELS "android;shader;opengles;glsl-es;asset-pipeline" TIMEOUT 60)
     add_test(NAME GPlatform.AndroidBuildArtifacts
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build.py")
     set_tests_properties(GPlatform.AndroidBuildArtifacts PROPERTIES
@@ -105,6 +109,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_exporter.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_toolchain.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_shader_pipeline.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_gles_shader_pipeline.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_native_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
@@ -128,6 +133,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-report.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-shader-toolchain-lock.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-shader-build.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-gles-shader-build.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-native-symbol-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-profiles.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-session.v1.schema.json"
@@ -148,6 +154,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_GPU_PROFILING.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/IDE/AndroidStudio/DOC/22_Android_Studio_Profiler_CPU_Memory_Power_Production_Guide.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/IDE/AndroidStudio/DOC/24_Android_Shader_Compiler_Production_Integration_Guide.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
