@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-apa-metrics.v1.schema.json",
+  "title": "Normalized Android Performance Analyzer metrics",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "sampleCount", "environment", "metrics"],
+  "properties": {
+    "schema": {"const": "gplatform.android-apa-metrics.v1"},
+    "sampleCount": {"type": "integer", "minimum": 30},
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceModel", "apiLevel", "gpu", "driver", "buildId", "scenarioId", "graphicsApi", "resolution"],
+      "properties": {
+        "deviceModel": {"type": "string", "minLength": 1},
+        "apiLevel": {"type": "string", "pattern": "^[0-9]{2,3}$"},
+        "gpu": {"type": "string", "minLength": 1},
+        "driver": {"type": "string", "minLength": 1},
+        "buildId": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+        "scenarioId": {"type": "string", "minLength": 1, "maxLength": 160},
+        "graphicsApi": {"enum": ["Vulkan", "OpenGLES"]},
+        "resolution": {"type": "string", "pattern": "^[1-9][0-9]{2,4}x[1-9][0-9]{2,4}$"}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frameTimeP50Ms", "frameTimeP95Ms", "fpsP50", "memoryPssKb", "thermalMaxC", "batteryTempC"],
+      "properties": {
+        "frameTimeP50Ms": {"type": "number", "exclusiveMinimum": 0},
+        "frameTimeP95Ms": {"type": "number", "exclusiveMinimum": 0},
+        "fpsP50": {"type": "number", "exclusiveMinimum": 0},
+        "memoryPssKb": {"type": "number", "exclusiveMinimum": 0},
+        "thermalMaxC": {"type": "number", "minimum": -20, "maximum": 150},
+        "batteryTempC": {"type": "number", "minimum": -20, "maximum": 150}
+      }
+    }
+  }
+}
