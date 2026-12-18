@@ -117,6 +117,8 @@ def prepare_session(*, project_dir: Path, build_report: Path, serial: str,
     if device["apiLevel"] < 29:
         raise ProfilerError("ProfileableApiUnsupported",
             "The selected Android device is below API 29 and cannot use the required shell-profileable workflow.")
+    device["serialSha256"] = hashlib.sha256(serial.encode("utf-8")).hexdigest()
+    device.pop("serial", None)
     installed = adb._adb(adb_path, serial, "shell", "pm", "path", package, timeout=15, check=False)
     if installed.returncode != 0 or not installed.stdout.strip().startswith("package:"):
         raise ProfilerError("ProfilerPackageNotInstalled",
