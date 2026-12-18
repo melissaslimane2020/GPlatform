@@ -1,7 +1,48 @@
-# Android Exporter
+# Android Exporter (Level 2)
 
-Coordinates Android game export using the existing Level 2 AssetCooking pipeline.
+The host-side generator extends the existing AssetCooking owner. It is not a second asset registry, cooker, runtime, renderer or editor.
 
-The exporter is an orchestration layer, not an independent asset database or runtime. It consumes a validated project snapshot, resolves the dependency graph, cooks/stages assets, selects compatible runtime artifacts, generates the Android project, invokes the build system, and returns a structured report.
+## Executable components
 
-A successful export means a verified APK/AAB was produced. A generated Gradle directory alone is not a successful game export.
+- python/gplatform_android_exporter.py: validates the versioned export manifest, verifies SHA-256/byte sizes, rejects path traversal and ABI-map mismatches, stages a standalone Gradle application project atomically, copies only declared assets/native libraries/shaders, writes device-side runtime/shader manifests, reports toolchain readiness and optionally opens Android Studio.
+- schema/gplatform-android-export-manifest.v1.schema.json: JSON Schema 2020-12 for gplatform.android-export.v1.
+- ../Tests/test_android_exporter.py: host-side contract/generator tests using Python standard library only.
+
+## Invocation
+
+Generate only:
+
+python gplatform_android_exporter.py <manifest.json> --output <generated-project>
+
+Open Android Studio only after explicit user action:
+
+python gplatform_android_exporter.py <manifest.json> --output <generated-project> --open-android-studio
+
+ANDROID_STUDIO may point to the executable or installation directory. Otherwise the launcher checks studio on PATH and conventional OS install locations. It starts the IDE with an argument vector and shell=False. The generator never launches an IDE unless the flag is present. Missing Android Studio does not block Gradle CLI use.
+
+## Manifest invariants
+
+- roots.* are relative to the manifest directory; every artifact path is relative to its declared root.
+- Symlink resolution must remain within the declared root.
+- nativeLibraries ABI keys must exactly equal android.abis; every ABI must contain at least one native library.
+- Each native library declares role and ownerLevel: runtime/6, renderer/5, audio/7, platform/2.
+- Shader backend must equal the selected renderer backend.
+- Every asset/native/shader artifact has a SHA-256 digest; asset records also carry byte size and dependency IDs.
+- dependencyClosureSha256 is SHA-256 of UTF-8 bytes for newline-joined lexicographically sorted records. Each record is NUL-joined assetId, path, decimal sizeBytes, sha256, and comma-joined sorted dependency IDs.
+- Integration identities are explicit for Levels 2, 5, 6, 7 and 10. No implementation detail is inferred from filenames.
+
+## Cross-level ownership
+
+- Level 2 produces the manifest from the validated project/asset snapshot, cooks/stages assets, selects ABI-specific runtime artifacts, generates the project and reports build/toolchain status.
+- Level 5 contributes renderer backend/capabilities, native renderer libraries and backend-specific shader artifacts.
+- Level 6 contributes runtime API/host contract and native runtime libraries. The generated GameActivity class is application glue, not the runtime.
+- Level 7 contributes native audio backend artifacts.
+- Level 10 supplies integration.level10.requestId, invokes the Level 2 CLI asynchronously and presents the report. Its Open in Android Studio action invokes the explicit flag only after user consent.
+
+Level 2 does not depend upward on Levels 5/6/7/10. Their artifacts and versions enter through the versioned manifest.
+
+## Toolchain and status
+
+Toolchain discovery is read-only. It checks the JDK major, SDK platform/build-tools directories, exact NDK revision, CMake and Gradle versions. AGP is resolved by Gradle and remains pending until Gradle sync/build. When local Gradle exists, the generator invokes its wrapper task with the pinned version. Without local Gradle, the report says bootstrap-required; no wrapper JAR is fabricated or silently downloaded.
+
+status=generated means manifest validation and atomic project staging succeeded. It does not mean Gradle sync/build, APK/AAB packaging, signing, deployment, rendering, audio or gameplay succeeded. playableRuntimeReady remains false until Level 6 runtime entry composition, Level 5 rendering, Level 7 audio and Level 2 runtime asset loading are implemented and device-verified.
