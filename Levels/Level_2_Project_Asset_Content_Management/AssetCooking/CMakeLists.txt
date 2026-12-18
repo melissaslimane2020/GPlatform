@@ -57,6 +57,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_build_jdk.py")
     set_tests_properties(GPlatform.AndroidBuildJdk PROPERTIES
         LABELS "android;gradle;jdk" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidAdbOrchestrator
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_adb.py")
+    set_tests_properties(GPlatform.AndroidAdbOrchestrator PROPERTIES
+        LABELS "android;adb;deployment;device" TIMEOUT 60)
 endif()
 
 install(FILES
@@ -65,6 +69,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_native_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_adb.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
