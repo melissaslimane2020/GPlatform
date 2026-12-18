@@ -1,6 +1,7 @@
 add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/CreatorStudioWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/EditorPanels.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidExportProcessBridge.cpp"
 )
 
 target_include_directories(GPlatformEditorUI
@@ -18,4 +19,16 @@ target_link_libraries(GPlatformEditorUI
 
 if(MSVC)
     target_compile_options(GPlatformEditorUI PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformAndroidExportProcessBridgeTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/AndroidExportProcessBridgeTests.cpp")
+    target_link_libraries(GPlatformAndroidExportProcessBridgeTests PRIVATE GPlatformEditorUI)
+    target_compile_features(GPlatformAndroidExportProcessBridgeTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformAndroidExportProcessBridgeTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AndroidExportProcessBridge COMMAND GPlatformAndroidExportProcessBridgeTests)
+    set_tests_properties(GPlatform.AndroidExportProcessBridge PROPERTIES LABELS "editor;android;export;process")
 endif()
