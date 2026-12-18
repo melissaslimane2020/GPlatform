@@ -43,7 +43,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     for key in ("exportId", "projectVersion", "entrySceneId", "runtime", "renderer", "android", "build", "nativeLibraries", "shaderArtifacts", "integration", "nativeArtifactsRoot", "shaderArtifactsRoot"):
         require(key in profile, f"Android profile field {key} is required")
     if profile["build"].get("variant") == "release":
-        require(isinstance(profile.get("sourceRevision"), str) and profile["sourceRevision"].strip(),
+        require(isinstance(profile.get("sourceRevision"), str) and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", profile["sourceRevision"]),
                 "Release Android profile must include sourceRevision")
         require(isinstance(profile["build"].get("expectedSigningCertificateSha256"), str) and
                 re.fullmatch(r"[0-9a-fA-F]{64}", profile["build"]["expectedSigningCertificateSha256"]),
