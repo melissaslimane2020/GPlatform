@@ -85,10 +85,10 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         expected_ndk = profile["android"].get("toolchain", {}).get("ndk")
         require(shader_report.get("ndkRevision") == expected_ndk,
                 "Shader build NDK revision differs from the Android export profile")
-        if profile["build"].get("variant") == "release":
+        if profile["build"].get("variant") in ("profile", "release"):
             require(isinstance(shader_report.get("sourceRevision"), str) and
                     shader_report["sourceRevision"].lower() == profile.get("sourceRevision", "").lower(),
-                    "Release shader build sourceRevision must match the Android export profile")
+                    "Profile/Release shader build sourceRevision must match the Android export profile")
         target = shader_report.get("targetEnvironment")
         spirv_version = shader_report.get("spirvVersion")
         require(target in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3") and
