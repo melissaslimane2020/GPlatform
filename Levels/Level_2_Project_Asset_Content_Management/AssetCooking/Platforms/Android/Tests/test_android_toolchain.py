@@ -27,8 +27,12 @@ class AndroidToolchainTests(unittest.TestCase):
         (platform_dir / "android.jar").write_bytes(b"android platform stub")
         build_tools = self.sdk / "build-tools/36.0.0"
         build_tools.mkdir(parents=True)
+        (build_tools / "source.properties").write_text("Pkg.Revision = 36.0.0\\n", encoding="utf-8")
         for tool in ("aapt2", "zipalign", "apksigner", "aapt2.exe", "zipalign.exe", "apksigner.bat"):
-            (build_tools / tool).write_text("test tool")
+            path = build_tools / tool
+            path.write_text("test tool")
+            if sys.platform != "win32" and path.suffix == "":
+                path.chmod(0o755)
         (self.sdk / "platform-tools").mkdir()
         (self.sdk / "platform-tools/adb").write_text("test executable")
         (self.sdk / "platform-tools/adb.exe").write_text("test executable")
@@ -433,6 +437,36 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertIn(".gradle/config.properties", components["android-studio-gradle-jdk"]["resolutionSource"])
         self.assertEqual(components["android-studio-gradle-jdk"]["status"], "incompatible")
         self.assertEqual(components["android-studio-jbr"]["detectedVersion"], "17.0.13")
+
+    def test_build_tools_resolver_checks_revision_and_executable_paths(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
+        self.assertEqual(component["status"], "compatible")
+        self.assertEqual(component["packageRevision"], "36.0.0")
+        self.assertEqual(set(component["executablePaths"]), {"aapt2", "zipalign", "apksigner"})
+        self.assertEqual(component["missingExecutables"], [])
+
+    def test_build_tools_resolver_rejects_revision_mismatch(self):
+        properties = self.sdk / "build-tools/36.0.0/source.properties"
+        properties.write_text("Pkg.Revision = 35.0.0\\n", encoding="utf-8")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertEqual(component["diagnosticCode"], "RevisionMismatch")
+
+    def test_build_tools_resolver_reports_missing_executable(self):
+        (self.sdk / "build-tools/36.0.0/aapt2").unlink(missing_ok=True)
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(item for item in report["components"] if item["name"] == "android-sdk-build-tools")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertEqual(component["diagnosticCode"], "MissingExecutable")
+        self.assertIn("aapt2", component["missingExecutables"])
 
     def test_report_never_mutates_environment_or_downloads(self):
         before = dict(self.env)
