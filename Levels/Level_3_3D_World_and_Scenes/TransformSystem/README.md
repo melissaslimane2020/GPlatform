@@ -1,4 +1,4 @@
-# Transform System — authoritative module
+# Transform System
 
 This directory is the sole source of truth for GPlatform spatial transforms.
 
@@ -13,7 +13,7 @@ This directory is the sole source of truth for GPlatform spatial transforms.
 ## Layout
 
 - `include/GPlatform/Transform/`: public transform data and system API.
-- `src/`: transform matrix composition and ECS integration.
+- `src/`: matrix composition, world-cache evaluation, and ECS integration.
 - `tests/`: transform-specific verification.
 
 ## Authority boundary
@@ -27,6 +27,20 @@ This directory is the sole source of truth for GPlatform spatial transforms.
 - Scale is local and applied per axis.
 - Matrices are row-major 4x4 matrices using column-vector point convention.
 - World transform is parent-world multiplied by child-local, from root to entity.
+
+## World cache and invalidation
+
+- Evaluated world matrices are cached per TransformSystem instance.
+- Cache reads observe the Scene::World change journal. Transform component creation, updates, removal, entity hierarchy changes, and destruction invalidate the affected subtree.
+- A parent edit invalidates descendants; a child edit leaves sibling branches cached.
+- If the world change journal no longer contains the required history, the cache is cleared conservatively before evaluation.
+- Local TRS snapshots are checked on reads as a safety net for legacy callers that mutate a component through the public mutable ECS accessor without publishing a change record.
+- `GetCacheStatistics()` exposes cache hits, evaluated nodes, invalidated entries, and full-cache invalidations for deterministic tests and diagnostics.
+- Cache state is owned by TransformSystem, not serialized into TransformComponent or duplicated in Scene::World.
+
+## Verification
+
+The registered `GPlatform.TransformSystem` CTest target covers nested parent-child-grandchild composition, local readback, repeated-read cache hits, parent-to-descendant invalidation, sibling cache preservation, reparent invalidation, direct-component-mutation detection, rotation composition, and invalid hierarchy references.
 
 ## GPlatform level architecture and canonical placement
 

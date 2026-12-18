@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <typeindex>
 #include <vector>
 
 namespace
@@ -38,6 +39,13 @@ namespace
             0.0f, 0.0f, 0.0f, 1.0f
         };
     }
+
+    Matrix4 ToMatrix(const float* values) noexcept
+    {
+        Matrix4 result{};
+        std::copy(values, values + result.size(), result.begin());
+        return result;
+    }
 }
 
 namespace GPlatform::Transform
@@ -66,32 +74,143 @@ namespace GPlatform::Transform
         return true;
     }
 
+    bool TransformSystem::SameLocal(const TransformComponent& left,
+        const TransformComponent& right) noexcept
+    {
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            if (left.position[axis] != right.position[axis]
+                || left.rotation[axis] != right.rotation[axis]
+                || left.scale[axis] != right.scale[axis])
+                return false;
+        return true;
+    }
+
+    void TransformSystem::InvalidateSubtree(const Scene::EntityId entity) const
+    {
+        if (!m_world || entity == 0) return;
+
+        std::vector<Scene::EntityId> pending{entity};
+        while (!pending.empty())
+        {
+            const Scene::EntityId current = pending.back();
+            pending.pop_back();
+
+            const auto& children = m_world->GetChildren(current);
+            pending.insert(pending.end(), children.begin(), children.end());
+
+            if (m_worldCache.erase(current) != 0)
+                ++m_statistics.invalidatedEntries;
+        }
+    }
+
+    void TransformSystem::SynchronizeCache() const
+    {
+        if (!m_world) return;
+
+        const Scene::WorldChangeBatch changes = m_world->ReadChangesSince(m_changeCursor);
+        if (!changes.complete)
+        {
+            m_statistics.invalidatedEntries += m_worldCache.size();
+            m_worldCache.clear();
+            ++m_statistics.fullCacheInvalidations;
+            m_changeCursor = m_world->GetChangeCursor();
+            return;
+        }
+
+        for (const Scene::WorldChangeRecord& change : changes.changes)
+        {
+            const Scene::EntityId entity = change.entity.id;
+            switch (change.kind)
+            {
+            case Scene::WorldChangeKind::EntityUpdated:
+                // World::SetParent publishes EntityUpdated for the child. Invalidating
+                // the complete subtree also covers ancestor-dependent world matrices.
+                InvalidateSubtree(entity);
+                break;
+            case Scene::WorldChangeKind::ComponentCreated:
+            case Scene::WorldChangeKind::ComponentUpdated:
+            case Scene::WorldChangeKind::ComponentDestroyed:
+                if (change.component == std::type_index(typeid(TransformComponent)))
+                    InvalidateSubtree(entity);
+                break;
+            case Scene::WorldChangeKind::EntityDestroyed:
+                if (m_worldCache.erase(entity) != 0)
+                    ++m_statistics.invalidatedEntries;
+                break;
+            case Scene::WorldChangeKind::EntityCreated:
+                break;
+            }
+        }
+        m_changeCursor = changes.nextCursor;
+    }
+
     bool TransformSystem::GetWorld(const Scene::EntityId entity, WorldTransform& result) const
     {
         if (!m_world || !m_world->FindEntity(entity)) return false;
+
+        SynchronizeCache();
+
+        // Stop at the nearest valid cached ancestor. Only the uncached suffix of
+        // the hierarchy is composed, so unchanged branches are not recomputed.
         std::vector<Scene::EntityId> chain;
         Scene::EntityId current = entity;
-        std::size_t traversed = 0;
-        while (current != 0)
-        {
-            if (++traversed > m_world->EntityCount()) return false;
-            chain.push_back(current);
-            current = m_world->GetParent(current);
-            if (current != 0 && !m_world->FindEntity(current)) return false;
-        }
-
         Matrix4 world{
             1.0f, 0.0f, 0.0f, 0.0f,
             0.0f, 1.0f, 0.0f, 0.0f,
             0.0f, 0.0f, 1.0f, 0.0f,
             0.0f, 0.0f, 0.0f, 1.0f
         };
+        bool foundCachedAncestor = false;
+        std::size_t traversed = 0;
+
+        while (current != 0)
+        {
+            if (++traversed > m_world->EntityCount()) return false;
+            if (!m_world->FindEntity(current)) return false;
+
+            const auto* local = m_world->GetComponent<TransformComponent>(current);
+            if (!local) return false;
+
+            const Scene::EntityId parent = m_world->GetParent(current);
+            if (parent != 0 && !m_world->FindEntity(parent)) return false;
+
+            const auto cached = m_worldCache.find(current);
+            if (cached != m_worldCache.end())
+            {
+                if (cached->second.parent == parent && SameLocal(cached->second.local, *local))
+                {
+                    world = ToMatrix(cached->second.worldMatrix);
+                    ++m_statistics.worldCacheHits;
+                    foundCachedAncestor = true;
+                    break;
+                }
+
+                // This also handles callers that mutate the public ECS component
+                // directly instead of using TransformSystem::SetLocal.
+                InvalidateSubtree(current);
+            }
+
+            chain.push_back(current);
+            current = parent;
+        }
+
         for (auto it = chain.rbegin(); it != chain.rend(); ++it)
         {
-            const auto* local = m_world->GetComponent<TransformComponent>(*it);
+            const Scene::EntityId node = *it;
+            const auto* local = m_world->GetComponent<TransformComponent>(node);
             if (!local) return false;
+
             world = Multiply(world, MakeLocalMatrix(*local));
+
+            CacheEntry entry;
+            entry.local = *local;
+            entry.parent = m_world->GetParent(node);
+            std::copy(world.begin(), world.end(), entry.worldMatrix);
+            m_worldCache.insert_or_assign(node, entry);
+            ++m_statistics.worldEvaluations;
         }
+
+        (void)foundCachedAncestor;
         std::copy(world.begin(), world.end(), result.matrix);
         return true;
     }
