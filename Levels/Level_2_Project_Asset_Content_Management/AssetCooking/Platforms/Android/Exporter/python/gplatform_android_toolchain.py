@@ -62,7 +62,7 @@ def _record(name, required, expected, detected=None, path=None, source=None, com
         "detectedVersion": detected,
         "resolvedPath": str(path) if path else None,
         "resolutionSource": source,
-        "status": "compatible" if compatible else ("missing" if not path and not detected else "incompatible"),
+        "status": "compatible" if compatible else ("incompatible" if detected is not None else "missing"),
         "remediation": remediation if not compatible else ""
     }
 
@@ -294,7 +294,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         ndk_text = ""
     ndk_match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M)
     ndk_version = ndk_match.group(1).strip() if ndk_match else None
-    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, sdk_source, ndk_version == lock["ndk"]["version"],
+    records.append(_record("android-ndk", True, lock["ndk"]["version"], ndk_version, ndk_dir, "environment:ANDROID_NDK_HOME/ANDROID_NDK_ROOT" if ndk_env_valid else sdk_source, ndk_version == lock["ndk"]["version"],
         f"Install NDK (Side by side) {lock['ndk']['version']}; verify source.properties Pkg.Revision."))
     cmake_bin = sdk / "cmake" / lock["cmake"]["version"] / "bin" / ("cmake.exe" if host["os"] == "windows" else "cmake")
     cmake_path = cmake_bin if cmake_bin.is_file() else None
@@ -342,7 +342,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         "components": records,
         "diagnostics": {
             "androidStudioRequiredForCliBuild": False,
-            "globalGradleUsedForBuild": False,
+            "globalGradleUsedForBuild": False,\n            "globalGradleMayOnlyBootstrapWrapper": True,
             "sdkOrPathMutated": False,
             "downloadsPerformed": False,
             "signingSecretsRead": False
