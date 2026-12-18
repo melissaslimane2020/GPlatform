@@ -4,6 +4,8 @@ add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidExportProcessBridge.cpp"
 )
 
+target_compile_features(GPlatformEditorUI PUBLIC cxx_std_20)
+
 target_include_directories(GPlatformEditorUI
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
