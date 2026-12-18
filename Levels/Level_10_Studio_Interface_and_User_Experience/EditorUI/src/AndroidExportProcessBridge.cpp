@@ -29,9 +29,8 @@ namespace GPlatform::Editor
             if (output) *output = message;
         }
 
-        std::wstring Win32Error(const wchar_t* operation)
+        std::wstring Win32Error(const wchar_t* operation, DWORD code = GetLastError())
         {
-            const DWORD code = GetLastError();
             return std::wstring(operation) + L" failed (Win32 error " + std::to_wstring(code) + L")";
         }
     }
@@ -119,21 +118,45 @@ namespace GPlatform::Editor
                 if (error) *error = Win32Error(L"CreateFileW(NUL)");
                 return false;
             }
-            STARTUPINFOW startup{};
-            startup.cb = sizeof(startup);
-            startup.dwFlags = STARTF_USESTDHANDLES;
-            startup.hStdInput = nullInput;
-            startup.hStdOutput = logFile;
-            startup.hStdError = logFile;
+            SIZE_T attributeBytes = 0;
+            InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
+            std::vector<BYTE> attributeStorage(attributeBytes);
+            auto* attributes = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
+            if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeBytes))
+            {
+                const DWORD code = GetLastError();
+                CloseHandle(nullInput); CloseHandle(logFile);
+                if (error) *error = Win32Error(L"InitializeProcThreadAttributeList", code);
+                return false;
+            }
+            HANDLE inheritedHandles[] = { nullInput, logFile };
+            if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                inheritedHandles, sizeof(inheritedHandles), nullptr, nullptr))
+            {
+                const DWORD code = GetLastError();
+                DeleteProcThreadAttributeList(attributes);
+                CloseHandle(nullInput); CloseHandle(logFile);
+                if (error) *error = Win32Error(L"UpdateProcThreadAttribute", code);
+                return false;
+            }
+            STARTUPINFOEXW startup{};
+            startup.StartupInfo.cb = sizeof(startup);
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = nullInput;
+            startup.StartupInfo.hStdOutput = logFile;
+            startup.StartupInfo.hStdError = logFile;
+            startup.lpAttributeList = attributes;
             PROCESS_INFORMATION process{};
             const BOOL started = CreateProcessW(executable.c_str(), mutableCommand.data(),
-                nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
-                workingDirectory.c_str(), &startup, &process);
+                nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr,
+                workingDirectory.c_str(), &startup.StartupInfo, &process);
+            const DWORD launchError = started ? ERROR_SUCCESS : GetLastError();
+            DeleteProcThreadAttributeList(attributes);
             CloseHandle(nullInput);
             CloseHandle(logFile);
             if (!started)
             {
-                if (error) *error = Win32Error(L"CreateProcessW");
+                if (error) *error = Win32Error(L"CreateProcessW", launchError);
                 return false;
             }
             CloseHandle(process.hThread);
@@ -158,7 +181,7 @@ namespace GPlatform::Editor
         std::wstring* error) noexcept
     {
         const auto script = request.gplatformRoot / ComposerRelativePath;
-        if (!IsFile(request.projectExportManifest) || !IsFile(request.androidProfile) ||
+        if (!IsFile(script) || !IsFile(request.projectExportManifest) || !IsFile(request.androidProfile) ||
             !IsDirectory(request.extractedProjectRoot) || !IsDirectory(request.workspaceRoot) ||
             request.androidProfile.parent_path().lexically_normal() != request.workspaceRoot.lexically_normal())
         {
@@ -181,7 +204,7 @@ namespace GPlatform::Editor
     {
         const auto script = request.gplatformRoot / GeneratorRelativePath;
         const auto manifest = request.workspaceRoot / L"android-export.json";
-        if (!IsFile(manifest) || !IsDirectory(request.workspaceRoot) || request.generatedProject.empty())
+        if (!IsFile(script) || !IsFile(manifest) || !IsDirectory(request.workspaceRoot) || request.generatedProject.empty())
         {
             SetError(error, L"Composed Android manifest, workspace or generated project path is missing.");
             return false;
@@ -205,7 +228,7 @@ namespace GPlatform::Editor
         std::wstring* error) noexcept
     {
         const auto script = request.gplatformRoot / GeneratorRelativePath;
-        if (!IsDirectory(request.generatedProject))
+        if (!IsFile(script) || !IsDirectory(request.generatedProject) || !IsDirectory(request.workspaceRoot))
         {
             SetError(error, L"The generated Android project directory does not exist.");
             return false;
