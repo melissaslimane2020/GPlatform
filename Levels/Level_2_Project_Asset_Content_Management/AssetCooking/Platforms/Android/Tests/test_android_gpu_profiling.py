@@ -241,6 +241,58 @@ class ProfilingContracts(unittest.TestCase):
         self.assertEqual(result["driverValidation"]["status"], "not-performed")
         self.assertFalse(result["captureReady"])
 
+    def test_profile_build_report_binds_variant_revision_package_and_artifact_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "profile.apk"
+            apk.write_bytes(b"verified profile apk")
+            digest = agi.sha256_file(apk)
+            report_path = root / "build-report.json"
+            report = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "buildId": "a" * 24, "exportId": "export-123",
+                "sourceRevision": "b" * 40, "variant": "profile", "artifactKind": "apk",
+                "artifact": {
+                    "kind": "apk", "path": str(apk), "sha256": digest,
+                    "sizeBytes": apk.stat().st_size,
+                    "manifestPolicy": {"applicationId": "com.example.game", "debuggable": True,
+                        "minSdk": 29, "targetSdk": 36},
+                },
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            result = agi._load_profile_build_report(report_path, "com.example.game")
+            self.assertEqual(result["buildId"], "a" * 24)
+            self.assertEqual(result["sourceRevision"], "b" * 40)
+            self.assertEqual(result["artifactSha256"], digest)
+            report["variant"] = "debug"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi._load_profile_build_report(report_path, "com.example.game")
+            self.assertEqual(error.exception.code, "ProfileBuildRequired")
+
+    def test_profile_build_report_rejects_tampered_apk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "profile.apk"
+            apk.write_bytes(b"original")
+            report_path = root / "build-report.json"
+            report = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "buildId": "a" * 24, "exportId": "export-123",
+                "sourceRevision": "b" * 40, "variant": "profile", "artifactKind": "apk",
+                "artifact": {
+                    "kind": "apk", "path": str(apk), "sha256": agi.sha256_file(apk),
+                    "sizeBytes": apk.stat().st_size,
+                    "manifestPolicy": {"applicationId": "com.example.game", "debuggable": True,
+                        "minSdk": 29, "targetSdk": 36},
+                },
+            }
+            apk.write_bytes(b"tampered")
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi._load_profile_build_report(report_path, "com.example.game")
+        self.assertEqual(error.exception.code, "ProfileArtifactIntegrityMismatch")
+
     def test_begin_rejects_release_variant(self):
         with self.assertRaises(agi.ProfilingError) as error:
             agi.begin_session(
