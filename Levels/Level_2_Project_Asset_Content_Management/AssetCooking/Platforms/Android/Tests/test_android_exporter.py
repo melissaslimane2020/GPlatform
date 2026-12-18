@@ -59,12 +59,12 @@ class AndroidExporterTests(unittest.TestCase):
                 {"documentId": "Timelines/main.gtimeline", "type": "timeline", "path": "Timelines/main.gtimeline", "sizeBytes": len(b"timeline-document"), "sha256": hashlib.sha256(b"timeline-document").hexdigest()},
             ],
             "assets": {"dependencies": [{"assetId": "asset-scene", "path": "scene.bin", "sizeBytes": len(self.payloads["assets/scene.bin"]), "sha256": asset_hash, "dependencies": []}]},
-            "nativeLibraries": {"arm64-v8a": [{"name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
+            "nativeLibraries": {"arm64-v8a": [{"artifactId": "runtime-core", "name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
             "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
             "integration": {
                 "level2": {"exporterVersion": "1.0.0"},
                 "level5": {"rendererBackend": "vulkan", "rendererArtifactIds": []},
-                "level6": {"runtimeApiVersion": "1.0", "hostContractVersion": "1.0", "runtimeArtifactIds": ["libgplatform_runtime.so"]},
+                "level6": {"runtimeApiVersion": "1.0", "hostContractVersion": "1.0", "runtimeArtifactIds": ["runtime-core"]},
                 "level7": {"audioArtifactIds": []},
                 "level10": {"requestId": "request-001"},
             },
@@ -167,7 +167,7 @@ class AndroidExporterTests(unittest.TestCase):
             exporter.generate(self.manifest_path, self.root / "generated")
 
     def test_rejects_unmapped_runtime_artifact_id(self):
-        self.manifest["integration"]["level6"]["runtimeArtifactIds"] = ["libmissing.so"]
+        self.manifest["integration"]["level6"]["runtimeArtifactIds"] = ["missing-runtime"]
         self.save()
         with self.assertRaises(exporter.ExportError):
             exporter.generate(self.manifest_path, self.root / "generated")
