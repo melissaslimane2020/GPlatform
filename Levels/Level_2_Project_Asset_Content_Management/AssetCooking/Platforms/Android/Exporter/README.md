@@ -68,7 +68,7 @@ Current reviewed baseline (2026-12-18):
 
 | Component | Locked value | Policy |
 |---|---:|---|
-| Android Studio | minimum \`2026.1.4\`, recommended \`2026.2.3\` | optional for CLI; minimum applies to IDE support |
+| Android Studio | reviewed range \`2026.1.4\` to \`2026.2.3\` (recommended \`2026.2.3\`) | optional for CLI; outside the reviewed range requires a lock review |
 | Android Gradle Plugin | \`9.4.0\` | exact |
 | Gradle | \`9.6.0\` | exact Wrapper distribution |
 | Gradle JDK | \`17\` | exact runtime major |
