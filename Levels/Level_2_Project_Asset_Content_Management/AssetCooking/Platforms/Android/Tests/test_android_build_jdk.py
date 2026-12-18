@@ -16,7 +16,7 @@ class GradleJvmMetadataTests(unittest.TestCase):
         output = (
             "Gradle 9.6.0\n"
             "Launcher JVM: 17.0.13 (Eclipse Adoptium 17.0.13+11)\n"
-            "Daemon JVM: Compatible with Java 17, any vendor, nativeImageCapable=false "
+            "Daemon JVM: Compatible with Java 17, Adoptium vendor, nativeImageCapable=false "
             "(from gradle/gradle-daemon-jvm.properties)\n"
         )
         report = _gradle_jvm_metadata(output, 17)
@@ -28,7 +28,7 @@ class GradleJvmMetadataTests(unittest.TestCase):
         output = (
             "Gradle 9.6.0\n"
             "Launcher JVM: 21.0.1 (Oracle)\n"
-            "Daemon JVM: Compatible with Java 17, any vendor\n"
+            "Daemon JVM: Compatible with Java 17, Adoptium vendor\n"
         )
         with self.assertRaisesRegex(BuildError, "Launcher JVM"):
             _gradle_jvm_metadata(output, 17)
@@ -37,7 +37,7 @@ class GradleJvmMetadataTests(unittest.TestCase):
         output = (
             "Gradle 9.6.0\n"
             "Launcher JVM: 17.0.13 (Eclipse Adoptium)\n"
-            "Daemon JVM: Compatible with Java 21, any vendor\n"
+            "Daemon JVM: Compatible with Java 21, Adoptium vendor\n"
         )
         with self.assertRaisesRegex(BuildError, "Daemon JVM criteria"):
             _gradle_jvm_metadata(output, 17)
