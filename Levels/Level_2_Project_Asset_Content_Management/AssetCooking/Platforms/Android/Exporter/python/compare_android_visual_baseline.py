@@ -168,8 +168,12 @@ def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | 
         raise VisualCompareError(f"Screenshot provenance sidecar must be a JSON object: {sidecar_path}")
     image = value.get("image")
     device = value.get("device")
+    display = value.get("display")
+    scenario_id = value.get("scenarioId")
     if (value.get("schema") != "gplatform.android-screenshot.v1"
             or not isinstance(image, dict) or not isinstance(device, dict)
+            or not isinstance(display, dict) or not isinstance(scenario_id, str)
+            or not scenario_id.strip() or len(scenario_id) > 160
             or not isinstance(value.get("serialRef"), str)):
         raise VisualCompareError(f"Screenshot provenance sidecar is invalid: {sidecar_path}")
     if (image.get("path") != path.name or image.get("sha256") != sha256_file(path)
@@ -186,7 +190,14 @@ def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | 
             or not isinstance(device["abis"], list) or not device["abis"]
             or any(not isinstance(abi, str) or not abi.strip() for abi in device["abis"])):
         raise VisualCompareError(f"Screenshot provenance is missing or invalid device identity fields: {sidecar_path}")
-    return {"serialRef": value["serialRef"], "device": {key: device[key] for key in required_device}}
+    if (any(not isinstance(display.get(key), str) or not display[key].strip()
+           for key in ("accelerometerRotation", "wmSize", "wmDensity"))
+            or display.get("accelerometerRotation") not in ("0", "1")
+            or not isinstance(display.get("rotation"), int) or isinstance(display.get("rotation"), bool)
+            or display["rotation"] not in (0, 1, 2, 3)):
+        raise VisualCompareError(f"Screenshot provenance has unknown display orientation/density: {sidecar_path}")
+    return {"serialRef": value["serialRef"], "scenarioId": scenario_id,
+            "device": {key: device[key] for key in required_device}, "display": display}
 
 
 def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
@@ -232,7 +243,7 @@ def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
         "baseline": {"path": str(baseline.resolve()), "sha256": sha256_file(baseline)},
         "candidate": {"path": str(candidate.resolve()), "sha256": sha256_file(candidate)},
         "dimensions": {"width": width_a, "height": height_a},
-        "captureProvenance": {"status": provenance_status, "device": baseline_capture["device"] if baseline_capture else None, "serialRef": baseline_capture["serialRef"] if baseline_capture else None},
+        "captureProvenance": {"status": provenance_status, "device": baseline_capture["device"] if baseline_capture else None, "serialRef": baseline_capture["serialRef"] if baseline_capture else None, "scenarioId": baseline_capture["scenarioId"] if baseline_capture else None, "display": baseline_capture["display"] if baseline_capture else None},
         "pixelCount": count, "changedPixelCount": changed,
         "changedPixelPercent": round(changed_percent, 6),
         "meanAbsoluteRgbError": round(mean_absolute_error, 6),
