@@ -438,7 +438,7 @@ extern "C" void android_main(android_app* app) {
  app->userData = nullptr;
 }
 ''')
-        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp AndroidAssetProvider.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_include_directories(gplatform_android_game PRIVATE include)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
+        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp AndroidAssetProvider.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_include_directories(gplatform_android_game PRIVATE include)', 'target_link_options(gplatform_android_game PRIVATE "-Wl,-z,max-page-size=16384")', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log dl)']
         for abi, libs in m["nativeLibraries"].items():
             for lib in libs:
                 target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
