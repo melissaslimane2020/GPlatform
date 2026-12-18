@@ -380,10 +380,19 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
     require(bundletool, "AAB verification requires GPLATFORM_ANDROID_BUNDLETOOL pointing to the approved bundletool JAR or executable")
     bundletool_path = Path(bundletool).expanduser().resolve()
     require(bundletool_path.is_file(), f"Configured bundletool does not exist: {bundletool_path}")
+    expected_version = env.get("GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
+    require(expected_version and re.fullmatch(r"\\d+(?:\\.\\d+){1,3}", expected_version),
+            "AAB verification requires GPLATFORM_ANDROID_BUNDLETOOL_VERSION pinned to the approved bundletool version")
     java = tools.get("java")
     require(java and Path(java).is_file(), "AAB APK-set generation requires the resolved JDK java executable")
     command_prefix = ([str(java), "-jar", str(bundletool_path)]
                       if bundletool_path.suffix.lower() == ".jar" else [str(bundletool_path)])
+    version_process = _run(command_prefix + ["version"], cwd=project, env=env, timeout=timeout)
+    version_output = (version_process.stdout + "\\n" + version_process.stderr).strip()
+    version_match = re.search(r"\\b(\\d+(?:\\.\\d+){1,3})\\b", version_output)
+    require(version_process.returncode == 0 and version_match is not None
+            and version_match.group(1) == expected_version,
+            f"bundletool version mismatch: expected {expected_version}, detected {version_output[-1000:]!r}")
     report_dir = project / "build-report" / "bundle-apks"
     report_dir.mkdir(parents=True, exist_ok=True)
     apks_path = report_dir / (bundle.stem + ".apks")
@@ -407,7 +416,7 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
                                   tools=tools, env=env, timeout=timeout)
     return {
         "status": "generated-and-verified",
-        "bundletool": str(bundletool_path),
+        "bundletool": {"path": str(bundletool_path), "version": version_match.group(1)},
         "apkSet": {"path": str(apks_path.resolve()), "sizeBytes": apks_path.stat().st_size,
                    "sha256": _sha256(apks_path)},
         "universalApk": apk_report,
