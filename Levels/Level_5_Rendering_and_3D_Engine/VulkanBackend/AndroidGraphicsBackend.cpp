@@ -2,7 +2,6 @@
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
 #include <android/native_window.h>
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <sstream>
 #include <utility>
@@ -169,7 +168,7 @@ struct AndroidGraphicsBackend::Impl {
    if(validationConfig.mode&VulkanValidationSynchronization)featureEnables[featureCount++]=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
    if(validationConfig.mode&VulkanValidationGpuAssisted)featureEnables[featureCount++]=VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT;
    if(featureCount){extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);validationStatus.validationFeaturesEnabled=true;}
-   validationStatus.gpuAssistedEnabled=(validationConfig.mode&VulkanValidationGpuAssisted)!=0&&validationStatus.validationFeaturesEnabled;
+   validationStatus.gpuAssistedConfigured=(validationConfig.mode&VulkanValidationGpuAssisted)!=0&&validationStatus.validationFeaturesEnabled;
   }
   VkDebugUtilsMessengerCreateInfoEXT debugInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
   debugInfo.messageSeverity=VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT|VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
