@@ -7,7 +7,7 @@ Level 2 is the Android export owner under AssetCooking. It consumes validated pr
 - Export manifest schema: Exporter/schema/gplatform-android-export-manifest.v1.schema.json.
 - Manifest validator and project generator: Exporter/python/gplatform_android_exporter.py.
 - ABI-specific native libraries, cooked asset dependency closure and backend-specific shader artifacts are verified by digest before staging.
-- The generated project contains Gradle/AGP configuration, AndroidX GameActivity application glue, NDK CMake target configuration, app assets, jniLibs and sanitized runtime/shader manifests.
+- The generated project contains Gradle/AGP configuration, AndroidX GameActivity application glue, NDK CMake target configuration, cooked assets, Project.gproj/Scenes/Timelines, per-ABI jniLibs and runtime/shader manifests with explicit packaged paths.
 - Toolchain readiness and Gradle Wrapper bootstrap status are written to gplatform-generation-report.json.
 - Android Studio is optional. The IDE is launched only when the explicit --open-android-studio option is passed.
 
