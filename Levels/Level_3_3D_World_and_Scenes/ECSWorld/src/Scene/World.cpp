@@ -37,7 +37,8 @@ namespace GPlatform::Scene
           m_entityArchetypes(std::move(other.m_entityArchetypes)),
           m_events(other.m_events),
           m_changeJournal(std::move(other.m_changeJournal)),
-          m_nextChangeSequence(other.m_nextChangeSequence)
+          m_nextChangeSequence(other.m_nextChangeSequence),
+          m_droppedChangeRecords(other.m_droppedChangeRecords)
     {
         other.m_worldId = AllocateWorldId();
         other.m_nextId = 1;
@@ -52,6 +53,7 @@ namespace GPlatform::Scene
         other.m_entityArchetypes.clear();
         other.m_changeJournal.clear();
         other.m_nextChangeSequence = 1;
+        other.m_droppedChangeRecords = 0;
     }
 
     World& World::operator=(World&& other)
@@ -71,6 +73,7 @@ namespace GPlatform::Scene
         m_events = other.m_events;
         m_changeJournal = std::move(other.m_changeJournal);
         m_nextChangeSequence = other.m_nextChangeSequence;
+        m_droppedChangeRecords = other.m_droppedChangeRecords;
         other.m_worldId = replacementWorldId;
         other.m_nextId = 1;
         other.m_events = nullptr;
@@ -82,6 +85,7 @@ namespace GPlatform::Scene
         other.m_entityArchetypes.clear();
         other.m_changeJournal.clear();
         other.m_nextChangeSequence = 1;
+        other.m_droppedChangeRecords = 0;
         return *this;
     }
 

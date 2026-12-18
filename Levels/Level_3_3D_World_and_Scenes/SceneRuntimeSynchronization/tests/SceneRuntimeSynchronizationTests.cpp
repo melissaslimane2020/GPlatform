@@ -27,6 +27,17 @@ int main()
     if (!boundedTail.complete || boundedTail.changes.size() != 1 ||
         boundedTail.nextCursor != boundedJournal.GetChangeCursor() - 1)
         return 21;
+    World movedJournal(std::move(boundedJournal));
+    if (movedJournal.GetDroppedChangeCount() != 17 ||
+        movedJournal.GetRetainedChangeCount() != World::MaxChangeJournalRecords ||
+        boundedJournal.GetDroppedChangeCount() != 0)
+        return 25;
+    World assignedJournal;
+    assignedJournal = std::move(movedJournal);
+    if (assignedJournal.GetDroppedChangeCount() != 17 ||
+        assignedJournal.GetRetainedChangeCount() != World::MaxChangeJournalRecords ||
+        movedJournal.GetDroppedChangeCount() != 0)
+        return 26;
 
     // World identity is part of the consumer version contract even when a
     // caller accidentally reuses the same scene generation for another World.
