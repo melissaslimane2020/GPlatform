@@ -75,12 +75,6 @@ def _within_version_range(value, minimum, maximum):
     upper = _version_tuple(maximum)
     return bool(upper and actual[:len(upper)] <= upper)
 
-def _status(required, compatible):
-    if compatible:
-        return "compatible"
-    return "missing" if required else "missing"
-
-
 def _record(name, required, expected, detected=None, path=None, source=None, compatible=False, remediation=""):
     return {
         "name": name,
