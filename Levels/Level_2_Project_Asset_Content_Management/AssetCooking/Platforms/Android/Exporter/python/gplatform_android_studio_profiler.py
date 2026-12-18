@@ -240,20 +240,33 @@ def validate_prepared_session(session: dict) -> None:
                (build, device, scenario, capabilities, privacy, artifacts)):
         raise ProfilerError("ProfilerSessionStateInvalid",
             "Prepared session is missing a required evidence object.")
+    apk = build.get("apk")
+    manifest_policy = build.get("manifestPolicy")
+    symbols = build.get("nativeSymbols")
     if (build.get("variant") != "profile"
             or not all(isinstance(build.get(key), str) and build[key]
                        for key in ("buildId", "exportId", "sourceRevision", "applicationId"))
-            or not isinstance(build.get("apk"), dict)
-            or not isinstance(build.get("manifestPolicy"), dict)
-            or build["manifestPolicy"].get("debuggable") is not False
-            or build["manifestPolicy"].get("profileable") is not True
-            or not isinstance(build.get("nativeSymbols"), dict)):
+            or not isinstance(apk, dict)
+            or not isinstance(apk.get("fileName"), str) or not apk["fileName"]
+            or not isinstance(apk.get("sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", apk["sha256"])
+            or type(apk.get("sizeBytes")) is not int or apk["sizeBytes"] < 1
+            or not isinstance(manifest_policy, dict)
+            or manifest_policy.get("debuggable") is not False
+            or manifest_policy.get("profileable") is not True
+            or not isinstance(symbols, dict)
+            or not isinstance(symbols.get("manifestSha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", symbols["manifestSha256"])
+            or type(symbols.get("nativeArtifactCount")) is not int or symbols["nativeArtifactCount"] < 1
+            or not isinstance(symbols.get("abiInventory"), list) or not symbols["abiInventory"]):
         raise ProfilerError("ProfilerSessionBuildInvalid",
             "Prepared session must retain a verified non-debuggable, shell-profileable Profile build and native symbols.")
     if (not isinstance(device.get("serialSha256"), str)
             or not re.fullmatch(r"[0-9a-f]{64}", device["serialSha256"])
             or "serial" in device or device.get("state") != "device"
-            or not isinstance(device.get("apiLevel"), int) or device["apiLevel"] < 29
+            or not isinstance(device.get("manufacturer"), str) or not device["manufacturer"]
+            or not isinstance(device.get("model"), str) or not device["model"]
+            or type(device.get("apiLevel")) is not int or device["apiLevel"] < 29
             or not isinstance(device.get("abis"), list) or not device["abis"]):
         raise ProfilerError("ProfilerSessionDeviceInvalid",
             "Prepared session must identify an authorized supported device without storing its raw serial.")
@@ -261,12 +274,16 @@ def validate_prepared_session(session: dict) -> None:
             or type(scenario.get("warmupSeconds")) is not int or scenario["warmupSeconds"] < 0
             or type(scenario.get("captureSeconds")) is not int or scenario["captureSeconds"] < 1
             or type(scenario.get("repeatCount")) is not int or scenario["repeatCount"] < 1
-            or not isinstance(scenario.get("measurementFocus"), list)
-            or not isinstance(scenario.get("steps"), list) or not scenario["steps"]):
+            or not isinstance(scenario.get("measurementFocus"), list) or not scenario["measurementFocus"]
+            or not isinstance(scenario.get("steps"), list) or not scenario["steps"]
+            or scenario.get("repeatability") != "operator-guided"
+            or not isinstance(scenario.get("instructions"), list) or not scenario["instructions"]):
         raise ProfilerError("ProfilerSessionScenarioInvalid",
             "Prepared session must contain a complete repeatable scenario definition.")
-    if (not all(key in capabilities for key in ("cpu", "memory", "systemTrace", "powerRails"))
-            or not isinstance(capabilities.get("powerRails"), dict)
+    if (not all(isinstance(capabilities.get(key), dict)
+                    for key in ("cpu", "memory", "systemTrace", "powerRails"))
+            or capabilities["powerRails"].get("status") not in ("available", "unsupported", "not-verified")
+            or capabilities["powerRails"].get("attribution") not in ("device-level", "unknown")
             or capabilities["powerRails"].get("appExclusivePowerClaim") is not False):
         raise ProfilerError("ProfilerSessionCapabilitiesInvalid",
             "Prepared session must retain CPU, memory, system-trace and honest power capability records.")
@@ -276,7 +293,8 @@ def validate_prepared_session(session: dict) -> None:
             or privacy.get("sensitiveDevicePathsStored") is not False):
         raise ProfilerError("ProfilerSessionPrivacyInvalid",
             "Prepared session does not satisfy the required trace and device privacy policy.")
-    if artifacts.get("trace") is not None or artifacts.get("metrics") is not None:
+    if ("trace" not in artifacts or "metrics" not in artifacts
+            or artifacts.get("trace") is not None or artifacts.get("metrics") is not None):
         raise ProfilerError("ProfilerSessionArtifactsInvalid",
             "A prepared session must not already contain imported trace or metrics artifacts.")
 
