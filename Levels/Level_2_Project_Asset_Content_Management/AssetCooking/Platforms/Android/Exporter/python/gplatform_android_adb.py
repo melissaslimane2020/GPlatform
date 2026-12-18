@@ -269,6 +269,58 @@ def verify_signature(apk: Path, apksigner: Path, java: Path | None = None) -> di
     return {"verified": True, "certificateSha256": match.group(1).lower()}
 
 
+def _validate_build_report(report_path: Path, apk: Path, *, expected_sha256: str,
+                           package: str, metadata: dict, variant: str,
+                           signature: dict, export_id: str | None,
+                           build_id: str | None,
+                           expected_cert_sha256: str | None) -> dict:
+    if not report_path.is_file():
+        raise AdbError("BuildReportMissing", "The Level 2 Android build report is required and must exist.", stage="ValidatingArtifact")
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AdbError("BuildReportUnreadable", f"Cannot read Android build report: {exc}", stage="ValidatingArtifact") from exc
+    if report.get("schema") != "gplatform.android-build-report.v1" or report.get("status") != "verified":
+        raise AdbError("BuildReportUnverified", "Build report schema/status is not a verified GPlatform Android build.", stage="ValidatingArtifact")
+    artifact = report.get("artifact") or {}
+    policy = artifact.get("manifestPolicy") or {}
+    report_signature = artifact.get("signature") or {}
+    if report.get("artifactKind") != "apk" or artifact.get("kind") != "apk":
+        raise AdbError("BuildReportArtifactTypeMismatch", "ADB deploy requires the APK artifact from a verified APK build report.", stage="ValidatingArtifact")
+    if report.get("variant") != variant:
+        raise AdbError("BuildReportVariantMismatch", "Build report variant differs from the selected deployment variant.", stage="ValidatingArtifact")
+    if Path(str(artifact.get("path", ""))).resolve() != apk.resolve():
+        raise AdbError("BuildReportArtifactPathMismatch", "Selected APK path is not the exact artifact recorded in the build report.", stage="ValidatingArtifact")
+    if artifact.get("sha256") != expected_sha256 or _sha256(apk) != expected_sha256:
+        raise AdbError("BuildReportArtifactHashMismatch", "APK SHA-256 does not match the verified build report.", stage="ValidatingArtifact")
+    if policy.get("applicationId") != package or policy.get("versionCode") != int(metadata["versionCode"]):
+        raise AdbError("BuildReportPackageMismatch", "APK package/version metadata differs from the verified build report.", stage="ValidatingArtifact")
+    if policy.get("minSdk") != metadata["minSdk"]:
+        raise AdbError("BuildReportMinSdkMismatch", "APK minSdk differs from the verified build report.", stage="ValidatingArtifact")
+    if report.get("exportId") != export_id and export_id is not None:
+        raise AdbError("BuildReportExportMismatch", "Supplied exportId differs from the build report.", stage="ValidatingArtifact")
+    if report.get("buildId") != build_id and build_id is not None:
+        raise AdbError("BuildReportIdMismatch", "Supplied buildId differs from the build report.", stage="ValidatingArtifact")
+    if report_signature.get("certificateSha256") != signature.get("certificateSha256"):
+        raise AdbError("BuildReportSignerMismatch", "APK signer differs from the signer recorded by the build report.", stage="ValidatingArtifact")
+    if variant == "release":
+        if report_signature.get("approvedCertificatePin") != "matched":
+            raise AdbError("BuildReportReleasePinUnverified", "Release build report does not prove its manifest signing-certificate pin matched.", stage="ValidatingArtifact")
+        if not expected_cert_sha256:
+            raise AdbError("SigningCertificatePinRequired", "Release deployment requires the approved manifest certificate SHA-256.", stage="ValidatingArtifact")
+    if expected_cert_sha256 is not None:
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_cert_sha256):
+            raise AdbError("InvalidSigningCertificatePin", "Expected signing certificate pin must be 64 hexadecimal characters.", stage="ValidatingArtifact")
+        if signature["certificateSha256"] != expected_cert_sha256.lower():
+            raise AdbError("SigningCertificateMismatch", "APK signer does not match the expected manifest certificate SHA-256.", stage="ValidatingArtifact")
+    return {
+        "path": str(report_path.resolve()), "sha256": _sha256(report_path),
+        "buildId": report["buildId"], "exportId": report["exportId"],
+        "variant": report["variant"], "artifactSha256": artifact["sha256"],
+        "signingCertificatePin": "matched" if expected_cert_sha256 else "build-report-signer-matched"
+    }
+
+
 def _device_compatible(device: dict, artifact: dict, metadata: dict) -> None:
     if metadata.get("minSdk") is not None and device["apiLevel"] < metadata["minSdk"]:
         raise AdbError("DeviceApiTooLow", f"Device API {device['apiLevel']} is below APK minSdk {metadata['minSdk']}.", stage="ValidatingDevice")
@@ -325,7 +377,8 @@ def _pid(adb: Path, serial: str, package: str) -> str | None:
 
 
 def deploy(apk: Path, *, serial: str, package: str, component: str,
-           expected_sha256: str, output: Path, project_dir: Path | None = None,
+           expected_sha256: str, output: Path, build_report: Path,
+           project_dir: Path | None = None,
            min_sdk: int | None = None, export_id: str | None = None,
            build_id: str | None = None, variant: str,
            expected_cert_sha256: str | None = None, replace: bool = True,
@@ -393,19 +446,18 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         signature = verify_signature(apk, apksigner, java)
         if variant not in ("debug", "profile", "release"):
             raise AdbError("InvalidBuildVariant", "Build variant must be debug, profile or release.", stage="ValidatingArtifact")
-        if variant == "release" and not expected_cert_sha256:
-            raise AdbError("SigningCertificatePinRequired", "Release deployment requires the expected signing certificate SHA-256 from the export/build manifest.", stage="ValidatingArtifact")
-        if expected_cert_sha256 is not None:
-            if not re.fullmatch(r"[0-9a-fA-F]{64}", expected_cert_sha256):
-                raise AdbError("InvalidSigningCertificatePin", "Expected signing certificate pin must be 64 hexadecimal characters.", stage="ValidatingArtifact")
-            if signature["certificateSha256"] != expected_cert_sha256.lower():
-                raise AdbError("SigningCertificateMismatch", "APK signer does not match the expected manifest certificate SHA-256.", stage="ValidatingArtifact")
-            signature["approvedCertificatePin"] = "matched"
-        else:
-            signature["approvedCertificatePin"] = "not-supplied"
+        build_provenance = _validate_build_report(
+            build_report, apk, expected_sha256=expected_sha256, package=package,
+            metadata=metadata, variant=variant, signature=signature,
+            export_id=export_id, build_id=build_id,
+            expected_cert_sha256=expected_cert_sha256)
+        report["exportId"] = build_provenance["exportId"]
+        report["buildId"] = build_provenance["buildId"]
+        signature["approvedCertificatePin"] = build_provenance["signingCertificatePin"]
         artifact["metadata"] = metadata
         artifact["variant"] = variant
         artifact["signature"] = signature
+        artifact["buildProvenance"] = build_provenance
         _device_compatible(device, artifact, metadata)
         report["artifact"] = artifact
         report["stages"]["artifactValidated"] = True
@@ -566,6 +618,7 @@ def main(argv=None) -> int:
     deploy_p.add_argument("--serial", required=True)
     deploy_p.add_argument("--apk", type=Path, required=True)
     deploy_p.add_argument("--sha256", required=True)
+    deploy_p.add_argument("--build-report", type=Path, required=True)
     deploy_p.add_argument("--package", required=True)
     deploy_p.add_argument("--activity", required=True)
     deploy_p.add_argument("--min-sdk", type=int)
@@ -605,7 +658,8 @@ def main(argv=None) -> int:
         elif args.command == "deploy":
             result = deploy(args.apk, serial=args.serial, package=args.package,
                             component=args.activity, expected_sha256=args.sha256,
-                            output=args.report, project_dir=args.project_dir,
+                            output=args.report, build_report=args.build_report,
+                            project_dir=args.project_dir,
                             min_sdk=args.min_sdk, export_id=args.export_id, build_id=args.build_id,
                             variant=args.variant, expected_cert_sha256=args.expected_cert_sha256,
                             replace=not args.no_replace, log_capture=not args.no_logcat,
