@@ -10,6 +10,9 @@ CMAKE = (TEMPLATE / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8
 HOST = (TEMPLATE / "app/src/main/cpp/GameActivityHost.cpp").read_text(encoding="utf-8")
 DIAGNOSTICS = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.cpp").read_text(encoding="utf-8")
 HEADER = (TEMPLATE / "app/src/main/cpp/GPlatformAndroidDiagnostics.hpp").read_text(encoding="utf-8")
+RENDERER = (ROOT.parents[3] / "Level_5_Rendering_and_3D_Engine/VulkanBackend/AndroidGraphicsBackend.cpp").read_text(encoding="utf-8")
+RENDERER_CMAKE = (ROOT.parents[3] / "Level_5_Rendering_and_3D_Engine/VulkanBackend/CMakeLists.txt").read_text(encoding="utf-8")
+NATIVE_BUILD = (ROOT / "Exporter/python/gplatform_android_native_build.py").read_text(encoding="utf-8")
 PROFILE_MANIFEST = (TEMPLATE / "app/src/profile/AndroidManifest.xml").read_text(encoding="utf-8")
 
 
@@ -51,6 +54,16 @@ class AndroidDiagnosticsTemplateTests(unittest.TestCase):
         self.assertIn("ALooper_pollOnce", HOST)
         self.assertIn('pthread_setname_np(pthread_self(), "GPlatform.Main")', HOST)
         self.assertNotIn("while (true)", HOST)
+
+    def test_profile_build_compiles_renderer_trace_markers(self):
+        self.assertIn('configure.append("-DGPLATFORM_ANDROID_TRACE_INSTRUMENTATION=ON")', NATIVE_BUILD)
+        self.assertIn("GPLATFORM_ANDROID_TRACE_INSTRUMENTATION", RENDERER_CMAKE)
+        for marker in ("GPlatform.Renderer.PresentClear",
+                       "GPlatform.Renderer.GLES.PresentClear",
+                       "GPlatform.Renderer.Vulkan.AcquireImage",
+                       "GPlatform.Renderer.Vulkan.QueueSubmit",
+                       "GPlatform.Renderer.Vulkan.QueuePresent"):
+            self.assertIn(marker, RENDERER)
 
     def test_diagnostics_explicitly_excludes_realtime_callbacks(self):
         self.assertIn("audio/render real-time callbacks", DIAGNOSTICS)
