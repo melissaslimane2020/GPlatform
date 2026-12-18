@@ -42,7 +42,10 @@ class AdbContractTests(unittest.TestCase):
             self.assertEqual(error.exception.code, "UnsupportedArtifactType")
 
     def test_package_id_and_explicit_component_validation(self):
-        self.assertEqual(adb._launch_component(PACKAGE, ".GameActivity"), PACKAGE + "/.GameActivity")
+        self.assertEqual(adb._launch_component(PACKAGE, ".GameActivity"),
+                         PACKAGE + "/com.example.GameActivity")
+        self.assertEqual(adb._launch_component(PACKAGE, PACKAGE + "/.GameActivity"),
+                         PACKAGE + "/com.example.GameActivity")
         self.assertEqual(adb._launch_component(PACKAGE, PACKAGE + "/com.example.GameActivity"),
                          PACKAGE + "/com.example.GameActivity")
         for value in ("-n", "other.package/.Main", "com.example/Bad Activity", "../bad"):
