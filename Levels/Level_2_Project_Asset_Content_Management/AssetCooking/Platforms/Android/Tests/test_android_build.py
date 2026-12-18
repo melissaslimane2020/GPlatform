@@ -56,12 +56,15 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             bundle = Path(temporary) / "game.aab"
             bundle.write_bytes(b"bundle")
-            completed = subprocess.CompletedProcess(["jarsigner"], 0, "jar verified.", "")
-            with mock.patch.object(build, "_run", return_value=completed) as run:
-                report = build._verify_bundle_signature(bundle, Path("jarsigner"),
+            verified = subprocess.CompletedProcess(["jarsigner"], 0, "jar verified.", "")
+            certificate = subprocess.CompletedProcess(["keytool"], 0,
+                "SHA256: " + ":".join(["AB"] * 32), "")
+            with mock.patch.object(build, "_run", side_effect=[verified, certificate]) as run:
+                report = build._verify_bundle_signature(bundle, Path("jarsigner"), Path("keytool"),
                     cwd=Path(temporary), env={}, timeout=10)
             self.assertTrue(report["verified"])
-            self.assertIn("-strict", run.call_args.args[0])
+            self.assertEqual(report["certificateSha256"], "ab" * 32)
+            self.assertIn("-verify", run.call_args_list[0].args[0])
 
     def test_aab_signature_verification_rejects_unsigned_bundle(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -70,7 +73,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             completed = subprocess.CompletedProcess(["jarsigner"], 1, "jar is unsigned.", "")
             with mock.patch.object(build, "_run", return_value=completed):
                 with self.assertRaises(build.BuildError):
-                    build._verify_bundle_signature(bundle, Path("jarsigner"),
+                    build._verify_bundle_signature(bundle, Path("jarsigner"), Path("keytool"),
                         cwd=Path(temporary), env={}, timeout=10)
 
     def test_every_native_archive_entry_is_checked_for_16k_alignment(self):
