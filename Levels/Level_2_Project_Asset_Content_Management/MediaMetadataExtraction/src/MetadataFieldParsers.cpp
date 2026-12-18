@@ -30,6 +30,9 @@ std::string Sig(const std::vector<std::uint8_t>& b,std::size_t p){return std::st
 }
 std::optional<double> ParseRational(std::string_view raw){auto s=Trim(raw);auto p=s.find('/');if(p==s.npos)return {};try{std::size_t a=0,b=0;double n=std::stod(s.substr(0,p),&a),d=std::stod(s.substr(p+1),&b);if(a!=p||b!=s.size()-p-1||!std::isfinite(n)||!std::isfinite(d)||d==0)return {};double v=n/d;if(!std::isfinite(v))return {};return v;}catch(...){return {};}}
 std::optional<std::uint64_t> ParseBitrate(std::string_view raw){auto s=Trim(raw);std::uint64_t v=0;auto r=std::from_chars(s.data(),s.data()+s.size(),v);if(s.empty()||r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!v)return {};return v;}
+std::optional<std::string> NormalizeExifTag(std::string_view key,std::string_view raw){return NormalizeTag("Exif",key,raw);}
+std::optional<std::string> NormalizeIptcTag(std::string_view key,std::string_view raw){return NormalizeTag("IPTC",key,raw);}
+std::optional<std::string> NormalizeXmpTag(std::string_view key,std::string_view raw){return NormalizeTag("XMP",key,raw);}
 std::optional<std::string> NormalizeTag(std::string_view ns0,std::string_view key0,std::string_view raw){
  auto ns=Lower(ns0),k=Lower(key0),v=Trim(raw);if(v.empty())return {};\n auto field=ns+"/"+k;
  if(k.find("orientation")!=k.npos||field.find("{ushort=274}")!=field.npos||field.find("{uint=274}")!=field.npos){unsigned n=0;auto r=std::from_chars(v.data(),v.data()+v.size(),n);static constexpr const char* names[]={"","Normal","MirrorHorizontal","Rotate180","MirrorVertical","Transpose","Rotate90CW","Transverse","Rotate270CW"};if(r.ec!=std::errc{}||r.ptr!=v.data()+v.size()||n<1||n>8)return {};return names[n];}
