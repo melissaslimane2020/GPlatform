@@ -25,6 +25,9 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformD3D11SceneRendererAssetLifecycleTests
         tests/D3D11SceneRendererAssetLifecycleTests.cpp
     )
+    target_include_directories(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include"
+    )
     target_link_libraries(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
         GPlatformModelRendering user32
     )
