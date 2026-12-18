@@ -124,6 +124,26 @@ namespace GPlatform::Project
             return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
         }
 
+        class TemporaryFileCleanup final
+        {
+        public:
+            explicit TemporaryFileCleanup(std::filesystem::path path) : m_path(std::move(path)) {}
+            ~TemporaryFileCleanup()
+            {
+                if (!m_released)
+                {
+                    std::error_code error;
+                    std::filesystem::remove(m_path, error);
+                }
+            }
+            void Release() noexcept { m_released = true; }
+            TemporaryFileCleanup(const TemporaryFileCleanup&) = delete;
+            TemporaryFileCleanup& operator=(const TemporaryFileCleanup&) = delete;
+        private:
+            std::filesystem::path m_path;
+            bool m_released = false;
+        };
+
         class TemporaryDirectoryCleanup final
         {
         public:
@@ -579,6 +599,11 @@ namespace GPlatform::Project
                 throw std::runtime_error("Prepared export manifest is incomplete");
 
             update(ExportJobStatus::Cooking, 0.55, "Cooking validated project package");
+            const auto stagedPackagePath = std::filesystem::path(
+                packagePath.wstring() + L".pending-" + std::filesystem::path(local.jobId).wstring());
+            if (std::filesystem::exists(stagedPackagePath))
+                throw std::runtime_error("A previous staged export package already exists");
+            TemporaryFileCleanup stagedPackageCleanup(stagedPackagePath);
             AssetCookOptions cookOptions;
             cookOptions.embeddedManifestJson = std::move(embeddedManifest);
             cookOptions.useExplicitAssetList = true;
@@ -594,9 +619,9 @@ namespace GPlatform::Project
                 return !cancelled();
             };
             std::string error;
-            if (!AssetCooker::CookProject(manifestPath, packagePath, cookOptions, &error))
+            if (!AssetCooker::CookProject(manifestPath, stagedPackagePath, cookOptions, &error))
                 throw std::runtime_error(error.empty() ? "AssetCooker failed" : error);
-            if (cancelled()) throw std::runtime_error("Export cancelled after package publication; completed package retained");
+            if (cancelled()) throw std::runtime_error("Export cancelled before package publication");
             for (const auto& [relative, digest] : contentDocumentHashes)
             {
                 if (cancelled()) throw std::runtime_error("Export cancelled during project-content verification");
@@ -617,17 +642,22 @@ namespace GPlatform::Project
                 local = m_snapshot;
             }
             const auto verificationRoot = std::filesystem::path(
-                packagePath.wstring() + L".verify-" + std::to_wstring(GetTickCount64()));
+                stagedPackagePath.wstring() + L".verify-" + std::to_wstring(GetTickCount64()));
             if (std::filesystem::exists(verificationRoot))
                 throw std::runtime_error("Project export verification directory already exists");
             TemporaryDirectoryCleanup verificationCleanup(verificationRoot);
             std::string verificationError;
-            if (!AssetCooker::ExtractPackage(packagePath, verificationRoot, &verificationError))
+            if (!AssetCooker::ExtractPackage(stagedPackagePath, verificationRoot, &verificationError))
                 throw std::runtime_error("Cooked package could not be imported for round-trip verification: " +
                     (verificationError.empty() ? std::string("unknown extraction error") : verificationError));
             if (!ProjectExportService::VerifyEmbeddedManifest(verificationRoot, &verificationError))
                 throw std::runtime_error("Cooked package failed project reconstruction verification: " +
                     (verificationError.empty() ? std::string("unknown manifest verification error") : verificationError));
+            if (cancelled()) throw std::runtime_error("Export cancelled before package publication");
+            if (!MoveFileExW(stagedPackagePath.c_str(), packagePath.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                throw std::runtime_error("Could not atomically publish the fully verified project package");
+            stagedPackageCleanup.Release();
             if (!WriteReport(local.reportPath, local))
                 throw std::runtime_error("Could not atomically write export report");
             std::lock_guard lock(m_mutex);
