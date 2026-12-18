@@ -54,6 +54,24 @@ android {
                 }
             }
         }
+        create("profile") {
+            // Performance-oriented diagnostic build: Release-like optimization with
+            // debuggability and JNI attach enabled only for this non-publishing variant.
+            initWith(getByName("release"))
+            applicationIdSuffix = ".profile"
+            isMinifyEnabled = false
+            isDebuggable = true
+            isJniDebuggable = true
+            matchingFallbacks += listOf("release")
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
+            externalNativeBuild {
+                cmake {
+                    cppFlags += listOf("-O2", "-g")
+                }
+            }
+        }
         release {
             isMinifyEnabled = false
             isDebuggable = false
