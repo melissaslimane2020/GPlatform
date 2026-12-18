@@ -55,7 +55,7 @@ namespace GPlatform::Scene
                     {
                         std::lock_guard<std::recursive_mutex> callbackLock(state->callbackMutex);
                         state->active.store(false, std::memory_order_release);
-                        state->callback = nullptr;
+                        state->callback.reset();
                     }
                     catch (...) {}
                 }
