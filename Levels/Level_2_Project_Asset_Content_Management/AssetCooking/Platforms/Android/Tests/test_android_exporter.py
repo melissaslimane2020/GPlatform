@@ -260,6 +260,7 @@ class AndroidExporterTests(unittest.TestCase):
         executable = self.root / "AndroidStudio" / "bin" / "studio"
         executable.parent.mkdir(parents=True)
         executable.write_text("stub")
+        (executable.parent.parent / "product-info.json").write_text(json.dumps({"version": "2026.1.4", "buildNumber": "AI-261.0000"}))
         project = self.root / "project"
         project.mkdir()
         with mock.patch.dict(os.environ, {"ANDROID_STUDIO": str(executable.parent.parent)}):
