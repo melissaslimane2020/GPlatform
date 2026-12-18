@@ -284,3 +284,30 @@ that NDK's `ndk-stack` against a tombstone/logcat dump using the matching
 unstripped library directory. Preserve the original tombstone and record the
 artifact SHA-256, ELF build IDs, ABI, source revision and export ID. Never
 symbolicate with symbols selected only by library filename.
+
+
+## ADB device and deployment orchestration
+
+`python/gplatform_android_adb.py` is the Level 2 host-side ADB adapter. It resolves the SDK-selected `platform-tools/adb` through the Android Toolchain Resolver and does not fall back to an unrelated global PATH executable. The resolver reports the executable bit, parsed ADB version, typed missing/permission/version diagnostics and the selected binary SHA-256 when readable.
+
+### Supported CLI operations
+
+Run from the Android Exporter Python directory, or set `PYTHONPATH` to that directory:
+
+```sh
+python gplatform_android_adb.py devices
+python gplatform_android_adb.py device --serial <exact-device-serial>
+python gplatform_android_adb.py deploy --serial <exact-device-serial> --apk <validated.apk> --sha256 <exported-sha256> --package <applicationId> --activity <package/activity> --min-sdk <manifest-minSdk> --report <deployment-report.json>
+python gplatform_android_adb.py stop --serial <exact-device-serial> --package <applicationId>
+python gplatform_android_adb.py logs --serial <exact-device-serial> --output <logcat.txt>
+```
+
+The deploy path requires an explicit serial, APK SHA-256, applicationId and launch component. It verifies ZIP integrity, APK metadata through the locked SDK `aapt2`, package ID/minSdk, ABI compatibility, and APK signing through the locked `apksigner`. It refuses AAB input: an AAB must first pass the separate approved bundletool/APK-set workflow. It installs only the named APK, checks Package Manager's `pm path`, launches the explicit Activity with `am start -W`, observes the process PID, and captures Logcat from before install/launch in a bounded in-memory ring buffer. It never clears the shared device log buffer.
+
+The deployment report separates authorization, artifact validation, install, post-install verification, launch and process observation. It deliberately leaves `activityResumed`, `nativeRuntimeInitialized`, `runtimeReady` and `smokeTestPassed` unverified. A process PID is not proof that the GPlatform Game Runtime initialized, loaded a 3D scene, rendered a frame or passed a smoke test.
+
+Additional operations are deliberately narrow: `transfer` only permits app-scoped external storage or `/data/local/tmp/gplatform-test/`; `port` only permits unprivileged TCP ports and explicit forward/reverse add/remove; `stop` uses package-scoped force-stop and is not lifecycle testing. There is no arbitrary shell command interface, no automatic uninstall/clear-data, no automatic wireless pairing, no device auto-selection, and no ADB payload inside the generated game.
+
+### Operational acceptance boundary
+
+The host-side orchestration is implemented, but production acceptance still requires a configured authorized USB device/emulator, successful real install/upgrade, launch and process observation, an explicit Level 6 runtime-ready signal, a Level 5 real-scene render smoke test, Level 7 audio/lifecycle checks, and validation of cancellation/transport loss/cleanup on supported hosts. The current CLI reports process-started/runtime-unverified rather than claiming Production Ready. Split APK installation, bundletool generation, wireless pairing management, instrumentation test execution, Activity-resumed proof, runtime-ready protocol, device-farm scheduling and automatic forward/reverse session cleanup are not yet implemented.
