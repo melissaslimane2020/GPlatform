@@ -178,6 +178,88 @@ class AndroidExporterTests(unittest.TestCase):
         report = exporter.generate(android_manifest, self.root / "generated-from-level2")
         self.assertEqual(report["status"], "generated")
 
+    def test_composes_and_packages_gles_source_report_without_spirv_claims(self):
+        project_manifest = self.root / "ProjectExport.json"
+        project_manifest.write_text(json.dumps({
+            "schema": "gplatform.export-manifest.v1",
+            "projectId": "project-001",
+            "projectName": "Sample Game",
+            "package": "sample.gpack",
+            "dependencies": self.manifest["assets"]["dependencies"],
+        }), encoding="utf-8")
+        profile = {
+            "schema": "gplatform.android-profile.v1",
+            "exportId": "export-gles",
+            "projectVersion": "1.0.0",
+            "entrySceneId": "scene-main",
+            "runtime": self.manifest["runtime"],
+            "renderer": {**self.manifest["renderer"], "backend": "opengles"},
+            "android": self.manifest["android"],
+            "build": self.manifest["build"],
+            "nativeArtifactsRoot": "native",
+            "shaderArtifactsRoot": "shaders",
+            "nativeLibraries": self.manifest["nativeLibraries"],
+            "shaderArtifacts": [],
+            "integration": {
+                **self.manifest["integration"],
+                "level5": {**self.manifest["integration"]["level5"], "rendererBackend": "opengles"},
+            },
+        }
+        source = b"#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n"
+        (self.root / "shaders/basic_vertex.glsl").write_bytes(source)
+        artifact = {
+            "id": "basic_vertex",
+            "backend": "opengles",
+            "target": "opengles3.0",
+            "targetEnvironment": "opengles3.0",
+            "language": "glsl-es",
+            "languageVersion": "300 es",
+            "stage": "vert",
+            "entryPoint": "main",
+            "path": "basic_vertex.glsl",
+            "sourceHash": "a" * 64,
+            "dependencyHashes": {},
+            "requiredCapabilities": [],
+            "defines": {},
+            "compiler": "GPlatform GLES source cooker",
+            "compilerVersion": "1.0.0",
+            "validationLevel": "source-policy-only",
+            "runtimeCompilationRequired": True,
+            "buildKey": "b" * 64,
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "sizeBytes": len(source),
+            "cacheHit": False,
+        }
+        shader_report = {
+            "schema": "gplatform.android-gles-shader-artifacts.v1",
+            "status": "source-prepared",
+            "targetEnvironment": "opengles3.0",
+            "language": "glsl-es",
+            "validationLevel": "source-policy-only",
+            "runtimeCompilationRequired": True,
+            "artifacts": [artifact],
+        }
+        (self.root / "gles-shader-report.json").write_text(json.dumps(shader_report), encoding="utf-8")
+        profile["shaderBuild"] = {"report": "gles-shader-report.json", "artifactRoot": "shaders"}
+        (self.root / "assets/GPlatformExportManifest.json").write_text(json.dumps({
+            "schema": "gplatform.export-manifest.v1",
+            "projectId": "project-001",
+            "projectName": "Sample Game",
+            "package": "sample.gpack",
+            "dependencies": self.manifest["assets"]["dependencies"],
+        }), encoding="utf-8")
+        profile_path = self.root / "gles-profile.json"
+        profile_path.write_text(json.dumps(profile), encoding="utf-8")
+        android_manifest = self.root / "gles-export.json"
+        composed = composer.compose(project_manifest, profile_path, self.root / "assets", android_manifest)
+        self.assertEqual(composed["renderer"]["backend"], "opengles")
+        self.assertEqual(composed["shaderArtifacts"][0]["language"], "glsl-es")
+        self.assertTrue(composed["shaderArtifacts"][0]["runtimeCompilationRequired"])
+        report = exporter.generate(android_manifest, self.root / "generated-gles")
+        self.assertEqual(report["status"], "generated")
+        packaged = self.root / "generated-gles/app/src/main/assets/gplatform/shaders/basic_vertex.glsl"
+        self.assertTrue(packaged.is_file())
+
     def test_rejects_sidecar_that_differs_from_embedded_package_manifest(self):
         project_manifest = self.root / "ProjectExport.json"
         payload = {"schema": "gplatform.export-manifest.v1", "projectId": "project-001", "projectName": "Sample Game", "package": "sample.gpack", "dependencies": self.manifest["assets"]["dependencies"]}
