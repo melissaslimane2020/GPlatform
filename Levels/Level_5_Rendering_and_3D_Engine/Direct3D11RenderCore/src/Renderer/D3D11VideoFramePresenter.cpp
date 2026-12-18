@@ -114,6 +114,12 @@ namespace GPlatform::Renderer
                 {
                     return Initialize();
                 });
+            if (m_deviceCallbackToken == 0)
+            {
+                ReleaseGpuObjects(false);
+                m_initialized = false;
+                return false;
+            }
         }
         return true;
     }
