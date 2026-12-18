@@ -16,7 +16,23 @@ constexpr std::string_view kInterfaceHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 constexpr std::string_view kArtifactHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 constexpr std::string_view kManifest = R"json({
   "schema":"gplatform.android-runtime-manifest.v1",
-  "renderer":{"backend":"vulkan"},
+  "exportId":"export-test",
+  "project":{"id":"project-test","name":"Runtime Shader Test","version":"1.0.0"},
+  "entrySceneId":"scene-main",
+  "runtimeApiVersion":"1.0",
+  "android":{"applicationId":"com.example.shader_test","abis":["arm64-v8a"]},
+  "androidHost":{"abiVersion":1,"assetProviderApiVersion":1,"runtimeLibrary":"libgplatform_runtime.so","gameActivityVersion":"4.4.2","runtimeManifestProviderPath":"gplatform-runtime-manifest.json"},
+  "nativeLibraries":{},
+  "assets":{"dependencyClosureSha256":"1111111111111111111111111111111111111111111111111111111111111111","dependencies":[]},
+  "contentDocuments":[],
+  "integration":{
+    "level2":{"exporterVersion":"1.0.0"},
+    "level5":{"rendererBackend":"vulkan","rendererArtifactIds":[]},
+    "level6":{"runtimeApiVersion":"1.0","hostContractVersion":"1.0","runtimeArtifactIds":[]},
+    "level7":{"audioArtifactIds":[]},
+    "level10":{"requestId":"test-request"}
+  },
+  "renderer":{"backend":"vulkan","requiredCapabilities":[]},
   "shaderArtifacts":[{
     "id":"basic.vert",
     "backend":"vulkan",
@@ -176,7 +192,23 @@ int main() {
     {
         const std::string gles = R"json({
           "schema":"gplatform.android-runtime-manifest.v1",
-          "renderer":{"backend":"opengles"},
+  "exportId":"export-test",
+  "project":{"id":"project-test","name":"Runtime Shader Test","version":"1.0.0"},
+  "entrySceneId":"scene-main",
+  "runtimeApiVersion":"1.0",
+  "android":{"applicationId":"com.example.shader_test","abis":["arm64-v8a"]},
+  "androidHost":{"abiVersion":1,"assetProviderApiVersion":1,"runtimeLibrary":"libgplatform_runtime.so","gameActivityVersion":"4.4.2","runtimeManifestProviderPath":"gplatform-runtime-manifest.json"},
+  "nativeLibraries":{},
+  "assets":{"dependencyClosureSha256":"1111111111111111111111111111111111111111111111111111111111111111","dependencies":[]},
+  "contentDocuments":[],
+  "integration":{
+    "level2":{"exporterVersion":"1.0.0"},
+    "level5":{"rendererBackend":"opengles","rendererArtifactIds":[]},
+    "level6":{"runtimeApiVersion":"1.0","hostContractVersion":"1.0","runtimeArtifactIds":[]},
+    "level7":{"audioArtifactIds":[]},
+    "level10":{"requestId":"test-request"}
+  },
+          "renderer":{"backend":"opengles","requiredCapabilities":[]},
           "shaderArtifacts":[{
             "id":"basic.vert","backend":"opengles","path":"shaders/basic.vert.glsl",
             "target":"opengles3.0","targetEnvironment":"opengles3.0",
