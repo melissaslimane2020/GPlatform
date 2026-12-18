@@ -67,7 +67,7 @@ start capture through UI automation, or guess at AGI CLI arguments. Open AGI
 with the recorded executable:
 
 ```bash
-python gplatform_android_gpu_profiling.py open --session <session-json>
+python gplatform_android_gpu_profiling.py open --session <session-json> --agi <path-to-agi>
 ```
 
 Complete AGI's documented device validation, select the exact package and
@@ -115,7 +115,9 @@ python gplatform_android_gpu_profiling.py complete \
 
 The sidecar stores the trace path, file name, byte size and SHA-256, plus
 Build/Export/Git identity, package, backend, scenario, device and tool
-fingerprints. Do not edit the original trace after hashing it. A redacted or
+fingerprints. Host-specific absolute executable paths and raw ADB serials are
+not persisted; the `open` command requires the AGI path again and verifies its
+SHA-256 against the preflight record. Do not edit the original trace after hashing it. A redacted or
 compressed copy is a new artifact and needs a new identity/hash.
 
 ## Instrumentation currently emitted by GPlatform
