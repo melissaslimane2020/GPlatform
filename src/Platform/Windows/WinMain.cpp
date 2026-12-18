@@ -3,6 +3,7 @@
 #include "GPlatform/Editor/EditorPanels.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
+#include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
 #include "GPlatform/Editor/WorldEditorWindow.hpp"
 #include "GPlatform/Editor/LogViewerWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
@@ -106,13 +107,18 @@ namespace
         CommandThemeDesigner = 1203,
         CommandThemeProfiles = 1204,
         CommandLogViewer = 1042,
-        CommandWorldEditor = 1043
+        CommandWorldEditor = 1043,
+        CommandComposeAndroidManifest = 1044,
+        CommandGenerateAndroidProject = 1045,
+        CommandOpenAndroidProject = 1046,
+        CommandCancelAndroidProcess = 1047
     };
 
     GPlatform::Core::EngineRuntime g_runtime;
     GPlatform::Project::ProjectManager g_project;
     GPlatform::Project::AssetRegistry g_assets;
     GPlatform::Project::ProjectExportService g_projectExportService;
+    GPlatform::Editor::AndroidExportProcess g_androidExportProcess;
     bool g_exportNotificationPending = false;
     GPlatform::Project::AutoSaveService g_projectAutoSave;
     std::unique_ptr<GPlatform::Project::AssetPipeline> g_assetPipeline;
@@ -187,6 +193,160 @@ namespace
         dialog.Flags = OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
         const BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
         return accepted ? std::filesystem::path(path) : std::filesystem::path{};
+    }
+
+
+    std::filesystem::path ChooseFolder(HWND owner, const wchar_t* title)
+    {
+        BROWSEINFOW dialog{};
+        dialog.hwndOwner = owner;
+        dialog.lpszTitle = title;
+        dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        PIDLIST_ABSOLUTE selected = SHBrowseForFolderW(&dialog);
+        if (!selected) return {};
+        std::array<wchar_t, MAX_PATH> path{};
+        const bool valid = SHGetPathFromIDListW(selected, path.data()) != FALSE;
+        CoTaskMemFree(selected);
+        return valid ? std::filesystem::path(path.data()) : std::filesystem::path{};
+    }
+
+    std::filesystem::path FindGPlatformSourceRoot()
+    {
+        std::array<wchar_t, 32768> executable{};
+        const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
+            static_cast<DWORD>(executable.size()));
+        if (length == 0 || length >= executable.size()) return {};
+        auto current = std::filesystem::path(executable.data()).parent_path();
+        constexpr wchar_t generator[] =
+            L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\gplatform_android_exporter.py";
+        while (!current.empty())
+        {
+            if (std::filesystem::is_regular_file(current / generator)) return current;
+            const auto parent = current.parent_path();
+            if (parent == current) break;
+            current = parent;
+        }
+        return {};
+    }
+
+    std::filesystem::path FindPythonExecutable()
+    {
+        std::array<wchar_t, 32768> path{};
+        const DWORD length = SearchPathW(nullptr, L"python.exe", nullptr,
+            static_cast<DWORD>(path.size()), path.data(), nullptr);
+        return length != 0 && length < path.size() ? std::filesystem::path(path.data()) : std::filesystem::path{};
+    }
+
+    bool CanStartAndroidExportStep(HWND window)
+    {
+        if (g_androidExportProcess.Poll() == GPlatform::Editor::AndroidExportProcessState::Running)
+        {
+            MessageBoxW(window, L"An Android export process is already running.", WindowTitle, MB_OK | MB_ICONWARNING);
+            return false;
+        }
+        return true;
+    }
+
+    void ReportAndroidExportStart(HWND window, bool started, const std::wstring& error)
+    {
+        if (!started)
+        {
+            MessageBoxW(window, error.empty() ? L"Android export process could not be started." : error.c_str(),
+                L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+            return;
+        }
+        SetTimer(window, 3, 150, nullptr);
+        MessageBoxW(window, L"Android export step started asynchronously. The editor remains responsive; diagnostics are written to the selected workspace.",
+            L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
+    }
+
+    void ComposeAndroidExportManifest(HWND window)
+    {
+        if (!CanStartAndroidExportStep(window)) return;
+        constexpr wchar_t jsonFilter[] = L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0";
+        const auto projectManifest = ChooseFile(window, false, jsonFilter, L"json");
+        if (projectManifest.empty()) return;
+        const auto workspace = ChooseFolder(window, L"Select Android export workspace (profile, native, shaders and extracted project)");
+        if (workspace.empty()) return;
+        const auto profile = ChooseFile(window, false, jsonFilter, L"json");
+        if (profile.empty()) return;
+        const auto extractedProject = ChooseFolder(window, L"Select extracted project root containing Project.gproj, Scenes and Timelines");
+        if (extractedProject.empty()) return;
+
+        GPlatform::Editor::AndroidExportRequest request{};
+        request.gplatformRoot = FindGPlatformSourceRoot();
+        request.pythonExecutable = FindPythonExecutable();
+        request.projectExportManifest = projectManifest;
+        request.androidProfile = profile;
+        request.workspaceRoot = workspace;
+        request.extractedProjectRoot = extractedProject;
+        if (request.gplatformRoot.empty() || request.pythonExecutable.empty())
+        {
+            MessageBoxW(window, L"GPlatform source root or Python 3 executable could not be discovered.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        std::wstring error;
+        const bool started = g_androidExportProcess.StartManifestComposition(request, &error);
+        ReportAndroidExportStart(window, started, error);
+    }
+
+    void GenerateAndroidGradleProject(HWND window)
+    {
+        if (!CanStartAndroidExportStep(window)) return;
+        constexpr wchar_t jsonFilter[] = L"Android export manifest (*.json)\0android-export.json\0JSON files (*.json)\0*.json\0\0";
+        const auto manifest = ChooseFile(window, false, jsonFilter, L"json");
+        if (manifest.empty()) return;
+        const auto output = ChooseFolder(window, L"Select an empty output directory for the generated Android Gradle project");
+        if (output.empty()) return;
+        GPlatform::Editor::AndroidExportRequest request{};
+        request.gplatformRoot = FindGPlatformSourceRoot();
+        request.pythonExecutable = FindPythonExecutable();
+        request.workspaceRoot = manifest.parent_path();
+        request.generatedProject = output;
+        if (request.gplatformRoot.empty() || request.pythonExecutable.empty())
+        {
+            MessageBoxW(window, L"GPlatform source root or Python 3 executable could not be discovered.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        std::error_code errorCode;
+        std::filesystem::copy_file(manifest, request.workspaceRoot / L"android-export.json",
+            std::filesystem::copy_options::overwrite_existing, errorCode);
+        if (errorCode && manifest != request.workspaceRoot / L"android-export.json")
+        {
+            MessageBoxW(window, L"Android export manifest could not be staged in its workspace.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        std::wstring error;
+        const bool started = g_androidExportProcess.StartProjectGeneration(request, &error);
+        ReportAndroidExportStart(window, started, error);
+    }
+
+    void OpenAndroidProjectInStudio(HWND window)
+    {
+        if (!CanStartAndroidExportStep(window)) return;
+        const auto project = ChooseFolder(window, L"Select an existing generated Android Gradle project");
+        if (project.empty()) return;
+        GPlatform::Editor::AndroidExportRequest request{};
+        request.gplatformRoot = FindGPlatformSourceRoot();
+        request.pythonExecutable = FindPythonExecutable();
+        request.workspaceRoot = project.parent_path();
+        request.generatedProject = project;
+        if (request.gplatformRoot.empty() || request.pythonExecutable.empty())
+        {
+            MessageBoxW(window, L"GPlatform source root or Python 3 executable could not be discovered.", WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+        std::wstring error;
+        const bool started = g_androidExportProcess.StartOpenExistingProject(request, &error);
+        ReportAndroidExportStart(window, started, error);
+    }
+
+    void CancelAndroidExportStep(HWND window)
+    {
+        std::wstring error;
+        if (!g_androidExportProcess.Cancel(&error) && !error.empty())
+            MessageBoxW(window, error.c_str(), L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+        KillTimer(window, 3);
     }
 
     void RefreshEditor(HWND window)
@@ -2464,6 +2624,11 @@ namespace
         AppendMenuW(file, MF_STRING, CommandExportProject, L"Export Project Package...");
         AppendMenuW(file, MF_STRING, CommandCancelExport, L"Cancel Active Export");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(file, MF_STRING, CommandComposeAndroidManifest, L"Compose Android Export Manifest...");
+        AppendMenuW(file, MF_STRING, CommandGenerateAndroidProject, L"Generate Android Gradle Project...");
+        AppendMenuW(file, MF_STRING, CommandOpenAndroidProject, L"Open Android Project in Android Studio...");
+        AppendMenuW(file, MF_STRING, CommandCancelAndroidProcess, L"Cancel Android Export Step");
+        AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
         AppendMenuW(file, MF_STRING, CommandSaveScene, L"Save Scene");
@@ -2620,6 +2785,24 @@ namespace
             return 0;
         }
         case WM_TIMER:
+            if (wParam == 3)
+            {
+                DWORD exitCode = 0;
+                const auto state = g_androidExportProcess.Poll(&exitCode);
+                if (state == GPlatform::Editor::AndroidExportProcessState::Running) return 0;
+                KillTimer(window, 3);
+                if (state == GPlatform::Editor::AndroidExportProcessState::Succeeded)
+                {
+                    const std::wstring message = L"Android export step completed. Diagnostics: " + g_androidExportProcess.LogPath().wstring();
+                    MessageBoxW(window, message.c_str(), L"GPlatform Android Export", MB_OK | MB_ICONINFORMATION);
+                }
+                else if (state == GPlatform::Editor::AndroidExportProcessState::Failed)
+                {
+                    const std::wstring message = L"Android export step failed (exit code " + std::to_wstring(exitCode) + L"). Diagnostics: " + g_androidExportProcess.LogPath().wstring();
+                    MessageBoxW(window, message.c_str(), L"GPlatform Android Export", MB_OK | MB_ICONERROR);
+                }
+                return 0;
+            }
             if (wParam == 2)
             {
                 const auto exportState = g_projectExportService.Snapshot();
@@ -2850,6 +3033,10 @@ namespace
             case CommandCancelExport:
                 g_projectExportService.Cancel();
                 return 0;
+            case CommandComposeAndroidManifest: ComposeAndroidExportManifest(window); return 0;
+            case CommandGenerateAndroidProject: GenerateAndroidGradleProject(window); return 0;
+            case CommandOpenAndroidProject: OpenAndroidProjectInStudio(window); return 0;
+            case CommandCancelAndroidProcess: CancelAndroidExportStep(window); return 0;
             case CommandNewTimeline:
                 if (g_timeline && !g_timelinePath.empty())
                     (void)GPlatform::Timeline::TimelineSerializer::Save(*g_timeline, g_timelinePath);
@@ -3094,6 +3281,8 @@ namespace
             GPlatform::Editor::CloseAudioEditorWindow();
             GPlatform::Editor::CloseCreatorStudioWindow();
             GPlatform::Editor::CloseLogViewerWindow();
+            KillTimer(window, 3);
+            (void)g_androidExportProcess.Cancel();
             if (g_gameRuntime.IsPlaying()) g_gameRuntime.Stop();
             KillTimer(window, 1);
             CancelPendingSceneLoad();
