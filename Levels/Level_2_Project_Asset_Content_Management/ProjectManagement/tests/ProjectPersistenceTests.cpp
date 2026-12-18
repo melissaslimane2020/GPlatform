@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -123,6 +124,32 @@ int main()
         migratedV1Manifest.version == ProjectManifest::CurrentVersion &&
         migratedV1Manifest.startScene == L"Scenes/Main.gscene",
         "Manifest v1 compatibility did not apply the documented startup Scene default.");
+
+    // ProjectDocument::Load must persist the compatibility migration, not merely
+    // synthesize v2 defaults in memory. The v1 source remains recoverable as .bak.
+    ProjectManager migratedDocumentProject;
+    GPlatform::Timeline::TimelineEngine migratedDocumentTimeline;
+    AssetRegistry migratedDocumentAssets;
+    std::filesystem::path migratedDocumentTimelinePath;
+    Require(ProjectDocument::Load(migratedDocumentProject, migratedDocumentTimeline,
+        migratedDocumentAssets, legacyV1ManifestPath, migratedDocumentTimelinePath),
+        "ProjectDocument could not load and migrate a legacy v1 project.");
+    Require(migratedDocumentProject.GetManifest() != nullptr &&
+        migratedDocumentProject.GetManifest()->version == ProjectManifest::CurrentVersion &&
+        migratedDocumentProject.GetManifest()->startScene == L"Scenes/Main.gscene",
+        "ProjectDocument did not publish the normalized legacy manifest.");
+    {
+        std::ifstream migratedManifest(legacyV1ManifestPath, std::ios::binary);
+        std::string migratedHeader;
+        std::getline(migratedManifest, migratedHeader);
+        Require(migratedHeader == "GPLATFORM_PROJECT 2",
+            "Legacy ProjectDocument load did not durably rewrite the manifest as v2.");
+        std::ifstream legacyBackup(legacyV1ManifestPath.wstring() + L".bak", std::ios::binary);
+        std::string backupHeader;
+        std::getline(legacyBackup, backupHeader);
+        Require(backupHeader == "GPLATFORM_PROJECT 1",
+            "Manifest migration did not preserve the original v1 document as its backup.");
+    }
 
     const auto unknownManifestPath = root / L"UnknownField.gproj";
     {
@@ -1039,6 +1066,115 @@ int main()
         discoveredTimeline.Snapshot().clips.front().assetReference == discoveredLegacyReference,
         "Automatic discovery Undo did not restore Scene and Timeline references.");
 
+
+    // Corrupt transaction metadata must fail closed without touching project data.
+    const auto corruptJournalRoot = root / L"CorruptJournalIsolation";
+    std::filesystem::create_directories(corruptJournalRoot, error);
+    Require(!error, "Could not create isolated corrupt-journal project.");
+    const auto corruptJournalPayload = corruptJournalRoot / L"payload.bin";
+    {
+        std::ofstream payload(corruptJournalPayload, std::ios::binary | std::ios::trunc);
+        payload << "before-corruption";
+        Require(static_cast<bool>(payload), "Could not create corrupt-journal payload.");
+    }
+    Require(ProjectFileTransactionStore::Begin(corruptJournalRoot, {L"payload.bin"}),
+        "Could not begin corrupt-journal transaction.");
+    {
+        std::ofstream payload(corruptJournalPayload, std::ios::binary | std::ios::trunc);
+        payload << "after-corruption";
+        Require(static_cast<bool>(payload), "Could not write corrupt-journal post-image.");
+    }
+    Require(ProjectFileTransactionStore::Commit(corruptJournalRoot),
+        "Could not commit corrupt-journal transaction.");
+    {
+        std::ofstream journal(corruptJournalRoot / L".gplatform" / L"transactions" /
+            L"last" / L"journal.txt", std::ios::binary | std::ios::trunc);
+        journal << "GPLATFORM_PROJECT_TXN damaged";
+        Require(static_cast<bool>(journal), "Could not corrupt transaction journal fixture.");
+    }
+    Require(!ProjectFileTransactionStore::Recover(corruptJournalRoot),
+        "Recovery accepted a structurally corrupted committed journal.");
+    {
+        std::ifstream payload(corruptJournalPayload, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(payload)),
+            std::istreambuf_iterator<char>());
+        Require(bytes == "after-corruption",
+            "Failed recovery modified project data while its journal was corrupt.");
+    }
+
+    // Corrupt pre-image bytes must block Undo before the current committed file
+    // is replaced. This checks backup integrity independently of journal parsing.
+    const auto corruptBackupRoot = root / L"CorruptBackupIsolation";
+    std::filesystem::create_directories(corruptBackupRoot, error);
+    Require(!error, "Could not create isolated corrupt-backup project.");
+    const auto corruptBackupPayload = corruptBackupRoot / L"payload.bin";
+    {
+        std::ofstream payload(corruptBackupPayload, std::ios::binary | std::ios::trunc);
+        payload << "backup-before";
+    }
+    Require(ProjectFileTransactionStore::Begin(corruptBackupRoot, {L"payload.bin"}),
+        "Could not begin corrupt-backup transaction.");
+    {
+        std::ofstream payload(corruptBackupPayload, std::ios::binary | std::ios::trunc);
+        payload << "committed-after";
+    }
+    Require(ProjectFileTransactionStore::Commit(corruptBackupRoot),
+        "Could not commit corrupt-backup transaction.");
+    {
+        std::ofstream backup(corruptBackupRoot / L".gplatform" / L"transactions" /
+            L"last" / L"before" / L"0.bin", std::ios::binary | std::ios::trunc);
+        backup << "tampered-preimage";
+    }
+    Require(!ProjectFileTransactionStore::UndoLast(corruptBackupRoot),
+        "Undo accepted a corrupted pre-image backup.");
+    {
+        std::ifstream payload(corruptBackupPayload, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(payload)),
+            std::istreambuf_iterator<char>());
+        Require(bytes == "committed-after",
+            "Rejected Undo changed the current committed document.");
+    }
+
+    // Two independent editor sessions saving the same project concurrently must
+    // serialize at the document boundary and leave one complete, readable revision.
+    const auto concurrentRoot = root / L"ConcurrentDocumentProject";
+    const auto concurrentManifestPath = concurrentRoot / L"Concurrent.gproj";
+    ProjectManager concurrentSetup;
+    Require(concurrentSetup.Create(concurrentManifestPath, L"Concurrent document project"),
+        "Could not create concurrent document project.");
+    ProjectManager concurrentManagerA, concurrentManagerB;
+    Require(concurrentManagerA.Open(concurrentManifestPath) &&
+        concurrentManagerB.Open(concurrentManifestPath),
+        "Could not open independent concurrent project sessions.");
+    const auto concurrentTimelinePath = concurrentRoot / L"Timelines" / L"Main.gtimeline";
+    GPlatform::Timeline::TimelineEngine concurrentTimelineA, concurrentTimelineB;
+    Require(concurrentTimelineA.SetName("Concurrent revision A") &&
+        concurrentTimelineB.SetName("Concurrent revision B"),
+        "Could not prepare concurrent Timeline revisions.");
+    AssetRegistry concurrentAssetsA, concurrentAssetsB;
+    bool concurrentSaveA = false, concurrentSaveB = false;
+    std::thread saveThreadA([&]
+    {
+        concurrentSaveA = ProjectDocument::Save(concurrentManagerA,
+            concurrentTimelineA, concurrentAssetsA, concurrentTimelinePath);
+    });
+    std::thread saveThreadB([&]
+    {
+        concurrentSaveB = ProjectDocument::Save(concurrentManagerB,
+            concurrentTimelineB, concurrentAssetsB, concurrentTimelinePath);
+    });
+    saveThreadA.join();
+    saveThreadB.join();
+    Require(concurrentSaveA && concurrentSaveB,
+        "Concurrent ProjectDocument saves did not complete as serialized transactions.");
+    GPlatform::Timeline::TimelineEngine concurrentReloadedTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(
+        concurrentReloadedTimeline, concurrentTimelinePath),
+        "Concurrent saves left an unreadable Timeline document.");
+    const auto concurrentFinalName = concurrentReloadedTimeline.Snapshot().name;
+    Require(concurrentFinalName == "Concurrent revision A" ||
+        concurrentFinalName == "Concurrent revision B",
+        "Concurrent saves left a torn or partially serialized Timeline revision.");
 
     std::filesystem::remove_all(root, error);
     return 0;
