@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/AndroidPerformanceWindow.hpp"
 #include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
+#include "GPlatform/Editor/AndroidShaderCompilerWindow.hpp"
 
 #include <Windows.h>
 #include <commdlg.h>
@@ -38,7 +39,7 @@ namespace GPlatform::Editor
             OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio, PrepareStudioProfiler, CompleteStudioProfiler,
             ValidationLockEdit, ValidationLockBrowse, ValidationArchiveEdit, ValidationArchiveBrowse,
             ValidationLicenseEdit, ValidationLicenseBrowse, ValidationSessionEdit, ValidationSessionBrowse,
-            BeginValidationSession, EndValidationSession
+            BeginValidationSession, EndValidationSession, OpenShaderCompiler
         };
 
         enum class Operation
@@ -628,6 +629,7 @@ namespace GPlatform::Editor
                 18, 740, 940, 140, StatusText);
             AddButton(window, OpenOperationLog, L"Open operation log", 18, 887, 150);
             AddButton(window, CancelOperation, L"Cancel operation", 178, 887, 140);
+            AddButton(window, OpenShaderCompiler, L"Shader Compiler...", 330, 887, 160);
         }
 
         LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -717,6 +719,7 @@ namespace GPlatform::Editor
                 }
                 case BeginValidationSession: BeginVulkanValidation(*state); return 0;
                 case EndValidationSession: EndVulkanValidation(*state); return 0;
+                case OpenShaderCompiler: ShowAndroidShaderCompilerWindow(window, state->root, state->python); return 0;
                 case OpenOperationLog:
                     std::error_code logError;
                     if (!state->logPath.empty() && std::filesystem::is_regular_file(state->logPath, logError) && !logError)
