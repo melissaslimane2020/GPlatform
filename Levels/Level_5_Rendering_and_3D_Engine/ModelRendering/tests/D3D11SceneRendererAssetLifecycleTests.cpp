@@ -81,6 +81,14 @@ namespace
         assert(renderer.SetMaterialAsset("material", initialMaterial));
         assert(renderer.SetModelAsset("model", initialMesh));
 
+        // Failed reimports must leave the previously published GPU resources usable.
+        auto malformedTexture = MakeTexture(12);
+        malformedTexture->rgba8.pop_back();
+        assert(!renderer.SetTextureAsset("texture", malformedTexture));
+        auto malformedMesh = std::make_shared<Project::MeshAsset>(MakeMesh(0.0f));
+        malformedMesh->indices[0] = 999;
+        assert(!renderer.SetModelAsset("model", malformedMesh));
+
         Scene::Scene activeScene;
         const auto entity = activeScene.world.CreateEntity("changing render entity");
         activeScene.world.AddComponent<Scene::ModelComponent>(entity, Scene::ModelComponent{"model", {}});
