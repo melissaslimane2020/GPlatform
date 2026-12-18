@@ -56,6 +56,17 @@ if(WIN32)
 elseif(ANDROID)
     find_library(GPLATFORM_OPENSL_LIBRARY OpenSLES REQUIRED)
     target_link_libraries(GPlatformAudio PUBLIC ${GPLATFORM_OPENSL_LIBRARY} android log)
+
+if(ANDROID)
+    add_library(GPlatformAndroidAudio SHARED
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/Audio/AndroidAudioDeviceC.cpp")
+    set_target_properties(GPlatformAndroidAudio PROPERTIES
+        OUTPUT_NAME gplatform_audio
+        POSITION_INDEPENDENT_CODE ON)
+    target_compile_features(GPlatformAndroidAudio PRIVATE cxx_std_20)
+    target_link_libraries(GPlatformAndroidAudio PRIVATE GPlatformAudio)
+    target_compile_options(GPlatformAndroidAudio PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 elseif(APPLE)
     find_library(GPLATFORM_COREAUDIO_FRAMEWORK CoreAudio REQUIRED)
     find_library(GPLATFORM_AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
