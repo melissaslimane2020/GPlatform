@@ -210,15 +210,17 @@ def generate(manifest_path, output, bootstrap_gradle_wrapper=False):
             signing_block = '''\nsigningConfigs {\n create("gplatformExternal") {\n  storeFile = file(System.getenv("GPLATFORM_ANDROID_KEYSTORE") ?: "UNCONFIGURED_GPLATFORM_ANDROID_KEYSTORE")\n  storePassword = System.getenv("GPLATFORM_ANDROID_KEYSTORE_PASSWORD") ?: ""\n  keyAlias = System.getenv("GPLATFORM_ANDROID_KEY_ALIAS") ?: ""\n  keyPassword = System.getenv("GPLATFORM_ANDROID_KEY_PASSWORD") ?: ""\n }\n}\n'''
         release_signing = 'signingConfig = signingConfigs.getByName("gplatformExternal")' if m["build"]["signingPolicy"] == "external" else "signingConfig = null" if m["build"]["signingPolicy"] == "unsigned" else ""
         profile_signing = 'signingConfig = signingConfigs.getByName("debug")' if m["build"]["signingPolicy"] == "debug" else release_signing
-        locked_activity_version = load_lock()["gameActivity"]["version"]
+        locked_activity = load_lock()["gameActivity"]
         write(app / "build.gradle.kts", f'''plugins {{ id("com.android.application") }}
 android {{
  namespace = "{package}"
  compileSdk = {sdk["compileSdk"]}
+ buildToolsVersion = "{load_lock()["sdk"]["buildTools"]}"
  defaultConfig {{
   applicationId = "{package}"
   minSdk = {sdk["minSdk"]}
   targetSdk = {sdk["targetSdk"]}
+  ndkVersion = "{tool["ndk"]}"
   ndk {{ abiFilters += listOf({abis}) }}
   externalNativeBuild {{ cmake {{ cppFlags += "-std=c++20" }} }}
  }}
@@ -231,7 +233,7 @@ android {{
   create("profile") {{ initWith(getByName("release")); isDebuggable = true; matchingFallbacks += listOf("debug", "release"); {profile_signing} }}
  }}
 }}
-dependencies {{ implementation("androidx.games:games-activity:${locked_activity_version}") }}
+dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}") }}
 ''')
         perms = "\n".join(f' <uses-permission android:name="{html.escape(x, quote=True)}" />' for x in m["android"].get("permissions", []))
         feats = "\n".join(f' <uses-feature android:name="{html.escape(x["name"], quote=True)}" android:required="{str(x["required"]).lower()}" />' for x in m["android"].get("features", []))
