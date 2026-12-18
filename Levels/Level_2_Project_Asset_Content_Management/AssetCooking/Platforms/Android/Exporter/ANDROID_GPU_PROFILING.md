@@ -12,8 +12,10 @@ runtime dependency and must never be packaged in APK/AAB artifacts.
 - Android GPU Inspector installed on the developer workstation.
 - A known workload/scenario and matching Build ID, Export ID and Git revision.
 
-The resolver records the AGI executable path, host OS/architecture and SHA-256.
-It deliberately does not invoke undocumented `--version` flags. Supply
+The resolver reports the AGI executable path, host OS/architecture and SHA-256.
+The portable session sidecar stores only the executable basename and SHA-256;
+absolute host paths are requested again when launching AGI. It deliberately does
+not invoke undocumented `--version` flags. Supply
 `--agi-version` only when the installed package version has been independently
 verified. Otherwise the report says `VersionUnknown`.
 
