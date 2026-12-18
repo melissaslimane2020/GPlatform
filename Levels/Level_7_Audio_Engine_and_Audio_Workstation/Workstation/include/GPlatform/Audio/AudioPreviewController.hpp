@@ -3,6 +3,7 @@
 #include "GPlatform/Audio/AudioEngine.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
