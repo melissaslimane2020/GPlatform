@@ -256,6 +256,7 @@ public final class GPlatformGameActivity extends GameActivity {{
 
 namespace {
 constexpr char kLogTag[] = "GPlatformAndroidHost";
+using RendererVersion = uint32_t (*)();
 using RendererCreate = void* (*)();
 using RendererDestroy = void (*)(void*);
 using RendererAttach = int32_t (*)(void*, ANativeWindow*, int32_t);
@@ -309,6 +310,7 @@ void on_app_command(android_app* app, std::int32_t command) {
   state->resumed = false;
   break;
  case APP_CMD_INIT_WINDOW:
+  if (state->surfaceAvailable) break;
   if (app->window && state->renderer && state->attachWindow) {
    state->surfaceAvailable = state->attachWindow(state->renderer, app->window, 1) != 0;
    if (!state->surfaceAvailable) {
@@ -335,13 +337,14 @@ extern "C" void android_main(android_app* app) {
  state.choreographer = AChoreographer_getInstance();
  state.rendererLibrary = dlopen("libgplatform_renderer.so", RTLD_NOW | RTLD_LOCAL);
  if (state.rendererLibrary) {
+  auto version = reinterpret_cast<RendererVersion>(dlsym(state.rendererLibrary, "gplatform_android_renderer_abi_version"));
   auto create = reinterpret_cast<RendererCreate>(dlsym(state.rendererLibrary, "gplatform_android_renderer_create"));
   state.destroyRenderer = reinterpret_cast<RendererDestroy>(dlsym(state.rendererLibrary, "gplatform_android_renderer_destroy"));
   state.attachWindow = reinterpret_cast<RendererAttach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_attach_window"));
   state.detachWindow = reinterpret_cast<RendererDetach>(dlsym(state.rendererLibrary, "gplatform_android_renderer_detach_window"));
   state.presentClear = reinterpret_cast<RendererPresent>(dlsym(state.rendererLibrary, "gplatform_android_renderer_present_clear"));
   state.lastError = reinterpret_cast<RendererError>(dlsym(state.rendererLibrary, "gplatform_android_renderer_last_error"));
-  if (create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.presentClear)
+  if (version && version() == 1 && create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.presentClear)
    state.renderer = create();
  }
  app->userData = &state;
