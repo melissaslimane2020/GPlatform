@@ -23,5 +23,5 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformD3D11GpuLifetimeTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.D3D11GpuLifetime COMMAND GPlatformD3D11GpuLifetimeTests)
     set_tests_properties(GPlatform.D3D11GpuLifetime PROPERTIES
-        LABELS "renderer;d3d11;gpu-lifetime;recovery;warp" TIMEOUT 60)
+        LABELS "renderer;d3d11;gpu-lifetime;device-loss;resize;resource-recreation;recovery;warp" TIMEOUT 60)
 endif()

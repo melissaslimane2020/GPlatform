@@ -135,6 +135,95 @@ namespace
         assert(destroyed);
     }
 
+    void TestResizeAndRepeatedTargetRecreation()
+    {
+        constexpr wchar_t className[] = L"GPlatformD3D11ResizeTestWindow";
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.lpszClassName = className;
+        const ATOM atom = RegisterClassW(&windowClass);
+        assert(atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS);
+        HWND window = CreateWindowExW(0, className, L"GPlatform D3D11 resize test",
+            WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(window != nullptr);
+
+        D3D11RenderCore core;
+        assert(core.Initialize(window, 64, 64));
+        const float clearColor[]{0.08f, 0.12f, 0.2f, 1.0f};
+        constexpr std::array<std::array<UINT, 2>, 8> sizes{{
+            {{96, 48}}, {{320, 180}}, {{128, 128}}, {{640, 360}},
+            {{64, 64}}, {{192, 108}}, {{800, 600}}, {{64, 64}}
+        }};
+
+        for (const auto& size : sizes)
+        {
+            assert(core.Resize(size[0], size[1]));
+            assert(core.IsReady());
+            assert(core.RenderTarget() != nullptr);
+            assert(core.DepthTarget() != nullptr);
+            assert(core.BeginFrame(clearColor));
+            core.Present(false);
+            assert(core.IsReady());
+        }
+
+        assert(!core.Resize(0, 0));
+        assert(core.IsReady());
+        assert(core.Resize(64, 64));
+        assert(core.IsReady());
+
+        core.Shutdown();
+        DestroyWindow(window);
+        UnregisterClassW(className, GetModuleHandleW(nullptr));
+    }
+
+    void TestShutdownReinitializeRestoresRegisteredResources()
+    {
+        constexpr wchar_t className[] = L"GPlatformD3D11ReinitializeTestWindow";
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.lpszClassName = className;
+        const ATOM atom = RegisterClassW(&windowClass);
+        assert(atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS);
+        HWND window = CreateWindowExW(0, className, L"GPlatform D3D11 reinitialize test",
+            WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(window != nullptr);
+
+        D3D11RenderCore core;
+        int lostCalls = 0;
+        int restoredCalls = 0;
+        ComPtr<ID3D11Buffer> resource;
+        const auto token = core.RegisterDeviceResourceCallbacks(
+            [&] { ++lostCalls; resource.Reset(); },
+            [&](ID3D11Device* device, std::uint64_t)
+            {
+                assert(device != nullptr);
+                D3D11_BUFFER_DESC description{};
+                description.ByteWidth = 128;
+                description.Usage = D3D11_USAGE_DEFAULT;
+                description.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                assert(SUCCEEDED(device->CreateBuffer(&description, nullptr, &resource)));
+                ++restoredCalls;
+                return true;
+            });
+        assert(token != 0);
+        assert(core.Initialize(window, 64, 64));
+        assert(restoredCalls == 1 && resource != nullptr);
+        core.Shutdown();
+        assert(lostCalls == 1 && resource == nullptr);
+
+        assert(core.Initialize(window, 96, 64));
+        assert(restoredCalls == 2 && resource != nullptr);
+        core.UnregisterDeviceResourceCallbacks(token);
+        core.Shutdown();
+        assert(lostCalls == 2 && resource == nullptr);
+        DestroyWindow(window);
+        UnregisterClassW(className, GetModuleHandleW(nullptr));
+    }
+
     void TestDeviceLossAndResourceRecreation()
     {
         constexpr wchar_t className[] = L"GPlatformD3D11LifetimeTestWindow";

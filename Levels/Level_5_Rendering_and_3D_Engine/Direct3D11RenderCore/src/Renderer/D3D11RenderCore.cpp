@@ -23,6 +23,28 @@ namespace GPlatform::Renderer
         m_resourcesNotifiedLost = false;
         m_deviceFailureReason = S_OK;
         ++m_deviceGeneration;
+
+        // Registered owners may outlive an orderly Shutdown/Initialize cycle.
+        // Recreate their device-bound resources for every successfully initialized
+        // device, not only after the explicit device-loss recovery path.
+        for (auto& callback : m_resourceCallbacks)
+        {
+            try
+            {
+                if (callback.onRestored && !callback.onRestored(m_device.Get(), m_deviceGeneration))
+                {
+                    m_deviceFailureReason = E_FAIL;
+                    Shutdown();
+                    return false;
+                }
+            }
+            catch (...)
+            {
+                m_deviceFailureReason = E_FAIL;
+                Shutdown();
+                return false;
+            }
+        }
         return true;
     }
 
@@ -108,12 +130,32 @@ namespace GPlatform::Renderer
     bool D3D11RenderCore::Resize(const UINT width, const UINT height) noexcept
     {
         if (!m_swapChain || !m_context || m_deviceLost || width == 0 || height == 0) return false;
+        if (width == m_width && height == m_height) return true;
         if (!m_gpuLifetime.WaitIdle(5000)) return false;
+
+        const UINT previousWidth = m_width;
+        const UINT previousHeight = m_height;
         m_context->OMSetRenderTargets(0, nullptr, nullptr);
         m_renderTarget.Reset();
         m_depthView.Reset();
         m_depthState.Reset();
         m_depthTexture.Reset();
+
+        const auto markUnrecoverable = [this](const HRESULT reason) noexcept
+        {
+            m_deviceFailureReason = FAILED(reason) ? reason : E_FAIL;
+            m_deviceLost = true;
+            NotifyDeviceLost();
+            m_gpuLifetime.AbandonDevice();
+        };
+
+        const auto restorePreviousTargets = [this, previousWidth, previousHeight]() noexcept
+        {
+            m_width = previousWidth;
+            m_height = previousHeight;
+            return CreateBackBufferTarget() && CreateDepthTarget();
+        };
+
         const HRESULT resizeResult = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
         if (FAILED(resizeResult))
         {
@@ -121,12 +163,49 @@ namespace GPlatform::Renderer
                 resizeResult == DXGI_ERROR_DEVICE_HUNG)
             {
                 (void)ReportDeviceFailure(resizeResult);
+                return false;
+            }
+
+            if (!restorePreviousTargets())
+            {
+                m_renderTarget.Reset();
+                m_depthView.Reset();
+                m_depthState.Reset();
+                m_depthTexture.Reset();
+                markUnrecoverable(resizeResult);
             }
             return false;
         }
+
         m_width = width;
         m_height = height;
-        return CreateBackBufferTarget() && CreateDepthTarget();
+        if (CreateBackBufferTarget() && CreateDepthTarget()) return true;
+
+        // ResizeBuffers succeeded but a dependent target could not be recreated.
+        // Roll the swap chain back to its previous dimensions before exposing the
+        // core again; never leave a half-created target set marked as usable.
+        m_renderTarget.Reset();
+        m_depthView.Reset();
+        m_depthState.Reset();
+        m_depthTexture.Reset();
+        const HRESULT rollbackResult = m_swapChain->ResizeBuffers(
+            0, previousWidth, previousHeight, DXGI_FORMAT_UNKNOWN, 0);
+        if (SUCCEEDED(rollbackResult) && restorePreviousTargets()) return false;
+
+        if (rollbackResult == DXGI_ERROR_DEVICE_REMOVED || rollbackResult == DXGI_ERROR_DEVICE_RESET ||
+            rollbackResult == DXGI_ERROR_DEVICE_HUNG)
+        {
+            (void)ReportDeviceFailure(rollbackResult);
+        }
+        else
+        {
+            m_renderTarget.Reset();
+            m_depthView.Reset();
+            m_depthState.Reset();
+            m_depthTexture.Reset();
+            markUnrecoverable(rollbackResult);
+        }
+        return false;
     }
 
     bool D3D11RenderCore::BeginFrame(const float clearColor[4]) noexcept
