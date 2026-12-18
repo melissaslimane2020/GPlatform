@@ -356,12 +356,69 @@ public:
                 error = "Runtime manifest schema must be gplatform.android-runtime-manifest.v1.";
                 return false;
             }
-            const auto* renderer = shader_manifest_detail::Member(root, "renderer");
-            const auto* backend = renderer ? shader_manifest_detail::String(*renderer, "backend") : nullptr;
-            if (!backend || (*backend != "vulkan" && *backend != "opengles")) {
-                error = "Runtime manifest renderer.backend must be vulkan or opengles.";
+            const auto* exportId = shader_manifest_detail::String(root, "exportId");
+            const auto* project = shader_manifest_detail::Member(root, "project");
+            const auto* projectId = project ? shader_manifest_detail::String(*project, "id") : nullptr;
+            const auto* projectName = project ? shader_manifest_detail::String(*project, "name") : nullptr;
+            const auto* projectVersion = project ? shader_manifest_detail::String(*project, "version") : nullptr;
+            const auto* entryScene = shader_manifest_detail::String(root, "entrySceneId");
+            const auto* runtimeApiVersion = shader_manifest_detail::String(root, "runtimeApiVersion");
+            if (!exportId || exportId->empty() || !projectId || projectId->empty() ||
+                !projectName || projectName->empty() || !projectVersion || projectVersion->empty() ||
+                !entryScene || entryScene->empty() || !runtimeApiVersion || runtimeApiVersion->empty()) {
+                error = "Runtime manifest export/project/entry-scene/runtime identity is incomplete.";
                 return false;
             }
+
+            const auto* renderer = shader_manifest_detail::Member(root, "renderer");
+            const auto* backend = renderer ? shader_manifest_detail::String(*renderer, "backend") : nullptr;
+            const auto* rendererCapabilitiesValue = renderer
+                ? shader_manifest_detail::Member(*renderer, "requiredCapabilities") : nullptr;
+            const auto* rendererCapabilities = rendererCapabilitiesValue
+                ? std::get_if<shader_manifest_detail::JsonValue::Array>(&rendererCapabilitiesValue->value) : nullptr;
+            if (!backend || (*backend != "vulkan" && *backend != "opengles") || !rendererCapabilities) {
+                error = "Runtime manifest renderer backend/capability contract is invalid.";
+                return false;
+            }
+
+            const auto* android = shader_manifest_detail::Member(root, "android");
+            const auto* applicationId = android
+                ? shader_manifest_detail::String(*android, "applicationId") : nullptr;
+            const auto* abisValue = android ? shader_manifest_detail::Member(*android, "abis") : nullptr;
+            const auto* abis = abisValue
+                ? std::get_if<shader_manifest_detail::JsonValue::Array>(&abisValue->value) : nullptr;
+            const auto* host = shader_manifest_detail::Member(root, "androidHost");
+            const auto hostAbi = host ? shader_manifest_detail::Unsigned(*host, "abiVersion") : std::nullopt;
+            const auto assetAbi = host ? shader_manifest_detail::Unsigned(*host, "assetProviderApiVersion") : std::nullopt;
+            const auto* runtimeLibrary = host ? shader_manifest_detail::String(*host, "runtimeLibrary") : nullptr;
+            const auto* gameActivityVersion = host ? shader_manifest_detail::String(*host, "gameActivityVersion") : nullptr;
+            const auto* manifestPath = host ? shader_manifest_detail::String(*host, "runtimeManifestProviderPath") : nullptr;
+            const auto* nativeLibraries = shader_manifest_detail::Member(root, "nativeLibraries");
+            const auto* nativeLibraryMap = nativeLibraries
+                ? std::get_if<shader_manifest_detail::JsonValue::Object>(&nativeLibraries->value) : nullptr;
+            const auto* assets = shader_manifest_detail::Member(root, "assets");
+            const auto* closureHash = assets ? shader_manifest_detail::String(*assets, "dependencyClosureSha256") : nullptr;
+            const auto* dependenciesValue = assets ? shader_manifest_detail::Member(*assets, "dependencies") : nullptr;
+            const auto* dependencies = dependenciesValue
+                ? std::get_if<shader_manifest_detail::JsonValue::Array>(&dependenciesValue->value) : nullptr;
+            const auto* documentsValue = shader_manifest_detail::Member(root, "contentDocuments");
+            const auto* documents = documentsValue
+                ? std::get_if<shader_manifest_detail::JsonValue::Array>(&documentsValue->value) : nullptr;
+            const auto* integration = shader_manifest_detail::Member(root, "integration");
+            if (!applicationId || applicationId->empty() || !abis || abis->empty() ||
+                !hostAbi || *hostAbi != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
+                !assetAbi || *assetAbi != GPLATFORM_ANDROID_ASSET_API_V1 ||
+                !runtimeLibrary || *runtimeLibrary != "libgplatform_runtime.so" ||
+                !gameActivityVersion || gameActivityVersion->empty() ||
+                !manifestPath || *manifestPath != kAssetPath ||
+                !nativeLibraryMap || !closureHash ||
+                !GPlatform::Renderer::Shaders::Android::IsSha256Hex(*closureHash) ||
+                !dependencies || !documents || !integration ||
+                !std::holds_alternative<shader_manifest_detail::JsonValue::Object>(integration->value)) {
+                error = "Runtime manifest Android host, asset closure, native library or integration contract is invalid.";
+                return false;
+            }
+
             const auto* artifactsValue = shader_manifest_detail::Member(root, "shaderArtifacts");
             const auto* artifacts = artifactsValue
                 ? std::get_if<shader_manifest_detail::JsonValue::Array>(&artifactsValue->value) : nullptr;
