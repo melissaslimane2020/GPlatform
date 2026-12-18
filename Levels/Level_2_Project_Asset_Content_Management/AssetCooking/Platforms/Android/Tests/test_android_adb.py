@@ -190,9 +190,8 @@ class AdbContractTests(unittest.TestCase):
                 metadata={"versionCode": "100", "versionName": "1.0", "minSdk": 29, "targetSdk": 36},
                 signature={"certificateSha256": signer}, export_id=None, build_id=None,
                 expected_cert_sha256=None)
-            with self.assertRaises(adb.AdbError) as error:
-                adb._validate_build_report(report_path, apk, variant="profile", **arguments)
-            self.assertEqual(error.exception.code, "BuildReportDebuggableMismatch")
+            self.assertEqual(adb._validate_build_report(
+                report_path, apk, variant="profile", **arguments)["variant"], "profile")
             report["artifact"]["manifestPolicy"]["debuggable"] = True
             report_path.write_text(json.dumps(report), encoding="utf-8")
             with self.assertRaises(adb.AdbError) as error:
