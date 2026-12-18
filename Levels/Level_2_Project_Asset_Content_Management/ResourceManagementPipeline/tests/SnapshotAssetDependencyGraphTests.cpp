@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <filesystem>
+#include <future>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -66,6 +67,48 @@ int main()
     const auto graph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
         snapshot, root, *meshRecord, mesh);
     assert(graph.Valid());
+    assert(graph.snapshotGeneration == snapshot->generation);
+
+    // A copied/stale record must never be combined with a newer immutable snapshot.
+    auto staleMeshRecord = *meshRecord;
+    ++staleMeshRecord.modifiedTime;
+    const auto staleMeshGraph = SnapshotAssetDependencyGraphBuilder::BuildMesh(
+        snapshot, root, staleMeshRecord, mesh);
+    assert(!staleMeshGraph.Valid());
+    assert(staleMeshGraph.error.find("snapshot") != std::string::npos);
+
+    auto staleMaterialRecord = *snapshot->FindById("material-id");
+    ++staleMaterialRecord.sizeBytes;
+    const auto staleMaterialGraph = SnapshotAssetDependencyGraphBuilder::BuildMaterial(
+        snapshot, root, staleMaterialRecord);
+    assert(!staleMaterialGraph.Valid());
+    assert(staleMaterialGraph.error.find("snapshot") != std::string::npos);
+
+    // Simulate overlapping registry publications: both workers retain their own
+    // immutable generation while the caller advances to a newer snapshot.
+    auto generation10 = std::make_shared<AssetRegistrySnapshot>(*snapshot);
+    generation10->generation = 10;
+    auto generation11 = std::make_shared<AssetRegistrySnapshot>(*snapshot);
+    generation11->generation = 11;
+    auto buildGeneration10 = std::async(std::launch::async, [generation10, &root, &mesh]()
+    {
+        return SnapshotAssetDependencyGraphBuilder::BuildMesh(
+            generation10, root, *generation10->FindById("mesh-id"), mesh);
+    });
+    auto buildGeneration11 = std::async(std::launch::async, [generation11, &root, &mesh]()
+    {
+        return SnapshotAssetDependencyGraphBuilder::BuildMesh(
+            generation11, root, *generation11->FindById("mesh-id"), mesh);
+    });
+    const auto concurrentGraph10 = buildGeneration10.get();
+    const auto concurrentGraph11 = buildGeneration11.get();
+    assert(concurrentGraph10.Valid() && concurrentGraph11.Valid());
+    assert(concurrentGraph10.snapshotGeneration == 10);
+    assert(concurrentGraph11.snapshotGeneration == 11);
+    for (const auto& node : concurrentGraph10.nodes)
+        assert(node.assetRevision == 10);
+    for (const auto& node : concurrentGraph11.nodes)
+        assert(node.assetRevision == 11);
     assert(graph.nodes.size() == 3);
     assert(graph.edges.size() == 4);
     assert(graph.genericEdges.size() == 4);
