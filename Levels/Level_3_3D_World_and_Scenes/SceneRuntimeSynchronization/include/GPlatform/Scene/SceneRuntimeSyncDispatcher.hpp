@@ -4,6 +4,7 @@
 #include "GPlatform/Scene/SceneRuntimeSyncRecovery.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <functional>
 #include <limits>
@@ -20,6 +21,9 @@ namespace GPlatform::Scene
     public:
         using Consumer = std::function<void(const World&, const SceneRuntimeSyncContext&)>;
         using SnapshotProvider = std::function<SceneRuntimeSyncSnapshot::Payload(const World&)>;
+        using Duration = std::chrono::nanoseconds;
+
+        static constexpr Duration DefaultSlowConsumerBudget{5'000'000};
 
         SceneRuntimeSyncDispatcher() = default;
         SceneRuntimeSyncDispatcher(const SceneRuntimeSyncDispatcher&) = delete;
@@ -51,6 +55,21 @@ namespace GPlatform::Scene
             return true;
         }
 
+        // A soft budget: overruns are measured and exposed in diagnostics, but
+        // callbacks are never skipped or detached from the owner thread.
+        void SetSlowConsumerBudget(Duration budget)
+        {
+            EnsureManagementAllowed();
+            if (budget <= Duration::zero())
+                throw std::invalid_argument("Slow-consumer budget must be positive.");
+            m_slowConsumerBudget = budget;
+        }
+
+        [[nodiscard]] Duration SlowConsumerBudget() const noexcept
+        {
+            return m_slowConsumerBudget;
+        }
+
         void SetSnapshotProvider(SnapshotProvider provider)
         {
             EnsureManagementAllowed();
@@ -79,6 +98,8 @@ namespace GPlatform::Scene
                 result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
                     consumer.id, consumer.name, consumer.worldId, consumer.cursor,
                     consumer.generation, consumer.retryCount, consumer.lastFailureFrame,
+                    consumer.lastDurationNanoseconds, consumer.maxDurationNanoseconds,
+                    consumer.slowCallCount, consumer.lastSlowFrame, consumer.exceededBudgetLastCall,
                     consumer.initialized, consumer.healthy, consumer.lastFailure});
             }
             return result;
@@ -175,6 +196,7 @@ namespace GPlatform::Scene
                 context.recoveryReason = plan.reason;
                 context.snapshot = plan.fullResynchronization ? snapshot : nullptr;
 
+                const auto callbackStarted = std::chrono::steady_clock::now();
                 try
                 {
                     consumer.callback(world, context);
@@ -196,6 +218,8 @@ namespace GPlatform::Scene
                 {
                     RecordFailure(consumer, "Consumer failed with a non-standard exception.");
                 }
+                RecordDuration(consumer, std::chrono::duration_cast<Duration>(
+                    std::chrono::steady_clock::now() - callbackStarted));
             }
 
             // This coordinator is the sole journal fan-out owner. With no
@@ -238,11 +262,17 @@ namespace GPlatform::Scene
             std::uint64_t retryCount = 0;
             std::uint64_t lastFailureFrame = 0;
             std::string lastFailure;
+            std::uint64_t lastDurationNanoseconds = 0;
+            std::uint64_t maxDurationNanoseconds = 0;
+            std::uint64_t slowCallCount = 0;
+            std::uint64_t lastSlowFrame = 0;
+            bool exceededBudgetLastCall = false;
             std::uint64_t worldId = 0;
         };
 
         std::vector<ConsumerRecord> m_consumers;
         SnapshotProvider m_snapshotProvider;
+        Duration m_slowConsumerBudget = DefaultSlowConsumerBudget;
         std::uint64_t m_nextConsumerId = 1;
         std::uint64_t m_frame = 0;
         std::thread::id m_ownerThread{};
@@ -263,6 +293,25 @@ namespace GPlatform::Scene
         {
             const auto maximum = (std::numeric_limits<std::uint64_t>::max)();
             return right > maximum - left ? maximum : left + right;
+        }
+
+        void RecordDuration(ConsumerRecord& consumer, Duration duration) noexcept
+        {
+            const auto nonNegative = (std::max)(duration, Duration::zero());
+            const auto elapsed = static_cast<std::uint64_t>(nonNegative.count());
+            consumer.lastDurationNanoseconds = elapsed;
+            consumer.maxDurationNanoseconds = (std::max)(consumer.maxDurationNanoseconds, elapsed);
+            m_stats.totalConsumerDurationNanoseconds = SaturatingAdd(
+                m_stats.totalConsumerDurationNanoseconds, elapsed);
+            m_stats.maxConsumerDurationNanoseconds = (std::max)(
+                m_stats.maxConsumerDurationNanoseconds, elapsed);
+            consumer.exceededBudgetLastCall = nonNegative > m_slowConsumerBudget;
+            if (consumer.exceededBudgetLastCall)
+            {
+                Increment(consumer.slowCallCount);
+                consumer.lastSlowFrame = m_frame;
+                Increment(m_stats.slowConsumerCalls);
+            }
         }
 
         void RecordFailure(ConsumerRecord& consumer, const std::string& reason)
