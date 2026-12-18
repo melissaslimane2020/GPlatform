@@ -657,9 +657,9 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         require(variant == "release", "AAB generation is supported only for the release variant")
     if variant == "debug":
         require(manifest["build"]["signingPolicy"] == "debug", "Debug build requires debug signing policy")
-    if variant == "release":
+    if variant in ("profile", "release"):
         require(isinstance(manifest.get("sourceRevision"), str) and re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", manifest["sourceRevision"]),
-                "Release manifest must include the exact sourceRevision used to produce the artifact")
+                "Profile and Release manifests must include the exact sourceRevision used to produce the artifact")
         require(manifest["build"]["signingPolicy"] == "external",
                 "Release publication requires an external release keystore; debug or unsigned signing is forbidden")
         expected_certificate = manifest["build"].get("expectedSigningCertificateSha256")
