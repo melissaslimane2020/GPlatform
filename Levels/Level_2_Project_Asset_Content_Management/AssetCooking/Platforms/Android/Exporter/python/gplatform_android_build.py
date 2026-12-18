@@ -205,6 +205,13 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
                                        tools=tools, env=env, timeout=timeout)
     symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
     symbol_archives = sorted(symbols_root.rglob("*.zip")) if symbols_root.is_dir() else []
+    if variant == "release":
+        require(len(symbol_archives) == 1,
+                f"Release native debug-symbol archive must exist exactly once under {symbols_root}; found {len(symbol_archives)}")
+        require(zipfile.is_zipfile(symbol_archives[0]),
+                f"Release native debug-symbol archive is not a valid ZIP: {symbol_archives[0]}")
+        with zipfile.ZipFile(symbol_archives[0]) as symbols_zip:
+            require(symbols_zip.testzip() is None, "Release native debug-symbol archive is corrupt")
     symbols_report = {
         "status": "archive-found" if symbol_archives else
                   ("not-emitted-by-this-AGP-task" if variant == "debug" else "missing"),
