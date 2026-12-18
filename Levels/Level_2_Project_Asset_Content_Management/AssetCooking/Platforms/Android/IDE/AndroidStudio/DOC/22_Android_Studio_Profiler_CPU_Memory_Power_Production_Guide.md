@@ -1008,7 +1008,7 @@ Android Studio Profiler is an external measurement and investigation environment
 The generated Android project now keeps the three build capabilities separate:
 
 - **Debug**: debuggable and JNI-debuggable for LLDB and deep inspection; no shell-profileable manifest element.
-- **Profile**: Release-like optimization and full native symbols, `android:debuggable=false`, and exactly one profile-source-set overlay containing `<profileable android:shell="true" />`. The Profile variant enables bounded host, renderer and Vulkan trace sections; it is not the deep-debugger variant.
+- **Profile**: Release-like optimization and full native symbols, `android:debuggable=false`, and exactly one profile-source-set overlay containing `<profileable android:shell="true" />`. The Profile variant enables bounded host, renderer, Vulkan and sampled audio-DSP trace sections; the audio callback is named `GPlatform.Audio` and emits one trace section per 64 DSP callbacks. It is not the deep-debugger variant.
 - **Release**: non-debuggable and without a profileable manifest element.
 
 The APK verifier reads the packaged merged manifest with SDK-selected `aapt2 dump xmltree`; the ADB deployment gate and APA Profile verifier independently reject a Profile APK unless it is non-debuggable and shell-profileable. AAB builds are checked through their bundletool-generated universal APK as well.
