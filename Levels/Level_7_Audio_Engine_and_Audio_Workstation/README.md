@@ -178,4 +178,4 @@ build delegates audio target ownership to this level.
 
 ## Android device backend
 
-[Engine/AndroidAudioBackend](Engine/AndroidAudioBackend/README.md) is the intended Android-specific device/output adapter for this level's existing audio engine contracts. It must not duplicate the mixer, DSP, or audio content pipeline. The directory currently documents ownership and requirements; a production Android backend and device verification are not yet implemented.
+[Engine/AndroidAudioBackend](Engine/AndroidAudioBackend/README.md) is the intended Android-specific device/output adapter for this level's existing audio engine contracts. It must not duplicate the mixer, DSP, or audio content pipeline. `Engine/include/GPlatform/Audio/AndroidAudioDevice.hpp` now adapts Activity pause/focus interruptions to the existing AudioEngine and its miniaudio-owned Android native output device. It deliberately does not add a second mixer or an Oboe output graph. This is a lifecycle adapter, not yet wired by the generated GameActivity host; physical-device latency, sample-rate, underrun and recovery behavior still require Android NDK/device verification.
