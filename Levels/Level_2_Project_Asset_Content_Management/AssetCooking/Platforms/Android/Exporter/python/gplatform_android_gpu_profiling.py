@@ -409,6 +409,8 @@ def complete_session(session_path: Path, trace_path: Path, frame_index: int | No
     session = load_session(session_path)
     if session.get("driverValidation", {}).get("status") != "passed" or session.get("captureReady") is not True:
         raise ProfilingError("DriverValidationRequired", "AGI device/driver validation must be explicitly recorded as passed before a trace can be accepted.")
+    if session.get("status") != "ready":
+        raise ProfilingError("InvalidSessionState", "Only a ready, not-yet-completed profiling session can accept a trace.")
     workspace = session_path.expanduser().resolve().parent
     trace = trace_path.expanduser().resolve()
     try:
