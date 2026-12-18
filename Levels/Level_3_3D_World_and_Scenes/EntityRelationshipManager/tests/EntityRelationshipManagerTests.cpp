@@ -28,7 +28,8 @@ int main()
     Require(relationships.GetOwner(weapon) == root);
     Require(relationships.SetOwner(weapon, mission)); // rebind removes the previous owner edge
     Require(relationships.GetOwner(weapon) == mission);
-    Require(relationships.GetOwnedEntities(root).empty());
+    const auto rootOwnedAfterRebind = relationships.GetOwnedEntities(root);
+    Require(rootOwnedAfterRebind.size() == 1 && rootOwnedAfterRebind.front() == optic);
 
     Require(relationships.AddDependency(mission, weapon, "loadout"));
     Require(relationships.AddDependency(mission, target, "objective"));
