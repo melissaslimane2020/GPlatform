@@ -45,6 +45,9 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            // AGP must mark the native app variant as debuggable for LLDB attach.
+            // This is deliberately scoped to Debug and never inherited by Release.
+            isJniDebuggable = true
             externalNativeBuild {
                 cmake {
                     cppFlags += listOf("-O0", "-g3")
