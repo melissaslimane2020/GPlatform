@@ -13,7 +13,12 @@
     "dimensions": {"type": "object", "required": ["width", "height"], "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
     "captureProvenance": {"type": "object", "required": ["status", "device", "serialRef"], "properties": {
       "status": {"enum": ["verified", "unavailable", "incomplete"]},
-      "device": {"type": ["object", "null"]},
+      "device": {"type": ["object", "null"], "properties": {
+        "manufacturer": {"type": "string"}, "model": {"type": "string"},
+        "androidRelease": {"type": "string"}, "apiLevel": {"type": "integer", "minimum": 1},
+        "abis": {"type": "array", "items": {"type": "string"}},
+        "hardware": {"type": "string"}
+      }},
       "serialRef": {"type": ["string", "null"], "pattern": "^[a-f0-9]{16}$"}
     }},
     "pixelCount": {"type": "integer", "minimum": 1},
