@@ -264,6 +264,8 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             tool = project / "bundletool.jar"
             tool.write_bytes(b"jar")
             def run(command, *, cwd, env, timeout):
+                if command[-1] == "version":
+                    return subprocess.CompletedProcess(command, 0, "1.0.0", "")
                 output = Path(next(item.split("=", 1)[1] for item in command if item.startswith("--output=")))
                 output.parent.mkdir(parents=True, exist_ok=True)
                 with zipfile.ZipFile(output, "w") as archive:
@@ -273,9 +275,10 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                  mock.patch.object(build, "inspect_artifact", return_value={"kind": "apk", "sha256": "a" * 64}) as inspect:
                 report = build._build_and_verify_aab_apk_set(
                     bundle, project=project, manifest={"android": {}},
-                    tools={"java": "java"}, env={"GPLATFORM_ANDROID_BUNDLETOOL": str(tool)},
+                    tools={"java": "java"}, env={"GPLATFORM_ANDROID_BUNDLETOOL": str(tool), "GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.0.0"},
                     timeout=10)
             self.assertEqual(report["status"], "generated-and-verified")
+            self.assertEqual(report["bundletool"]["version"], "1.0.0")
             self.assertTrue(Path(report["apkSet"]["path"]).is_file())
             self.assertEqual(report["universalApk"]["kind"], "apk")
             self.assertEqual(inspect.call_args.kwargs["kind"], "apk")
