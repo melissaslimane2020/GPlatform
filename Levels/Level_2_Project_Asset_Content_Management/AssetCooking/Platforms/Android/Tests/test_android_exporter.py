@@ -11,6 +11,10 @@ SOURCE = Path(__file__).parents[1] / "Exporter" / "python" / "gplatform_android_
 spec = importlib.util.spec_from_file_location("android_exporter", SOURCE)
 exporter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(exporter)
+COMPOSER_SOURCE = Path(__file__).parents[1] / "Exporter" / "python" / "compose_android_export_manifest.py"
+composer_spec = importlib.util.spec_from_file_location("android_manifest_composer", COMPOSER_SOURCE)
+composer = importlib.util.module_from_spec(composer_spec)
+composer_spec.loader.exec_module(composer)
 
 
 class AndroidExporterTests(unittest.TestCase):
@@ -66,6 +70,37 @@ class AndroidExporterTests(unittest.TestCase):
 
     def save(self):
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def test_composes_level2_manifest_then_generates_android_project(self):
+        project_manifest = self.root / "ProjectExport.json"
+        project_manifest.write_text(json.dumps({
+            "schema": "gplatform.export-manifest.v1",
+            "projectId": "project-001",
+            "projectName": "Sample Game",
+            "package": "sample.gpack",
+            "dependencies": self.manifest["assets"]["dependencies"],
+        }), encoding="utf-8")
+        profile = {
+            "exportId": "export-from-level2",
+            "projectVersion": "1.0.0",
+            "entrySceneId": "scene-main",
+            "runtime": self.manifest["runtime"],
+            "renderer": self.manifest["renderer"],
+            "android": self.manifest["android"],
+            "build": self.manifest["build"],
+            "nativeArtifactsRoot": "native",
+            "shaderArtifactsRoot": "shaders",
+            "nativeLibraries": self.manifest["nativeLibraries"],
+            "shaderArtifacts": self.manifest["shaderArtifacts"],
+            "integration": self.manifest["integration"],
+        }
+        profile_path = self.root / "android-profile.json"
+        profile_path.write_text(json.dumps(profile), encoding="utf-8")
+        android_manifest = self.root / "android-export.json"
+        composed = composer.compose(project_manifest, profile_path, self.root / "assets", android_manifest)
+        self.assertEqual(composed["schema"], exporter.SCHEMA)
+        report = exporter.generate(android_manifest, self.root / "generated-from-level2")
+        self.assertEqual(report["status"], "generated")
 
     def test_generates_gradle_project_and_runtime_manifests(self):
         output = self.root / "generated"
