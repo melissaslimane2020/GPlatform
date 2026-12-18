@@ -8,7 +8,9 @@
 #include <android/input.h>
 #include <android/log.h>
 #include <android/native_window.h>
+#if defined(GPLATFORM_GPU_PROFILING)
 #include <android/trace.h>
+#endif
 #include <dlfcn.h>
 #include <algorithm>
 #include <array>
@@ -43,6 +45,7 @@ template<class T> T get(void* library, const char* name) noexcept {
     return library ? reinterpret_cast<T>(dlsym(library, name)) : nullptr;
 }
 
+#if defined(GPLATFORM_GPU_PROFILING)
 class ScopedTraceSection final {
 public:
     explicit ScopedTraceSection(const char* name) noexcept { ATrace_beginSection(name); }
@@ -62,6 +65,18 @@ private:
     const char* name_;
     std::int32_t cookie_;
 };
+#else
+class ScopedTraceSection final {
+public:
+    explicit ScopedTraceSection(const char* name) noexcept { (void)name; }
+};
+class ScopedAsyncTraceSection final {
+public:
+    ScopedAsyncTraceSection(const char* name, std::int32_t cookie) noexcept {
+        (void)name; (void)cookie;
+    }
+};
+#endif
 
 class Session final : public IAndroidGameSession {
 public:
