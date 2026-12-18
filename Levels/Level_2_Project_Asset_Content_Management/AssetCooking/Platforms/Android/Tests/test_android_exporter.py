@@ -81,6 +81,7 @@ class AndroidExporterTests(unittest.TestCase):
             "dependencies": self.manifest["assets"]["dependencies"],
         }), encoding="utf-8")
         profile = {
+            "schema": "gplatform.android-profile.v1",
             "exportId": "export-from-level2",
             "projectVersion": "1.0.0",
             "entrySceneId": "scene-main",
