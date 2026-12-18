@@ -250,13 +250,14 @@ def _gradle_java_home(project_dir, env, studio):
     return None, None
 
 
-def _gradle_wrapper(project_dir, expected):
+def _gradle_wrapper(project_dir, expected, distribution="bin", host_os=None):
     if not project_dir:
         return None, None, None, "A generated project directory is required to inspect Gradle Wrapper."
     props = project_dir / "gradle/wrapper/gradle-wrapper.properties"
     jar = project_dir / "gradle/wrapper/gradle-wrapper.jar"
-    scripts = [project_dir / "gradlew", project_dir / "gradlew.bat"]
-    if not props.is_file() or not jar.is_file() or not any(x.is_file() for x in scripts):
+    host_os = host_os or _host()["os"]
+    script = project_dir / ("gradlew.bat" if host_os == "windows" else "gradlew")
+    if not props.is_file() or not jar.is_file() or jar.stat().st_size == 0 or not script.is_file() or (host_os != "windows" and not os.access(script, os.X_OK)):
         return None, None, None, "Generate and commit the official Gradle Wrapper scripts, properties and JAR for the locked Gradle distribution."
     try:
         content = props.read_text(encoding="utf-8", errors="replace")
@@ -266,8 +267,8 @@ def _gradle_wrapper(project_dir, expected):
     version = match.group(1) if match else None
     if not version:
         return None, props, None, "Gradle Wrapper distributionUrl is missing or unrecognized."
-    if version != expected:
-        return version, props, False, f"Update Gradle Wrapper distributionUrl to Gradle {expected}; do not rely on a global Gradle installation."
+    if version != expected or actual_distribution != distribution:
+        return f"{version}-{actual_distribution}", props, False, f"Set Gradle Wrapper distributionUrl to gradle-{expected}-{distribution}.zip; do not rely on a global Gradle installation."
     return version, props, True, ""
 
 
@@ -336,7 +337,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
         f"Select JDK {lock['jdk']['version']} in Android Studio Settings > Build Tools > Gradle, or set JAVA_HOME / org.gradle.java.home. IDE JBR and Gradle JDK are distinct settings."))
     if project_dir:
-        gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"])
+        gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
         build_script = project_dir / "build.gradle.kts"
         try:
