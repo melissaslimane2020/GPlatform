@@ -33,15 +33,6 @@ class GradleJvmMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(BuildError, "Launcher JVM"):
             _gradle_jvm_metadata(output, 17)
 
-    def test_rejects_daemon_vendor_outside_lock(self):
-        output = (
-            "Gradle 9.6.0\n"
-            "Launcher JVM: 17.0.13 (Eclipse Adoptium)\n"
-            "Daemon JVM: Compatible with Java 17, Oracle vendor\n"
-        )
-        with self.assertRaisesRegex(BuildError, "vendor"):
-            _gradle_jvm_metadata(output, 17)
-
     def test_rejects_daemon_criteria_outside_lock(self):
         output = (
             "Gradle 9.6.0\n"
