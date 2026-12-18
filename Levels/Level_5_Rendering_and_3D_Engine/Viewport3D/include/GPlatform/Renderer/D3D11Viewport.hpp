@@ -30,7 +30,7 @@ namespace GPlatform::Renderer
     {
     public:
         D3D11Viewport() noexcept : m_sceneRenderer(m_core), m_videoPresenter(m_core) {}
-        ~D3D11Viewport() = default;
+        ~D3D11Viewport() { Destroy(); }
         D3D11Viewport(const D3D11Viewport&) = delete;
         D3D11Viewport& operator=(const D3D11Viewport&) = delete;
 
