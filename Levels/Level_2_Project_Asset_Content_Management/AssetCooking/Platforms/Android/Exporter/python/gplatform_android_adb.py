@@ -498,9 +498,9 @@ def port_mapping(adb: Path, serial: str, operation: str, action: str,
     mapping = f"tcp:{host_port}"
     target = f"tcp:{device_port}"
     if operation == "forward":
-        args = ["forward", "--remove", mapping] if action == "remove" else ["forward", mapping, target]
+        args = ["forward", "--remove", mapping] if action == "remove" else ["forward", "--no-rebind", mapping, target]
     else:
-        args = ["reverse", "--remove", target] if action == "remove" else ["reverse", target, mapping]
+        args = ["reverse", "--remove", target] if action == "remove" else ["reverse", "--no-rebind", target, mapping]
     result = _adb(adb, serial, *args, timeout=20)
     return {"operation": operation, "action": action, "hostPort": host_port,
             "devicePort": device_port, "exitCode": result.returncode}
