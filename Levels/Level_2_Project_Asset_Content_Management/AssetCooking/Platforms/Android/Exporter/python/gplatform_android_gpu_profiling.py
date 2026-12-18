@@ -265,7 +265,7 @@ def _load_profile_build_report(path: Path, package: str) -> dict[str, Any]:
     return {
         "buildId": build_id, "exportId": export_id, "sourceRevision": revision.lower(),
         "artifactSha256": expected_hash, "artifactSizeBytes": expected_size,
-        "minSdk": min_sdk, "targetSdk": target_sdk, "applicationId": package,
+        "buildReportSha256": sha256_file(report_path), "minSdk": min_sdk, "targetSdk": target_sdk, "applicationId": package,
     }
 
 
