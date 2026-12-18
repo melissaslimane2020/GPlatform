@@ -301,6 +301,62 @@ namespace
     }
 
 
+    void TestDurableStorageRejectsBrokenParentLink()
+    {
+        WorldSerializer serializer = MakeSerializer();
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("GPlatform.DifferentialSnapshots.BrokenParent." +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        std::error_code ignored;
+        std::filesystem::remove_all(directory, ignored);
+
+        Scene source;
+        source.id = "scene-broken-parent";
+        (void)source.world.CreateEntity("Baseline Entity", 9250);
+        {
+            DifferentialSceneSnapshotSystem writer(serializer);
+            std::string error;
+            Require(writer.OpenStorage(directory, &error), "Could not create broken-parent store.");
+            Require(writer.Capture(source, "base").success, "Could not persist broken-parent baseline.");
+            (void)source.world.CreateEntity("Child Delta Entity", 9251);
+            Require(writer.Capture(source, "child").success, "Could not persist child delta.");
+        }
+
+        const std::string childSuffix = "." + Hex("child") + ".gssnap";
+        std::filesystem::path childFile;
+        for (const auto& entry : std::filesystem::directory_iterator(directory))
+        {
+            const std::string filename = entry.path().filename().string();
+            if (filename.size() >= childSuffix.size() &&
+                filename.compare(filename.size() - childSuffix.size(), childSuffix.size(), childSuffix) == 0)
+            {
+                childFile = entry.path();
+                break;
+            }
+        }
+        Require(!childFile.empty(), "Could not locate child snapshot for parent-link corruption.");
+        // Envelope offsets: magic + format, scene string, snapshot string, then parent length.
+        const auto parentOffset = static_cast<std::streamoff>(
+            8 + sizeof(std::uint32_t) + sizeof(std::uint32_t) + source.id.size() +
+            sizeof(std::uint32_t) + std::string("child").size() + sizeof(std::uint32_t));
+        {
+            std::fstream file(childFile, std::ios::binary | std::ios::in | std::ios::out);
+            Require(static_cast<bool>(file), "Could not open child snapshot for metadata corruption.");
+            file.seekp(parentOffset);
+            file.write("lost", 4); // Same byte length as the original parent ID "base".
+            file.flush();
+            Require(static_cast<bool>(file), "Could not corrupt the child parent reference.");
+        }
+
+        DifferentialSceneSnapshotSystem recovered(serializer);
+        std::string error;
+        Require(!recovered.OpenStorage(directory, &error),
+            "Durable recovery accepted a snapshot with a broken parent reference.");
+        Require(!error.empty() && recovered.List(source.id).empty(),
+            "Broken-parent recovery did not fail atomically with a diagnostic.");
+        std::filesystem::remove_all(directory, ignored);
+    }
+
     void TestDurableStorageRejectsMissingDeltaInChain()
     {
         WorldSerializer serializer = MakeSerializer();
@@ -432,6 +488,8 @@ int main()
         std::cout << "PASS durable snapshot storage reopen and restore\\n";
         TestDurableStorageRejectsCorruptPayloadWithoutPublishingHistory();
         std::cout << "PASS durable snapshot corruption recovery\\n";
+        TestDurableStorageRejectsBrokenParentLink();
+        std::cout << "PASS broken snapshot parent-link rejection\n";
         TestDurableStorageRejectsMissingDeltaInChain();
         std::cout << "PASS missing delta chain rejection\n";
         TestSchemaVersionChangeRequiresMigration();
