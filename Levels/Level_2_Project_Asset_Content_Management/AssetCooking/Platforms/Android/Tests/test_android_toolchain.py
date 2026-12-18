@@ -60,8 +60,8 @@ class AndroidToolchainTests(unittest.TestCase):
         self.lock_path = self.root / "android-toolchain.lock.json"
         self.lock_path.write_text(json.dumps(self.lock), encoding="utf-8")
         (wrapper / "gradle-wrapper.properties").write_text(
-            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\\n"
-            f"distributionSha256Sum={self.lock['gradle']['distributionSha256Sum']}\\n"
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\n"
+            f"distributionSha256Sum={self.lock['gradle']['distributionSha256Sum']}\n"
         )
         (self.project / "gradlew").write_text("test wrapper")
         (self.project / "gradlew.bat").write_text("@echo off")
@@ -72,7 +72,7 @@ class AndroidToolchainTests(unittest.TestCase):
         )
         (self.project / "app").mkdir()
         (self.project / "app/build.gradle.kts").write_text(
-            'dependencies { implementation("androidx.games:games-activity:4.4.2") }\\n'
+            'dependencies { implementation("androidx.games:games-activity:4.4.2") }\n'
         )
         studio_root = self.root / "AndroidStudio"
         (studio_root / "bin").mkdir(parents=True)
@@ -198,7 +198,7 @@ class AndroidToolchainTests(unittest.TestCase):
         env = dict(self.env, ANDROID_NDK_HOME=str(wrong))
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=env)
         ndk = next(x for x in report["components"] if x["name"] == "android-ndk")
         self.assertEqual(ndk["status"], "incompatible")
         self.assertEqual(ndk["detectedVersion"], "27.0.0")
