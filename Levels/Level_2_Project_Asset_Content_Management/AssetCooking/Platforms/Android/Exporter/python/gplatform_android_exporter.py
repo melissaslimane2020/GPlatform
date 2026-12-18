@@ -375,6 +375,7 @@ def main(argv=None):
     parser.add_argument("--open-existing", type=Path, help="Open an already generated project without regenerating it.")
     args = parser.parse_args(argv)
     try:
+        require(sys.version_info >= (3, 10), "Python 3.10 or newer is required")
         if args.open_existing:
             require(args.manifest is None and args.output is None and not args.open_android_studio, "--open-existing cannot be combined with generation arguments")
             project = args.open_existing.resolve(strict=True)
