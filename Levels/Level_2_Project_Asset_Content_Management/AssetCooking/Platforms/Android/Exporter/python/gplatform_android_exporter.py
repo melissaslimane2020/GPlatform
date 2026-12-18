@@ -366,7 +366,7 @@ android {{
  buildTypes {{
   getByName("debug") {{ isDebuggable = true }}
   getByName("release") {{ isMinifyEnabled = false; {release_signing} }}
-  create("profile") {{ initWith(getByName("release")); isDebuggable = false; matchingFallbacks += listOf("debug", "release"); {profile_signing} }}
+  create("profile") {{ initWith(getByName("release")); isDebuggable = false; matchingFallbacks += listOf("debug", "release"); externalNativeBuild {{ cmake {{ cppFlags += "-DGPLATFORM_GPU_PROFILING=1" }} }}; {profile_signing} }}
  }}
 }}
 dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}") }}
