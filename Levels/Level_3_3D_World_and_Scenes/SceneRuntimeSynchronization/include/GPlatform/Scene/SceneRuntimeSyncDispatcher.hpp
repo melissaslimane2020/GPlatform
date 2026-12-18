@@ -25,6 +25,7 @@ namespace GPlatform::Scene
 
         static constexpr Duration DefaultSlowConsumerBudget{5'000'000};
         static constexpr std::size_t MaxConsumers = 64;
+        static constexpr std::size_t MaxConsumerNameLength = 128;
         static constexpr std::size_t MaxDiagnosticEntries = 128;
         static constexpr std::size_t MaxDiagnosticMessageLength = 256;
 
@@ -37,6 +38,8 @@ namespace GPlatform::Scene
             EnsureManagementAllowed();
             if (name.empty() || !callback)
                 throw std::invalid_argument("Scene runtime synchronization consumer requires a name and callback.");
+            if (name.size() > MaxConsumerNameLength)
+                throw std::length_error("Scene runtime synchronization consumer name exceeds its limit.");
             if (m_consumers.size() >= MaxConsumers)
                 throw std::length_error("Scene runtime synchronization consumer limit exceeded.");
             for (const auto& consumer : m_consumers)
@@ -123,9 +126,9 @@ namespace GPlatform::Scene
             {
                 const std::uint64_t pending = m_lastJournalCursor > consumer.cursor
                     ? m_lastJournalCursor - consumer.cursor : 0;
-                const std::uint64_t lagFrames = pending > 0 && consumer.lastSuccessfulFrame > 0 &&
-                    m_frame >= consumer.lastSuccessfulFrame
-                    ? m_frame - consumer.lastSuccessfulFrame : 0;
+                const std::uint64_t lagFrames = pending > 0 && consumer.pendingSinceFrame > 0 &&
+                    m_frame >= consumer.pendingSinceFrame
+                    ? m_frame - consumer.pendingSinceFrame : 0;
                 result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
                     consumer.id, consumer.name, consumer.worldId, consumer.cursor,
                     consumer.generation, consumer.retryCount, consumer.lastFailureFrame,
@@ -171,16 +174,25 @@ namespace GPlatform::Scene
             std::vector<SceneRuntimeSyncRecoveryPlan> plans;
             plans.reserve(m_consumers.size());
             bool needsSnapshot = false;
-            for (const auto& consumer : m_consumers)
+            for (auto& consumer : m_consumers)
             {
+                const std::uint64_t pendingBeforePlan = currentCursor > consumer.cursor
+                    ? currentCursor - consumer.cursor : 0;
+                if (pendingBeforePlan > 0)
+                {
+                    if (consumer.pendingSinceFrame == 0)
+                        consumer.pendingSinceFrame = m_frame;
+                }
+                else consumer.pendingSinceFrame = 0;
+
                 auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
                     consumer.initialized, consumer.generation, sceneGeneration, consumer.worldId,
                     m_retentionPolicy.maxBatchRecords);
                 const std::uint64_t pending = currentCursor > consumer.cursor
                     ? currentCursor - consumer.cursor : 0;
-                const std::uint64_t lagFrames = consumer.lastSuccessfulFrame > 0 &&
-                    m_frame >= consumer.lastSuccessfulFrame
-                    ? m_frame - consumer.lastSuccessfulFrame : 0;
+                const std::uint64_t lagFrames = consumer.pendingSinceFrame > 0 &&
+                    m_frame >= consumer.pendingSinceFrame
+                    ? m_frame - consumer.pendingSinceFrame : 0;
                 if (!plan.fullResynchronization && pending > 0 &&
                     (pending > m_retentionPolicy.maxPendingChanges ||
                      lagFrames > m_retentionPolicy.maxLagFrames))
@@ -261,6 +273,8 @@ namespace GPlatform::Scene
                     consumer.initialized = true;
                     consumer.healthy = true;
                     consumer.lastSuccessfulFrame = m_frame;
+                    consumer.pendingSinceFrame =
+                        consumer.cursor < world.GetChangeCursor() ? m_frame : 0;
                     Increment(m_stats.deliveredBatches);
                     if (context.fullResynchronization)
                         AppendLog("full_resynchronization", &consumer,
@@ -331,6 +345,7 @@ namespace GPlatform::Scene
             bool exceededBudgetLastCall = false;
             std::uint64_t worldId = 0;
             std::uint64_t lastSuccessfulFrame = 0;
+            std::uint64_t pendingSinceFrame = 0;
         };
 
         std::vector<ConsumerRecord> m_consumers;

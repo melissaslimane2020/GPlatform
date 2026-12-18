@@ -207,6 +207,9 @@ int main()
         });
     (void)lagSync.RegisterWith(lagScheduler, lagScenes);
     lagScheduler.Update(lagScene.world, 1.0f / 60.0f);
+    // Idle frames must not count as consumer lag before there is pending work.
+    for (int i = 0; i < 4; ++i)
+        lagScheduler.Update(lagScene.world, 1.0f / 60.0f);
     for (int i = 0; i < 4; ++i)
     {
         (void)lagScene.world.CreateEntity("lag-overflow");
