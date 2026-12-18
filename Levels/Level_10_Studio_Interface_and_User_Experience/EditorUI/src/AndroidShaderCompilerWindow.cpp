@@ -170,6 +170,18 @@ namespace
         try { return std::stod(match[1].str()); }
         catch (...) { return 0.0; }
     }
+    double SumNumbers(const std::string& json, const char* key)
+    {
+        const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*([0-9]+(?:\.[0-9]+)?))rx");
+        double total = 0.0;
+        for (auto it = std::sregex_iterator(json.begin(), json.end(), expression);
+             it != std::sregex_iterator(); ++it)
+        {
+            try { total += std::stod((*it)[1].str()); }
+            catch (...) { return 0.0; }
+        }
+        return total;
+    }
     std::size_t CountTrue(const std::string& json, const char* key)
     {
         const std::regex expression(std::string("\"") + key + R"rx("\s*:\s*true\b)rx");
@@ -219,6 +231,11 @@ namespace
         const auto count = ArtifactCount(report);
         const auto cacheHits = CountTrue(report, "cacheHit");
         const auto durationMs = JsonNumber(report, "totalDurationMs");
+        const auto compileMs = SumNumbers(report, "compileDurationMs");
+        const auto validationMs = SumNumbers(report, "validationDurationMs");
+        const auto reflectionMs = SumNumbers(report, "reflectionDurationMs");
+        const auto optimizationMs = SumNumbers(report, "optimizationDurationMs");
+        const auto preparationMs = SumNumbers(report, "preparationDurationMs");
         if (schema == "gplatform.android-shader-artifacts.v1" && status == "validated" &&
             target.rfind("vulkan", 0) == 0 && count > 0)
         {
@@ -233,7 +250,8 @@ namespace
         {
             SetStatus(state, ToWide("GLSL ES source prepared by cooker " + compilerVersion +
                 ". Artifacts: " + std::to_string(count) + "; cache hits: " +
-                std::to_string(cacheHits) + "; total: " + std::to_string(durationMs) + " ms; target: " + target +
+                std::to_string(cacheHits) + "; preparation: " + std::to_string(preparationMs) + " ms; total: " +
+                std::to_string(durationMs) + " ms; target: " + target +
                 ". This is not driver compile/link success; runtime compilation on a GLES device is still required."));
         }
         else
