@@ -65,6 +65,9 @@ namespace GPlatform::Scene
         std::wstring summary;
     };
 
+    // Calls targeting the same Scene are serialized. An optional cancellation
+    // flag may be set from another thread; when observed before commit, the
+    // active transaction is rolled back and the report identifies cancellation.
     class SceneCommandProcessor final
     {
     public:
