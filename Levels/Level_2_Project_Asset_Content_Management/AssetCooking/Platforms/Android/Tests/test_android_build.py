@@ -85,6 +85,10 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                     expected_permissions=["android.permission.INTERNET"],
                     cwd=Path(temporary), env={}, timeout=10)
             self.assertEqual(report["leastPrivilegePolicy"], "exact-match")
+            self.assertEqual(report["versionCode"], 1)
+            self.assertEqual(report["versionName"], "1.0")
+            self.assertEqual(report["minSdk"], 29)
+            self.assertEqual(report["targetSdk"], 36)
             with mock.patch.object(build, "_run", return_value=completed):
                 with self.assertRaises(build.BuildError):
                     build._verify_apk_manifest_policy(
