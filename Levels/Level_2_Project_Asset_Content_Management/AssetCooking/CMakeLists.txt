@@ -91,6 +91,14 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_gradle_contract.py")
     set_tests_properties(GPlatform.AndroidGradleContract PROPERTIES
         LABELS "android;gradle;profile;manifest;variant" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidDiagnostics
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_diagnostics.py")
+    set_tests_properties(GPlatform.AndroidDiagnostics PROPERTIES
+        LABELS "android;profiler;trace;privacy;instrumentation" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidStudioProfiler
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_studio_profiler.py")
+    set_tests_properties(GPlatform.AndroidStudioProfiler PROPERTIES
+        LABELS "android;profiler;session;symbols;trace;power" TIMEOUT 60)
 endif()
 
 install(FILES
@@ -104,6 +112,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_emulator.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_gpu_profiling.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_apa_provider.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_studio_profiler.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_vulkan_validation.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compare_android_visual_baseline.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
@@ -125,17 +134,20 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-gpu-profile-session.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-session.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-apa-metrics.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-studio-profiler-session.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-visual-comparison.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-screenshot.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-vulkan-validation-lock.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-studio-profiler-scenarios.v1.json"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/profiles")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_EMULATOR.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_GPU_PROFILING.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_VULKAN_VALIDATION.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/IDE/AndroidStudio/DOC/22_Android_Studio_Profiler_CPU_Memory_Power_Production_Guide.md"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
