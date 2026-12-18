@@ -33,8 +33,9 @@ All integer fields are unsigned little-endian. Strings are encoded as a 32-bit b
 - Scene and snapshot IDs are additionally limited to 60 bytes.
 - Delta payloads are limited to 256 MiB before allocation.
 - The reader checks magic, exact format version, field bounds, exact file length, baseline flag, and FNV-1a before accepting a record.
-- The storage opener builds candidate histories off to the side. It publishes them to the live facade only after all files validate and every scene forms exactly one linear baseline-to-leaf chain.
-- Multiple roots, duplicate IDs, missing parents, cycles, cursor regressions, and branches are rejected.
+- The storage opener builds candidate histories off to the side. It publishes them to the live facade only after all files validate, every filename matches its embedded scene/snapshot IDs, and every scene forms exactly one linear baseline-to-leaf chain.
+- Recovery replays every delta in order with the active WorldSerializer and checks the resulting cursor and hierarchy before publishing any history. A component schema-version change without every required registered migration is therefore rejected during recovery, not deferred until a later restore.
+- Multiple roots, duplicate IDs, missing parents/deltas, cycles, skipped ancestry, cursor regressions, and branches are rejected.
 - Unknown file extensions are ignored. Abandoned .tmp files and .delete.tmp tombstones are removed during recovery.
 
 ## Publication and deletion
@@ -45,7 +46,7 @@ Leaf removal and history clearing first rename committed records to .delete.tmp 
 
 ## Integrity and security boundary
 
-FNV-1a is a non-cryptographic corruption detector. It does not authenticate the producer, prevent malicious modification, or provide collision-resistant security. Version 1 has no encryption, MAC, signature, compression, schema fingerprint, or migration metadata.
+FNV-1a is a non-cryptographic corruption detector. It does not authenticate the producer, prevent malicious modification, or provide collision-resistant security. Version 1 has no encryption, MAC, signature, compression, or persisted schema fingerprint/migration registry. Component schema compatibility is instead established by replaying each delta through the active WorldSerializer, which enforces registered component versions and migration steps.
 
 ## Durability boundary
 
