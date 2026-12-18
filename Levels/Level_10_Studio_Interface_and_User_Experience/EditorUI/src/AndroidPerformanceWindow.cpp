@@ -643,8 +643,11 @@ namespace GPlatform::Editor
                     BrowsePath(window, ValidationLockEdit, false, L"Select reviewed Vulkan validation lock JSON",
                         L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case ValidationArchiveBrowse:
-                    BrowsePath(window, ValidationArchiveEdit, false, L"Select verified Khronos validation layer APK",
-                        L"Android packages (*.apk)\0*.apk\0All files (*.*)\0*.*\0\0", L"apk"); return 0;
+                    BrowsePath(window, ValidationArchiveEdit, false, L"Select pinned Khronos Android validation binary ZIP",
+                        L"ZIP archives (*.zip)\0*.zip\0All files (*.*)\0*.*\0\0", L"zip"); return 0;
+                case ValidationLicenseBrowse:
+                    BrowsePath(window, ValidationLicenseEdit, false, L"Select Khronos LICENSE.txt",
+                        L"Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0", L"txt"); return 0;
                 case ValidationSessionBrowse:
                 {
                     const auto path = PickFile(window, L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json", true);
