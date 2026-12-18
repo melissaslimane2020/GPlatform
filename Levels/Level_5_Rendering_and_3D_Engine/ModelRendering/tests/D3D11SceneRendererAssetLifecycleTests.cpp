@@ -1,5 +1,6 @@
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Runtime/GameplaySystems.hpp"
 
 #include <Windows.h>
 #include <DirectXMath.h>
@@ -91,6 +92,7 @@ namespace
 
         Scene::Scene activeScene;
         const auto entity = activeScene.world.CreateEntity("changing render entity");
+        activeScene.world.AddComponent<Scene::TransformComponent>(entity);
         activeScene.world.AddComponent<Scene::ModelComponent>(entity, Scene::ModelComponent{"model", {}});
         activeScene.world.AddComponent<Scene::MaterialComponent>(entity, Scene::MaterialComponent{"material", {}});
         activeScene.world.AddComponent<Scene::TextureComponent>(entity, Scene::TextureComponent{"texture", {}});
@@ -134,6 +136,7 @@ namespace
             if (frame % 17 == 0)
             {
                 const auto transient = activeScene.world.CreateEntity("transient scene entity");
+                activeScene.world.AddComponent<Scene::TransformComponent>(transient);
                 activeScene.world.AddComponent<Scene::ModelComponent>(
                     transient, Scene::ModelComponent{"model", {}});
                 activeScene.world.AddComponent<Scene::MaterialComponent>(
