@@ -263,3 +263,7 @@ Level 10 therefore contains implemented and build-integrated Windows UI modules,
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+## Android game export workflow
+
+[AndroidGameExportUI](AndroidGameExportUI/README.md) is the Level 10 presentation boundary for the Android export workflow. It delegates toolchain validation and export/build operations to Level 2, runtime concerns to Level 6, and rendering settings/capabilities to Level 5. The directory currently documents the UI contract only; no functional export panel is claimed as implemented.
