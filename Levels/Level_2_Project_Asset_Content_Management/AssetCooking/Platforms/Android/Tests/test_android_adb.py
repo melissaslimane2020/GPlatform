@@ -40,7 +40,7 @@ class AdbContractTests(unittest.TestCase):
                 "artifactKind": "apk",
                 "artifact": {
                     "path": str(apk.resolve()), "kind": "apk", "sha256": digest,
-                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "versionName": "1.0", "minSdk": 29, "targetSdk": 36},
+                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "versionName": "1.0", "minSdk": 29, "targetSdk": 36, "debuggable": True},
                     "signature": {"certificateSha256": signer}
                 }
             }
@@ -61,6 +61,43 @@ class AdbContractTests(unittest.TestCase):
                     signature={"certificateSha256": signer}, export_id=None,
                     build_id=None, expected_cert_sha256=None)
             self.assertEqual(error.exception.code, "BuildReportArtifactHashMismatch")
+
+
+    def test_build_report_enforces_debuggable_policy_for_profile_and_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = self.make_apk(tmp)
+            digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+            signer = "b" * 64
+            report_path = Path(tmp) / "android-build-report.json"
+            report = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "buildId": "build-profile", "exportId": "export-profile",
+                "variant": "profile", "artifactKind": "apk",
+                "artifact": {
+                    "path": str(apk.resolve()), "kind": "apk", "sha256": digest,
+                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100,
+                        "versionName": "1.0", "minSdk": 29, "targetSdk": 36, "debuggable": False},
+                    "signature": {"certificateSha256": signer},
+                },
+            }
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            arguments = dict(
+                expected_sha256=digest, package=PACKAGE,
+                metadata={"versionCode": "100", "versionName": "1.0", "minSdk": 29, "targetSdk": 36},
+                signature={"certificateSha256": signer}, export_id=None, build_id=None,
+                expected_cert_sha256=None)
+            with self.assertRaises(adb.AdbError) as error:
+                adb._validate_build_report(report_path, apk, variant="profile", **arguments)
+            self.assertEqual(error.exception.code, "BuildReportDebuggableMismatch")
+            report["artifact"]["manifestPolicy"]["debuggable"] = True
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            self.assertEqual(adb._validate_build_report(
+                report_path, apk, variant="profile", **arguments)["variant"], "profile")
+            report["variant"] = "release"
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            with self.assertRaises(adb.AdbError) as error:
+                adb._validate_build_report(report_path, apk, variant="release", **arguments)
+            self.assertEqual(error.exception.code, "BuildReportDebuggableMismatch")
 
     def test_apk_hash_and_abi_inventory_are_bound(self):
         with tempfile.TemporaryDirectory() as tmp:
