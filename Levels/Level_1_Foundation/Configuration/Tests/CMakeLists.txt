@@ -1,3 +1,7 @@
 add_executable(GPlatformConfigurationTests Unit/ConfigurationServiceTests.cpp)
 target_link_libraries(GPlatformConfigurationTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformConfigurationTests COMMAND GPlatformConfigurationTests)
+
+add_executable(GPlatformLegacyFormatMigrationTests Unit/LegacyFormatMigrationTests.cpp)
+target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformLegacyFormatMigrationTests COMMAND GPlatformLegacyFormatMigrationTests)
