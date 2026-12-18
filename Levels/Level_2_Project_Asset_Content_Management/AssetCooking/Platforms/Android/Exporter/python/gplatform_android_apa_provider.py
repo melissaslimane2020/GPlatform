@@ -359,8 +359,15 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
                     frame_regression: float = 0.05, memory_regression: float = 0.10,
                     thermal_delta_c: float = 2.0) -> dict[str, Any]:
     baseline, candidate = validate_metrics(read_json(baseline_path)), validate_metrics(read_json(candidate_path))
-    if baseline["environment"] != candidate["environment"]:
-        raise ApaError("EnvironmentMismatch", "Baseline and candidate must use the identical device, GPU/driver, build, scenario, API and resolution.")
+    baseline_environment = baseline["environment"]
+    candidate_environment = candidate["environment"]
+    # A/B optimization necessarily changes the build ID. All hardware and workload
+    # dimensions must match; the two independently verified build IDs are reported.
+    comparable_fields = ("deviceModel", "apiLevel", "gpu", "driver", "scenarioId", "graphicsApi", "resolution")
+    if any(baseline_environment.get(key) != candidate_environment.get(key) for key in comparable_fields):
+        raise ApaError("EnvironmentMismatch", "Baseline and candidate must use the identical device, GPU/driver, scenario, graphics API and resolution.")
+    if baseline_environment.get("buildId") == candidate_environment.get("buildId"):
+        raise ApaError("BuildIdentityNotChanged", "A/B comparison requires distinct verified build IDs.")
     b, c = baseline["metrics"], candidate["metrics"]
     changes = {
         "frameTimeP50Ratio": c["frameTimeP50Ms"] / b["frameTimeP50Ms"] - 1.0,
@@ -371,8 +378,8 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         "batteryTempDeltaC": c["batteryTempC"] - b["batteryTempC"],
     }
     reasons = []
-    if changes["frameTimeP95Ratio"] > frame_regression:
-        reasons.append("p95 frame time regressed beyond threshold")
+    if changes["frameTimeP50Ratio"] > frame_regression or changes["frameTimeP95Ratio"] > frame_regression:
+        reasons.append("median or p95 frame time regressed beyond threshold")
     if changes["fpsP50Ratio"] < -frame_regression:
         reasons.append("median FPS regressed beyond threshold")
     if changes["memoryPssRatio"] > memory_regression:
@@ -383,7 +390,9 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         "schema": "gplatform.android-apa-comparison.v1",
         "status": "regression" if reasons else "no-regression-detected",
         "baselineSamples": baseline["sampleCount"], "candidateSamples": candidate["sampleCount"],
-        "environment": baseline["environment"], "changes": changes, "reasons": reasons,
+        "environment": {key: baseline_environment[key] for key in comparable_fields},
+        "baselineBuildId": baseline_environment["buildId"], "candidateBuildId": candidate_environment["buildId"],
+        "changes": changes, "reasons": reasons,
         "thresholds": {"frameRegressionRatio": frame_regression, "memoryRegressionRatio": memory_regression,
                        "thermalDeltaC": thermal_delta_c},
         "limitations": ["No-regression applies only to supplied normalized APA metrics; visual correctness requires a separate image/golden comparison.",
