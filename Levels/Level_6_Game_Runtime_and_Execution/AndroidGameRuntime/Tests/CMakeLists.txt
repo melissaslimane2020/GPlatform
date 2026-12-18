@@ -1,3 +1,13 @@
+add_executable(GPlatformAndroidAssetApiAdapterTests
+    AndroidAssetApiAdapterTests.cpp)
+target_link_libraries(GPlatformAndroidAssetApiAdapterTests
+    PRIVATE GPlatformAndroidHostCoordinator)
+target_compile_features(GPlatformAndroidAssetApiAdapterTests PRIVATE cxx_std_20)
+add_test(NAME GPlatformAndroidAssetApiAdapterTests
+    COMMAND GPlatformAndroidAssetApiAdapterTests)
+set_tests_properties(GPlatformAndroidAssetApiAdapterTests PROPERTIES
+    LABELS "android;level2;level6;asset-provider;abi;contract" TIMEOUT 30)
+
 add_executable(GPlatformAndroidRuntimeShaderManifestTests
     AndroidRuntimeShaderManifestTests.cpp)
 target_link_libraries(GPlatformAndroidRuntimeShaderManifestTests
