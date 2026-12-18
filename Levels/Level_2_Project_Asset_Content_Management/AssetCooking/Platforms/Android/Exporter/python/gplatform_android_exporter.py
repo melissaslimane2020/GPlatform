@@ -109,11 +109,13 @@ def validate(m, path):
     require(set(native_map) == set(abis), "nativeLibraries ABI keys must exactly match android.abis")
     for abi, libs in native_map.items():
         require(isinstance(libs, list) and libs, f"no native libraries for {abi}")
-        names, cmake_targets = set(), set()
+        names, cmake_targets, artifact_ids = set(), set(), set()
         for lib in libs:
             require(isinstance(lib, dict), f"nativeLibraries.{abi} entries must be objects")
             p = file_at(native, lib, f"nativeLibraries.{abi}")
-            name, role = lib.get("name"), lib.get("role")
+            artifact_id, name, role = lib.get("artifactId"), lib.get("name"), lib.get("role")
+            require(isinstance(artifact_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]+", artifact_id) and artifact_id not in artifact_ids, f"native library artifactId is invalid or duplicated for {abi}")
+            artifact_ids.add(artifact_id)
             require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name) and p.name == name, "invalid native library name")
             require(name.casefold() not in names, f"duplicate/case-colliding native library {name} for {abi}"); names.add(name.casefold())
             target_name = re.sub(r"[^A-Za-z0-9_]", "_", name[:-3])
@@ -136,10 +138,11 @@ def validate(m, path):
     require(integration["level6"].get("runtimeApiVersion") == m["runtime"]["apiVersion"], "Level 6 runtime API mismatch")
     require(bool(integration["level2"].get("exporterVersion")) and bool(integration["level6"].get("hostContractVersion")) and bool(integration["level10"].get("requestId")), "integration version/request identity missing")
     require(isinstance(integration["level5"].get("rendererArtifactIds"), list) and all(isinstance(x, str) for x in integration["level5"]["rendererArtifactIds"]) and isinstance(integration["level6"].get("runtimeArtifactIds"), list) and all(isinstance(x, str) for x in integration["level6"]["runtimeArtifactIds"]) and isinstance(integration["level7"].get("audioArtifactIds"), list) and all(isinstance(x, str) for x in integration["level7"]["audioArtifactIds"]), "Level 5/6/7 artifact IDs must be string arrays")
-    names_by_role = {role: {lib["name"] for libs in native_map.values() for lib in libs if lib["role"] == role} for role in ROLES}
-    require(set(integration["level5"]["rendererArtifactIds"]) <= names_by_role["renderer"], "Level 5 renderer artifact ID is absent from the native library map")
-    require(set(integration["level6"]["runtimeArtifactIds"]) <= names_by_role["runtime"], "Level 6 runtime artifact ID is absent from the native library map")
-    require(set(integration["level7"]["audioArtifactIds"]) <= names_by_role["audio"], "Level 7 audio artifact ID is absent from the native library map")
+    declared_role_ids = {"renderer": set(integration["level5"]["rendererArtifactIds"]), "runtime": set(integration["level6"]["runtimeArtifactIds"]), "audio": set(integration["level7"]["audioArtifactIds"])}
+    for abi, libs in native_map.items():
+        for role, expected_ids in declared_role_ids.items():
+            actual_ids = {lib["artifactId"] for lib in libs if lib["role"] == role}
+            require(actual_ids == expected_ids, f"{abi} {role} artifact IDs do not match the Level {ROLES[role]} integration contract")
     return assets, native, shaders
 
 def write(path, text):
