@@ -36,6 +36,7 @@ int main(){
  CHECK(host.Apply(LifecycleEvent::SurfaceDestroyed)); CHECK(!host.OnFrame(1.0/60.0));
  CHECK(host.Apply(LifecycleEvent::SurfaceCreated,reinterpret_cast<void*>(2)));
  CHECK(host.State().surfaceGeneration==2 && host.OnFrame(1.0/60.0));
+ CHECK(r.lastFrameIndex==3 && host.FrameIndex()==3);
  CHECK(host.Apply(LifecycleEvent::Destroy)); CHECK(s.stops==1 && a.stops==1);
  CHECK(!host.Apply(LifecycleEvent::Start) && !host.OnFrame(1.0/60.0));
  if(failures){std::cerr<<failures<<" failed\n";return EXIT_FAILURE;}
