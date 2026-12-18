@@ -488,7 +488,8 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         "diagnostics": {
             "androidStudioRequiredForCliBuild": False,
             "globalGradleUsedForBuild": False,
-            "globalGradleMayOnlyBootstrapWrapper": True,
+            "globalGradleMayOnlyBootstrapWrapper": False,
+            "globalGradleUsedForWrapperGeneration": False,
             "sdkOrPathMutated": False,
             "resolverDownloadsPerformed": False,
             "signingSecretsRead": False
