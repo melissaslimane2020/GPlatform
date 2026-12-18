@@ -4,7 +4,7 @@
 
 This directory is the sole authoritative home of GPlatform's Scene Runtime Synchronization system. It owns the runtime synchronization coordinator, its public interface, focused integration tests, build registration, and system documentation.
 
-No second implementation, copied header, duplicate test, or parallel documentation for this system may be maintained elsewhere in the repository. Runtime clients integrate through the public header in this module.
+No second implementation, copied header, duplicate test, or parallel documentation for this system may be maintained elsewhere in the repository. Runtime clients integrate through the public facade in this module.
 
 ## Responsibilities
 
@@ -12,22 +12,35 @@ No second implementation, copied header, duplicate test, or parallel documentati
 - Deliver differential ECS journal batches to registered runtime consumers.
 - Maintain an independent acknowledgement cursor for every consumer.
 - Retain and retry a failed consumer's unacknowledged changes without blocking consumers that have already succeeded.
+- Capture optional immutable, owned full-snapshot payloads at an explicitly identified World journal cursor.
 - Run at the final scheduler priority on the owning world thread, with active-scene/world identity checks.
-- Expose synchronization statistics and publish the runtime synchronization event through the existing GameSessionController integration.
+- Expose aggregate statistics and detached per-consumer diagnostics.
 
 ## Layout
 
-- `include/GPlatform/Scene/SceneRuntimeSynchronization.hpp`: sole public implementation and API.
-- `tests/SceneRuntimeSynchronizationTests.cpp`: focused integration test.
+- `include/GPlatform/Scene/SceneRuntimeSynchronization.hpp`: stable public facade and scheduler integration.
+- `include/GPlatform/Scene/SceneRuntimeSyncTypes.hpp`: public context, immutable snapshot envelope, recovery reason and statistics types.
+- `include/GPlatform/Scene/SceneRuntimeSyncDispatcher.hpp`: consumer registration, owner-thread dispatch, acknowledgement and callback isolation.
+- `include/GPlatform/Scene/SceneRuntimeSyncRecovery.hpp`: initial/generation/gap detection and full-resynchronization cursor selection.
+- `include/GPlatform/Scene/SceneRuntimeSyncDiagnostics.hpp`: detached aggregate and per-consumer diagnostic value types.
+- `tests/SceneRuntimeSynchronizationTests.cpp`: focused integration and recovery regression tests.
 - `docs/SCENE_RUNTIME_SYNCHRONIZATION.md`: current runtime architecture, contracts, and limitations.
-- `docs/SCENE_RUNTIME_SYNCHRONIZATION_MASTER_PLAN.md`: authoritative target architecture, audit findings, implementation roadmap, and production-readiness criteria.
+- `docs/SCENE_RUNTIME_SYNCHRONIZATION_MASTER_PLAN.md`: target architecture, audit findings, roadmap, and production-readiness criteria.
 - `CMakeLists.txt`: module include registration and optional test target.
+
+## Snapshot contract
+
+A consumer may install a `SnapshotProvider` through `SetSnapshotProvider`. The provider runs synchronously on the World-owning thread and must return a non-null, independently owned `shared_ptr<const T>` payload. The coordinator records the scene ID, scene generation, World ID, frame, and journal cursor in a `SceneRuntimeSyncSnapshot`; all full-resynchronization consumers in that dispatch share the same immutable envelope and payload.
+
+The provider must capture the complete consumer-relevant state represented by exactly that journal cursor. The coordinator checks that the World ID and journal cursor remain unchanged across provider execution. It cannot inspect or prove the semantic completeness of a type-erased payload; that responsibility belongs to the provider and its tests. A failed, empty, or boundary-invalid snapshot is not delivered and does not advance affected consumer cursors. The next scheduler frame retries full synchronization.
+
+The snapshot payload is optional for source compatibility. Without a configured provider, existing consumers continue to receive the legacy `const World&` callback and full-resynchronization context. Such callbacks must treat the synchronous callback window as a read-only view, not as an owned immutable snapshot.
 
 ## Ownership boundaries
 
 The coordinator consumes the ECS change journal; it does not own ECS/World or cross-thread command application. `WorldStateSynchronization/` remains the authoritative system for committing cross-thread world mutations on the ECS owner thread. `SceneManager/` remains the owner of scene lifecycle and management. `GameSessionController` is a runtime client and integration point, not a second implementation.
 
-The renderer and audio systems may consume synchronization notifications, but this module does not claim that their complete backend synchronization is implemented by the coordinator.
+The coordinator owns the journal fan-out boundary. Each consumer acknowledges independently; the journal releases only the prefix reached by every active consumer. If no consumers are registered, all current journal entries are acknowledged because a later consumer is initialized by full synchronization. Renderer, physics, and audio backend synchronization remain their respective systems' responsibilities.
 
 ## GPlatform level architecture and canonical placement
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -18,6 +19,14 @@ int main()
     std::vector<SceneRuntimeSyncContext> received;
     int retryAttempts = 0;
     int retryDeliveries = 0;
+    int snapshotCaptures = 0;
+
+    synchronization.SetSnapshotProvider(
+        [&snapshotCaptures](const World& world) -> SceneRuntimeSyncSnapshot::Payload
+        {
+            ++snapshotCaptures;
+            return std::make_shared<const std::vector<Entity>>(world.GetEntities());
+        });
 
     (void)synchronization.RegisterConsumer("test-recorder",
         [&received](const World&, const SceneRuntimeSyncContext& context)
@@ -39,6 +48,14 @@ int main()
     if (received.size() != 1 || !received.back().fullResynchronization ||
         received.back().sceneGeneration != scenes.GetGeneration())
         return 2;
+    if (!received.back().snapshot ||
+        received.back().snapshot->SceneId() != firstScene.id ||
+        received.back().snapshot->SceneGeneration() != scenes.GetGeneration() ||
+        received.back().snapshot->WorldId() != firstScene.world.GetWorldId() ||
+        received.back().snapshot->JournalCursor() != received.back().changes.nextCursor ||
+        !received.back().snapshot->PayloadAs<std::vector<Entity>>() ||
+        snapshotCaptures != 1)
+        return 3;
 
     const EntityId entity = firstScene.world.CreateEntity("runtime-change");
     auto& transform = firstScene.world.AddComponent<TransformComponent>(entity);
@@ -46,6 +63,7 @@ int main()
     firstScene.world.MarkComponentChanged<TransformComponent>(entity);
     scheduler.Update(firstScene.world, 1.0f / 60.0f);
     if (received.size() != 2 || received.back().fullResynchronization ||
+        received.back().snapshot ||
         received.back().changes.changes.empty() ||
         std::none_of(received.back().changes.changes.begin(), received.back().changes.changes.end(),
             [](const WorldChangeRecord& change)
@@ -53,27 +71,79 @@ int main()
                 return change.kind == WorldChangeKind::ComponentUpdated &&
                     change.component == std::type_index(typeid(TransformComponent));
             }))
-        return 3;
-    if (retryAttempts != 1 || retryDeliveries != 1) return 4;
+        return 4;
+    if (retryAttempts != 1 || retryDeliveries != 1) return 5;
 
     // A failed consumer keeps its own cursor and receives the unacknowledged
     // journal batch again; the other consumer has already advanced independently.
     scheduler.Update(firstScene.world, 1.0f / 60.0f);
-    if (received.size() != 2 || retryAttempts != 2 || retryDeliveries != 2) return 5;
+    if (received.size() != 2 || retryAttempts != 2 || retryDeliveries != 2) return 6;
 
     Scene& secondScene = scenes.NewScene(L"Replacement Scene");
     scheduler.Update(secondScene.world, 1.0f / 60.0f);
     if (received.size() != 3 || !received.back().fullResynchronization ||
+        received.back().recoveryReason != SceneRuntimeSyncRecoveryReason::SceneGenerationChanged ||
+        !received.back().snapshot ||
         received.back().sceneId != secondScene.id ||
-        received.back().sceneGeneration != scenes.GetGeneration())
-        return 6;
+        received.back().sceneGeneration != scenes.GetGeneration() ||
+        snapshotCaptures != 2)
+        return 7;
 
     const auto stats = synchronization.Stats();
     if (stats.frames != 4 || stats.fullResynchronizations != 4 ||
-        stats.consumerFailures != 1 || stats.consumers != 2)
-        return 7;
+        stats.consumerFailures != 1 || stats.consumerRetries != 1 ||
+        stats.snapshotFailures != 0 || stats.consumers != 2)
+        return 8;
 
-    if (!synchronization.UnregisterFrom(scheduler)) return 8;
+    const auto diagnostics = synchronization.Diagnostics();
+    if (diagnostics.consumers.size() != 2 ||
+        diagnostics.consumers[1].name != "retry-consumer" ||
+        diagnostics.consumers[1].retryCount != 1 ||
+        !diagnostics.consumers[1].healthy ||
+        diagnostics.worldId != secondScene.world.GetWorldId())
+        return 9;
+
+    if (!synchronization.UnregisterFrom(scheduler)) return 10;
+
+    // A failed snapshot capture must not acknowledge the generation. The next
+    // frame retries the full snapshot and only then advances the consumer cursor.
+    SceneManager recoveryScenes;
+    Scene& recoveryScene = recoveryScenes.NewScene(L"Snapshot Recovery");
+    SystemScheduler recoveryScheduler;
+    SceneRuntimeSynchronization recovery;
+    int providerAttempts = 0;
+    int recoveredDeliveries = 0;
+    recovery.SetSnapshotProvider([&providerAttempts](const World& world)
+        -> SceneRuntimeSyncSnapshot::Payload
+    {
+        if (providerAttempts++ == 0)
+            throw std::runtime_error("intentional snapshot failure");
+        return std::make_shared<const std::vector<Entity>>(world.GetEntities());
+    });
+    (void)recovery.RegisterConsumer("snapshot-recovery",
+        [&recoveredDeliveries](const World&, const SceneRuntimeSyncContext& context)
+        {
+            if (context.fullResynchronization && context.snapshot) ++recoveredDeliveries;
+        });
+    (void)recovery.RegisterWith(recoveryScheduler, recoveryScenes);
+    recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
+    if (recoveredDeliveries != 0 || recovery.Stats().snapshotFailures != 1) return 11;
+    recoveryScheduler.Update(recoveryScene.world, 1.0f / 60.0f);
+    if (recoveredDeliveries != 1 || recovery.Stats().consumerRetries != 1) return 12;
+    if (!recovery.UnregisterFrom(recoveryScheduler)) return 13;
+
+    // With no consumers the coordinator owns and can release the whole journal.
+    // A later consumer is initialized by a full snapshot, not stale journal rows.
+    SceneManager emptyScenes;
+    Scene& emptyScene = emptyScenes.NewScene(L"Empty Consumer Set");
+    SystemScheduler emptyScheduler;
+    SceneRuntimeSynchronization empty;
+    (void)empty.RegisterWith(emptyScheduler, emptyScenes);
+    (void)emptyScene.world.CreateEntity("unobserved");
+    emptyScheduler.Update(emptyScene.world, 1.0f / 60.0f);
+    if (emptyScene.world.ReadChangesSince(0).complete) return 14;
+    if (!empty.UnregisterFrom(emptyScheduler)) return 15;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }

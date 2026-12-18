@@ -1,0 +1,283 @@
+#pragma once
+
+#include "GPlatform/Scene/SceneRuntimeSyncDiagnostics.hpp"
+#include "GPlatform/Scene/SceneRuntimeSyncRecovery.hpp"
+
+#include <algorithm>
+#include <exception>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Scene
+{
+    class SceneRuntimeSyncDispatcher final
+    {
+    public:
+        using Consumer = std::function<void(const World&, const SceneRuntimeSyncContext&)>;
+        using SnapshotProvider = std::function<SceneRuntimeSyncSnapshot::Payload(const World&)>;
+
+        SceneRuntimeSyncDispatcher() = default;
+        SceneRuntimeSyncDispatcher(const SceneRuntimeSyncDispatcher&) = delete;
+        SceneRuntimeSyncDispatcher& operator=(const SceneRuntimeSyncDispatcher&) = delete;
+
+        [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback)
+        {
+            EnsureManagementAllowed();
+            if (name.empty() || !callback)
+                throw std::invalid_argument("Scene runtime synchronization consumer requires a name and callback.");
+            for (const auto& consumer : m_consumers)
+                if (consumer.name == name)
+                    throw std::invalid_argument("Scene runtime synchronization consumer name is already registered.");
+            if (m_nextConsumerId == 0 || m_nextConsumerId == (std::numeric_limits<std::uint64_t>::max)())
+                throw std::overflow_error("Scene runtime synchronization consumer ID space exhausted.");
+
+            const auto id = m_nextConsumerId++;
+            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback)});
+            return id;
+        }
+
+        [[nodiscard]] bool UnregisterConsumer(std::uint64_t id)
+        {
+            EnsureManagementAllowed();
+            const auto found = std::find_if(m_consumers.begin(), m_consumers.end(),
+                [id](const ConsumerRecord& consumer) { return consumer.id == id; });
+            if (found == m_consumers.end()) return false;
+            m_consumers.erase(found);
+            return true;
+        }
+
+        void SetSnapshotProvider(SnapshotProvider provider)
+        {
+            EnsureManagementAllowed();
+            m_snapshotProvider = std::move(provider);
+        }
+
+        [[nodiscard]] SceneRuntimeSyncStats Stats() const noexcept
+        {
+            auto result = m_stats;
+            result.consumers = m_consumers.size();
+            return result;
+        }
+
+        [[nodiscard]] SceneRuntimeSyncDiagnostics Diagnostics() const
+        {
+            SceneRuntimeSyncDiagnostics result;
+            result.frame = m_frame;
+            result.worldId = m_lastWorldId;
+            result.journalCursor = m_lastJournalCursor;
+            result.sceneId = m_lastSceneId;
+            result.sceneGeneration = m_lastSceneGeneration;
+            result.stats = Stats();
+            result.consumers.reserve(m_consumers.size());
+            for (const auto& consumer : m_consumers)
+            {
+                result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
+                    consumer.id, consumer.name, consumer.cursor, consumer.generation,
+                    consumer.retryCount, consumer.lastFailureFrame, consumer.initialized,
+                    consumer.lastFailure.empty(), consumer.lastFailure});
+            }
+            return result;
+        }
+
+        void Dispatch(const std::string& sceneId, std::uint64_t sceneGeneration, World& world)
+        {
+            const auto currentThread = std::this_thread::get_id();
+            if (m_ownerThread == std::thread::id{}) m_ownerThread = currentThread;
+            else if (m_ownerThread != currentThread)
+                throw std::logic_error("Scene runtime synchronization ran on a non-owner thread.");
+            if (m_dispatching)
+                throw std::logic_error("Scene runtime synchronization cannot be recursive.");
+            if (sceneId.empty()) return;
+            if (m_frame == (std::numeric_limits<std::uint64_t>::max)())
+                throw std::overflow_error("Scene runtime synchronization frame space exhausted.");
+
+            ++m_frame;
+            Increment(m_stats.frames);
+            m_lastSceneId = sceneId;
+            m_lastSceneGeneration = sceneGeneration;
+            m_lastWorldId = world.GetWorldId();
+            m_lastJournalCursor = world.GetChangeCursor();
+            m_dispatching = true;
+            struct DispatchGuard
+            {
+                bool& flag;
+                ~DispatchGuard() { flag = false; }
+            } guard{m_dispatching};
+
+            bool needsSnapshot = false;
+            if (m_snapshotProvider)
+            {
+                for (const auto& consumer : m_consumers)
+                {
+                    const auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
+                        consumer.initialized, consumer.generation, sceneGeneration);
+                    if (plan.fullResynchronization)
+                    {
+                        needsSnapshot = true;
+                        break;
+                    }
+                }
+            }
+
+            std::shared_ptr<const SceneRuntimeSyncSnapshot> snapshot;
+            bool snapshotFailed = false;
+            if (needsSnapshot)
+            {
+                const std::uint64_t boundary = world.GetChangeCursor();
+                try
+                {
+                    auto payload = m_snapshotProvider(world);
+                    if (!payload)
+                        throw std::runtime_error("Snapshot provider returned an empty immutable payload.");
+                    if (world.GetWorldId() != m_lastWorldId || world.GetChangeCursor() != boundary)
+                        throw std::logic_error("World changed while its synchronization snapshot was being captured.");
+                    snapshot = std::shared_ptr<const SceneRuntimeSyncSnapshot>(
+                        new SceneRuntimeSyncSnapshot(sceneId, sceneGeneration, m_lastWorldId,
+                            m_frame, boundary, std::move(payload)));
+                }
+                catch (const std::exception& error)
+                {
+                    snapshotFailed = true;
+                    m_lastSnapshotFailure = error.what();
+                }
+                catch (...)
+                {
+                    snapshotFailed = true;
+                    m_lastSnapshotFailure = "Snapshot provider failed with a non-standard exception.";
+                }
+                if (snapshotFailed) Increment(m_stats.snapshotFailures);
+                else m_lastSnapshotFailure.clear();
+            }
+
+            for (auto& consumer : m_consumers)
+            {
+                auto plan = SceneRuntimeSyncRecovery::Prepare(world, consumer.cursor,
+                    consumer.initialized, consumer.generation, sceneGeneration);
+                if (!plan.fullResynchronization && plan.changes.changes.empty())
+                    continue;
+
+                if (plan.fullResynchronization && m_snapshotProvider && snapshotFailed)
+                {
+                    RecordFailure(consumer, m_lastSnapshotFailure);
+                    continue;
+                }
+
+                SceneRuntimeSyncContext context;
+                context.sceneId = sceneId;
+                context.sceneGeneration = sceneGeneration;
+                context.frame = m_frame;
+                context.fullResynchronization = plan.fullResynchronization;
+                context.changes = std::move(plan.changes);
+                context.recoveryReason = plan.reason;
+                context.snapshot = plan.fullResynchronization ? snapshot : nullptr;
+
+                try
+                {
+                    consumer.callback(world, context);
+                    consumer.cursor = context.changes.nextCursor;
+                    consumer.generation = sceneGeneration;
+                    consumer.initialized = true;
+                    consumer.lastFailure.clear();
+                    Increment(m_stats.deliveredBatches);
+                    m_stats.deliveredChanges = SaturatingAdd(m_stats.deliveredChanges,
+                        static_cast<std::uint64_t>(context.changes.changes.size()));
+                    if (context.fullResynchronization) Increment(m_stats.fullResynchronizations);
+                }
+                catch (const std::exception& error)
+                {
+                    RecordFailure(consumer, error.what());
+                }
+                catch (...)
+                {
+                    RecordFailure(consumer, "Consumer failed with a non-standard exception.");
+                }
+            }
+
+            // This coordinator is the sole journal fan-out owner. With no
+            // consumers there is nothing to retain; a later registration starts
+            // with a full snapshot and therefore does not need old journal rows.
+            if (m_consumers.empty())
+            {
+                m_lastJournalCursor = world.GetChangeCursor();
+                (void)world.AcknowledgeChangesThrough(m_lastJournalCursor);
+                return;
+            }
+
+            std::uint64_t minimumAcknowledged = (std::numeric_limits<std::uint64_t>::max)();
+            bool allConsumersOnGeneration = true;
+            for (const auto& consumer : m_consumers)
+            {
+                if (!consumer.initialized || consumer.generation != sceneGeneration)
+                {
+                    allConsumersOnGeneration = false;
+                    break;
+                }
+                minimumAcknowledged = (std::min)(minimumAcknowledged, consumer.cursor);
+            }
+            if (allConsumersOnGeneration)
+                (void)world.AcknowledgeChangesThrough(minimumAcknowledged);
+            m_lastJournalCursor = world.GetChangeCursor();
+        }
+
+    private:
+        struct ConsumerRecord
+        {
+            std::uint64_t id = 0;
+            std::string name;
+            Consumer callback;
+            std::uint64_t cursor = 0;
+            std::uint64_t generation = 0;
+            bool initialized = false;
+            std::uint64_t retryCount = 0;
+            std::uint64_t lastFailureFrame = 0;
+            std::string lastFailure;
+        };
+
+        std::vector<ConsumerRecord> m_consumers;
+        SnapshotProvider m_snapshotProvider;
+        std::uint64_t m_nextConsumerId = 1;
+        std::uint64_t m_frame = 0;
+        std::thread::id m_ownerThread{};
+        bool m_dispatching = false;
+        SceneRuntimeSyncStats m_stats{};
+        std::string m_lastSceneId;
+        std::uint64_t m_lastSceneGeneration = 0;
+        std::uint64_t m_lastWorldId = 0;
+        std::uint64_t m_lastJournalCursor = 0;
+        std::string m_lastSnapshotFailure;
+
+        static void Increment(std::uint64_t& value) noexcept
+        {
+            if (value != (std::numeric_limits<std::uint64_t>::max)()) ++value;
+        }
+
+        static std::uint64_t SaturatingAdd(std::uint64_t left, std::uint64_t right) noexcept
+        {
+            const auto maximum = (std::numeric_limits<std::uint64_t>::max)();
+            return right > maximum - left ? maximum : left + right;
+        }
+
+        void RecordFailure(ConsumerRecord& consumer, const std::string& reason)
+        {
+            Increment(m_stats.consumerFailures);
+            Increment(m_stats.consumerRetries);
+            Increment(consumer.retryCount);
+            consumer.lastFailureFrame = m_frame;
+            constexpr std::size_t MaxDiagnosticLength = 256;
+            consumer.lastFailure = reason.substr(0, MaxDiagnosticLength);
+        }
+
+        void EnsureManagementAllowed() const
+        {
+            if (m_dispatching)
+                throw std::logic_error("Scene runtime consumers cannot be changed during synchronization.");
+            if (m_ownerThread != std::thread::id{} && m_ownerThread != std::this_thread::get_id())
+                throw std::logic_error("Scene runtime synchronization must be managed by its owner thread.");
+        }
+    };
+}
