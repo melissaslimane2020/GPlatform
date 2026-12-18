@@ -195,6 +195,19 @@ int main()
         assert(std::abs(transform->position[0] - 5.0f) < 0.0001f);
     }
 
+    // Reset is a write barrier: earlier transforms are discarded and later
+    // transforms apply to the reset state.
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("ResetOrderingTarget");
+        const auto report = SceneCommandProcessor::Apply(
+            L"move x=2; reset transform; translate x=3", scene, entity);
+        assert(report.appliedCommands == 3);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(entity);
+        assert(transform != nullptr);
+        assert(std::abs(transform->position[0] - 3.0f) < 0.0001f);
+    }
+
     // Concurrent processor callers are serialized as complete batches.
     {
         Scene scene;
