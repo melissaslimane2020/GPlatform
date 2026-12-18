@@ -9,21 +9,42 @@ std::string Lower(std::string_view s){std::string o(s);for(auto& c:o)if(c>='A'&&
 std::string Trim(std::string_view s){auto a=s.find_first_not_of(" \t\r\n");if(a==s.npos)return {};return std::string(s.substr(a,s.find_last_not_of(" \t\r\n")-a+1));}
 std::string Collapse(std::string_view s){std::string o;bool space=false;for(unsigned char c:s){if(c==' '||c=='\t'||c=='\r'||c=='\n'){space=!o.empty();continue;}if(space)o+=' ';o+=static_cast<char>(c);space=false;}return o;}
 bool Digits(std::string_view s){return !s.empty()&&std::all_of(s.begin(),s.end(),[](unsigned char c){return c>='0'&&c<='9';});}
-bool ValidDate(std::string_view s){
- if(s.size()!=19||s[4]!='-'||s[7]!='-'||s[10]!='T'||s[13]!=':'||s[16]!=':')return false;
- for(std::size_t i=0;i<s.size();++i)if(i!=4&&i!=7&&i!=10&&i!=13&&i!=16&&(s[i]<'0'||s[i]>'9'))return false;
+bool ValidCalendarDate(std::string_view s){
+ if(s.size()!=10||s[4]!='-'||s[7]!='-')return false;
+ for(std::size_t i=0;i<s.size();++i)if(i!=4&&i!=7&&(s[i]<'0'||s[i]>'9'))return false;
  auto n=[&](int p,int z){return std::stoi(std::string(s.substr(p,z)));};
- int y=n(0,4),m=n(5,2),d=n(8,2),h=n(11,2),mi=n(14,2),se=n(17,2);
+ int y=n(0,4),m=n(5,2),d=n(8,2);
  static constexpr int days[]={0,31,28,31,30,31,30,31,31,30,31,30,31};
  bool leap=y%4==0&&(y%100!=0||y%400==0);
- return y>0&&m>=1&&m<=12&&d>=1&&d<=days[m]+(m==2&&leap)&&h<=23&&mi<=59&&se<=60;
+ return y>0&&m>=1&&m<=12&&d>=1&&d<=days[m]+(m==2&&leap);
+}
+bool ValidDate(std::string_view s){
+ if(s.size()<19||s[4]!='-'||s[7]!='-'||s[10]!='T'||s[13]!=':'||s[16]!=':'||!ValidCalendarDate(s.substr(0,10)))return false;
+ for(std::size_t i=11;i<19;++i)if(i!=13&&i!=16&&(s[i]<'0'||s[i]>'9'))return false;
+ int h=std::stoi(std::string(s.substr(11,2))),mi=std::stoi(std::string(s.substr(14,2))),se=std::stoi(std::string(s.substr(17,2)));
+ if(h>23||mi>59||se>60)return false;
+ auto suffix=s.substr(19);
+ if(suffix.empty()||suffix=="Z")return true;
+ if(suffix.size()==6&&(suffix[0]=='+'||suffix[0]=='-')&&suffix[3]==':'&&
+    Digits(suffix.substr(1,2))&&Digits(suffix.substr(4,2)))
+ {int zh=std::stoi(std::string(suffix.substr(1,2))),zm=std::stoi(std::string(suffix.substr(4,2)));return zh<=23&&zm<=59;}
+ if(suffix[0]=='.'){
+   std::size_t n=1;while(n<suffix.size()&&suffix[n]>='0'&&suffix[n]<='9')++n;
+   if(n==1)return false;
+   auto rest=suffix.substr(n);
+   if(rest.empty()||rest=="Z")return true;
+   if(rest.size()==6&&(rest[0]=='+'||rest[0]=='-')&&rest[3]==':'&&Digits(rest.substr(1,2))&&Digits(rest.substr(4,2)))
+   {int zh=std::stoi(std::string(rest.substr(1,2))),zm=std::stoi(std::string(rest.substr(4,2)));return zh<=23&&zm<=59;}
+ }
+ return false;
 }
 std::optional<std::string> Date(std::string v){
  v=Trim(v);
  if(v.size()==19&&v[4]==':'&&v[7]==':'&&v[10]==' '){v[4]='-';v[7]='-';v[10]='T';}
- else if(v.size()==8&&Digits(v))v=v.substr(0,4)+"-"+v.substr(4,2)+"-"+v.substr(6,2)+"T00:00:00";
- else if(v.size()==10&&v[4]=='-'&&v[7]=='-')v+="T00:00:00";
- if(ValidDate(v))return v;return std::nullopt;
+ else if(v.size()==8&&Digits(v))v=v.substr(0,4)+"-"+v.substr(4,2)+"-"+v.substr(6,2);
+ if(v.size()==10&&ValidCalendarDate(v))return v;
+ if(ValidDate(v))return v;
+ return std::nullopt;
 }
 std::uint32_t U32(const std::vector<std::uint8_t>& b,std::size_t p){return (std::uint32_t(b[p])<<24)|(std::uint32_t(b[p+1])<<16)|(std::uint32_t(b[p+2])<<8)|b[p+3];}
 std::string Sig(const std::vector<std::uint8_t>& b,std::size_t p){return std::string(reinterpret_cast<const char*>(b.data()+p),4);}
