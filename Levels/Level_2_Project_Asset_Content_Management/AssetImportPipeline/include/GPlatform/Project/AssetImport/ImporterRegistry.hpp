@@ -9,6 +9,7 @@
 #include <string>
 #include <stop_token>
 #include <vector>
+#include <unordered_map>
 
 namespace GPlatform::Project::AssetImport
 {
@@ -40,6 +41,8 @@ namespace GPlatform::Project::AssetImport
     public:
         virtual ~IAssetImporter()=default;
         [[nodiscard]] virtual std::string Id() const=0;
+        // Bump when importer behavior or its output contract changes.
+        [[nodiscard]] virtual std::uint32_t Version() const noexcept { return 1; }
         [[nodiscard]] virtual ImporterCapability Capabilities() const=0;
         [[nodiscard]] virtual ImportProbe Probe(const ImportRequest& request) const=0;
         [[nodiscard]] virtual ImportResult<CIRDocument> Import(const ImportRequest& request) const=0;
@@ -54,6 +57,7 @@ namespace GPlatform::Project::AssetImport
     struct ImporterProbeMatch
     {
         std::string importerId;
+        std::uint32_t importerVersion=1;
         ImportProbe probe;
         ImporterCapability capabilities;
     };
@@ -65,6 +69,7 @@ namespace GPlatform::Project::AssetImport
         [[nodiscard]] bool Unregister(const std::string& importerId);
         [[nodiscard]] std::vector<ImporterProbeMatch> Probe(const ImportRequest& request) const;
         [[nodiscard]] std::vector<ImporterCapability> DiscoverCapabilities() const;
+        [[nodiscard]] std::unordered_map<std::string,std::uint32_t> DiscoverVersions() const;
         [[nodiscard]] ImportResult<CIRDocument> ImportBest(const ImportRequest& request) const;
         [[nodiscard]] ImportResult<CIRDocument> ImportBest(const ImportRequest& request,std::stop_token token) const;
         [[nodiscard]] std::size_t Size() const noexcept;
