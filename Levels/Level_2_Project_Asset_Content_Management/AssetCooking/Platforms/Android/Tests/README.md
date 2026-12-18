@@ -1,10 +1,12 @@
 # Android Export Tests
 
-Test ownership follows the exporter module:
-- Toolchain tests: path/version discovery and actionable missing-tool diagnostics.
-- Build tests: deterministic template generation and CMake/Gradle argument construction.
-- Export tests: manifest validity, dependency closure, path traversal rejection, and atomic staging.
-- Packaging tests: artifact inspection, ABI completeness, signatures, and ELF page alignment.
-- Device tests: opt-in tests run only on explicitly configured Android devices/emulators.
+Host-side tests are registered with CTest when Python 3 is available. They use only the Python standard library and do not require Android Studio, SDK/NDK or a device.
 
-Host-side tests must not require Android Studio. Device tests must report "not run" when no device is configured, never pass by being skipped silently.
+The current contract suite covers:
+- Gradle project layout and runtime/shader manifest generation.
+- SHA-256 validation and asset dependency closure.
+- Path traversal rejection and output non-overwrite behavior.
+- ABI map and renderer/shader compatibility.
+- Android Studio discovery and safe process-argument invocation.
+
+Additional suites remain required for toolchain matrix coverage, Gradle sync/build, APK/AAB inspection, signing, ABI completeness, ELF page alignment and physical-device lifecycle/render/audio acceptance. Device tests must report not-run when no configured device exists; they must never pass silently by being skipped.
