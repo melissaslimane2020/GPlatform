@@ -272,7 +272,9 @@ namespace GPlatform::Scene
             Increment(consumer.retryCount);
             consumer.lastFailureFrame = m_frame;
             constexpr std::size_t MaxDiagnosticLength = 256;
-            consumer.lastFailure = reason.substr(0, MaxDiagnosticLength);
+            consumer.lastFailure = reason.empty()
+                ? "Synchronization failed without an error message."
+                : reason.substr(0, MaxDiagnosticLength);
         }
 
         void EnsureManagementAllowed() const

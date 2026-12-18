@@ -47,7 +47,7 @@ The coordinator validates the observable version boundary, but cannot inspect a 
 
 `Stats()` reports frames, delivered batches and changes, full resynchronizations, consumer failures/retries, snapshot failures, and consumer count.
 
-`Diagnostics()` returns a detached value snapshot containing the last scene/World/version boundary and one record per consumer: ID, name, acknowledged cursor, generation, initialization/health state, retry count, and last bounded failure message/frame. It does not invoke consumers or expose mutable dispatcher records. It is intended to be queried on the scheduler owner thread.
+`Diagnostics()` returns a detached value snapshot containing the last scene/World/version boundary and one record per consumer: ID, name, World identity, acknowledged cursor, generation, initialization/health state, retry count, and last bounded failure message/frame. It does not invoke consumers or expose mutable dispatcher records. It is intended to be queried on the scheduler owner thread.
 
 ## Boundaries
 

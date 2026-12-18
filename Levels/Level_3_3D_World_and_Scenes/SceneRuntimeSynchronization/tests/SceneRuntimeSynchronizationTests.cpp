@@ -29,6 +29,7 @@ int main()
     int retryAttempts = 0;
     int retryDeliveries = 0;
     int snapshotCaptures = 0;
+    bool consumersShareSnapshot = false;
 
     synchronization.SetSnapshotProvider(
         [&snapshotCaptures](const World& world) -> SceneRuntimeSyncSnapshot::Payload
@@ -43,8 +44,11 @@ int main()
             received.push_back(context);
         });
     (void)synchronization.RegisterConsumer("retry-consumer",
-        [&retryAttempts, &retryDeliveries](const World&, const SceneRuntimeSyncContext& context)
+        [&retryAttempts, &retryDeliveries, &received, &consumersShareSnapshot]
+        (const World&, const SceneRuntimeSyncContext& context)
         {
+            if (context.fullResynchronization && !received.empty())
+                consumersShareSnapshot = context.snapshot == received.back().snapshot;
             if (!context.fullResynchronization && retryAttempts++ == 0)
                 throw std::runtime_error("intentional consumer failure");
             ++retryDeliveries;
@@ -63,7 +67,7 @@ int main()
         received.back().snapshot->WorldId() != firstScene.world.GetWorldId() ||
         received.back().snapshot->JournalCursor() != received.back().changes.nextCursor ||
         !received.back().snapshot->PayloadAs<std::vector<Entity>>() ||
-        snapshotCaptures != 1)
+        snapshotCaptures != 1 || !consumersShareSnapshot)
         return 3;
 
     const EntityId entity = firstScene.world.CreateEntity("runtime-change");
