@@ -163,13 +163,15 @@ def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | 
         value = json.loads(sidecar_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise VisualCompareError(f"Cannot read screenshot provenance sidecar {sidecar_path}: {exc}") from exc
-    image = value.get("image") if isinstance(value, dict) else None
-    device = value.get("device") if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        raise VisualCompareError(f"Screenshot provenance sidecar must be a JSON object: {sidecar_path}")
+    image = value.get("image")
+    device = value.get("device")
     if (value.get("schema") != "gplatform.android-screenshot.v1"
             or not isinstance(image, dict) or not isinstance(device, dict)
             or not isinstance(value.get("serialRef"), str)):
         raise VisualCompareError(f"Screenshot provenance sidecar is invalid: {sidecar_path}")
-    if (image.get("sha256") != sha256_file(path)
+    if (image.get("path") != path.name or image.get("sha256") != sha256_file(path)
             or image.get("width") != width or image.get("height") != height):
         raise VisualCompareError(f"Screenshot provenance does not match its PNG bytes/dimensions: {sidecar_path}")
     required_device = ("manufacturer", "model", "androidRelease", "apiLevel", "abis", "hardware")
