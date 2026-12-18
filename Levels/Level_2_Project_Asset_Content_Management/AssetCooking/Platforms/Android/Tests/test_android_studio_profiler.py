@@ -156,6 +156,12 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             ["properties"]["debuggable"]["const"], False)
         self.assertIs(schema["properties"]["build"]["properties"]["manifestPolicy"]
             ["properties"]["profileable"]["const"], True)
+        self.assertIn("allOf", schema)
+        imported_state = schema["allOf"][0]["then"]["properties"]["artifacts"]["properties"]["trace"]
+        self.assertEqual(imported_state["type"], "object")
+        prepared_state = schema["allOf"][0]["else"]["properties"]["artifacts"]["properties"]
+        self.assertEqual(prepared_state["trace"]["type"], "null")
+        self.assertEqual(prepared_state["metrics"]["type"], "null")
 
     def test_profile_build_must_be_non_debuggable_and_shell_profileable(self):
         with tempfile.TemporaryDirectory() as tmp:
