@@ -87,6 +87,22 @@ Build/Export/Git identity, package, backend, scenario, device and tool
 fingerprints. Do not edit the original trace after hashing it. A redacted or
 compressed copy is a new artifact and needs a new identity/hash.
 
+## Instrumentation currently emitted by GPlatform
+
+The Android GameActivity host adds bounded ATrace sections for
+`GPlatform.FrameCallback`, `GPlatform.Runtime.AdvanceFrame`,
+`GPlatform.Renderer.Present`, `GPlatform.InputDispatch` and
+`GPlatform.AndroidHost.Lifecycle`. A constant-name asynchronous
+`GPlatform.Frame` event carries the monotonically increasing runtime frame
+index as its trace cookie, avoiding an unbounded stream of dynamically named
+markers. These are CPU/control-flow markers; they do not represent GPU duration.
+
+The Vulkan backend conditionally enables `VK_EXT_debug_utils` when the
+instance extension is advertised and resolves command-buffer label functions
+at runtime. When available, it emits `Frame/Begin`, `Present/Clear` and
+`Present` labels around its current transfer-clear/presentation command buffer.
+The backend remains functional when debug-utils labels are unavailable.
+
 ## Important boundaries
 
 - Missing AGI never blocks APK/AAB export or normal game execution.
@@ -99,10 +115,15 @@ compressed copy is a new artifact and needs a new identity/hash.
   semantics. Record thermal state, refresh rate, resolution and workload.
 - Never include AGI binaries, ADB keys, traces, debug layers or developer
   settings in Release artifacts.
-- This host-side workflow currently records capture metadata and integrity;
-  it does not parse proprietary AGI traces or claim an automated performance
-  regression verdict. A real-device capture and reviewed baseline are required
-  evidence for production acceptance.
+- The current Android Vulkan backend still submits a transfer-clear/present
+  workload rather than the full scene draw pipeline. Its labels therefore do
+  not imply that production render passes, materials, descriptors, shaders or
+  scene geometry are instrumented. Extend the labels at the actual Level 5 pass
+  boundaries as those render paths are implemented.
+- This host-side workflow records capture metadata and integrity; it does not
+  parse proprietary AGI traces or claim an automated performance regression
+  verdict. A real-device capture and reviewed baseline are required evidence
+  for production acceptance.
 
 See `AndroidStudio/DOC/20_Android_GPU_Inspector_Profiling_and_Production_Integration_Guide.md`
 for the architecture, analysis methodology and production acceptance matrix.
