@@ -33,6 +33,7 @@ namespace GPlatform::Scene
         DeadlineExceeded,
         ConsumerException,
         NonStandardException,
+        SnapshotFailure,
         RetryableFailure,
         PermanentFailure
     };
