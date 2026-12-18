@@ -730,7 +730,9 @@ def deploy_profile_build_report(build_report: Path, *, serial: str, output: Path
         report = json.loads(report_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise AdbError("BuildReportUnreadable", f"Cannot read verified Profile build report: {exc}", stage="ValidatingArtifact") from exc
-    artifact = report.get("artifact") if isinstance(report, dict) else None
+    if not isinstance(report, dict):
+        raise AdbError("BuildReportUnverified", "Verified build report must be a JSON object.", stage="ValidatingArtifact")
+    artifact = report.get("artifact")
     policy = artifact.get("manifestPolicy") if isinstance(artifact, dict) else None
     if (report.get("schema") != "gplatform.android-build-report.v1"
             or report.get("status") != "verified" or report.get("variant") != "profile"
