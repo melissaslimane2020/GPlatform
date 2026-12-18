@@ -34,7 +34,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.payloads = {
             "assets/scene.bin": b"scene-data",
             "native/arm64-v8a/libgplatform_runtime.so": b"runtime-library",
-            "shaders/basic.spv": b"\\x03\\x02#\\x07" + b"\\x00\\x00\\x01\\x00" + bytes(12),
+            "shaders/basic.spv": b"\x03\x02#\x07" + b"\x00\x00\x01\x00" + bytes(12),
         }
         for name, data in self.payloads.items():
             (self.root / name).write_bytes(data)
