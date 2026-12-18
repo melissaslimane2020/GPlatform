@@ -1,6 +1,6 @@
 # Android Vulkan Validation Layers
 
-Level 2 owns the pinned layer package, ABI/integrity/provenance verification,
+Level 2 owns the pinned Khronos binary archive, ABI/integrity/provenance verification,
 per-app Android provisioning, reversible device settings, and the Release
 artifact denylist. Level 5 owns runtime layer enumeration, instance activation,
 debug-utils callbacks, and renderer-side diagnostic status. Level 10 must show
@@ -37,7 +37,7 @@ as a Vulkan validation session.
 ## Pin and verify the Khronos Android binary archive
 
 Do not use an unpinned `latest` asset or copy a host desktop layer into an
-Android ABI directory. Obtain a Khronos Android layer APK from a reviewed
+Android ABI directory. Obtain the Khronos Android binary ZIP from a reviewed
 release, independently verify the upstream release asset and license, then
 create a reviewed lock file using
 schema/`gplatform-android-vulkan-validation-lock.v1.schema.json`.
@@ -46,7 +46,6 @@ The lock pins:
 
 - Immutable Khronos release tag, official Android binary ZIP URL, and whole-archive SHA-256.
 - Per-ABI shared-library paths, SHA-256 digests, and ELF machine values.
-- Apache-2.0 license notice path inside the APK.
 - A separately retained official LICENSE.txt URL, SHA-256, and SPDX identifier.
 
 No release tag, archive hash, per-ABI binary hash, or license digest is invented or committed by GPlatform. The verifier rejects a lock with an unresolved/latest release, wrong upstream, unsafe paths, missing ABI records, or malformed digests.
