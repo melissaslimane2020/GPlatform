@@ -190,6 +190,7 @@ class VulkanValidationSessionTests(unittest.TestCase):
             with mock.patch.object(validation, "verify_package", return_value=provenance), \
                  mock.patch.object(validation, "_toolchain_adb", return_value=(Path("adb"), {})), \
                  mock.patch.object(validation, "device_details", return_value=device), \
+                 mock.patch.object(validation, "load_lock", return_value={"package": {"name": "com.khronos.validationlayer"}}), \
                  mock.patch.object(validation, "_adb", side_effect=self._fake_adb(settings)):
                 started = validation.begin_session(project, "serial-1", "com.example.game",
                     root / "layer.apk", root / "lock.json", session_path)
@@ -216,6 +217,7 @@ class VulkanValidationSessionTests(unittest.TestCase):
             with mock.patch.object(validation, "verify_package", return_value=provenance), \
                  mock.patch.object(validation, "_toolchain_adb", return_value=(Path("adb"), {})), \
                  mock.patch.object(validation, "device_details", return_value=device), \
+                 mock.patch.object(validation, "load_lock", return_value={"package": {"name": "com.khronos.validationlayer"}}), \
                  mock.patch.object(validation, "_adb", side_effect=self._fake_adb(settings, run_as_ok=False)):
                 with self.assertRaisesRegex(validation.ValidationError, "not installed and debuggable"):
                     validation.begin_session(project, "serial-1", "com.example.game",
