@@ -37,12 +37,20 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_exporter.py")
     set_tests_properties(GPlatform.AndroidExporterContract PROPERTIES
         LABELS "android;export;manifest;generator" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidToolchainResolver
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_toolchain.py")
+    set_tests_properties(GPlatform.AndroidToolchainResolver PROPERTIES
+        LABELS "android;toolchain;compatibility" TIMEOUT 60)
 endif()
 
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_exporter.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_toolchain.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/toolchain/android-toolchain.lock.json"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/toolchain")
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-export-manifest.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-profile.v1.schema.json"
