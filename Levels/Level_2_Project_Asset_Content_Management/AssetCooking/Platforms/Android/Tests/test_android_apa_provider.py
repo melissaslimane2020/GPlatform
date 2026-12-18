@@ -154,7 +154,7 @@ class ApaProviderContracts(unittest.TestCase):
             baseline.write_text(json.dumps(metrics()), encoding="utf-8")
             candidate.write_text(json.dumps(metrics(p95=15.5, fps=61.0, thermal=38.5, memory=245000, build_id="b" * 24)), encoding="utf-8")
             report = apa.compare_metrics(baseline, candidate)
-        self.assertEqual(report["status"], "no-regression-detected")
+        self.assertEqual(report["status"], "incomplete-coverage")
         self.assertTrue(any("visual correctness" in item for item in report["limitations"]))
 
     def test_profile_session_binds_trace_metrics_and_before_after_device_snapshots(self):
