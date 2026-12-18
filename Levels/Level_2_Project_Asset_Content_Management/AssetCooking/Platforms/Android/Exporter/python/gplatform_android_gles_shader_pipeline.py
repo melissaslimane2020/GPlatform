@@ -114,7 +114,15 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
         if not is_root and re.search(r"^\s*#\s*version\b", text, re.M):
             raise GlesShaderPipelineError(f"Included GLSL ES file must not declare #version: {path.relative_to(root)}")
 
-        def replace(match):
+        original_lines = text.splitlines(keepends=True)
+        cleaned_lines = strip_comments(text).splitlines(keepends=True)
+        expanded_lines = []
+        for line_index, original_line in enumerate(original_lines):
+            cleaned_line = cleaned_lines[line_index] if line_index < len(cleaned_lines) else original_line
+            match = INCLUDE.fullmatch(cleaned_line.rstrip("\r\n"))
+            if not match:
+                expanded_lines.append(original_line)
+                continue
             name = match.group(1)
             rel = PurePosixPath(name.replace("\\", "/"))
             if rel.is_absolute() or any(part in ("", ".", "..") for part in rel.parts):
@@ -126,11 +134,12 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
             if not child.is_relative_to(root):
                 raise GlesShaderPipelineError(f"Include escapes projectRoot: {name}")
             dependencies[child.relative_to(root).as_posix()] = child
-            return expand(child, False)
-
-        expanded = INCLUDE.sub(replace, text)
-        # Any remaining include directive is malformed or uses an unsupported macro form.
-        if re.search(r"^\s*#\s*include\b", expanded, re.M):
+            child_text = expand(child, False)
+            expanded_lines.append(child_text)
+            if original_line.endswith(("\n", "\r")) and child_text and not child_text.endswith(("\n", "\r")):
+                expanded_lines.append("\n")
+        expanded = "".join(expanded_lines)
+        if re.search(r"^\s*#\s*include\b", strip_comments(expanded), re.M):
             raise GlesShaderPipelineError(f"Unsupported/malformed include directive in {path.relative_to(root)}")
         active.pop()
         visited.add(path)
