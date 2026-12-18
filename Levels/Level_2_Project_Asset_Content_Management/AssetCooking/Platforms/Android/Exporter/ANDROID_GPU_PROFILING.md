@@ -25,8 +25,9 @@ The Android application template now defines a dedicated `profile` build type.
 It inherits Release-like optimization (`-O2`) and native symbols, uses the
 Debug signing configuration (never Release credentials), and sets `debuggable`
 and JNI debugging only on Profile. It keeps the export manifest's
-application ID (unlike the separate Debug suffix), and the Level 2 artifact
-verifier rejects a Profile APK whose final manifest is not debuggable.
+application ID suffix `.profile` so it can be installed alongside Release and
+Debug. Level 2 verifies the suffixed package and rejects a Profile APK whose
+final manifest is not debuggable.
 Release remains non-debuggable and is not changed by this variant.
 
 ```bash
@@ -41,7 +42,7 @@ requiring both the first-surface-frame and runtime-ready host markers:
 python gplatform_android_adb.py --project-dir <generated-project> deploy \
   --serial <adb-serial> --apk <profile-apk> --sha256 <profile-apk-sha256> \
   --build-report <generated-project>/build-report/android-profile-apk-report.json \
-  --package <manifest-application-id> --activity <launcher-activity> \
+  --package <manifest-application-id>.profile --activity <launcher-activity> \
   --variant profile --require-runtime-ready \
   --report <profiling-workspace>/android-profile-deployment.json
 ```
@@ -51,7 +52,7 @@ before install/launch (without clearing its data), starts Logcat at the current
 end of the buffer, and correlates both readiness markers to the newly observed
 PID. The deployment report must finish with `runtime-ready` and prove the selected
 serial, APK hash, successful install verification, first presented surface
-frame and Runtime ready marker. Use that exact package ID for profiling below.
+frame and Runtime ready marker. Use the suffixed `.profile` package ID for profiling below.
 
 ## Preflight
 
@@ -60,7 +61,7 @@ project:
 
 ```bash
 python gplatform_android_gpu_profiling.py --project-dir <generated-project> doctor \
-  --serial <adb-serial> --package com.example.game --agi <path-to-agi>
+  --serial <adb-serial> --package com.example.game.profile --agi <path-to-agi>
 ```
 
 Preflight checks the locked ADB resolver, exact serial, authorization/online
@@ -73,7 +74,7 @@ before capture; the session records this as pending/not performed.
 
 ```bash
 python gplatform_android_gpu_profiling.py --project-dir <generated-project> begin \
-  --serial <adb-serial> --package com.example.game --agi <path-to-agi> \
+  --serial <adb-serial> --package com.example.game.profile --agi <path-to-agi> \
   --output <profiling-workspace> \
   --build-report <generated-project>/build-report/android-profile-apk-report.json \
   --deployment-report <profiling-workspace>/android-profile-deployment.json \
