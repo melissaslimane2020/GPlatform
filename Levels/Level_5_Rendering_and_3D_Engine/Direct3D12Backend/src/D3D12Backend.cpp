@@ -1,6 +1,8 @@
 #include "GPlatform/Renderer/D3D12Backend.hpp"
 #include <dxgi1_6.h>
+#include <chrono>
 #include <cstring>
+#include <limits>
 namespace GPlatform::Renderer {
 bool D3D12Backend::Initialize() noexcept {
  if(m_initialized) return CheckRenderThread();
@@ -30,8 +32,10 @@ bool D3D12Backend::CreateBuffer(const BackendBufferDesc& d,const void* initialDa
  if(FAILED(m_device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&record.resource)))) return false;
  D3D12_RANGE readRange{0,0}; if(FAILED(record.resource->Map(0,&readRange,&record.mapped))) return false;
  if(initialData) std::memcpy(record.mapped,initialData,d.size);
+ if(m_nextResourceId==0) { ReleaseBuffer(record); return false; }
  const auto id=m_nextResourceId++;
- try { m_buffers.emplace(id,std::move(record)); } catch(...) { ReleaseBuffer(record); return false; }
+ try { auto inserted=m_buffers.try_emplace(id); if(!inserted.second) { ReleaseBuffer(record); return false; } inserted.first->second=std::move(record); }
+ catch(...) { ReleaseBuffer(record); return false; }
  *output={id,m_generation}; return true;
 }
 void* D3D12Backend::NativeResource(BackendResourceHandle h) const noexcept { return GetBuffer(h); }
@@ -56,9 +60,16 @@ bool D3D12Backend::SignalFence() noexcept {
  m_lastSignaledValue=value; return true;
 }
 bool D3D12Backend::WaitForFence(std::uint64_t value,std::uint32_t timeout) noexcept {
- if(m_fence->GetCompletedValue()>=value) return true;
- if(FAILED(m_fence->SetEventOnCompletion(value,m_fenceEvent))) return false;
- return WaitForSingleObject(m_fenceEvent,timeout)==WAIT_OBJECT_0;
+ const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
+ while(m_fence->GetCompletedValue()<value) {
+  if(FAILED(m_fence->SetEventOnCompletion(value,m_fenceEvent))) return false;
+  const auto now=std::chrono::steady_clock::now();
+  if(now>=deadline) return false;
+  const auto remaining=std::chrono::duration_cast<std::chrono::milliseconds>(deadline-now).count();
+  const DWORD wait=static_cast<DWORD>((remaining>(std::numeric_limits<DWORD>::max)())?(std::numeric_limits<DWORD>::max)():remaining);
+  if(WaitForSingleObject(m_fenceEvent,wait)!=WAIT_OBJECT_0) return false;
+ }
+ return true;
 }
 bool D3D12Backend::WaitIdle(std::uint32_t timeout) noexcept {
  if(!IsReady() || !CheckRenderThread() || !SignalFence()) return false;
