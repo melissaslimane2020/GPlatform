@@ -361,16 +361,37 @@ namespace GPlatform::Scene
                 }
                 catch (const SceneRuntimeSyncConsumerFailure& error)
                 {
-                    RecordFailure(consumer, error.what(), error.Kind());
+                    if (context.cancellation.IsCancellationRequested())
+                        RecordFailure(consumer, "Consumer delivery was cancelled during callback execution.",
+                            SceneRuntimeSyncFailureKind::Cancelled);
+                    else if (context.deadline.IsExpired())
+                        RecordFailure(consumer, "Consumer callback failed after its deadline.",
+                            SceneRuntimeSyncFailureKind::DeadlineExceeded);
+                    else
+                        RecordFailure(consumer, error.what(), error.Kind());
                 }
                 catch (const std::exception& error)
                 {
-                    RecordFailure(consumer, error.what(), SceneRuntimeSyncFailureKind::ConsumerException);
+                    if (context.cancellation.IsCancellationRequested())
+                        RecordFailure(consumer, "Consumer delivery was cancelled during callback execution.",
+                            SceneRuntimeSyncFailureKind::Cancelled);
+                    else if (context.deadline.IsExpired())
+                        RecordFailure(consumer, "Consumer callback failed after its deadline.",
+                            SceneRuntimeSyncFailureKind::DeadlineExceeded);
+                    else
+                        RecordFailure(consumer, error.what(), SceneRuntimeSyncFailureKind::ConsumerException);
                 }
                 catch (...)
                 {
-                    RecordFailure(consumer, "Consumer failed with a non-standard exception.",
-                        SceneRuntimeSyncFailureKind::NonStandardException);
+                    if (context.cancellation.IsCancellationRequested())
+                        RecordFailure(consumer, "Consumer delivery was cancelled during callback execution.",
+                            SceneRuntimeSyncFailureKind::Cancelled);
+                    else if (context.deadline.IsExpired())
+                        RecordFailure(consumer, "Consumer callback failed after its deadline.",
+                            SceneRuntimeSyncFailureKind::DeadlineExceeded);
+                    else
+                        RecordFailure(consumer, "Consumer failed with a non-standard exception.",
+                            SceneRuntimeSyncFailureKind::NonStandardException);
                 }
                 RecordDuration(consumer, std::chrono::duration_cast<Duration>(
                     std::chrono::steady_clock::now() - callbackStarted));
