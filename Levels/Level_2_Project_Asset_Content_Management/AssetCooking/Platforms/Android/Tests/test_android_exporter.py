@@ -121,6 +121,16 @@ class AndroidExporterTests(unittest.TestCase):
         report = exporter.generate(android_manifest, self.root / "generated-from-level2")
         self.assertEqual(report["status"], "generated")
 
+    def test_rejects_sidecar_that_differs_from_embedded_package_manifest(self):
+        project_manifest = self.root / "ProjectExport.json"
+        payload = {"schema": "gplatform.export-manifest.v1", "projectId": "project-001", "projectName": "Sample Game", "package": "sample.gpack", "dependencies": self.manifest["assets"]["dependencies"]}
+        project_manifest.write_text(json.dumps(payload), encoding="utf-8")
+        (self.root / "assets/GPlatformExportManifest.json").write_text(json.dumps({**payload, "projectName": "Tampered"}), encoding="utf-8")
+        profile_path = self.root / "android-profile.json"
+        profile_path.write_text(json.dumps({"schema": "gplatform.android-profile.v1"}), encoding="utf-8")
+        with self.assertRaises(composer.ComposeError):
+            composer.compose(project_manifest, profile_path, self.root / "assets", self.root / "android-export.json")
+
     def test_generates_gradle_project_and_runtime_manifests(self):
         output = self.root / "generated"
         report = exporter.generate(self.manifest_path, output)
