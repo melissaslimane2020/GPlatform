@@ -494,6 +494,12 @@ bool DependencyAwareArtifactStore::IsFresh(const std::string& assetId,const Impo
            expected[i].sizeBytes!=current[i].sizeBytes) return false;
     }
 
+    // Close the source-read window: dependency extraction reads the source
+    // independently, so verify it still matches the manifest after traversal.
+    const auto sourceAfterDiscovery=m_reader.Capture(manifest.value->source.relativePath,limits);
+    if(!sourceAfterDiscovery || sourceAfterDiscovery.value->hash!=manifest.value->source.hash ||
+       sourceAfterDiscovery.value->sizeBytes!=manifest.value->source.sizeBytes) return false;
+
     // Reuse only complete generations whose immutable output blobs still exist.
     for(const auto& artifact:manifest.value->artifacts) {
         const auto bytes=m_blobs.Get(artifact.hash,artifact.sizeBytes);
