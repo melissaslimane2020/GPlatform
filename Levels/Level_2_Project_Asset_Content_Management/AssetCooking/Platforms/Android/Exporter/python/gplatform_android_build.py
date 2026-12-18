@@ -14,6 +14,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
+import xml.etree.ElementTree as ET
 
 from gplatform_android_toolchain import ToolchainError, resolve_toolchain
 from gplatform_android_symbols import SymbolError, build_manifest as build_native_symbol_manifest
@@ -338,6 +339,64 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
             "shaders": len(checked_shaders), "nativeLibraries": checked_native}
 
 
+def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[str], *,
+                                          kind: str, artifact: Path, aapt2: Path | None,
+                                          cwd: Path, env: dict, timeout: int) -> dict:
+    """Audit the produced package itself; Gradle flags are not release evidence."""
+    forbidden = []
+    for entry in sorted(names):
+        basename = PurePosixPath(entry).name.lower()
+        if (re.fullmatch(r"libvklayer_[a-z0-9_.+-]*validation[a-z0-9_.+-]*\\.so", basename)
+                or basename == "libvklayer_khronos_validation.so"):
+            forbidden.append(entry)
+            continue
+        if basename.startswith("vklayer_") and basename.endswith(".json") and "validation" in basename:
+            forbidden.append(entry)
+            continue
+        if entry.lower().endswith(".json"):
+            try:
+                payload = archive.read(entry)
+            except (KeyError, OSError, RuntimeError):
+                continue
+            if len(payload) <= 1024 * 1024 and b"VK_LAYER_KHRONOS_validation" in payload:
+                forbidden.append(entry)
+    require(not forbidden,
+            "Release artifact contains Vulkan validation-layer payload/manifest entries: "
+            + ", ".join(forbidden))
+    if kind == "apk":
+        require(aapt2 is not None and aapt2.is_file(),
+                "aapt2 is required to audit release AndroidManifest.xml metadata")
+        result = _run([str(aapt2), "dump", "xmltree", str(artifact),
+                       "--file", "AndroidManifest.xml"], cwd=cwd, env=env, timeout=timeout)
+        output = result.stdout + result.stderr
+        require(result.returncode == 0,
+                "aapt2 could not inspect release manifest metadata: " + output[-3000:])
+        require("com.android.graphics.injectLayers.enable" not in output,
+                "Release APK contains development-only external Vulkan layer injection metadata")
+        manifest_audit = "binary-xml-inspected"
+    else:
+        manifest_entry = "base/manifest/AndroidManifest.xml"
+        require(manifest_entry in names, "Release AAB is missing its base Android manifest")
+        try:
+            root = ET.fromstring(archive.read(manifest_entry))
+        except (ET.ParseError, UnicodeDecodeError) as exc:
+            raise BuildError(f"Cannot parse release AAB manifest XML: {exc}") from exc
+        android_name = "{http://schemas.android.com/apk/res/android}name"
+        injection = [node for node in root.iter()
+                     if node.tag.rsplit("}", 1)[-1] == "meta-data"
+                     and node.attrib.get(android_name) == "com.android.graphics.injectLayers.enable"]
+        require(not injection,
+                "Release AAB contains development-only external Vulkan layer injection metadata")
+        manifest_audit = "text-xml-inspected"
+    return {
+        "status": "passed",
+        "forbiddenLayerPayloads": [],
+        "externalInjectionMetadata": "absent",
+        "manifestAudit": manifest_audit,
+        "artifactSha256": _sha256(artifact),
+    }
+
+
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int,
                      selected_abis: list[str] | None = None,
@@ -384,6 +443,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                     require(f"lib/{abi}/{library}" in names,
                             f"APK is missing declared native library {library} for {abi}")
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
+            validation_exclusion = (_verify_release_validation_exclusion(
+                archive, names, kind=kind, artifact=artifact, aapt2=Path(aapt2),
+                cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
         else:
             require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
             runtime_manifest = "base/assets/gplatform/gplatform-runtime-manifest.json"
@@ -409,6 +471,9 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                     require(f"base/lib/{abi}/{library}" in names,
                             f"AAB is missing declared native library {library} for {abi}")
             elf_report = _verify_native_archive_entries(archive, native_paths, project=project)
+            validation_exclusion = (_verify_release_validation_exclusion(
+                archive, names, kind=kind, artifact=artifact, aapt2=None,
+                cwd=project, env=env, timeout=timeout) if expected_debuggable is False else None)
     result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
               "sha256": _sha256(artifact), "archiveIntegrity": "passed",
               "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis),
@@ -416,6 +481,8 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
               "nativePageSizeCompatibility": elf_report}
     if kind == "apk":
         result["manifestPolicy"] = apk_manifest_policy
+    if validation_exclusion is not None:
+        result["vulkanValidationReleaseExclusion"] = validation_exclusion
     if kind == "aab":
         jarsigner = tools.get("jarsigner")
         require(jarsigner and Path(jarsigner).is_file(), "JDK jarsigner is required to verify AAB signatures")
