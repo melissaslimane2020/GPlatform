@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-visual-comparison.v1.schema.json",
+  "title": "Android visual baseline comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "status", "baseline", "candidate", "dimensions", "pixelCount", "changedPixelCount", "changedPixelPercent", "meanAbsoluteRgbError", "p95MaximumChannelDelta", "thresholds"],
+  "properties": {
+    "schema": {"const": "gplatform.android-visual-comparison.v1"},
+    "status": {"enum": ["pass", "visual-regression"]},
+    "baseline": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
+    "candidate": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
+    "dimensions": {"type": "object", "required": ["width", "height"], "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
+    "pixelCount": {"type": "integer", "minimum": 1},
+    "changedPixelCount": {"type": "integer", "minimum": 0},
+    "changedPixelPercent": {"type": "number", "minimum": 0, "maximum": 100},
+    "meanAbsoluteRgbError": {"type": "number", "minimum": 0, "maximum": 255},
+    "p95MaximumChannelDelta": {"type": "integer", "minimum": 0, "maximum": 255},
+    "thresholds": {"type": "object", "required": ["channelDelta", "maxChangedPixelPercent"], "properties": {"channelDelta": {"type": "integer", "minimum": 0, "maximum": 255}, "maxChangedPixelPercent": {"type": "number", "minimum": 0, "maximum": 100}}}
+  }
+}
