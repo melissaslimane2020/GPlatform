@@ -174,6 +174,18 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
             with self.assertRaisesRegex(profiler.ProfilerError, "verified Profile APK"):
                 profiler.verified_build(report, "com.example.game.debug")
 
+    def test_complete_rejects_incomplete_or_privacy_unsafe_prepared_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session_path = root / "session.json"
+            invalid = self.prepared_session_fixture()
+            invalid["device"]["serial"] = "raw-device-serial"
+            profiler.atomic_json(session_path, invalid)
+            trace = root / "capture.pftrace"
+            trace.write_bytes(b"perfetto-trace-fixture")
+            with self.assertRaisesRegex(profiler.ProfilerError, "raw serial"):
+                profiler.complete_session(session_path=session_path, trace_path=trace, output=session_path)
+
     def test_complete_imports_trace_hash_and_keeps_power_scope_device_level(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
