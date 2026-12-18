@@ -121,7 +121,7 @@ def verified_build(report_path: Path, package: str) -> dict:
     native_symbols = report.get("nativeSymbols")
     symbol_info = native_symbols.get("symbolManifest") if isinstance(native_symbols, dict) else None
     if (not isinstance(native_symbols, dict)
-            or native_symbols.get("status") != "symbols-from-staged-unstripped-libraries"
+            or native_symbols.get("status") not in ("symbols-from-staged-unstripped-libraries", "archive-found")
             or not isinstance(symbol_info, dict)
             or symbol_info.get("status") != "build-id-and-dwarf-verified"):
         raise ProfilerError("ProfilerSymbolsMissing",
