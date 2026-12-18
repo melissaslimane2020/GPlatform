@@ -24,8 +24,8 @@ verified. Otherwise the report says `VersionUnknown`.
 The Android application template now defines a dedicated `profile` build type.
 It inherits Release-like optimization (`-O2`) and native symbols, uses the
 Debug signing configuration (never Release credentials), and sets `debuggable`
-and JNI debugging only on Profile. It keeps the export manifest's
-application ID suffix `.profile` so it can be installed alongside Release and
+and JNI debugging only on Profile. It appends `.profile` to the export
+manifest's application ID so it can be installed alongside Release and
 Debug. Level 2 verifies the suffixed package and rejects a Profile APK whose
 final manifest is not debuggable.
 Release remains non-debuggable and is not changed by this variant.
@@ -52,7 +52,8 @@ before install/launch (without clearing its data), starts Logcat at the current
 end of the buffer, and correlates both readiness markers to the newly observed
 PID. The deployment report must finish with `runtime-ready` and prove the selected
 serial, APK hash, successful install verification, first presented surface
-frame and Runtime ready marker. Use the suffixed `.profile` package ID for profiling below.
+frame and Runtime ready marker. Use the suffixed `.profile` package ID for
+profiling below.
 
 ## Preflight
 
