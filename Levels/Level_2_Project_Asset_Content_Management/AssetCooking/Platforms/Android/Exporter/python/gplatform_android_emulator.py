@@ -608,6 +608,8 @@ def main(argv=None) -> int:
         if args.command == "stop":
             result = stop_session(args.session_file, timeout=args.timeout)
         elif args.command == "deploy":
+            if args.timeout < 30 or args.timeout > 1800:
+                raise EmulatorError("InvalidTimeout", "Deployment timeout must be between 30 and 1800 seconds.", "Deployment")
             result = deploy_session(args.session_file, apk=args.apk,
                                     expected_sha256=args.sha256, build_report=args.build_report,
                                     package=args.package, activity=args.activity, variant=args.variant,
