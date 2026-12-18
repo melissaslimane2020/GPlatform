@@ -67,6 +67,12 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #include <limits>
 #include <fstream>
 #include <iomanip>
+#if defined(__ANDROID__)
+#include <pthread.h>
+#endif
+#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
+#include <android/trace.h>
+#endif
 namespace GPlatform::Audio::Detail {
 struct AudioEngineState;
 enum class AudioCommandType : std::uint8_t { SetBusDspGain, SetBusDspEnabled };
@@ -224,6 +230,20 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
     auto* dsp = reinterpret_cast<AudioBusDspNode*>(node);
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr || inputFrames == nullptr) return;
 
+#if defined(__ANDROID__)
+    // Name the miniaudio output thread once, without adding per-block work.
+    thread_local bool audioThreadNamed = false;
+    if (!audioThreadNamed) {
+        (void)pthread_setname_np(pthread_self(), "GPlatform.Audio");
+        audioThreadNamed = true;
+    }
+#endif
+#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
+    // Sample one callback in 64 so the marker does not become the audio workload.
+    const bool traceAudioCallback =
+        (dsp->callbackCount.load(std::memory_order_relaxed) & 0x3fu) == 0;
+    if (traceAudioCallback) ATrace_beginSection("GPlatform.Audio.DSPCallback.Sampled");
+#endif
     const auto callbackStart = std::chrono::steady_clock::now();
     if (dsp->consumesCommands && dsp->commandOwner != nullptr)
         ProcessAudioCommands(dsp->commandOwner);
@@ -313,6 +333,9 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
     auto maxElapsed = dsp->maxCallbackNanoseconds.load(std::memory_order_relaxed);
     while (elapsed > maxElapsed && !dsp->maxCallbackNanoseconds.compare_exchange_weak(
         maxElapsed, elapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
+    if (traceAudioCallback) ATrace_endSection();
+#endif
     *inputFrames = hasInput ? frames : 0;
     *outputFrames = frames;
 }
