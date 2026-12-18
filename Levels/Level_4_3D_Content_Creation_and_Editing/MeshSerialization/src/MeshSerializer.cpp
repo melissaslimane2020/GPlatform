@@ -240,7 +240,8 @@ bool MeshSerializer::Save(const Mesh& mesh,const std::filesystem::path& path,std
         AppendU32(file,2);AppendU64(file,payload.size());
         file.insert(file.end(),payload.begin(),payload.end());AppendU32(file,Crc32(payload.data(),payload.size()));
         if(!WriteAtomically(path,file,error))return false;
-        if(error)error->clear();return true;
+        if(error) error->clear();
+        return true;
     }
     catch(const std::bad_alloc&){SetError(error,"Insufficient memory while serializing mesh");return false;}
     catch(const std::filesystem::filesystem_error&){SetError(error,"Filesystem error while saving mesh");return false;}
@@ -298,3 +299,5 @@ bool MeshSerializer::Load(Mesh& mesh,const std::filesystem::path& path,std::stri
     catch(const std::bad_alloc&){SetError(error,"Insufficient memory while loading mesh");return false;}
     catch(const std::filesystem::filesystem_error&){SetError(error,"Filesystem error while loading mesh");return false;}
 }
+
+} // namespace GPlatform::Modeling
