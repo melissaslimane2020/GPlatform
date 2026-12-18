@@ -82,7 +82,9 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
                        "model": "Reference Device", "apiLevel": 35, "abis": ["arm64-v8a"]},
             "scenario": {"id": "steady-gameplay", "warmupSeconds": 20, "captureSeconds": 120,
                          "repeatCount": 3, "measurementFocus": ["CPU", "memory"],
-                         "steps": ["Repeat the same gameplay sequence."]},
+                         "steps": ["Repeat the same gameplay sequence."],
+                         "repeatability": "operator-guided",
+                         "instructions": ["Repeat the same gameplay sequence."]},
             "capabilities": {
                 "cpu": {"status": "not-verified"}, "memory": {"status": "not-verified"},
                 "systemTrace": {"status": "not-verified"},
