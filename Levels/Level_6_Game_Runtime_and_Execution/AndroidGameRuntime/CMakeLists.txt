@@ -10,6 +10,12 @@ target_compile_features(GPlatformAndroidLifecycle INTERFACE cxx_std_20)
 
 add_library(GPlatformAndroidHostCoordinator INTERFACE)
 target_link_libraries(GPlatformAndroidHostCoordinator INTERFACE GPlatformAndroidLifecycle)
+
+set(_gplatform_level5_root "${CMAKE_CURRENT_SOURCE_DIR}/../../Level_5_Rendering_and_3D_Engine")
+target_include_directories(GPlatformAndroidHostCoordinator INTERFACE
+    "${_gplatform_level5_root}/VulkanBackend/include"
+    "${_gplatform_level5_root}/ShaderPipeline/Android")
+target_compile_features(GPlatformAndroidHostCoordinator INTERFACE cxx_std_20)
 if(TARGET GPlatformAndroidGraphicsBackend)
     target_link_libraries(GPlatformAndroidHostCoordinator INTERFACE GPlatformAndroidGraphicsBackend)
 endif()
