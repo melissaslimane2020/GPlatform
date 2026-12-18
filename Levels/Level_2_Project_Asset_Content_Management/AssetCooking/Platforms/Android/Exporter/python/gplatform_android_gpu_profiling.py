@@ -290,7 +290,7 @@ def _load_deployment_report(path: Path, serial: str, package: str,
     stages = report.get("stages")
     if not isinstance(stages, dict):
         raise ProfilingError("DeploymentStagesIncomplete", "Deployment report has no stage inventory.")
-    required_stages = ("deviceAuthorized", "artifactValidated", "installSucceeded",
+    required_stages = ("deviceAuthorized", "previousProcessStopped", "artifactValidated", "installSucceeded",
                        "installVerified", "launchRequested", "processObserved",
                        "surfaceFramePresented", "runtimeReady", "smokeTestPassed")
     if any(stages.get(stage) is not True for stage in required_stages):
