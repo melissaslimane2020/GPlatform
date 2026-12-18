@@ -155,10 +155,10 @@ def capture_screenshot(adb: Path, serial: str, output: Path, scenario_id: str) -
         raise AdbError("InvalidScenario", "Screenshot scenario ID must contain 1..160 printable characters.", stage="ValidatingScreenshot")
     device = device_details(adb, serial)
     display_dump = _adb(adb, serial, "shell", "dumpsys", "display", timeout=20, check=False).stdout
-    rotation_match = re.search(r"\\bmCurrentOrientation=(\\d+)", display_dump)
+    rotation_match = re.search(r"\bmCurrentOrientation=(\d+)", display_dump)
     if not rotation_match:
         rotation_result = _adb(adb, serial, "shell", "settings", "get", "system", "user_rotation", timeout=12, check=False)
-        rotation_match = re.fullmatch(r"\\s*([0-3])\\s*", rotation_result.stdout)
+        rotation_match = re.fullmatch(r"\s*([0-3])\s*", rotation_result.stdout)
     auto_rotation = _adb(adb, serial, "shell", "settings", "get", "system", "accelerometer_rotation",
                           timeout=12, check=False).stdout.strip()
     wm_size = _adb(adb, serial, "shell", "wm", "size", timeout=12, check=False).stdout.strip()
@@ -208,7 +208,8 @@ def capture_screenshot(adb: Path, serial: str, output: Path, scenario_id: str) -
         "image": {"path": destination.name, "sha256": image_hash, "sizeBytes": len(data),
                   "width": width, "height": height},
         "device": {key: value for key, value in device.items() if key != "serial"},
-        "serialRef": serial_ref, "scenarioId": scenario_id.strip(),\n        "display": display, "capturedAtUtc": captured_at,
+        "serialRef": serial_ref, "scenarioId": scenario_id.strip(),
+        "display": display, "capturedAtUtc": captured_at,
     }
     sidecar_path = destination.with_name(destination.name + ".capture.json")
     sidecar_temporary = sidecar_path.with_name(sidecar_path.name + ".tmp")
@@ -227,6 +228,7 @@ def capture_screenshot(adb: Path, serial: str, output: Path, scenario_id: str) -
     return {"path": str(destination), "sha256": image_hash, "sidecar": str(sidecar_path),
             "sizeBytes": len(data), "width": width, "height": height,
             "serialRef": serial_ref, "device": sidecar["device"],
+            "scenarioId": scenario_id.strip(), "display": display,
             "capturedAtUtc": captured_at, "deviceLogsCleared": False}
 
 
