@@ -194,9 +194,9 @@ def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
     sidecar_path = destination.with_name(destination.name + ".capture.json")
     sidecar_temporary = sidecar_path.with_name(sidecar_path.name + ".tmp")
     try:
-        with sidecar_temporary.open("w", encoding="utf-8", newline="\\n") as stream:
+        with sidecar_temporary.open("w", encoding="utf-8", newline="\n") as stream:
             json.dump(sidecar, stream, indent=2, ensure_ascii=False, allow_nan=False)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(sidecar_temporary, sidecar_path)
