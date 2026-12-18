@@ -272,6 +272,25 @@ int main()
 
     if (slow.Diagnostics().recentLogs.empty()) return 24;
 
+    // Diagnostic history is a ring with a fixed upper bound, even under a
+    // sustained callback-failure storm.
+    SceneManager logScenes;
+    Scene& logScene = logScenes.NewScene(L"Bounded Diagnostic Log");
+    SystemScheduler logScheduler;
+    SceneRuntimeSynchronization logSync;
+    (void)logSync.RegisterConsumer("failing-log-consumer",
+        [](const World&, const SceneRuntimeSyncContext&)
+        {
+            throw std::runtime_error("repeated bounded-log failure");
+        });
+    (void)logSync.RegisterWith(logScheduler, logScenes);
+    for (int i = 0; i < 160; ++i)
+        logScheduler.Update(logScene.world, 1.0f / 60.0f);
+    const auto boundedLogs = logSync.Diagnostics();
+    if (boundedLogs.recentLogs.size() != 128 || boundedLogs.droppedLogEntries == 0)
+        return 27;
+    if (!logSync.UnregisterFrom(logScheduler)) return 28;
+
     std::cout << "Scene runtime synchronization tests passed.\n";
     return 0;
 }
