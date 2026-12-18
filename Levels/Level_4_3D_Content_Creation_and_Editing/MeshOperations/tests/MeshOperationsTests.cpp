@@ -94,9 +94,11 @@ int main()
     RequireAtomicFailure(badCut,[&]{return MeshOperations::LoopCut(badCut,std::numeric_limits<float>::quiet_NaN());});
     auto multiCut=PrimitiveFactory::Cube();multiCut.SelectFace(1);multiCut.SelectFace(3,true);
     RequireAtomicFailure(multiCut,[&]{return MeshOperations::LoopCut(multiCut);});
-    auto adjacentExtrude=PrimitiveFactory::Cube();adjacentExtrude.SelectFace(0);adjacentExtrude.SelectFace(1,true);
+    auto disconnectedExtrude=PrimitiveFactory::Cube();disconnectedExtrude.SelectFace(0);disconnectedExtrude.SelectFace(1,true);
+    Require(MeshOperations::ExtrudeFaces(disconnectedExtrude,0.2f)&&ClosedManifold(disconnectedExtrude));
+    auto adjacentExtrude=PrimitiveFactory::Cube();adjacentExtrude.SelectFace(0);adjacentExtrude.SelectFace(2,true);
     RequireAtomicFailure(adjacentExtrude,[&]{return MeshOperations::ExtrudeFaces(adjacentExtrude,0.2f);});
-    auto adjacentInset=PrimitiveFactory::Cube();adjacentInset.SelectFace(0);adjacentInset.SelectFace(1,true);
+    auto adjacentInset=PrimitiveFactory::Cube();adjacentInset.SelectFace(0);adjacentInset.SelectFace(2,true);
     RequireAtomicFailure(adjacentInset,[&]{return MeshOperations::InsetFaces(adjacentInset,0.2f);});
     auto empty=PrimitiveFactory::Cube();
     RequireAtomicFailure(empty,[&]{return MeshOperations::ExtrudeFaces(empty,0.2f);});
