@@ -141,7 +141,9 @@ def validate(m, path):
     require(integration["level5"].get("rendererBackend") == renderer, "Level 5 renderer identity mismatch")
     require(integration["level6"].get("runtimeApiVersion") == m["runtime"]["apiVersion"], "Level 6 runtime API mismatch")
     require(bool(integration["level2"].get("exporterVersion")) and bool(integration["level6"].get("hostContractVersion")) and bool(integration["level10"].get("requestId")), "integration version/request identity missing")
-    require(isinstance(integration["level5"].get("rendererArtifactIds"), list) and all(isinstance(x, str) for x in integration["level5"]["rendererArtifactIds"]) and isinstance(integration["level6"].get("runtimeArtifactIds"), list) and all(isinstance(x, str) for x in integration["level6"]["runtimeArtifactIds"]) and isinstance(integration["level7"].get("audioArtifactIds"), list) and all(isinstance(x, str) for x in integration["level7"]["audioArtifactIds"]), "Level 5/6/7 artifact IDs must be string arrays")
+    for level, key in (("level5", "rendererArtifactIds"), ("level6", "runtimeArtifactIds"), ("level7", "audioArtifactIds")):
+        values = integration[level].get(key)
+        require(isinstance(values, list) and all(isinstance(x, str) for x in values) and len({x.casefold() for x in values}) == len(values), f"integration.{level}.{key} must be a unique string array")
     declared_role_ids = {"renderer": {x.casefold() for x in integration["level5"]["rendererArtifactIds"]}, "runtime": {x.casefold() for x in integration["level6"]["runtimeArtifactIds"]}, "audio": {x.casefold() for x in integration["level7"]["audioArtifactIds"]}}
     for abi, libs in native_map.items():
         for role, expected_ids in declared_role_ids.items():
