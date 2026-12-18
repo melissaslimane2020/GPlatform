@@ -9,6 +9,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--repo-root", type=Path, default=Path.cwd())
     p.add_argument("--output-dir", type=Path, required=True)
+    p.add_argument("--sdk-setup-status", default="NOT RUN")
+    p.add_argument("--sdk-packages-status", default="NOT RUN")
     p.add_argument("--tests-status", default="NOT RUN")
     p.add_argument("--native-build-status", default="NOT RUN")
     p.add_argument("--toolchain-report", type=Path)
@@ -19,6 +21,23 @@ def main():
 
     def add(area, name, status, evidence, fix=""):
         rows.append(dict(area=area, name=name, status=status.upper(), evidence=evidence, remediation=fix))
+
+    def action_status(value):
+        return {
+            "SUCCESS": "PASS",
+            "FAILURE": "FAIL",
+            "CANCELLED": "NOT RUN",
+            "SKIPPED": "NOT RUN",
+        }.get(str(value).upper(), str(value).upper())
+
+    add("SDK bootstrap", "Android SDK command-line tools setup", action_status(a.sdk_setup_status),
+        f"GitHub Actions step outcome: {a.sdk_setup_status}.",
+        "Repair Android SDK command-line tools setup; verify the action no longer requests the removed legacy tools package."
+        if action_status(a.sdk_setup_status) == "FAIL" else "")
+    add("SDK bootstrap", "Locked Android SDK package installation", action_status(a.sdk_packages_status),
+        f"GitHub Actions step outcome: {a.sdk_packages_status}.",
+        "Install the locked platform, build-tools, NDK and CMake packages with sdkmanager."
+        if action_status(a.sdk_packages_status) == "FAIL" else "")
 
     lock_path = "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/toolchain/android-toolchain.lock.json"
     try:
