@@ -106,9 +106,9 @@ exist:
 - Runtime Snapshots, Checkpoints, and Save Integration
 - Runtime Diagnostics and Failure Handling
 
-## Runtime System Scheduler — System 53
+## World-update scheduling boundary
 
-The authoritative implementation and focused tests for gameplay-system priority execution are located in `RuntimeSystemScheduler/`. This module owns the scheduler API, core gameplay-system registration, and its dedicated tests; Level 3 owns the World and scene data structures, while Level 1 owns generic worker/job scheduling.
+Level 3 owns the authoritative `SystemScheduler` API, implementation, built-in world-update systems, module build integration, and focused scheduler tests. Level 6 owns the game-session lifecycle and fixed-step game-loop orchestration; it invokes the Level 3 scheduler for simulation ticks and may register runtime-owned systems through the published contract, but it must not maintain a parallel scheduler implementation or scheduler test suite. Level 1 remains the owner of generic jobs, workers, and background scheduling.
 
 ## Implementation status
 

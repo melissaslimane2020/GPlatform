@@ -1,9 +1,9 @@
-# Runtime System Scheduler — الوثيقة الرسمية للتقييم وخطة التطوير الاحترافية
+# World System Scheduler — الوثيقة الرسمية للتقييم وخطة التطوير الاحترافية
 >
 > **المشروع:** GPlatform  
-> **المستوى:** Level 6 — Game Runtime and Execution  
-> **النظام:** System 53 — RuntimeSystemScheduler  
-> **المسار المرجعي:** `Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/`  
+> **المستوى:** Level 3 — 3D World and Scenes  
+> **النظام:** System 53 — SystemScheduler  
+> **المسار المرجعي:** `Levels/Level_3_3D_World_and_Scenes/SystemScheduler/`  
 > **الفرع المستهدف:** `main`  
 > **نوع الوثيقة:** تقييم هندسي، عقد معماري، فجوات، وخطة تطوير مرحلية  
 > **الحالة:** مواصفة وخارطة طريق؛ لا تعني أن الميزات المخططة منفذة.
@@ -14,7 +14,7 @@
 
 ## 1. الملخص التنفيذي
 
-يُعد Runtime System Scheduler مسؤولاً عن تحديد **متى وبأي ترتيب** تُنفّذ أنظمة اللعب والمحاكاة داخل دورة التشغيل. وهو حلقة وصل مهمة بين عالم اللعبة (World/ECS)، أنظمة اللعب، حلقة الإطار ذات الزمن الثابت، وإدارة المهام العامة.
+يُعد World System Scheduler مسؤولاً عن تحديد **متى وبأي ترتيب** تُنفّذ أنظمة اللعب والمحاكاة داخل دورة التشغيل. وهو حلقة وصل مهمة بين عالم اللعبة (World/ECS)، أنظمة اللعب، حلقة الإطار ذات الزمن الثابت، وإدارة المهام العامة.
 
 الحالة الحالية تمثل نواة عملية صغيرة: تسجيل أنظمة بأسماء وأولويات، ترتيب مستقر، تفعيل وتعطيل وإزالة، تنفيذ تسلسلي، سياق إدخال اختياري، مراقب لزمن التنفيذ، وحماية من التحديث المتداخل وتغيير التسجيل أثناء التحديث. كما توجد أنظمة أساسية للتحويل والحركة والكاميرا.
 
@@ -45,8 +45,8 @@
 
 ### 2.3 حدود الاعتماد المعماري
 
-- يجوز لـ Level 6 الاعتماد على عقود المستويات الأدنى (Levels 1–5).
-- يجب ألا يعتمد أي مستوى أدنى على Level 6.
+- يجوز لـ Level 3 الاعتماد على عقود المستويات الأدنى (Levels 1–2).
+- يجب ألا يعتمد أي مستوى أدنى على Level 3.
 - تعتمد الأنظمة داخل المستوى نفسه على واجهات عامة موثقة، مع منع الدورات.
 - يجب أن تبقى ملكية Job System والـ worker pool في المستوى الأدنى المخصص لذلك.
 - أي تكامل مع Level 7 وما فوق يتم عبر واجهات Runtime مستقرة، لا عبر تضمين تفاصيل التنفيذ الداخلية.
@@ -126,7 +126,7 @@
 
 - `CMakeLists.txt` يشترط وجود هدف `GPlatformRuntime`.
 - يضيف مسار التضمين العام إلى هدف Runtime.
-- عند تفعيل `GPLATFORM_BUILD_TESTS` ينشئ هدف اختبار مستقل باسم `GPlatformRuntimeSystemSchedulerTests` ويسجله في CTest باسم `GPlatform.RuntimeSystemScheduler`.
+- عند تفعيل `GPLATFORM_BUILD_TESTS` ينشئ هدف اختبار مستقل باسم `GPlatformSystemSchedulerTests` ويسجله في CTest باسم `GPlatform.SystemScheduler`.
 - الاختبار الحالي يغطي ترتيب الأولوية والتعادل المستقر، التفعيل والتعطيل، الإزالة، Observer، رفض Delta Time السالب، منع تعديل التسجيل أثناء التحديث، ومنع الاسم المكرر.
 
 **حالة التحقق:** هذه مراجعة مصدرية للملفات المذكورة. لا تدعي هذه الوثيقة تشغيل بناء أو اختبارات أو قياس أداء أو اختبار Runtime. يجب تنفيذ ذلك في مرحلة تحقق منفصلة وتسجيل نتائجه.
@@ -379,7 +379,7 @@ struct SystemDescriptor
 - استخدم Command Buffers لكل worker لتجميع التغييرات البنيوية.
 - طبّق الأوامر بترتيب deterministic عند نقطة commit.
 - وفر مفتاح تعطيل التوازي ومساراً تسلسلياً للمقارنة والتشخيص.
-- لا تنشئ Thread Pool داخل RuntimeSystemScheduler.
+- لا تنشئ Thread Pool داخل SystemScheduler.
 
 ### 9.3 الحتمية
 
@@ -451,7 +451,7 @@ struct SystemDescriptor
 ### 12.1 بنية مقترحة
 
 ```text
-RuntimeSystemScheduler/
+SystemScheduler/
 ├── CMakeLists.txt
 ├── README.md
 ├── RUNTIME_SYSTEM_SCHEDULER_PROFESSIONAL_ROADMAP_AR.md
@@ -669,10 +669,10 @@ RuntimeSystemScheduler/
 
 ## 19. مراجع المصدر التي تمت مراجعتها
 
-- [RuntimeSystemScheduler README](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/README.md)
-- [SystemScheduler.hpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/include/GPlatform/Scene/SystemScheduler.hpp)
-- [GameplaySystems.hpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/include/GPlatform/Runtime/GameplaySystems.hpp)
-- [SystemSchedulerTests.cpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/tests/SystemSchedulerTests.cpp)
-- [CMakeLists.txt](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/CMakeLists.txt)
+- [SystemScheduler README](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/README.md)
+- [SystemScheduler.hpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include/GPlatform/Scene/SystemScheduler.hpp)
+- [GameplaySystems.hpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include/GPlatform/Runtime/GameplaySystems.hpp)
+- [SystemSchedulerTests.cpp](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/tests/SystemSchedulerTests.cpp)
+- [CMakeLists.txt](https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/CMakeLists.txt)
 
 **ملاحظة المراجعة:** هذه الوثيقة مبنية على الملفات المذكورة كما ظهرت في الفرع `main` وقت المراجعة. أي حكم على ملفات خارج هذه القائمة أو على سلوك وقت التشغيل يحتاج مراجعة وتحققاً منفصلين.

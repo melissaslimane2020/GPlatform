@@ -18,7 +18,7 @@ This level owns the representation and composition of GPlatform's three-dimensio
 - `SceneWorldTransition/` is the sole authoritative home for scene/world transition orchestration, transition phases, transition events, transition-specific tests, and documentation. No transition implementation or transition-specific documentation is maintained elsewhere.
 - `SceneReferenceManagement/` is the sole authoritative home for strong and weak cross-scene entity references, endpoint validation, resolution, deletion protection, reference queries, and reference-specific tests/documentation.
 - `SceneInstancing/` is the sole authoritative home for scene-template registration, independent scene cloning/instantiation, instance lifetime, tests, and documentation.
-- `SystemScheduler/` is the sole authoritative home for world-update system registration, priority ordering, enable/disable, and deterministic execution.
+- `SystemScheduler/` is the sole authoritative home for the world-update scheduler API and implementation, built-in world-update systems, build integration, focused tests, and scheduler documentation. It owns registration, priority ordering, enable/disable, and deterministic execution. Level 6 invokes this contract from its game loop but does not own a scheduler implementation, tests, or duplicate scheduler documentation.
 
 ## Scope
 
