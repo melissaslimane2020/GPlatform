@@ -1,0 +1,642 @@
+#include "GPlatform/Editor/AndroidPerformanceWindow.hpp"
+#include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
+
+#include <Windows.h>
+#include <commdlg.h>
+#include <shlobj.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <regex>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        constexpr wchar_t WindowClass[] = L"GPlatform.AndroidPerformance.Window";
+        constexpr int TimerId = 71;
+        enum Control : int
+        {
+            ProjectEdit = 5101, ProjectBrowse, PackageEdit, ApaEdit, ApaBrowse,
+            BuildReportEdit, BuildReportBrowse, DeploymentReportEdit, DeploymentReportBrowse,
+            WorkspaceEdit, WorkspaceBrowse, DeviceCombo, RefreshDevices, InspectDevice,
+            ScenarioEdit, GraphicsCombo, ResolutionEdit, DeployProfile, ApaDoctor,
+            BeginApaSession, LaunchApa, SessionEdit, SessionBrowse, TraceEdit, TraceBrowse,
+            MetricsEdit, MetricsBrowse, CompleteApaSession, BaselineMetricsEdit,
+            BaselineMetricsBrowse, CandidateMetricsEdit, CandidateMetricsBrowse,
+            CompareMetrics, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaseline,
+            VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidate, CompareVisual,
+            OpenOperationLog, CancelOperation, StatusText
+        };
+
+        enum class Operation
+        {
+            None, Devices, Device, Deploy, Doctor, Begin, Launch, Complete,
+            CompareMetrics, CaptureBaseline, CaptureCandidate, CompareVisual
+        };
+
+        struct WindowState
+        {
+            HWND window = nullptr;
+            HWND deviceCombo = nullptr;
+            HWND status = nullptr;
+            HWND sessionEdit = nullptr;
+            std::vector<std::wstring> serials;
+            std::filesystem::path root;
+            std::filesystem::path python;
+            std::filesystem::path logPath;
+            AndroidExportProcess process;
+            Operation operation = Operation::None;
+        };
+
+        std::unique_ptr<WindowState> g_state;
+
+        HWND AddControl(HWND parent, const wchar_t* klass, const wchar_t* text, DWORD style,
+            int x, int y, int width, int height, int id = 0)
+        {
+            return CreateWindowExW(0, klass, text, WS_CHILD | WS_VISIBLE | style,
+                x, y, width, height, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                GetModuleHandleW(nullptr), nullptr);
+        }
+
+        void AddLabel(HWND parent, const wchar_t* text, int x, int y, int width = 125)
+        {
+            AddControl(parent, L"STATIC", text, SS_LEFT, x, y + 4, width, 22);
+        }
+
+        HWND AddEdit(HWND parent, int id, const wchar_t* initial, int x, int y, int width)
+        {
+            return AddControl(parent, L"EDIT", initial, WS_TABSTOP | ES_AUTOHSCROLL,
+                x, y, width, 25, id);
+        }
+
+        void AddButton(HWND parent, int id, const wchar_t* text, int x, int y, int width = 92)
+        {
+            AddControl(parent, L"BUTTON", text, WS_TABSTOP | BS_PUSHBUTTON,
+                x, y, width, 27, id);
+        }
+
+        std::wstring ReadText(HWND parent, int id)
+        {
+            HWND control = GetDlgItem(parent, id);
+            const int length = GetWindowTextLengthW(control);
+            std::wstring value(static_cast<std::size_t>(std::max(length, 0)) + 1, L'\0');
+            if (length > 0) GetWindowTextW(control, value.data(), length + 1);
+            value.resize(static_cast<std::size_t>(std::max(length, 0)));
+            return value;
+        }
+
+        std::filesystem::path ReadPath(HWND parent, int id)
+        {
+            return std::filesystem::path(ReadText(parent, id));
+        }
+
+        void WriteText(HWND parent, int id, const std::wstring& value)
+        {
+            SetWindowTextW(GetDlgItem(parent, id), value.c_str());
+        }
+
+        std::wstring Utf8ToWide(const std::string& value)
+        {
+            if (value.empty()) return {};
+            const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), nullptr, 0);
+            if (count <= 0) return L"Operation completed; see the operation log for details.";
+            std::wstring result(static_cast<std::size_t>(count), L'\0');
+            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                value.data(), static_cast<int>(value.size()), result.data(), count);
+            return result;
+        }
+
+        std::filesystem::path PickFolder(HWND owner, const wchar_t* title)
+        {
+            BROWSEINFOW dialog{};
+            dialog.hwndOwner = owner;
+            dialog.lpszTitle = title;
+            dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+            PIDLIST_ABSOLUTE selected = SHBrowseForFolderW(&dialog);
+            if (!selected) return {};
+            std::array<wchar_t, 32768> path{};
+            const bool valid = SHGetPathFromIDListW(selected, path.data()) != FALSE;
+            CoTaskMemFree(selected);
+            return valid ? std::filesystem::path(path.data()) : std::filesystem::path{};
+        }
+
+        std::filesystem::path PickFile(HWND owner, const wchar_t* filter, const wchar_t* extension,
+            bool save = false)
+        {
+            std::array<wchar_t, 32768> path{};
+            OPENFILENAMEW dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.hwndOwner = owner;
+            dialog.lpstrFilter = filter;
+            dialog.lpstrFile = path.data();
+            dialog.nMaxFile = static_cast<DWORD>(path.size());
+            dialog.lpstrDefExt = extension;
+            dialog.Flags = OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
+            const BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+            return accepted ? std::filesystem::path(path.data()) : std::filesystem::path{};
+        }
+
+        std::wstring SelectedSerial(const WindowState& state)
+        {
+            const LRESULT index = SendMessageW(state.deviceCombo, CB_GETCURSEL, 0, 0);
+            if (index == CB_ERR || static_cast<std::size_t>(index) >= state.serials.size()) return {};
+            return state.serials[static_cast<std::size_t>(index)];
+        }
+
+        void SetStatus(WindowState& state, const std::wstring& message)
+        {
+            SetWindowTextW(state.status, message.c_str());
+        }
+
+        std::filesystem::path Script(const WindowState& state, const wchar_t* name)
+        {
+            return state.root / L"Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python" / name;
+        }
+
+        bool Start(WindowState& state, Operation operation, const std::filesystem::path& script,
+            const std::vector<std::wstring>& arguments)
+        {
+            if (state.process.Poll() == AndroidExportProcessState::Running)
+            {
+                SetStatus(state, L"Another Android operation is running. Wait for it or cancel it first.");
+                return false;
+            }
+            const auto project = ReadPath(state.window, ProjectEdit);
+            const auto workspace = ReadPath(state.window, WorkspaceEdit);
+            if (project.empty() || !std::filesystem::is_directory(project))
+            {
+                SetStatus(state, L"Select an existing generated Android Gradle project first.");
+                return false;
+            }
+            if (workspace.empty())
+            {
+                SetStatus(state, L"Select a writable Android performance workspace first.");
+                return false;
+            }
+            std::error_code error;
+            std::filesystem::create_directories(workspace, error);
+            if (error || !std::filesystem::is_directory(workspace))
+            {
+                SetStatus(state, L"The selected performance workspace cannot be created.");
+                return false;
+            }
+            state.logPath = workspace / L"level10-android-performance.log";
+            std::wstring launchError;
+            if (!state.process.StartScriptCommand(state.python, script, arguments,
+                workspace, state.logPath, &launchError))
+            {
+                SetStatus(state, launchError.empty() ? L"Could not start Android operation." : launchError);
+                return false;
+            }
+            state.operation = operation;
+            SetStatus(state, L"Running asynchronously. The editor remains responsive; progress and diagnostics are written to the operation log.");
+            SetTimer(state.window, TimerId, 200, nullptr);
+            return true;
+        }
+
+        std::vector<std::wstring> ProjectArgs(const WindowState& state)
+        {
+            return { L"--project-dir", ReadText(state.window, ProjectEdit) };
+        }
+
+        void BrowsePath(HWND window, int editId, bool folder, const wchar_t* title,
+            const wchar_t* filter = L"All files (*.*)\0*.*\0\0", const wchar_t* extension = L"*")
+        {
+            const auto selected = folder ? PickFolder(window, title) : PickFile(window, filter, extension);
+            if (!selected.empty()) WriteText(window, editId, selected.wstring());
+        }
+
+        void PopulateDevices(WindowState& state, const std::string& json)
+        {
+            SendMessageW(state.deviceCombo, CB_RESETCONTENT, 0, 0);
+            state.serials.clear();
+            const std::regex object(R"(\{[^{}]*"serial"\s*:\s*"([^"]+)"[^{}]*"state"\s*:\s*"([^"]+)"[^{}]*\})");
+            const std::regex model(R"("model"\s*:\s*"([^"]*)")");
+            for (std::sregex_iterator it(json.begin(), json.end(), object), end; it != end; ++it)
+            {
+                const std::string serial = (*it)[1].str();
+                const std::string deviceState = (*it)[2].str();
+                const std::string block = it->str();
+                std::smatch modelMatch;
+                const std::string modelName = std::regex_search(block, modelMatch, model)
+                    ? modelMatch[1].str() : std::string("unknown model");
+                const std::wstring label = Utf8ToWide(serial + "  [" + deviceState + "]  " + modelName);
+                const LRESULT row = SendMessageW(state.deviceCombo, CB_ADDSTRING, 0,
+                    reinterpret_cast<LPARAM>(label.c_str()));
+                if (row != CB_ERR && row != CB_ERRSPACE)
+                {
+                    state.serials.push_back(Utf8ToWide(serial));
+                    SendMessageW(state.deviceCombo, CB_SETITEMDATA, static_cast<WPARAM>(row),
+                        static_cast<LPARAM>(state.serials.size() - 1));
+                }
+            }
+            if (!state.serials.empty()) SendMessageW(state.deviceCombo, CB_SETCURSEL, 0, 0);
+        }
+
+        std::string ReadLog(const std::filesystem::path& path)
+        {
+            std::ifstream input(path, std::ios::binary);
+            if (!input) return {};
+            std::string value((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+            constexpr std::size_t maxDisplay = 12000;
+            if (value.size() > maxDisplay) value.erase(0, value.size() - maxDisplay);
+            return value;
+        }
+
+        void PollOperation(WindowState& state)
+        {
+            DWORD exitCode = 1;
+            const auto processState = state.process.Poll(&exitCode);
+            if (processState == AndroidExportProcessState::Running) return;
+            KillTimer(state.window, TimerId);
+            const std::string output = ReadLog(state.logPath);
+            const bool success = processState == AndroidExportProcessState::Succeeded;
+            if (success && state.operation == Operation::Devices)
+                PopulateDevices(state, output);
+            if (success && state.operation == Operation::Begin)
+            {
+                const std::regex sessionFile(R"("sessionFile"\s*:\s*"([^"]+)")");
+                std::smatch match;
+                if (std::regex_search(output, match, sessionFile))
+                {
+                    const auto session = ReadPath(state.window, WorkspaceEdit) / Utf8ToWide(match[1].str());
+                    WriteText(state.window, SessionEdit, session.wstring());
+                }
+            }
+            std::wstring message = success ? L"Completed successfully." :
+                (processState == AndroidExportProcessState::Failed
+                    ? L"Failed (exit code " + std::to_wstring(exitCode) + L")."
+                    : L"Operation did not start.");
+            message += L"\r\n";
+            message += Utf8ToWide(output);
+            SetStatus(state, message);
+            state.operation = Operation::None;
+        }
+
+        void RefreshDevices(WindowState& state)
+        {
+            auto args = ProjectArgs(state);
+            args.push_back(L"devices");
+            (void)Start(state, Operation::Devices, Script(state, L"gplatform_android_adb.py"), args);
+        }
+
+        void InspectDevice(WindowState& state)
+        {
+            const auto serial = SelectedSerial(state);
+            if (serial.empty()) { SetStatus(state, L"Select an explicit device; no device is auto-selected."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"device", L"--serial", serial });
+            (void)Start(state, Operation::Device, Script(state, L"gplatform_android_adb.py"), args);
+        }
+
+        void DeployProfile(WindowState& state)
+        {
+            const auto serial = SelectedSerial(state);
+            const auto build = ReadPath(state.window, BuildReportEdit);
+            const auto report = ReadPath(state.window, DeploymentReportEdit);
+            if (serial.empty() || build.empty() || report.empty())
+            { SetStatus(state, L"Select a device, verified Profile build report and deployment report output path."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"deploy-profile", L"--serial", serial, L"--build-report", build.wstring(),
+                L"--report", report.wstring(), L"--timeout", L"180" });
+            (void)Start(state, Operation::Deploy, Script(state, L"gplatform_android_adb.py"), args);
+        }
+
+        void RunApaDoctor(WindowState& state)
+        {
+            const auto serial = SelectedSerial(state);
+            const auto package = ReadText(state.window, PackageEdit);
+            const auto apa = ReadPath(state.window, ApaEdit);
+            if (serial.empty() || package.empty() || apa.empty())
+            { SetStatus(state, L"Select a device, application ID and APA executable before running preflight."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"doctor", L"--serial", serial, L"--package", package, L"--apa", apa.wstring() });
+            (void)Start(state, Operation::Doctor, Script(state, L"gplatform_android_apa_provider.py"), args);
+        }
+
+        void BeginApa(WindowState& state)
+        {
+            const auto serial = SelectedSerial(state);
+            const auto package = ReadText(state.window, PackageEdit);
+            const auto apa = ReadPath(state.window, ApaEdit);
+            const auto build = ReadPath(state.window, BuildReportEdit);
+            const auto deployment = ReadPath(state.window, DeploymentReportEdit);
+            const auto workspace = ReadPath(state.window, WorkspaceEdit);
+            const auto scenario = ReadText(state.window, ScenarioEdit);
+            const auto resolution = ReadText(state.window, ResolutionEdit);
+            const LRESULT apiIndex = SendMessageW(GetDlgItem(state.window, GraphicsCombo), CB_GETCURSEL, 0, 0);
+            const std::wstring api = apiIndex == 1 ? L"OpenGLES" : L"Vulkan";
+            if (serial.empty() || package.empty() || apa.empty() || build.empty() || deployment.empty()
+                || workspace.empty() || scenario.empty() || resolution.empty())
+            { SetStatus(state, L"Complete the device, package, APA, build, deployment, workspace and scenario fields."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"begin", L"--serial", serial, L"--package", package,
+                L"--apa", apa.wstring(), L"--build-report", build.wstring(),
+                L"--deployment-report", deployment.wstring(), L"--output", workspace.wstring(),
+                L"--scenario-id", scenario, L"--graphics-api", api, L"--resolution", resolution });
+            (void)Start(state, Operation::Begin, Script(state, L"gplatform_android_apa_provider.py"), args);
+        }
+
+        void LaunchApa(WindowState& state)
+        {
+            const auto session = ReadPath(state.window, SessionEdit);
+            const auto apa = ReadPath(state.window, ApaEdit);
+            if (session.empty() || apa.empty()) { SetStatus(state, L"Select the prepared APA session and APA executable."); return; }
+            (void)Start(state, Operation::Launch, Script(state, L"gplatform_android_apa_provider.py"),
+                { L"launch", L"--session", session.wstring(), L"--apa", apa.wstring() });
+        }
+
+        void CompleteApa(WindowState& state)
+        {
+            const auto session = ReadPath(state.window, SessionEdit);
+            const auto serial = SelectedSerial(state);
+            const auto trace = ReadPath(state.window, TraceEdit);
+            const auto metrics = ReadPath(state.window, MetricsEdit);
+            if (session.empty() || serial.empty() || trace.empty() || metrics.empty())
+            { SetStatus(state, L"Select the prepared session, same device, APA Perfetto trace and normalized metrics JSON."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"complete", L"--session", session.wstring(), L"--serial", serial,
+                L"--trace", trace.wstring(), L"--metrics", metrics.wstring() });
+            (void)Start(state, Operation::Complete, Script(state, L"gplatform_android_apa_provider.py"), args);
+        }
+
+        void CompareMetrics(WindowState& state)
+        {
+            const auto baseline = ReadPath(state.window, BaselineMetricsEdit);
+            const auto candidate = ReadPath(state.window, CandidateMetricsEdit);
+            if (baseline.empty() || candidate.empty()) { SetStatus(state, L"Select baseline and candidate normalized APA metrics JSON files."); return; }
+            (void)Start(state, Operation::CompareMetrics, Script(state, L"gplatform_android_apa_provider.py"),
+                { L"compare", L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring() });
+        }
+
+        void CaptureScreenshot(WindowState& state, bool baseline)
+        {
+            const auto serial = SelectedSerial(state);
+            const auto destination = ReadPath(state.window, baseline ? VisualBaselineEdit : VisualCandidateEdit);
+            if (serial.empty() || destination.empty())
+            { SetStatus(state, L"Select one authorized device and a PNG destination."); return; }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"screenshot", L"--serial", serial, L"--output", destination.wstring() });
+            (void)Start(state, baseline ? Operation::CaptureBaseline : Operation::CaptureCandidate,
+                Script(state, L"gplatform_android_adb.py"), args);
+        }
+
+        void CompareVisual(WindowState& state)
+        {
+            const auto baseline = ReadPath(state.window, VisualBaselineEdit);
+            const auto candidate = ReadPath(state.window, VisualCandidateEdit);
+            const auto workspace = ReadPath(state.window, WorkspaceEdit);
+            if (baseline.empty() || candidate.empty() || workspace.empty())
+            { SetStatus(state, L"Capture or select both baseline and candidate PNGs, and select a workspace."); return; }
+            const auto report = workspace / L"visual-comparison.json";
+            (void)Start(state, Operation::CompareVisual, Script(state, L"compare_android_visual_baseline.py"),
+                { L"--baseline", baseline.wstring(), L"--candidate", candidate.wstring(),
+                  L"--output", report.wstring(), L"--channel-threshold", L"8",
+                  L"--max-changed-percent", L"0.5" });
+        }
+
+        void CreateControls(WindowState& state)
+        {
+            HWND window = state.window;
+            AddLabel(window, L"Generated Android project", 18, 15, 145);
+            AddEdit(window, ProjectEdit, L"", 165, 12, 680);
+            AddButton(window, ProjectBrowse, L"Browse...", 855, 11, 100);
+
+            AddLabel(window, L"Application ID", 18, 48, 145);
+            AddEdit(window, PackageEdit, L"", 165, 45, 250);
+            AddLabel(window, L"APA executable", 430, 48, 110);
+            AddEdit(window, ApaEdit, L"", 540, 45, 315);
+            AddButton(window, ApaBrowse, L"Browse...", 855, 44, 100);
+
+            AddLabel(window, L"Profile build report", 18, 81, 145);
+            AddEdit(window, BuildReportEdit, L"", 165, 78, 680);
+            AddButton(window, BuildReportBrowse, L"Browse...", 855, 77, 100);
+
+            AddLabel(window, L"Deployment report", 18, 114, 145);
+            AddEdit(window, DeploymentReportEdit, L"", 165, 111, 680);
+            AddButton(window, DeploymentReportBrowse, L"Save as...", 855, 110, 100);
+
+            AddLabel(window, L"Session workspace", 18, 147, 145);
+            AddEdit(window, WorkspaceEdit, L"", 165, 144, 680);
+            AddButton(window, WorkspaceBrowse, L"Browse...", 855, 143, 100);
+
+            AddLabel(window, L"Android device", 18, 180, 145);
+            state.deviceCombo = AddControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+                165, 177, 510, 260, DeviceCombo);
+            AddButton(window, RefreshDevices, L"Refresh", 685, 176, 90);
+            AddButton(window, InspectDevice, L"Inspect", 780, 176, 90);
+            AddButton(window, DeployProfile, L"Deploy verified Profile", 875, 176, 110);
+
+            AddLabel(window, L"Scenario ID", 18, 213, 145);
+            AddEdit(window, ScenarioEdit, L"main-menu", 165, 210, 250);
+            AddLabel(window, L"Graphics API", 430, 213, 100);
+            HWND api = AddControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST,
+                530, 210, 150, 180, GraphicsCombo);
+            SendMessageW(api, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Vulkan"));
+            SendMessageW(api, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"OpenGLES"));
+            SendMessageW(api, CB_SETCURSEL, 0, 0);
+            AddLabel(window, L"Resolution", 695, 213, 80);
+            AddEdit(window, ResolutionEdit, L"1920x1080", 775, 210, 180);
+
+            AddButton(window, ApaDoctor, L"APA Preflight", 18, 247, 120);
+            AddButton(window, BeginApaSession, L"Prepare APA Session", 145, 247, 150);
+            AddButton(window, LaunchApa, L"Launch APA", 302, 247, 120);
+            AddButton(window, CompleteApaSession, L"Complete Session", 429, 247, 150);
+
+            AddLabel(window, L"APA session JSON", 18, 283, 145);
+            state.sessionEdit = AddEdit(window, SessionEdit, L"", 165, 280, 680);
+            AddButton(window, SessionBrowse, L"Browse...", 855, 279, 100);
+
+            AddLabel(window, L"Perfetto trace", 18, 316, 145);
+            AddEdit(window, TraceEdit, L"", 165, 313, 680);
+            AddButton(window, TraceBrowse, L"Browse...", 855, 312, 100);
+
+            AddLabel(window, L"Normalized metrics", 18, 349, 145);
+            AddEdit(window, MetricsEdit, L"", 165, 346, 680);
+            AddButton(window, MetricsBrowse, L"Browse...", 855, 345, 100);
+
+            AddLabel(window, L"Baseline metrics", 18, 382, 145);
+            AddEdit(window, BaselineMetricsEdit, L"", 165, 379, 680);
+            AddButton(window, BaselineMetricsBrowse, L"Browse...", 855, 378, 100);
+            AddLabel(window, L"Candidate metrics", 18, 415, 145);
+            AddEdit(window, CandidateMetricsEdit, L"", 165, 412, 680);
+            AddButton(window, CandidateMetricsBrowse, L"Browse...", 855, 411, 100);
+            AddButton(window, CompareMetrics, L"Compare performance baseline", 18, 445, 230);
+
+            AddLabel(window, L"Visual baseline PNG", 18, 480, 145);
+            AddEdit(window, VisualBaselineEdit, L"", 165, 477, 680);
+            AddButton(window, VisualBaselineBrowse, L"Browse...", 855, 476, 100);
+            AddButton(window, CaptureBaseline, L"Capture baseline", 18, 510, 150);
+            AddLabel(window, L"Candidate PNG", 185, 513, 110);
+            AddEdit(window, VisualCandidateEdit, L"", 295, 510, 550);
+            AddButton(window, VisualCandidateBrowse, L"Browse...", 855, 509, 100);
+            AddButton(window, CaptureCandidate, L"Capture candidate", 18, 543, 150);
+            AddButton(window, CompareVisual, L"Compare visual baseline", 185, 543, 190);
+
+            AddLabel(window, L"Operation status / JSON result", 18, 579, 230);
+            state.status = AddControl(window, L"EDIT", L"Select a generated Android project, performance workspace and explicit device. Refresh Devices does not auto-select an online device.",
+                WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
+                18, 605, 940, 150, StatusText);
+            AddButton(window, OpenOperationLog, L"Open operation log", 18, 764, 150);
+            AddButton(window, CancelOperation, L"Cancel operation", 178, 764, 140);
+        }
+
+        LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+        {
+            auto* state = reinterpret_cast<WindowState*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+            if (message == WM_NCCREATE)
+            {
+                const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
+                state = static_cast<WindowState*>(create->lpCreateParams);
+                SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(state));
+                state->window = window;
+            }
+            if (!state) return DefWindowProcW(window, message, wParam, lParam);
+            switch (message)
+            {
+            case WM_CREATE:
+                CreateControls(*state);
+                return 0;
+            case WM_TIMER:
+                if (wParam == TimerId) { PollOperation(*state); return 0; }
+                break;
+            case WM_COMMAND:
+                if (HIWORD(wParam) != BN_CLICKED) break;
+                switch (LOWORD(wParam))
+                {
+                case ProjectBrowse: BrowsePath(window, ProjectEdit, true, L"Select generated Android Gradle project"); return 0;
+                case ApaBrowse:
+                    BrowsePath(window, ApaEdit, false, L"Select Android Performance Analyzer executable",
+                        L"Applications (*.exe;*.app;*)\0*.exe;*.app;*\0All files (*.*)\0*.*\0\0", L"exe"); return 0;
+                case BuildReportBrowse:
+                    BrowsePath(window, BuildReportEdit, false, L"Select verified Profile build report",
+                        L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                case DeploymentReportBrowse:
+                {
+                    const auto path = PickFile(window, L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json", true);
+                    if (!path.empty()) WriteText(window, DeploymentReportEdit, path.wstring());
+                    return 0;
+                }
+                case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
+                case RefreshDevices: RefreshDevices(*state); return 0;
+                case InspectDevice: InspectDevice(*state); return 0;
+                case DeployProfile: DeployProfile(*state); return 0;
+                case ApaDoctor: RunApaDoctor(*state); return 0;
+                case BeginApaSession: BeginApa(*state); return 0;
+                case LaunchApa: LaunchApa(*state); return 0;
+                case SessionBrowse:
+                    BrowsePath(window, SessionEdit, false, L"Select APA session JSON", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                case TraceBrowse:
+                    BrowsePath(window, TraceEdit, false, L"Select exported APA Perfetto trace", L"Perfetto traces (*.pftrace;*.trace)\0*.pftrace;*.trace\0All files (*.*)\0*.*\0\0", L"pftrace"); return 0;
+                case MetricsBrowse:
+                    BrowsePath(window, MetricsEdit, false, L"Select normalized APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                case CompleteApaSession: CompleteApa(*state); return 0;
+                case BaselineMetricsBrowse:
+                    BrowsePath(window, BaselineMetricsEdit, false, L"Select baseline APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                case CandidateMetricsBrowse:
+                    BrowsePath(window, CandidateMetricsEdit, false, L"Select candidate APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
+                case CompareMetrics: CompareMetrics(*state); return 0;
+                case VisualBaselineBrowse:
+                    BrowsePath(window, VisualBaselineEdit, false, L"Select approved visual baseline PNG", L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png"); return 0;
+                case CaptureBaseline: CaptureScreenshot(*state, true); return 0;
+                case VisualCandidateBrowse:
+                {
+                    const auto path = PickFile(window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
+                    if (!path.empty()) WriteText(window, VisualCandidateEdit, path.wstring());
+                    return 0;
+                }
+                case CaptureCandidate: CaptureScreenshot(*state, false); return 0;
+                case CompareVisual: CompareVisual(*state); return 0;
+                case OpenOperationLog:
+                    if (!state->logPath.empty() && std::filesystem::is_regular_file(state->logPath))
+                        (void)ShellExecuteW(window, L"open", state->logPath.c_str(), nullptr,
+                            state->logPath.parent_path().c_str(), SW_SHOWNORMAL);
+                    else SetStatus(*state, L"No operation log exists yet.");
+                    return 0;
+                case CancelOperation:
+                {
+                    std::wstring error;
+                    if (!state->process.Cancel(&error)) SetStatus(*state, error);
+                    KillTimer(window, TimerId);
+                    state->operation = Operation::None;
+                    SetStatus(*state, L"Cancellation requested. Inspect the operation log for the final process state.");
+                    return 0;
+                }
+                }
+                break;
+            case WM_CLOSE:
+                if (state->process.Poll() == AndroidExportProcessState::Running)
+                {
+                    const int answer = MessageBoxW(window,
+                        L"An Android operation is running. Cancel it and close this window?",
+                        L"GPlatform Android Performance", MB_YESNO | MB_ICONWARNING);
+                    if (answer != IDYES) return 0;
+                    (void)state->process.Cancel();
+                    KillTimer(window, TimerId);
+                }
+                DestroyWindow(window);
+                return 0;
+            case WM_DESTROY:
+                state->window = nullptr;
+                if (g_state.get() == state) g_state.reset();
+                return 0;
+            }
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
+    }
+
+    void ShowAndroidPerformanceWindow(HWND owner, const std::filesystem::path& gplatformRoot,
+        const std::filesystem::path& pythonExecutable)
+    {
+        if (g_state && g_state->window && IsWindow(g_state->window))
+        {
+            ShowWindow(g_state->window, SW_SHOW);
+            SetForegroundWindow(g_state->window);
+            return;
+        }
+        if (gplatformRoot.empty() || pythonExecutable.empty() || !std::filesystem::is_regular_file(pythonExecutable))
+        {
+            MessageBoxW(owner, L"GPlatform source root or Python 3 executable could not be discovered.",
+                L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
+            return;
+        }
+        WNDCLASSEXW windowClass{};
+        windowClass.cbSize = sizeof(windowClass);
+        windowClass.lpfnWndProc = WindowProcedure;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+        windowClass.lpszClassName = WindowClass;
+        if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        {
+            MessageBoxW(owner, L"Could not register Android performance window class.",
+                L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
+            return;
+        }
+        g_state = std::make_unique<WindowState>();
+        g_state->root = gplatformRoot;
+        g_state->python = pythonExecutable;
+        HWND window = CreateWindowExW(WS_EX_APPWINDOW, WindowClass,
+            L"GPlatform Studio - Android Devices & Performance Analysis",
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1000, 850,
+            owner, nullptr, GetModuleHandleW(nullptr), g_state.get());
+        if (!window)
+        {
+            g_state.reset();
+            MessageBoxW(owner, L"Could not create Android performance window.",
+                L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
+            return;
+        }
+        ShowWindow(window, SW_SHOW);
+        UpdateWindow(window);
+    }
+}
