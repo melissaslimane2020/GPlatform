@@ -282,13 +282,13 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             if not isinstance(reflection, dict): raise ShaderPipelineError("SPIRV-Cross reflection must be a JSON object")
             if reflection != contract["expectedReflection"]:
                 raise ShaderPipelineError(f"{sid}: SPIRV-Cross reflection differs from the Level 5 interface contract")
+            reflection_hash = hashlib.sha256(json.dumps(reflection, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            if reflection_hash != contract["expectedInterfaceHash"]:
+                raise ShaderPipelineError(f"{sid}: reflected interface hash differs from the Level 5 interface contract")
             atomic_write(dest, temp.read_bytes())
         except ValueError as e: raise ShaderPipelineError(f"Invalid reflection JSON for {sid}") from e
         finally:
             if not hit: temp.unlink(missing_ok=True)
-        reflection_hash = hashlib.sha256(json.dumps(reflection, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        if reflection_hash != contract["expectedInterfaceHash"]:
-            raise ShaderPipelineError(f"{sid}: reflected interface hash differs from the Level 5 interface contract")
         artifact_record = {"id": sid, "backend": "vulkan", "target": lock["targetEnvironment"],
             "targetEnvironment": lock["targetEnvironment"], "spirvVersion": lock["spirvVersion"], "stage": stage,
             "entryPoint": entry, "sourceHash": src_hash, "compiler": "Android NDK shaderc/glslc",
