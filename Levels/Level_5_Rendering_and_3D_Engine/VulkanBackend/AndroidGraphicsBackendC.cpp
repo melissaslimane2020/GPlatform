@@ -26,8 +26,8 @@ int32_t gplatform_android_renderer_create_gles_program(GpAndroidRendererHandle h
         fragment_bytes, expected_vertex_sha256, expected_fragment_sha256, program_handle,
         diagnostic, diagnostic_capacity, required_bytes) ? 1 : 0;
 }
-void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint32_t program) {
-    if (auto* backend = static_cast<AndroidGraphicsBackend*>(handle)) backend->DestroyOpenGLESProgram(program);
+void gplatform_android_renderer_destroy_gles_program(GpAndroidRendererHandle handle, uint64_t program_handle) {
+    if (auto* backend = static_cast<AndroidGraphicsBackend*>(handle)) backend->DestroyOpenGLESProgram(program_handle);
 }
 int32_t gplatform_android_renderer_create_vulkan_shader_module(GpAndroidRendererHandle handle,
     const void* spirv_bytes, uint32_t byte_count, const char* target_environment, const char* expected_sha256,
