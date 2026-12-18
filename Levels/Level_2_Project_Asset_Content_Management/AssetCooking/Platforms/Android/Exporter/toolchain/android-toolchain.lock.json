@@ -99,6 +99,8 @@
     "https://developer.android.com/studio/releases",
     "https://gradle.org/release-checksums/",
     "https://docs.gradle.org/current/userguide/securing_build_tool.html",
-    "https://docs.gradle.org/current/userguide/gradle_wrapper.html"
+    "https://docs.gradle.org/current/userguide/gradle_wrapper.html",
+    "https://docs.gradle.org/current/userguide/gradle_daemon.html",
+    "https://docs.gradle.org/current/userguide/toolchains.html"
   ]
 }
