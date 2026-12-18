@@ -3,6 +3,56 @@
 This is a host-side development workflow. Android GPU Inspector is not a game
 runtime dependency and must never be packaged in APK/AAB artifacts.
 
+## Independent Android Performance Analyzer (APA) provider
+
+Android Performance Analyzer is the independent system-analysis provider for
+CPU scheduling, GPU counters where exposed by the device, memory, power, frame
+timing and SurfaceFlinger correlation. It is a separate desktop application,
+not an AGI alias and not a GPlatform runtime dependency. The provider adapter
+does not pass undocumented command-line switches; it launches the explicitly
+selected APA executable through its documented GUI.
+
+APA System Profiler requires Android 12 / API 31 or newer for this workflow.
+The selected serial is mandatory; unauthorized/offline devices are rejected.
+The adapter verifies the Profile APK build report, the deployment report's
+first-frame/runtime-ready evidence, exact device identity and APA executable
+SHA-256 before creating a session. It captures bounded before/after snapshots
+for thermal service, battery, process memory, frame stats and CPU inventory
+without changing device settings.
+
+The standalone APA UI owns recording configuration and device/driver
+validation. Create a session, launch APA, configure a System Profiler capture
+for the selected device/package, capture the same named workload and export a
+Perfetto trace into the session directory. Then complete the session with the
+trace and a normalized metrics JSON conforming to
+schema/gplatform-android-apa-metrics.v1.schema.json.
+
+Example (run from the Android Exporter/python directory):
+
+\`\`\`powershell
+python gplatform_android_apa_provider.py --project-dir <generated-android-project> doctor --serial <adb-serial> --package <application-id> --apa <path-to-Android-Performance-Analyzer.exe>
+python gplatform_android_apa_provider.py --project-dir <generated-android-project> begin --serial <adb-serial> --package <application-id> --apa <path-to-Android-Performance-Analyzer.exe> --build-report <verified-profile-build-report.json> --deployment-report <runtime-ready-deployment-report.json> --output <profiling-workspace> --scenario-id <stable-workload-id> --graphics-api Vulkan --resolution 1920x1080
+python gplatform_android_apa_provider.py launch --session <profiling-workspace/apa-session-UUID.json> --apa <path-to-Android-Performance-Analyzer.exe>
+python gplatform_android_apa_provider.py --project-dir <generated-android-project> complete --session <profiling-workspace/apa-session-UUID.json> --serial <adb-serial> --trace <profiling-workspace/capture.pftrace> --metrics <profiling-workspace/apa-metrics.json>
+python gplatform_android_apa_provider.py compare --baseline <baseline/apa-metrics.json> --candidate <candidate/apa-metrics.json>
+\`\`\`
+
+The metrics contract requires at least 30 samples and binds device model, API,
+GPU, driver, build ID, scenario, graphics API and resolution. A/B comparison
+requires distinct build IDs but identical hardware/driver/workload dimensions.
+It reports median/p95 frame time, median FPS, process PSS and thermal/battery
+temperature deltas. Missing metrics or insufficient samples are errors, not a
+pass. Thermal conclusions require controlled ambient temperature, battery
+state and sustained workload. A no-regression-detected result is not visual
+validation: capture the same scene/camera/output configuration and separately
+compare frames against the approved visual baseline.
+
+APA is independent of the existing AGI frame-capture adapter. AGI remains
+available for its specific frame-capture workflow; neither provider's presence
+or launch success proves driver validation or successful trace capture. APA's
+version remains unknown unless APA itself reports it through a documented
+interface.
+
 ## Prerequisites
 
 - A generated Android project whose SDK/ADB paths resolve through the reviewed
