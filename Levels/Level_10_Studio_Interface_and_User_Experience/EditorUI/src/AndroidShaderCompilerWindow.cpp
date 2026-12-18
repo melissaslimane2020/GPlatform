@@ -119,11 +119,12 @@ namespace
     }
     std::string ReadFile(const std::filesystem::path& path, std::size_t limit)
     {
+        std::error_code error;
+        const auto size = std::filesystem::file_size(path, error);
+        if (error || size > limit) return {};
         std::ifstream input(path, std::ios::binary);
         if (!input) return {};
-        std::string value((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-        if (value.size() > limit) value.erase(0, value.size() - limit);
-        return value;
+        return std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
     }
     std::string ReadTail(const std::filesystem::path& path, std::size_t limit)
     {
