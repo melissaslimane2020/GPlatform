@@ -153,7 +153,8 @@ def _symbol_candidates(root: Path, abi: str, library: str) -> list[tuple[str, by
 def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
                    source_revision: str, export_id: str,
                    artifact_sha256: str | None = None,
-                   abis: list[str] | None = None) -> dict:
+                   abis: list[str] | None = None,
+                   toolchain: dict | None = None) -> dict:
     libraries_root = libraries_root.resolve(strict=True)
     symbols_root = symbols_root.resolve(strict=True)
     require(variant in ("debug", "profile", "release"), "Unsupported Android build variant")
@@ -216,6 +217,8 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
         "sourceRevision": source_revision.lower(),
         "exportId": export_id,
         "artifactSha256": artifact_sha256,
+        "toolchain": toolchain or {},
+        "sourcePathPolicy": "native-cmake-file-prefix-map-requested; third-party DWARF paths not inspected",
         "variant": variant,
         "abiInventory": sorted({entry["abi"] for entry in entries}),
         "nativeArtifacts": entries,
@@ -231,7 +234,7 @@ def verify_manifest(manifest: dict, libraries_root: Path, symbols_root: Path) ->
         libraries_root, symbols_root, variant=manifest["variant"],
         source_revision=manifest["sourceRevision"], export_id=manifest["exportId"],
         artifact_sha256=manifest.get("artifactSha256"),
-        abis=manifest["abiInventory"])
+        abis=manifest["abiInventory"], toolchain=manifest.get("toolchain", {}))
     require(rebuilt == manifest, "Native symbol manifest differs from the current binaries/symbols; refusing stale or cross-build symbols")
     return {"status": "verified", "nativeArtifactCount": len(rebuilt["nativeArtifacts"]),
             "abiInventory": rebuilt["abiInventory"], "sourceRevision": rebuilt["sourceRevision"],
