@@ -33,7 +33,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.sdk / "cmdline-tools/latest/bin").mkdir(parents=True)
         (self.sdk / "cmdline-tools/latest/bin/sdkmanager").write_text("test executable")
         (self.sdk / "cmdline-tools/latest/bin/sdkmanager.bat").write_text("@echo off")
-        (self.sdk / "cmdline-tools/latest/source.properties").write_text("Pkg.Revision = 19.0.0\\n")
+        (self.sdk / "cmdline-tools/latest/source.properties").write_text("Pkg.Revision = 19.0.0\n")
         ndk = self.sdk / "ndk/28.2.13676358"
         ndk.mkdir(parents=True)
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
