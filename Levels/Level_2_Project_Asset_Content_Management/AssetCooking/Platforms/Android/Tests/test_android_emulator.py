@@ -139,8 +139,8 @@ class EmulatorReadinessTests(unittest.TestCase):
     def test_deploy_uses_only_the_session_owned_emulator_and_keeps_runtime_unverified(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            lock = root / "avd.lock"
-            lock.write_text(json.dumps({"schema": "gplatform.android-avd-lock.v1", "sessionId": "session-one"}), encoding="utf-8")
+            lock = root / ".gplatform-GPlatform_Test.session-lock.json"
+            lock.write_text(json.dumps({"schema": "gplatform.android-avd-lock.v1", "sessionId": "session-one", "avdName": "GPlatform_Test"}), encoding="utf-8")
             session = root / "session.json"
             session.write_text(json.dumps({
                 "schema": emu.SCHEMA, "sessionId": "session-one", "avdName": "GPlatform_Test",
@@ -152,6 +152,7 @@ class EmulatorReadinessTests(unittest.TestCase):
             deployed = {"status": "process_started_runtime_unverified", "deploymentSessionId": "deploy-one",
                         "stages": {"installSucceeded": True, "installVerified": True, "launchRequested": True}}
             with mock.patch.object(emu, "_process_matches", return_value=True), \
+                 mock.patch.object(emu, "_avd_home", return_value=root), \
                  mock.patch.object(emu, "_toolchain_adb", return_value=(Path("adb"), {})), \
                  mock.patch.object(emu, "_adb", return_value=subprocess.CompletedProcess([], 0, "device", "")), \
                  mock.patch.object(emu, "deploy_apk", return_value=deployed) as deploy_call:
