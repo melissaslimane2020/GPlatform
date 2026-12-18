@@ -34,6 +34,7 @@ typedef struct GpAndroidVulkanValidationStatusV1 {
     uint64_t dropped_message_count;
 } GpAndroidVulkanValidationStatusV1;
 uint32_t gplatform_android_renderer_abi_version(void);
+uint32_t gplatform_android_renderer_shader_runtime_abi_version(void);
 GpAndroidRendererHandle gplatform_android_renderer_create(void);
 void gplatform_android_renderer_destroy(GpAndroidRendererHandle handle);
 int32_t gplatform_android_renderer_attach_window(GpAndroidRendererHandle handle, ANativeWindow* window, int32_t prefer_vulkan);
