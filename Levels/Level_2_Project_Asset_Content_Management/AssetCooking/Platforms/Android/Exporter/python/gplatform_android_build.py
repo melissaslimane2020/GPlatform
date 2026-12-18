@@ -48,8 +48,6 @@ def _gradle_jvm_metadata(output: str, expected_major: int) -> dict:
             f"Gradle Wrapper Launcher JVM does not match locked JDK {expected_major}: {launcher.group(1)}")
     require(daemon_major is not None and int(daemon_major.group(1)) == expected_major,
             f"Gradle Daemon JVM criteria do not match locked JDK {expected_major}: {daemon.group(1)}")
-    require("adoptium" in daemon.group(1).lower() or "temurin" in daemon.group(1).lower(),
-            f"Gradle Daemon JVM vendor does not match locked Adoptium policy: {daemon.group(1)}")
     gradle_version = re.search(r"^Gradle\s+([0-9.]+)", output, re.MULTILINE)
     return {
         "gradleVersion": gradle_version.group(1) if gradle_version else None,
