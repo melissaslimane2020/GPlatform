@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-android-apa-session.v1.schema.json",
+  "title": "GPlatform Android Performance Analyzer session",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "sessionId", "status", "createdAtUtc", "provider", "build", "deployment", "device", "application", "scenario", "capture", "snapshots", "metrics", "analysis", "sessionFile"],
+  "properties": {
+    "schema": {"const": "gplatform.android-apa-session.v1"},
+    "sessionId": {"type": "string", "format": "uuid"},
+    "status": {"enum": ["prepared", "trace-ready"]},
+    "createdAtUtc": {"type": "string", "format": "date-time"},
+    "finishedAtUtc": {"type": ["string", "null"], "format": "date-time"},
+    "provider": {
+      "type": "object",
+      "required": ["provider", "providerId", "status", "executableName", "sha256", "sizeBytes", "versionStatus", "host", "executableSha256"],
+      "properties": {
+        "provider": {"const": "Android Performance Analyzer"},
+        "providerId": {"const": "android-performance-analyzer"},
+        "status": {"const": "available"},
+        "executableName": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "executableSha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "sizeBytes": {"type": "integer", "minimum": 1},
+        "version": {"type": ["string", "null"]},
+        "versionStatus": {"type": "string"},
+        "host": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "build": {"type": "object", "required": ["buildId", "exportId", "sourceRevision", "variant", "applicationId", "artifactSha256", "artifactSizeBytes", "buildReportSha256"]},
+    "deployment": {"type": "object", "required": ["deploymentSessionId", "reportSha256", "serialRef", "runtimeReady"], "properties": {"runtimeReady": {"const": true}}},
+    "device": {"type": "object", "required": ["serialRef", "manufacturer", "model", "apiLevel", "abis", "gpu"]},
+    "application": {"type": "object", "required": ["packageName", "installed"]},
+    "scenario": {"type": "object", "required": ["id", "graphicsApi", "resolution", "variant"], "properties": {"graphicsApi": {"enum": ["Vulkan", "OpenGLES"]}, "variant": {"const": "profile"}, "resolution": {"type": "string", "pattern": "^[1-9][0-9]{2,4}x[1-9][0-9]{2,4}$"}}},
+    "capture": {"type": "object", "required": ["format", "path", "sha256", "sizeBytes"], "properties": {"format": {"const": "Perfetto trace"}, "path": {"type": ["string", "null"]}, "sha256": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}, "sizeBytes": {"type": ["integer", "null"], "minimum": 1}}},
+    "snapshots": {"type": "object", "required": ["before", "after"]},
+    "metrics": {"type": "object", "required": ["path", "sha256"]},
+    "analysis": {"type": "object", "required": ["status"]},
+    "providerLaunch": {"type": "object"},
+    "sessionFile": {"type": "string", "minLength": 1}
+  }
+}
