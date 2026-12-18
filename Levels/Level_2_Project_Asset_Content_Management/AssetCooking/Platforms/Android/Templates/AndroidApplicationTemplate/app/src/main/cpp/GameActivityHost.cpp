@@ -13,6 +13,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
 
 namespace {
 using namespace GPlatform::Runtime::Android;
@@ -131,6 +133,13 @@ void publishMetrics(State* s) {
 
 struct PendingInput { std::int64_t time{}; bool key{}; std::uint64_t index{}; };
 
+std::int64_t uptimeMillisToNanos(std::int64_t value) noexcept {
+    if (value <= 0) return 0;
+    constexpr std::int64_t scale = 1000000;
+    return value > std::numeric_limits<std::int64_t>::max() / scale
+        ? std::numeric_limits<std::int64_t>::max() : value * scale;
+}
+
 void dispatchKey(State* s, const GameActivityKeyEvent& key) {
     if (!s || !s->host || !s->runtimeApi || !s->runtime ||
         !s->host->State().canAcceptGameplayInput()) return;
@@ -139,7 +148,7 @@ void dispatchKey(State* s, const GameActivityKeyEvent& key) {
     out.source = key.source; out.device_id = key.deviceId; out.key_code = key.keyCode;
     out.meta_state = key.metaState; out.repeat_count = key.repeatCount;
     out.flags = key.flags; out.modifiers = key.modifiers;
-    out.down_time_nanos = key.downTime; out.event_time_nanos = key.eventTime;
+    out.down_time_nanos = uptimeMillisToNanos(key.downTime); out.event_time_nanos = uptimeMillisToNanos(key.eventTime);
     (void)s->runtimeApi->on_input_event(s->runtime, &out);
 }
 
@@ -149,8 +158,8 @@ void dispatchMotion(State* s, const GameActivityMotionEvent& motion) {
     GpAndroidInputEventV1 out{};
     out.struct_size = sizeof(out); out.kind = 2; out.action = motion.action;
     out.source = motion.source; out.device_id = motion.deviceId;
-    out.meta_state = motion.metaState; out.event_time_nanos = motion.eventTime;
-    out.down_time_nanos = motion.downTime; out.flags = motion.flags;
+    out.meta_state = motion.metaState; out.event_time_nanos = uptimeMillisToNanos(motion.eventTime);
+    out.down_time_nanos = uptimeMillisToNanos(motion.downTime); out.flags = motion.flags; out.edge_flags = motion.edgeFlags;
     out.button_state = motion.buttonState; out.action_button = motion.actionButton;
     out.classification = motion.classification;
     out.precision_x = motion.precisionX; out.precision_y = motion.precisionY;
