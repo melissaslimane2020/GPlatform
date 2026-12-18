@@ -51,6 +51,14 @@ Every callback context carries a coordinator-local, monotonically increasing `ba
 - The coordinator acknowledges only the prefix reached by every active consumer. With no registered consumers, it acknowledges the current journal cursor; a later consumer starts with full synchronization.
 - Scheduler callbacks verify active World identity and run synchronously on the World-owning thread.
 
+## Cancellation, deadlines, and classified failures
+
+`RegisterConsumer(name, callback, options)` preserves the original two-argument call while allowing each consumer to receive a `SceneRuntimeSyncCancellation` token and a per-delivery timeout. Create a `SceneRuntimeSyncCancellationSource`, pass `source.Token()` in `SceneRuntimeSyncConsumerOptions::cancellation`, and call `source.Cancel()` from any thread to request cancellation. Cancellation is cooperative: callbacks should poll `context.cancellation.IsCancellationRequested()` at safe points and stop their own work.
+
+A positive `SceneRuntimeSyncConsumerOptions::timeout` creates a `steady_clock` deadline for each delivery. The callback can inspect `context.deadline.IsSet()`, `IsExpired()`, and `Remaining()`. Zero disables the deadline. Because callbacks execute synchronously on the World-owning thread, the coordinator cannot preempt a callback that ignores its token or deadline. It checks cancellation/deadline before invocation and again after return; a late or cancelled delivery is classified as failed and its journal cursor is not acknowledged. Consumers that need bounded latency must cooperate and return promptly.
+
+`SceneRuntimeSyncConsumerFailure` lets a callback classify an explicit failure as `RetryableFailure` or `PermanentFailure` while preserving its message. Ordinary standard and non-standard exceptions are classified separately. Cancellation and deadline expiry have dedicated classifications. `Diagnostics().consumers[].lastFailureKind` and aggregate counters expose these outcomes without parsing diagnostic strings. Every non-success outcome leaves the delivery unacknowledged; permanent classification is diagnostic and does not silently discard the batch. The stable batch ID is retained across retries, so consumers should continue to make side effects idempotent.
+
 ## Diagnostics
 
 `Stats()` reports frames, delivered batches and changes, full resynchronizations, consumer failures/retries, snapshot failures, and consumer count.
