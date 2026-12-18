@@ -6,7 +6,7 @@ using namespace GPlatform::Runtime::Android;
 namespace {
 int failures=0;
 #define CHECK(x) do { if(!(x)){std::cerr<<"FAIL " #x " line "<<__LINE__<<'\n';++failures;} } while(false)
-struct Session final : IAndroidGameSession { int starts=0,pauses=0,resumes=0,stops=0,frames=0; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} bool AdvanceFrame(double) noexcept override{++frames;return true;} };
+struct Session final : IAndroidGameSession { int starts=0,pauses=0,resumes=0,stops=0,frames=0; double lastDelta=0.0; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} bool AdvanceFrame(double delta) noexcept override{++frames;lastDelta=delta;return true;} };
 struct Renderer final : IAndroidRendererHost { int attaches=0,detaches=0,resizes=0,renders=0; bool AttachWindow(void* w,std::uint64_t) noexcept override{++attaches;return w!=nullptr;} void DetachWindow(std::uint64_t) noexcept override{++detaches;} bool ResizeWindow(void* w) noexcept override{++resizes;return w!=nullptr;} bool RenderFrame() noexcept override{++renders;return true;} };
 struct Audio final : IAndroidAudioHost { int starts=0,pauses=0,resumes=0,stops=0,focusChanges=0; bool focused=true; bool Start() noexcept override{++starts;return true;} void Pause() noexcept override{++pauses;} void Resume() noexcept override{++resumes;} void Stop() noexcept override{++stops;} void SetFocused(bool value) noexcept override{focused=value;++focusChanges;} };
 }
@@ -20,6 +20,7 @@ int main(){
  CHECK(host.Apply(LifecycleEvent::Start)); CHECK(host.Apply(LifecycleEvent::Resume));
  CHECK(host.SessionStarted() && s.starts==1 && a.starts==1);
  CHECK(host.OnFrame(1.0/60.0) && s.frames==1 && r.renders==1);
+ CHECK(host.OnFrame(1.0) && s.lastDelta==0.25);
  CHECK(!host.OnFrame(0.0));
  CHECK(!host.OnFrame(std::numeric_limits<double>::quiet_NaN()));
  CHECK(host.Apply(LifecycleEvent::FocusLost) && !a.focused);

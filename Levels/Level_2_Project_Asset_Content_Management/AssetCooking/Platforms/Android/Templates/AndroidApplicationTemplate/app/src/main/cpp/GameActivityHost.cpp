@@ -218,6 +218,7 @@ void onFrame(long frameTimeNanos, void* context) {
         dt = static_cast<double>(frameTimeNanos - s->lastFrameTime) / 1.0e9;
     s->lastFrameTime = frameTimeNanos;
     s->hasFrameTime = true;
+    processInputEvents(s);
     if (!s->host->OnFrame(dt)) {
         if (!s->failureLogged) {
             __android_log_print(ANDROID_LOG_ERROR, kTag, "Runtime frame advancement/presentation failed; scheduling stopped.");
