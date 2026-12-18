@@ -46,7 +46,7 @@ class AndroidExporterTests(unittest.TestCase):
             "roots": {"assets": "assets", "nativeArtifacts": "native", "shaderArtifacts": "shaders"},
             "assets": {"dependencies": [{"assetId": "asset-scene", "path": "scene.bin", "sizeBytes": len(self.payloads["assets/scene.bin"]), "sha256": asset_hash, "dependencies": []}]},
             "nativeLibraries": {"arm64-v8a": [{"name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
-            "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "source-hash", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
+            "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
             "integration": {
                 "level2": {"exporterVersion": "1.0.0"},
                 "level5": {"rendererBackend": "vulkan", "rendererArtifactIds": []},
@@ -74,6 +74,9 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertTrue((output / "app/build.gradle.kts").is_file())
         self.assertTrue((output / "app/src/main/AndroidManifest.xml").is_file())
         self.assertTrue((output / "app/src/main/cpp/CMakeLists.txt").is_file())
+        host = (output / "app/src/main/cpp/GameActivityHost.cpp").read_text()
+        self.assertIn("APP_CMD_INIT_WINDOW", host)
+        self.assertIn("surfaceGeneration", host)
         self.assertTrue((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").is_file())
         self.assertEqual((output / "app/src/main/assets/gplatform/scene.bin").read_bytes(), self.payloads["assets/scene.bin"])
         self.assertFalse(report["playableRuntimeReady"])
