@@ -74,10 +74,52 @@ jobs:
             "build-tools;36.0.0" \
             "ndk;28.2.13676358" \
             "cmake;3.31.6"
+          LOCKED_NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          test -f "$LOCKED_NDK/source.properties"
+          grep -Fq "Pkg.Revision = 28.2.13676358" "$LOCKED_NDK/source.properties"
           {
             echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
             echo "ANDROID_HOME=$ANDROID_HOME"
+            # Hosted runners may preconfigure ANDROID_NDK_HOME to an older NDK.
+            # Force every later resolver/build step to use the exact locked side-by-side NDK.
+            echo "ANDROID_NDK_HOME=$LOCKED_NDK"
+            echo "ANDROID_NDK_ROOT=$LOCKED_NDK"
           } >> "$GITHUB_ENV"
+
+      - name: Install and verify repository-declared miniaudio dependency
+        id: miniaudio
+        shell: bash
+        run: |
+          set +e
+          VCPKG_ROOT="${VCPKG_INSTALLATION_ROOT:-/usr/local/share/vcpkg}"
+          VCPKG="$VCPKG_ROOT/vcpkg"
+          if [ ! -x "$VCPKG" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "The GitHub runner does not provide an executable vcpkg at $VCPKG." > "$REPORT_DIR/miniaudio-dependency.log"
+            cat "$REPORT_DIR/miniaudio-dependency.log"
+            exit 0
+          fi
+          INSTALL_ROOT="$RUNNER_TEMP/gplatform-vcpkg"
+          "$VCPKG" install miniaudio --triplet x64-linux --classic --x-install-root="$INSTALL_ROOT" \
+            > "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1
+          code=$?
+          HEADER="$INSTALL_ROOT/installed/x64-linux/include/miniaudio.h"
+          if [ "$code" -ne 0 ] || [ ! -s "$HEADER" ]; then
+            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
+            echo "vcpkg failed to install the miniaudio package or its header is missing." >> "$REPORT_DIR/miniaudio-dependency.log"
+            tail -n 80 "$REPORT_DIR/miniaudio-vcpkg.log" >> "$REPORT_DIR/miniaudio-dependency.log" || true
+            cat "$REPORT_DIR/miniaudio-dependency.log"
+            exit 0
+          fi
+          {
+            echo "GPLATFORM_MINIAUDIO_INCLUDE_DIR=$(dirname "$HEADER")"
+          } >> "$GITHUB_ENV"
+          {
+            echo "status=PASS" >> "$GITHUB_OUTPUT"
+          }
+          sha256sum "$HEADER" > "$REPORT_DIR/miniaudio-header.sha256"
+          "$VCPKG" list miniaudio --x-install-root="$INSTALL_ROOT" >> "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1 || true
+          exit 0
 
       - name: Resolve Android toolchain and inspect project contract
         id: toolchain
@@ -123,17 +165,21 @@ jobs:
         id: native-build
         if: ${{ inputs.run_native_build }}
         shell: bash
+        env:
+          MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
+          MINIAUDIO_INCLUDE_DIR: ${{ env.GPLATFORM_MINIAUDIO_INCLUDE_DIR }}
         run: |
           set +e
-          MINIAUDIO_HEADER="$(find . -type f -name miniaudio.h -not -path './.git/*' -print -quit)"
-          if [ -z "$MINIAUDIO_HEADER" ]; then
+          if [ "$MINIAUDIO_STATUS" != "PASS" ] || [ ! -s "$MINIAUDIO_INCLUDE_DIR/miniaudio.h" ]; then
             echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
-            echo "No miniaudio.h dependency exists in this checkout; native build was not attempted." \
+            echo "The repository-declared miniaudio dependency was not installed and verified; NDK build was not attempted." \
               > "$REPORT_DIR/native-build-blocked.log"
             cat "$REPORT_DIR/native-build-blocked.log"
             exit 0
           fi
-          MINIAUDIO_DIR="$(dirname "$MINIAUDIO_HEADER")"
+          MINIAUDIO_HEADER="$MINIAUDIO_INCLUDE_DIR/miniaudio.h"
+          sha256sum "$MINIAUDIO_HEADER" > "$REPORT_DIR/native-miniaudio-header.sha256"
+          MINIAUDIO_DIR="$MINIAUDIO_INCLUDE_DIR"
           ARGS=(--source-root "$GITHUB_WORKSPACE" --output "$REPORT_DIR/native-artifacts" --variant debug --miniaudio-include "$MINIAUDIO_DIR")
           case "${{ inputs.abi }}" in
             arm64-v8a) ARGS+=(--abi arm64-v8a) ;;
@@ -164,6 +210,8 @@ jobs:
           SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
+          MINIAUDIO_INCLUDE_DIR: ${{ env.GPLATFORM_MINIAUDIO_INCLUDE_DIR }}
+          MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
         run: |
           mkdir -p "$REPORT_DIR"
           python "$ANDROID_ROOT/Tests/android_platform_readiness.py" \
@@ -173,6 +221,7 @@ jobs:
             --sdk-packages-status "$SDK_PACKAGES_STATUS" \
             --tests-status "$TEST_STATUS" \
             --native-build-status "$NATIVE_STATUS" \
+            --miniaudio-include "$MINIAUDIO_INCLUDE_DIR" \
             --toolchain-report "$REPORT_DIR/android-toolchain-report.json"
 
           {
@@ -187,9 +236,34 @@ jobs:
             echo "- Android SDK packages: $SDK_PACKAGES_STATUS"
             echo "- Toolchain resolver: ${{ steps.toolchain.outputs.status || 'NOT RUN' }}"
             echo "- Python contract tests: $TEST_STATUS"
+            echo "- miniaudio dependency: $MINIAUDIO_STATUS"
             echo "- NDK native build: $NATIVE_STATUS"
             echo "- Android Studio GUI / emulator / physical-device validation: NOT RUN"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Enforce readiness gates
+        if: always()
+        shell: bash
+        env:
+          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome || 'NOT RUN' }}
+          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome || 'NOT RUN' }}
+          TOOLCHAIN_STATUS: ${{ steps.toolchain.outputs.status || 'NOT RUN' }}
+          MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
+          TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
+          NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
+        run: |
+          failures=()
+          for gate in SDK_SETUP_STATUS SDK_PACKAGES_STATUS TOOLCHAIN_STATUS MINIAUDIO_STATUS TEST_STATUS NATIVE_STATUS; do
+            value="${!gate}"
+            if [ "$value" != "PASS" ]; then
+              failures+=("$gate=$value")
+            fi
+          done
+          if [ "${#failures[@]}" -gt 0 ]; then
+            printf 'Android readiness gates failed: %s\\n' "${failures[*]}"
+            exit 1
+          fi
+          echo "All required Android platform readiness gates passed."
 
       - name: Upload Android diagnostics and build evidence
         if: always()
