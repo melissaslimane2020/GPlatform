@@ -61,7 +61,7 @@ Secure file reads are capped at 512 MiB per file by the Windows pinned reader. T
 
 The module links Assimp and nlohmann-json through vcpkg. When `GPLATFORM_BUILD_TESTS=ON`, this module owns and registers `GPlatform.DependencyExtraction` from its own CMakeLists.
 
-The suite contains real filesystem fixtures for the compatibility resolver, explicit-root analysis, provenance, duplicate path rejection, unsupported-format failure, cycle detection, transactional failure behavior, malformed JSON/GLB, unsafe URI rejection, and valid GLB parsing.
+The suite contains real filesystem fixtures for the compatibility resolver, explicit-root analysis, provenance, duplicate path rejection, unsupported asset types, type/extension mismatches, accepted dependency-free texture formats, duplicate and cross-API registration rejection, cycle detection, transactional failure behavior, malformed JSON/GLB, unsafe URI rejection, and valid GLB parsing.
 
 **Verification status:** test source and CTest registration are present. A Windows build and CTest execution have not been performed in this change, so compilation/runtime status remains unverified.
 
