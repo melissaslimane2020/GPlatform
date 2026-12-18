@@ -276,6 +276,7 @@ struct HostState final {
  bool resumed{false};
  bool surfaceAvailable{false};
  bool framePosted{false};
+ std::uint64_t surfaceGeneration{0};
 };
 void post_frame(HostState* state);
 void on_frame(long frameTimeNanos, void* context) {
@@ -311,6 +312,7 @@ void on_app_command(android_app* app, std::int32_t command) {
   break;
  case APP_CMD_INIT_WINDOW:
   if (state->surfaceAvailable) break;
+  if (state->surfaceGeneration != UINT64_MAX) ++state->surfaceGeneration;
   if (app->window && state->renderer && state->attachWindow) {
    state->surfaceAvailable = state->attachWindow(state->renderer, app->window, 1) != 0;
    if (!state->surfaceAvailable) {
