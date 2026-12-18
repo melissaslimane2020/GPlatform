@@ -27,6 +27,8 @@ typedef struct GpAndroidRuntimeHostV1 {
     uint32_t abi_version;
     void* android_app;       /* Borrowed GameActivity android_app; valid until destroy(). */
     void* asset_manager;     /* Borrowed AAssetManager; valid until destroy(). */
+    void* asset_store;       /* Borrowed Level 2 asset store; valid until destroy(). */
+    const GpAndroidAssetApiV1* asset_api; /* Borrowed versioned callbacks; valid until destroy(). */
     const char* runtime_manifest_asset_path; /* "gplatform-runtime-manifest.json", relative to the Level 2 provider prefix. */
 } GpAndroidRuntimeHostV1;
 
