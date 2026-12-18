@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/World.hpp"
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
