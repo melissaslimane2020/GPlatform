@@ -434,19 +434,6 @@ namespace GPlatform::Project
                     });
             };
             collectSceneReferences(scene);
-            const auto scenesDirectory = root / L"Scenes";
-            if (std::filesystem::is_directory(scenesDirectory))
-            {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(scenesDirectory))
-                {
-                    if (!entry.is_regular_file() || entry.path() == root / sceneRelative ||
-                        entry.path().extension() != L".gscene") continue;
-                    Scene::Scene additionalScene;
-                    if (!Scene::SceneSerializer::Load(additionalScene, entry.path()))
-                        throw std::runtime_error("A packaged scene could not be deserialized: " + Utf8Path(entry.path()));
-                    collectSceneReferences(additionalScene);
-                }
-            }
             const auto collectTimelineReferences = [&](Timeline::TimelineEngine& candidate)
             {
                 const auto state = candidate.Snapshot();
@@ -455,19 +442,6 @@ namespace GPlatform::Project
                     if (clip.enabled) addReference(owner, clip.assetId);
             };
             collectTimelineReferences(timeline);
-            const auto timelinesDirectory = root / L"Timelines";
-            if (std::filesystem::is_directory(timelinesDirectory))
-            {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(timelinesDirectory))
-                {
-                    if (!entry.is_regular_file() || entry.path() == root / timelineRelative ||
-                        entry.path().extension() != L".gtimeline") continue;
-                    Timeline::TimelineEngine additionalTimeline;
-                    if (!Timeline::TimelineSerializer::Load(additionalTimeline, entry.path()))
-                        throw std::runtime_error("A packaged Timeline could not be deserialized: " + Utf8Path(entry.path()));
-                    collectTimelineReferences(additionalTimeline);
-                }
-            }
 
             std::vector<std::string> dependencyRoots;
             for (const auto& [owner, dependencies] : graph)

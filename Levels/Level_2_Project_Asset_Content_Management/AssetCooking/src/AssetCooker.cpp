@@ -211,6 +211,92 @@ namespace GPlatform::Project
             std::vector<UCHAR> m_object;
         };
 
+        bool ValidatePackageFile(const std::filesystem::path& packagePath, std::string* error)
+        {
+            const auto fail = [&](const char* message) { SetError(error, message); return false; };
+            std::ifstream input(packagePath, std::ios::binary);
+            if (!input) return fail("Could not reopen temporary package for integrity verification");
+
+            std::array<char, 8> magic{};
+            std::uint32_t version = 0, count = 0;
+            input.read(magic.data(), static_cast<std::streamsize>(magic.size()));
+            if (!input.good() || magic != PackageMagic || !ReadValue(input, version) ||
+                version < LegacyPackageVersion || version > PackageVersion ||
+                !ReadValue(input, count) || count > MaximumEntries)
+                return fail("Cooked package header failed integrity verification");
+
+            std::set<std::filesystem::path> paths;
+            std::vector<char> buffer(1024 * 1024);
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                std::uint32_t pathSize = 0;
+                std::uint64_t fileSize = 0;
+                if (!ReadValue(input, pathSize) || !ReadValue(input, fileSize) ||
+                    pathSize == 0 || pathSize > MaximumPathBytes || fileSize > MaximumEntryBytes)
+                    return fail("Cooked package contains an invalid entry header");
+
+                std::string expectedDigest;
+                if (version >= PackageVersion)
+                {
+                    expectedDigest.resize(Sha256HexBytes);
+                    input.read(expectedDigest.data(), static_cast<std::streamsize>(expectedDigest.size()));
+                    if (!input.good()) return fail("Cooked package contains a truncated entry digest");
+                }
+
+                std::string encodedPath(pathSize, '\0');
+                input.read(encodedPath.data(), static_cast<std::streamsize>(pathSize));
+                if (!input.good()) return fail("Cooked package contains a truncated entry path");
+                const auto relative = FromUtf8(encodedPath).lexically_normal();
+                if (!IsSafeRelative(relative) || !paths.insert(relative).second)
+                    return fail("Cooked package contains an unsafe or duplicate entry path");
+
+                Sha256Hasher hasher;
+                if (version >= PackageVersion && !hasher.Initialize())
+                    return fail("Could not initialize package integrity hash");
+                std::uint64_t remaining = fileSize;
+                while (remaining != 0)
+                {
+                    const auto chunk = static_cast<std::streamsize>(
+                        (std::min<std::uint64_t>)(remaining, buffer.size()));
+                    input.read(buffer.data(), chunk);
+                    if (input.gcount() != chunk)
+                        return fail("Cooked package entry is truncated");
+                    if (version >= PackageVersion &&
+                        !hasher.Update(buffer.data(), static_cast<std::size_t>(chunk)))
+                        return fail("Could not hash cooked package entry");
+                    remaining -= static_cast<std::uint64_t>(chunk);
+                }
+                if (version >= PackageVersion)
+                {
+                    std::string actualDigest;
+                    if (!hasher.Finish(actualDigest) || actualDigest != expectedDigest)
+                        return fail("Cooked package entry failed SHA-256 integrity verification");
+                }
+            }
+
+            if (version >= PackageVersion)
+            {
+                std::array<char, 4> marker{};
+                std::uint64_t manifestSize = 0;
+                std::string expectedDigest(Sha256HexBytes, '\0');
+                if (!ReadValue(input, marker) || marker != std::array<char, 4>{'G','P','M','F'} ||
+                    !ReadValue(input, manifestSize) || manifestSize > 16ULL * 1024ULL * 1024ULL)
+                    return fail("Cooked package embedded manifest header is invalid");
+                input.read(expectedDigest.data(), static_cast<std::streamsize>(expectedDigest.size()));
+                if (!input.good()) return fail("Cooked package embedded manifest digest is truncated");
+                std::string manifest(static_cast<std::size_t>(manifestSize), '\0');
+                if (manifestSize != 0)
+                    input.read(manifest.data(), static_cast<std::streamsize>(manifestSize));
+                if (!input.good() || ComputeSha256Bytes(manifest) != expectedDigest)
+                    return fail("Cooked package embedded manifest failed SHA-256 integrity verification");
+            }
+
+            char trailing = 0;
+            if (input.read(&trailing, 1)) return fail("Cooked package contains unexpected trailing data");
+            if (!input.eof()) return fail("Could not verify the end of the cooked package");
+            return true;
+        }
+
         bool CollectTree(const std::filesystem::path& root, const std::filesystem::path& directory,
             std::set<std::filesystem::path>& files)
         {
@@ -274,11 +360,14 @@ namespace GPlatform::Project
                     { SetError(error, "Project contains too many package entries"); return false; }
                 }
             }
-            else if (!CollectTree(root, root / assetDirectory, files))
-            { SetError(error, "Project asset directory contains an invalid entry"); return false; }
-            if (!CollectTree(root, root / L"Scenes", files) ||
-                !CollectTree(root, root / L"Timelines", files))
-            { SetError(error, "Project scene or Timeline directory contains an invalid entry"); return false; }
+            else
+            {
+                if (!CollectTree(root, root / assetDirectory, files))
+                { SetError(error, "Project asset directory contains an invalid entry"); return false; }
+                if (!CollectTree(root, root / L"Scenes", files) ||
+                    !CollectTree(root, root / L"Timelines", files))
+                { SetError(error, "Project scene or Timeline directory contains an invalid entry"); return false; }
+            }
             const auto startupScene = root / startScene;
             if (!std::filesystem::is_regular_file(startupScene))
             { SetError(error, "Project startup scene is missing"); return false; }
@@ -404,6 +493,8 @@ namespace GPlatform::Project
             output.flush();
             if (!output) { SetError(error, "Could not finalize package"); return false; }
             output.close();
+            if (!output) { SetError(error, "Could not close completed package file"); return false; }
+            if (!ValidatePackageFile(temporary, error)) return false;
             if (!MoveFileExW(temporary.c_str(), packagePath.c_str(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             { SetError(error, "Could not atomically publish package file; the previous package was preserved"); return false; }
