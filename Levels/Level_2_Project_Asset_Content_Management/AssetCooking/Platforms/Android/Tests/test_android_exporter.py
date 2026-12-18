@@ -4,12 +4,14 @@ import io
 import importlib.util
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 SOURCE = Path(__file__).parents[1] / "Exporter" / "python" / "gplatform_android_exporter.py"
+sys.path.insert(0, str(SOURCE.parent))
 spec = importlib.util.spec_from_file_location("android_exporter", SOURCE)
 exporter = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(exporter)
@@ -47,7 +49,7 @@ class AndroidExporterTests(unittest.TestCase):
                 "applicationId": "com.example.samplegame",
                 "abis": ["arm64-v8a"],
                 "sdkPolicy": {"minSdk": 29, "targetSdk": 36, "compileSdk": 36},
-                "toolchain": {"jdk": "17", "gradle": "9.6", "agp": "9.4.0", "ndk": "28.2.13676358", "cmake": "3.31.6"},
+                "toolchain": {"jdk": "17", "gradle": "9.6.0", "agp": "9.4.0", "ndk": "28.2.13676358", "cmake": "3.31.6"},
                 "permissions": ["android.permission.VIBRATE"],
                 "features": [{"name": "android.hardware.vulkan.version", "required": False}],
             },
