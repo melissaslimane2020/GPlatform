@@ -89,9 +89,8 @@ def load_lock(path: Path) -> dict:
     require(isinstance(lock, dict) and lock.get("schema") == SCHEMA,
             f"Unsupported Vulkan validation lock schema; expected {SCHEMA}")
     release = lock.get("release")
-    require(isinstance(release, str) and release.strip()
-            and release.lower() not in ("latest", "main", "master")
-            and "<" not in release and ">" not in release,
+    require(isinstance(release, str) and re.fullmatch(r"[A-Za-z0-9._-]+", release) is not None
+            and release.lower() not in ("latest", "main", "master"),
             "Validation layer release must be an immutable, reviewed upstream tag (never 'latest')")
     require(lock.get("upstream") == "https://github.com/KhronosGroup/Vulkan-ValidationLayers",
             "Validation layer upstream must be the official Khronos repository")
@@ -168,6 +167,8 @@ def verify_archive(archive_path: Path, lock_path: Path, license_file: Path) -> d
             total_uncompressed += info.file_size
             require(total_uncompressed <= 2 * 1024 * 1024 * 1024,
                     "Khronos archive expands beyond the 2 GiB safety limit")
+            if info.file_size and info.compress_size == 0:
+                raise ValidationError(f"Khronos archive entry has an invalid zero compressed size: {name!r}")
             if info.file_size and info.compress_size:
                 require(info.file_size <= info.compress_size * 1000,
                         f"Khronos archive entry has an unsafe compression ratio: {name!r}")
@@ -262,10 +263,13 @@ def begin_session(project_dir: Path, serial: str, package: str, archive_path: Pa
     selected_abi = next((abi for abi in device_abis if abi in lock["artifacts"]), None)
     require(selected_abi is not None,
             "No locked Khronos validation layer binary matches the selected device's supported ABIs")
-    existing = _adb(adb, serial, "shell", "run-as", package, "ls", LAYER_LIBRARY,
+    existing = _adb(adb, serial, "shell", "run-as", package, "ls", "-ld", LAYER_LIBRARY,
                     timeout=12, check=False)
     require(existing.returncode != 0,
             "A layer binary already exists in the target app's private storage; refusing to overwrite user data")
+    running = _adb(adb, serial, "shell", "pidof", package, timeout=12, check=False)
+    require(not running.stdout.strip(),
+            "Stop the target application before staging or changing Vulkan layer settings")
     previous = _snapshot_settings(adb, serial)
     serial_ref = hashlib.sha256(serial.encode("utf-8")).hexdigest()[:16]
     session_ref = hashlib.sha256((str(session_path) + serial_ref).encode("utf-8")).hexdigest()[:16]
@@ -373,11 +377,18 @@ def end_session(project_dir: Path, serial: str, session_path: Path) -> dict:
             "ADB serial does not match the physical device bound to this validation session")
     project_dir = project_dir.resolve(strict=True)
     adb, _ = _toolchain_adb(project_dir)
+    running = _adb(adb, serial, "shell", "pidof", session["targetPackage"],
+                   timeout=12, check=False)
+    require(not running.stdout.strip(),
+            "Close the target application before restoring settings and removing its private validation layer")
     session["state"] = "restoring"
     _atomic_json(session_path, session)
     _restore_settings(adb, serial, session)
     if session.get("localLayerFileInstalled"):
         _remove_app_private_layer(adb, serial, session["targetPackage"])
+    remote_temp = session.get("remoteTemporaryFile")
+    if isinstance(remote_temp, str) and remote_temp.startswith("/data/local/tmp/gplatform-vulkan-validation-"):
+        _adb(adb, serial, "shell", "rm", "-f", remote_temp, timeout=15, check=False)
     session["localLayerFileInstalled"] = False
     session["state"] = "complete"
     session["cleanup"] = "settings-restored-and-private-layer-removed"
