@@ -107,7 +107,11 @@ def validate(m, path):
     require(integration["level5"].get("rendererBackend") == renderer, "Level 5 renderer identity mismatch")
     require(integration["level6"].get("runtimeApiVersion") == m["runtime"]["apiVersion"], "Level 6 runtime API mismatch")
     require(bool(integration["level2"].get("exporterVersion")) and bool(integration["level6"].get("hostContractVersion")) and bool(integration["level10"].get("requestId")), "integration version/request identity missing")
-    require(isinstance(integration["level5"].get("runtimeArtifactIds"), list) and isinstance(integration["level7"].get("audioArtifactIds"), list), "Level 5/7 artifact IDs must be arrays")
+    require(isinstance(integration["level5"].get("rendererArtifactIds"), list) and isinstance(integration["level6"].get("runtimeArtifactIds"), list) and isinstance(integration["level7"].get("audioArtifactIds"), list), "Level 5/6/7 artifact IDs must be arrays")
+    names_by_role = {role: {lib["name"] for libs in native_map.values() for lib in libs if lib["role"] == role} for role in ROLES}
+    require(set(integration["level5"]["rendererArtifactIds"]) <= names_by_role["renderer"], "Level 5 renderer artifact ID is absent from the native library map")
+    require(set(integration["level6"]["runtimeArtifactIds"]) <= names_by_role["runtime"], "Level 6 runtime artifact ID is absent from the native library map")
+    require(set(integration["level7"]["audioArtifactIds"]) <= names_by_role["audio"], "Level 7 audio artifact ID is absent from the native library map")
     return assets, native, shaders
 
 def write(path, text):
