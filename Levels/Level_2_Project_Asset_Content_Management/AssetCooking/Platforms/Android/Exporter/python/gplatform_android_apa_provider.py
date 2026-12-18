@@ -205,12 +205,16 @@ def preflight(project_dir: Path | None, serial: str, package: str, apa_path: Pat
     if installed.returncode != 0 or "package:" not in installed.stdout:
         raise ApaError("ApplicationNotInstalled", "The selected GPlatform package is not installed.")
     provider = resolve_apa(apa_path)
+    gpu = {}
+    for key in ("ro.hardware.vulkan", "ro.hardware.egl", "ro.gfx.driver.0"):
+        value = _adb(adb, serial, "shell", "getprop", key, timeout=12).stdout.strip()
+        gpu[key] = value or None
     device.pop("serial", None)
     return {
         "status": "preflight-passed",
         "provider": {key: value for key, value in provider.items() if key != "path"},
         "adb": {"executableName": adb.name, "version": component.get("detectedVersion") if component else None},
-        "device": {**device, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
+        "device": {**device, "gpu": gpu, "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16]},
         "application": {"packageName": package, "installed": True},
         "capabilities": {"systemTrace": True, "cpu": True, "memory": True, "power": True,
                          "gpuCounters": "device-and-vendor-dependent", "thermal": "device-and-OS-dependent"},
@@ -220,11 +224,13 @@ def preflight(project_dir: Path | None, serial: str, package: str, apa_path: Pat
 
 def begin_session(*, project_dir: Path | None, serial: str, package: str, apa_path: Path,
                   build_report: Path, deployment_report: Path, output: Path,
-                  scenario_id: str, graphics_api: str) -> dict[str, Any]:
+                  scenario_id: str, graphics_api: str, resolution: str) -> dict[str, Any]:
     if not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160:
         raise ApaError("InvalidScenario", "Scenario ID must contain 1..160 characters.")
     if graphics_api not in ("Vulkan", "OpenGLES"):
         raise ApaError("InvalidGraphicsApi", "Graphics API must be Vulkan or OpenGLES.")
+    if not re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", resolution or ""):
+        raise ApaError("InvalidResolution", "Resolution must be an explicit widthxheight value, for example 1920x1080.")
     build = _verified_profile_build(build_report, package)
     deployment = _verified_deployment(deployment_report, serial, build)
     readiness = preflight(project_dir, serial, package, apa_path)
@@ -240,7 +246,7 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str, apa_pa
         "provider": readiness["provider"] | {"executableSha256": resolve_apa(apa_path)["sha256"]},
         "build": build, "deployment": deployment, "device": readiness["device"],
         "application": readiness["application"],
-        "scenario": {"id": scenario_id.strip(), "graphicsApi": graphics_api, "variant": "profile"},
+        "scenario": {"id": scenario_id.strip(), "graphicsApi": graphics_api, "resolution": resolution, "variant": "profile"},
         "capture": {"format": "Perfetto trace", "path": None, "sha256": None, "sizeBytes": None},
         "snapshots": {"before": before, "after": None},
         "metrics": {"path": None, "sha256": None},
@@ -299,8 +305,21 @@ def complete_session(session_path: Path, serial: str, trace_path: Path,
             metric_relative = metrics.relative_to(workspace)
         except ValueError as exc:
             raise ApaError("MetricsOutsideWorkspace", "Normalized APA metrics must be stored inside the session workspace.") from exc
-        value = read_json(metrics)
-        validate_metrics(value)
+        value = validate_metrics(read_json(metrics))
+        environment = value["environment"]
+        device = session["device"]
+        expected = {
+            "deviceModel": f"{device.get('manufacturer', '')} {device.get('model', '')}".strip(),
+            "apiLevel": str(device.get("apiLevel")),
+            "gpu": device.get("gpu", {}).get("ro.hardware.vulkan") or device.get("hardware") or "unknown",
+            "driver": device.get("gpu", {}).get("ro.gfx.driver.0") or "unknown",
+            "buildId": session["build"]["buildId"],
+            "scenarioId": session["scenario"]["id"],
+            "graphicsApi": session["scenario"]["graphicsApi"],
+            "resolution": session["scenario"]["resolution"],
+        }
+        if environment != expected:
+            raise ApaError("MetricsSessionMismatch", "APA metrics must exactly match this session's device, GPU/driver, build, scenario, graphics API and resolution.")
         session["metrics"] = {"path": metric_relative.as_posix(), "sha256": sha256_file(metrics)}
         session["analysis"] = {"status": "metrics-imported", "metricsSchema": METRICS_SCHEMA}
     session["status"] = "trace-ready"
@@ -387,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     begin.add_argument("--deployment-report", type=Path, required=True)
     begin.add_argument("--output", type=Path, required=True)
     begin.add_argument("--graphics-api", choices=("Vulkan", "OpenGLES"), required=True)
+    begin.add_argument("--resolution", required=True)
     launch = sub.add_parser("launch")
     launch.add_argument("--session", type=Path, required=True); launch.add_argument("--apa", type=Path, required=True)
     complete = sub.add_parser("complete")
@@ -401,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "begin":
             result = begin_session(project_dir=args.project_dir, serial=args.serial, package=args.package,
                 apa_path=args.apa, build_report=args.build_report, deployment_report=args.deployment_report,
-                output=args.output, scenario_id=args.scenario_id, graphics_api=args.graphics_api)
+                output=args.output, scenario_id=args.scenario_id, graphics_api=args.graphics_api, resolution=args.resolution)
         elif args.command == "launch":
             result = launch_apa(args.session, args.apa)
         elif args.command == "complete":
