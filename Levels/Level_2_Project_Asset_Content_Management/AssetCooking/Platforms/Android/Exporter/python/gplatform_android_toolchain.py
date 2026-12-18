@@ -485,9 +485,27 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records.append(build_tools_record)
     platform_tools = sdk / "platform-tools"
     adb = platform_tools / ("adb.exe" if host["os"] == "windows" else "adb")
-    adb_version = _run_version([str(adb), "version"], [r"Version\s+([0-9.]+)"]) if adb.is_file() else None
-    records.append(_record("android-platform-tools", lock["sdk"]["platformTools"]["required"], "installed compatible version", adb_version, adb if adb.is_file() else platform_tools, sdk_source, bool(adb_version),
-        "Install Android SDK Platform-Tools and ensure adb is executable."))
+    adb_exists = adb.is_file()
+    adb_executable = adb_exists and (host["os"] == "windows" or os.access(adb, os.X_OK))
+    adb_version = _run_version([str(adb), "version"], [r"Android Debug Bridge version\\s+([0-9.]+)"]) if adb_executable else None
+    adb_record = _record("android-platform-tools", lock["sdk"]["platformTools"]["required"],
+        "installed Platform-Tools with executable adb client", adb_version,
+        adb if adb_exists else platform_tools, sdk_source, bool(adb_executable and adb_version),
+        "Install Android SDK Platform-Tools from SDK Manager; verify platform-tools/adb is present and executable.")
+    adb_record["diagnosticCode"] = (
+        "compatible" if adb_executable and adb_version else
+        "MissingPackage" if not platform_tools.is_dir() else
+        "MissingExecutable" if not adb_exists else
+        "PermissionDenied" if not adb_executable else "AdbVersionUnavailable"
+    )
+    adb_record["executable"] = adb_executable
+    adb_record["versionVerification"] = "Invokes the SDK-selected adb client with 'version'; does not select a global PATH copy."
+    if adb_exists:
+        try:
+            adb_record["sha256"] = hashlib.sha256(adb.read_bytes()).hexdigest()
+        except OSError:
+            adb_record["sha256"] = None
+    records.append(adb_record)
     cmd_dir = sdk / "cmdline-tools"
     cmd_candidates = sorted([p for p in cmd_dir.iterdir() if p.is_dir() and p.name != "latest"], reverse=True) if cmd_dir.is_dir() else []
     cmd_candidates = ([cmd_dir / "latest"] if (cmd_dir / "latest").is_dir() else []) + cmd_candidates
