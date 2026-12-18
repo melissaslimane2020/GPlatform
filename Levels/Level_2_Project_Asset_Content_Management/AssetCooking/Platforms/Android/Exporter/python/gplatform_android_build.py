@@ -196,7 +196,8 @@ def _required_native_names(manifest: dict, abi: str) -> list[str]:
 def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str,
                                 expected_permissions: list[str], cwd: Path, env: dict, timeout: int,
                                 expected_min_sdk: int | None = None,
-                                expected_target_sdk: int | None = None) -> dict:
+                                expected_target_sdk: int | None = None,
+                                expected_debuggable: bool | None = None) -> dict:
     result = _run([str(aapt2), "dump", "badging", str(apk)], cwd=cwd, env=env, timeout=timeout)
     output = result.stdout + result.stderr
     require(result.returncode == 0, "aapt2 could not inspect packaged APK manifest: " + output[-4000:])
@@ -220,6 +221,10 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
     if expected_target_sdk is not None:
         require(target_sdk == expected_target_sdk,
                 f"Packaged targetSdk mismatch: expected {expected_target_sdk}, got {target_sdk}")
+    debuggable = bool(re.search(r"^application-debuggable$", output, re.MULTILINE))
+    if expected_debuggable is not None:
+        require(debuggable is expected_debuggable,
+                f"Packaged debuggable flag mismatch: expected {expected_debuggable}, got {debuggable}")
     actual_permissions = sorted(set(re.findall(
         r"^uses-permission(?:-[^:]+)?: name='([^']+)'", output, re.MULTILINE)))
     expected = sorted(set(expected_permissions))
@@ -228,6 +233,7 @@ def _verify_apk_manifest_policy(apk: Path, aapt2: Path, *, expected_package: str
             f"missing={sorted(set(expected) - set(actual_permissions))}")
     return {"applicationId": package_match.group(1), "versionCode": version_code,
             "versionName": version_name, "minSdk": min_sdk, "targetSdk": target_sdk,
+            "debuggable": debuggable,
             "permissions": actual_permissions, "leastPrivilegePolicy": "exact-match"}
 
 def _discover_gradle_artifact(project: Path, *, kind: str, variant: str, abi: str | None) -> Path:
@@ -333,7 +339,8 @@ def _verify_runtime_content(archive: zipfile.ZipFile, names: set[str], runtime: 
 
 def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
                      tools: dict, env: dict, timeout: int,
-                     selected_abis: list[str] | None = None) -> dict:
+                     selected_abis: list[str] | None = None,
+                     expected_debuggable: bool | None = None) -> dict:
     require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
     require(zipfile.is_zipfile(artifact), f"Build output is not a valid ZIP-based {kind.upper()} artifact")
     with zipfile.ZipFile(artifact) as archive:
@@ -349,6 +356,7 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
                 expected_permissions=manifest["android"].get("permissions", []),
                 expected_min_sdk=manifest["android"].get("sdkPolicy", {}).get("minSdk"),
                 expected_target_sdk=manifest["android"].get("sdkPolicy", {}).get("targetSdk"),
+                expected_debuggable=expected_debuggable,
                 cwd=project, env=env, timeout=timeout)
             native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
             runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
@@ -465,7 +473,8 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
     apk_path = report_dir / (bundle.stem + "-universal.apk")
     apk_path.write_bytes(apk_bytes)
     apk_report = inspect_artifact(apk_path, kind="apk", project=project, manifest=manifest,
-                                  tools=tools, env=env, timeout=timeout)
+                                  tools=tools, env=env, timeout=timeout,
+                                  expected_debuggable=False)
     return {
         "status": "generated-and-verified",
         "bundletool": {"path": str(bundletool_path), "version": version_match.group(1)},
@@ -559,7 +568,8 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     tools["java"] = str(Path(jdk) / "bin" / ("java.exe" if os.name == "nt" else "java"))
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout,
-                                       selected_abis=[abi] if abi else None)
+                                       selected_abis=[abi] if abi else None,
+                                       expected_debuggable=(variant == "debug"))
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
         actual = artifact_report.get("signature", {}).get("certificateSha256")
