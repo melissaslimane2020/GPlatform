@@ -296,6 +296,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     if studio_build:
         records[-1]["buildNumber"] = studio_build
     sdk, sdk_source = _resolve_sdk(project_dir, env, host)
+    records.append(_record("android-sdk-root", True, "configured Android SDK directory", "directory" if sdk.is_dir() else None, sdk if sdk.is_dir() else None, sdk_source, sdk.is_dir(), "Set sdk.dir in local.properties or ANDROID_SDK_ROOT / ANDROID_HOME to an installed Android SDK directory."))
     compile_sdk = lock["sdk"]["compileSdk"]
     platform_path = sdk / f"platforms/android-{compile_sdk}"
     records.append(_record("android-sdk-platform", True, f"android-{compile_sdk}", str(compile_sdk) if platform_path.is_dir() else None, platform_path if platform_path.is_dir() else sdk, sdk_source, platform_path.is_dir(),
@@ -347,16 +348,32 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             build_text = ""
         agp_match = re.search(r'com\.android\.application["\']\)?\s*version\s*["\']([^"\']+)', build_text)
         agp_version = agp_match.group(1) if agp_match else None
-        agp_ok = agp_version == lock["agp"]["version"] and _version_tuple(lock["agp"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
+        agp_ok = agp_version == lock["agp"]["version"] and _version_tuple(lock["gradle"]["version"]) >= _version_tuple(lock["gradle"]["minimumForAgp"])
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], agp_version, build_script if build_text else None, "generated-project:build.gradle.kts", agp_ok,
             f"Use AGP {lock['agp']['version']} with Gradle {lock['gradle']['version']} and JDK {lock['jdk']['version']}; review the official compatibility matrix before changing any member."))
+        app_build = project_dir / "app/build.gradle.kts"
+        try:
+            app_text = app_build.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            app_text = ""
+        game_activity = lock["gameActivity"]
+        dependency = f"{game_activity['group']}:{game_activity['artifact']}"
+        activity_match = re.search(re.escape(dependency) + r':([0-9.]+)', app_text)
+        activity_version = activity_match.group(1) if activity_match else None
+        records.append(_record("android-game-activity", True, game_activity["version"], activity_version, app_build if app_text else None, "generated-project:app/build.gradle.kts", activity_version == game_activity["version"],
+            f"Declare {dependency}:{game_activity['version']} in the generated app Gradle dependencies and verify resolution during Gradle sync/build."))
     else:
         records.append(_record("android-gradle-plugin", True, lock["agp"]["version"], None, None, "manifest-lock-only", False,
             "Pass --project-dir to inspect the generated Gradle plugin declaration."))
+        records.append(_record("android-game-activity", True, lock["gameActivity"]["version"], None, None, "manifest-lock-only", False,
+            "Pass --project-dir to inspect the generated GameActivity dependency declaration."))
     emulator = sdk / "emulator" / ("emulator.exe" if host["os"] == "windows" else "emulator")
     emulator_version = _run_version([str(emulator), "-version"], [r"version\s+([0-9.]+)"]) if emulator.is_file() else None
     records.append(_record("android-emulator", False, "optional", emulator_version, emulator if emulator.is_file() else sdk / "emulator", sdk_source, bool(emulator_version),
         "Optional: install Android Emulator and a matching system image, or use a physical device."))
+    for item in records:
+        item["hostOS"] = host["os"]
+        item["hostArchitecture"] = host["architecture"]
     required_records = [item for item in records if item["required"]]
     return {
         "schema": "gplatform.android-toolchain-report.v1",
