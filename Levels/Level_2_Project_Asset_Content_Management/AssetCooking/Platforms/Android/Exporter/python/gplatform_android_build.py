@@ -572,7 +572,8 @@ def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict
     return result
 
 def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict,
-                                   tools: dict, env: dict, timeout: int) -> dict:
+                                   tools: dict, env: dict, timeout: int,
+                                   variant: str) -> dict:
     """Use an explicitly configured bundletool to materialize and inspect a universal APK set."""
     bundletool = env.get("GPLATFORM_ANDROID_BUNDLETOOL")
     require(bundletool, "AAB verification requires GPLATFORM_ANDROID_BUNDLETOOL pointing to the approved bundletool JAR or executable")
@@ -610,9 +611,12 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
         apk_bytes = archive.read(universal[0])
     apk_path = report_dir / (bundle.stem + "-universal.apk")
     apk_path.write_bytes(apk_bytes)
-    apk_report = inspect_artifact(apk_path, kind="apk", project=project, manifest=manifest,
-                                  tools=tools, env=env, timeout=timeout,
-                                  expected_debuggable=False)
+    apk_report = inspect_artifact(
+        apk_path, kind="apk", project=project, manifest=manifest,
+        tools=tools, env=env, timeout=timeout,
+        expected_debuggable=_variant_requires_debuggable(variant),
+        expected_profileable=_variant_requires_profileable(variant),
+        expected_application_id=_variant_application_id(manifest["android"]["applicationId"], variant))
     return {
         "status": "generated-and-verified",
         "bundletool": {"path": str(bundletool_path), "version": version_match.group(1)},
@@ -734,7 +738,8 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
         artifact_report["signature"]["approvedCertificatePin"] = "matched"
     if kind == "aab":
         artifact_report["apkSet"] = _build_and_verify_aab_apk_set(
-            artifact_path, project=project, manifest=manifest, tools=tools, env=env, timeout=timeout)
+            artifact_path, project=project, manifest=manifest, tools=tools, env=env,
+            timeout=timeout, variant=variant)
     symbols_root = project / "app/build/outputs/native-debug-symbols" / variant
     symbol_archives = sorted(symbols_root.rglob("*.zip")) if symbols_root.is_dir() else []
     if variant == "release":
