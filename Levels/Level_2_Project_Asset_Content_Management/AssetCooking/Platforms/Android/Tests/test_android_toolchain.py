@@ -202,15 +202,17 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / ".gradle").mkdir()
         (self.project / ".gradle/config.properties").write_text("java.home=" + str(selected_jdk.parent) + "\n")
         def java_version(java):
-            return "21.0.1"
+            return "21.0.1" if "selected-jdk" in str(java) else "17.0.13"
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
              mock.patch.object(resolver, "_java_version", side_effect=java_version):
             report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
         components = {item["name"]: item for item in report["components"]}
-        self.assertEqual(components["gradle-jdk"]["resolvedPath"], str(selected_jdk.parent.resolve()))
-        self.assertIn(".gradle/config.properties", components["gradle-jdk"]["resolutionSource"])
-        self.assertEqual(components["gradle-jdk"]["status"], "incompatible")
-        self.assertEqual(components["android-studio-jbr"]["detectedVersion"], "21.0.1")
+        self.assertEqual(components["gradle-jdk"]["resolvedPath"], str((self.root / "jdk").resolve()))
+        self.assertEqual(components["gradle-jdk"]["status"], "compatible")
+        self.assertEqual(components["android-studio-gradle-jdk"]["resolvedPath"], str(selected_jdk.parent.resolve()))
+        self.assertIn(".gradle/config.properties", components["android-studio-gradle-jdk"]["resolutionSource"])
+        self.assertEqual(components["android-studio-gradle-jdk"]["status"], "incompatible")
+        self.assertEqual(components["android-studio-jbr"]["detectedVersion"], "17.0.13")
 
     def test_report_never_mutates_environment_or_downloads(self):
         before = dict(self.env)
