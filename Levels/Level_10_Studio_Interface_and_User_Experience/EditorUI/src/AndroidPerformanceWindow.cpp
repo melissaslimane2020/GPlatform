@@ -36,8 +36,9 @@ namespace GPlatform::Editor
             CompareMetrics, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaseline,
             VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidate, CompareVisual,
             OpenOperationLog, CancelOperation, StatusText,
-            ValidationLockEdit, ValidationLockBrowse, ValidationApkEdit, ValidationApkBrowse,
-            ValidationSessionEdit, ValidationSessionBrowse, BeginValidationSession, EndValidationSession
+            ValidationLockEdit, ValidationLockBrowse, ValidationArchiveEdit, ValidationArchiveBrowse,
+            ValidationLicenseEdit, ValidationLicenseBrowse, ValidationSessionEdit, ValidationSessionBrowse,
+            BeginValidationSession, EndValidationSession
         };
 
         enum class Operation
@@ -434,21 +435,23 @@ namespace GPlatform::Editor
             const auto serial = SelectedSerial(state);
             const auto package = ReadText(state.window, PackageEdit);
             const auto lock = ReadPath(state.window, ValidationLockEdit);
-            const auto apk = ReadPath(state.window, ValidationApkEdit);
+            const auto archive = ReadPath(state.window, ValidationArchiveEdit);
+            const auto license = ReadPath(state.window, ValidationLicenseEdit);
             auto session = ReadPath(state.window, ValidationSessionEdit);
             if (session.empty())
             {
                 session = PickFile(state.window, L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json", true);
                 if (!session.empty()) WriteText(state.window, ValidationSessionEdit, session.wstring());
             }
-            if (serial.empty() || package.empty() || lock.empty() || apk.empty() || session.empty())
+            if (serial.empty() || package.empty() || lock.empty() || archive.empty() || license.empty() || session.empty())
             {
-                SetStatus(state, L"Select one explicit debuggable Android device, application ID, reviewed validation lock, layer APK and an external session JSON path.");
+                SetStatus(state, L"Select one explicit debuggable Android device, application ID, reviewed validation lock, Khronos binary ZIP, LICENSE.txt and an external session JSON path.");
                 return;
             }
             auto args = ProjectArgs(state);
             args.insert(args.end(), { L"begin", L"--serial", serial, L"--package", package,
-                L"--lock", lock.wstring(), L"--layer-apk", apk.wstring(), L"--session", session.wstring() });
+                L"--lock", lock.wstring(), L"--layer-archive", archive.wstring(),
+                L"--license-file", license.wstring(), L"--session", session.wstring() });
             (void)Start(state, Operation::ValidationBegin,
                 Script(state, L"gplatform_android_vulkan_validation.py"), args);
         }
@@ -549,21 +552,24 @@ namespace GPlatform::Editor
             AddLabel(window, L"Vulkan validation lock", 18, 579, 145);
             AddEdit(window, ValidationLockEdit, L"", 165, 576, 680);
             AddButton(window, ValidationLockBrowse, L"Browse...", 855, 575, 100);
-            AddLabel(window, L"Validation layer APK", 18, 612, 145);
-            AddEdit(window, ValidationApkEdit, L"", 165, 609, 680);
-            AddButton(window, ValidationApkBrowse, L"Browse...", 855, 608, 100);
-            AddLabel(window, L"Validation session", 18, 645, 145);
-            AddEdit(window, ValidationSessionEdit, L"", 165, 642, 550);
-            AddButton(window, ValidationSessionBrowse, L"Save as...", 720, 641, 100);
-            AddButton(window, BeginValidationSession, L"Begin layer session", 825, 641, 105);
-            AddButton(window, EndValidationSession, L"Restore / End", 935, 641, 85);
+            AddLabel(window, L"Khronos Android binary ZIP", 18, 612, 145);
+            AddEdit(window, ValidationArchiveEdit, L"", 165, 609, 680);
+            AddButton(window, ValidationArchiveBrowse, L"Browse...", 855, 608, 100);
+            AddLabel(window, L"Khronos LICENSE.txt", 18, 645, 145);
+            AddEdit(window, ValidationLicenseEdit, L"", 165, 642, 680);
+            AddButton(window, ValidationLicenseBrowse, L"Browse...", 855, 641, 100);
+            AddLabel(window, L"Validation session", 18, 678, 145);
+            AddEdit(window, ValidationSessionEdit, L"", 165, 675, 550);
+            AddButton(window, ValidationSessionBrowse, L"Save as...", 720, 674, 100);
+            AddButton(window, BeginValidationSession, L"Begin layer session", 825, 674, 105);
+            AddButton(window, EndValidationSession, L"Restore / End", 935, 674, 85);
 
-            AddLabel(window, L"Operation status / JSON result", 18, 681, 230);
+            AddLabel(window, L"Operation status / JSON result", 18, 714, 230);
             state.status = AddControl(window, L"EDIT", L"Layer provisioning is not proof of runtime activation. Query the Level 5 validation status after the renderer creates its Vulkan instance.",
                 WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
-                18, 707, 940, 140, StatusText);
-            AddButton(window, OpenOperationLog, L"Open operation log", 18, 854, 150);
-            AddButton(window, CancelOperation, L"Cancel operation", 178, 854, 140);
+                18, 740, 940, 140, StatusText);
+            AddButton(window, OpenOperationLog, L"Open operation log", 18, 887, 150);
+            AddButton(window, CancelOperation, L"Cancel operation", 178, 887, 140);
         }
 
         LRESULT CALLBACK WindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
@@ -636,8 +642,8 @@ namespace GPlatform::Editor
                 case ValidationLockBrowse:
                     BrowsePath(window, ValidationLockEdit, false, L"Select reviewed Vulkan validation lock JSON",
                         L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
-                case ValidationApkBrowse:
-                    BrowsePath(window, ValidationApkEdit, false, L"Select verified Khronos validation layer APK",
+                case ValidationArchiveBrowse:
+                    BrowsePath(window, ValidationArchiveEdit, false, L"Select verified Khronos validation layer APK",
                         L"Android packages (*.apk)\0*.apk\0All files (*.*)\0*.*\0\0", L"apk"); return 0;
                 case ValidationSessionBrowse:
                 {
@@ -732,7 +738,7 @@ namespace GPlatform::Editor
         g_state->python = pythonExecutable;
         HWND window = CreateWindowExW(WS_EX_APPWINDOW, WindowClass,
             L"GPlatform Studio - Android Devices & Performance Analysis",
-            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 960,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 1000,
             owner, nullptr, GetModuleHandleW(nullptr), g_state.get());
         if (!window)
         {
