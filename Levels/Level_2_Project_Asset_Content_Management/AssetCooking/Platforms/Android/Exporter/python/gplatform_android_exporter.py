@@ -256,16 +256,21 @@ def validate_runtime_manifest(manifest):
     require(isinstance(renderer, dict) and renderer.get("backend") in ("vulkan", "opengles"),
             "runtime renderer backend is invalid")
     require(isinstance(renderer.get("requiredCapabilities"), list) and
-            all(isinstance(value, str) and value for value in renderer["requiredCapabilities"]),
+            all(isinstance(value, str) and value for value in renderer["requiredCapabilities"]) and
+            len(renderer["requiredCapabilities"]) == len(set(renderer["requiredCapabilities"])),
             "runtime renderer requiredCapabilities is invalid")
     host = manifest["androidHost"]
-    require(isinstance(host, dict) and host.get("abiVersion") == 1 and
-            host.get("assetProviderApiVersion") == 1 and
+    require(isinstance(host, dict) and type(host.get("abiVersion")) is int and host.get("abiVersion") == 1 and
+            type(host.get("assetProviderApiVersion")) is int and host.get("assetProviderApiVersion") == 1 and
             host.get("runtimeLibrary") == "libgplatform_runtime.so" and
             isinstance(host.get("gameActivityVersion"), str) and host["gameActivityVersion"] and
             host.get("runtimeManifestProviderPath") == "gplatform-runtime-manifest.json",
             "runtime Android host contract is incomplete or unsupported")
     require(isinstance(manifest["android"], dict) and
+            PACKAGE.fullmatch(str(manifest["android"].get("applicationId", ""))) is not None and
+            isinstance(manifest["android"].get("abis"), list) and bool(manifest["android"]["abis"]) and
+            len(manifest["android"]["abis"]) == len(set(manifest["android"]["abis"])) and
+            all(abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64") for abi in manifest["android"]["abis"]) and
             isinstance(manifest["nativeLibraries"], dict) and
             isinstance(manifest["assets"], dict) and
             isinstance(manifest["contentDocuments"], list) and
