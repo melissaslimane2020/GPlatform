@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Level 2 Android project generator. Standard-library only; no editor/runtime dependencies."""
+from __future__ import annotations
+import argparse, hashlib, html, json, os, platform, re, shutil, subprocess, sys, tempfile
+from pathlib import Path, PurePosixPath
+
+SCHEMA = "gplatform.android-export.v1"
+ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
+ROLES = {"runtime": 6, "renderer": 5, "audio": 7, "platform": 2}
+DIGEST = re.compile(r"^[0-9a-f]{64}$")
+PACKAGE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+class ExportError(RuntimeError): pass
+
+def require(ok, message):
+    if not ok: raise ExportError(message)
+
+def relative(value, label):
+    require(isinstance(value, str) and value.strip(), f"{label} must be a non-empty relative path")
+    p = PurePosixPath(value.replace("\\", "/"))
+    require(not p.is_absolute() and all(x not in ("", ".", "..") for x in p.parts), f"unsafe relative path: {label}")
+    require("\x00" not in value, f"NUL in path: {label}")
+    return p
+
+def directory(base, value, label):
+    p = (base.resolve(strict=True) / Path(*relative(value, label).parts)).resolve(strict=True)
+    require(p.is_dir() and base.resolve() in p.parents, f"{label} must be a directory inside the manifest root")
+    return p
+
+def file_at(root, record, label):
+    require(isinstance(record, dict), f"{label} must be an object")
+    p = (root.resolve(strict=True) / Path(*relative(record.get("path", ""), label + ".path").parts)).resolve(strict=True)
+    require(root.resolve() in p.parents and p.is_file(), f"{label} escapes its root or is not a file")
+    digest = record.get("sha256")
+    require(isinstance(digest, str) and DIGEST.fullmatch(digest), f"{label}.sha256 must be lowercase SHA-256")
+    h = hashlib.sha256()
+    with p.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""): h.update(block)
+    require(h.hexdigest() == digest, f"SHA-256 mismatch: {label}")
+    if "sizeBytes" in record: require(record["sizeBytes"] == p.stat().st_size, f"sizeBytes mismatch: {label}")
+    return p
+
+def validate(m, path):
+    require(isinstance(m, dict) and m.get("schema") == SCHEMA, f"manifest schema must be {SCHEMA}")
+    require(isinstance(m.get("exportId"), str) and m["exportId"], "exportId is required")
+    for key in ("project", "game", "runtime", "renderer", "android", "build", "roots", "assets", "nativeLibraries", "shaderArtifacts", "integration"):
+        require(isinstance(m.get(key), dict if key != "shaderArtifacts" else list), f"{key} has an invalid type")
+    for key in ("id", "name", "version"): require(bool(m["project"].get(key)), f"project.{key} is required")
+    require(bool(m["game"].get("entrySceneId")), "game.entrySceneId is required")
+    require(bool(m["runtime"].get("apiVersion")), "runtime.apiVersion is required")
+    renderer = m["renderer"].get("backend")
+    require(renderer in ("vulkan", "opengles"), "renderer.backend must be vulkan or opengles")
+    android = m["android"]
+    require(PACKAGE.fullmatch(str(android.get("applicationId", ""))) is not None, "android.applicationId is invalid")
+    abis = android.get("abis")
+    require(isinstance(abis, list) and abis and len(abis) == len(set(abis)) and set(abis) <= ABIS, "android.abis is invalid")
+    sdk = android.get("sdkPolicy", {})
+    require(all(isinstance(sdk.get(k), int) and sdk[k] > 0 for k in ("minSdk", "targetSdk", "compileSdk")), "SDK policy is incomplete")
+    require(sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"], "SDK policy order is invalid")
+    tool = android.get("toolchain", {})
+    require(all(isinstance(tool.get(k), str) and tool[k] for k in ("jdk", "gradle", "agp", "ndk", "cmake")), "toolchain lock is incomplete")
+    require(m["build"].get("variant") in ("debug", "profile", "release"), "build.variant is invalid")
+    require(m["build"].get("signingPolicy") in ("debug", "external", "unsigned"), "build.signingPolicy is invalid")
+    for permission in android.get("permissions", []):
+        require(isinstance(permission, str) and re.fullmatch(r"[A-Za-z0-9_.]+", permission), "invalid Android permission")
+    for feature in android.get("features", []):
+        require(isinstance(feature, dict) and isinstance(feature.get("name"), str) and isinstance(feature.get("required"), bool), "invalid Android feature")
+    roots = m["roots"]
+    assets = directory(path.parent, roots.get("assets", ""), "roots.assets")
+    native = directory(path.parent, roots.get("nativeArtifacts", ""), "roots.nativeArtifacts")
+    shaders = directory(path.parent, roots.get("shaderArtifacts", ""), "roots.shaderArtifacts")
+    records = m["assets"].get("dependencies")
+    closure = m["assets"].get("dependencyClosureSha256")
+    require(isinstance(records, list) and isinstance(closure, str) and DIGEST.fullmatch(closure), "asset dependency closure is incomplete")
+    ids, canonical = set(), []
+    for i, item in enumerate(records):
+        require(isinstance(item.get("assetId"), str) and item["assetId"] not in ids, f"duplicate/missing asset ID at dependency {i}")
+        ids.add(item["assetId"]); file_at(assets, item, f"assets.dependencies[{i}]")
+        deps = item.get("dependencies", [])
+        require(isinstance(deps, list) and all(isinstance(x, str) for x in deps), "asset dependencies must be string IDs")
+        canonical.append("\0".join((item["assetId"], item["path"], str(item["sizeBytes"]), item["sha256"], ",".join(sorted(deps)))))
+    for item in records: require(set(item.get("dependencies", [])) <= ids, f"unresolved dependency in {item['assetId']}")
+    actual = hashlib.sha256("\n".join(sorted(canonical)).encode()).hexdigest()
+    require(actual == closure, "dependencyClosureSha256 does not match the canonical dependency closure")
+    native_map = m["nativeLibraries"]
+    require(set(native_map) == set(abis), "nativeLibraries ABI keys must exactly match android.abis")
+    for abi, libs in native_map.items():
+        require(isinstance(libs, list) and libs, f"no native libraries for {abi}")
+        names = set()
+        for lib in libs:
+            p = file_at(native, lib, f"nativeLibraries.{abi}")
+            name, role = lib.get("name"), lib.get("role")
+            require(isinstance(name, str) and re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name) and p.name == name, "invalid native library name")
+            require(name not in names, f"duplicate native library {name} for {abi}"); names.add(name)
+            require(role in ROLES and lib.get("ownerLevel") == ROLES[role], f"native library {name} has incorrect ownerLevel for role {role}")
+    for shader in m["shaderArtifacts"]:
+        require(shader.get("backend") == renderer, "shader backend does not match selected renderer")
+        for key in ("id", "target", "sourceHash", "compiler", "compilerVersion"): require(bool(shader.get(key)), f"shader artifact missing {key}")
+        file_at(shaders, shader, "shader artifact")
+    integration = m["integration"]
+    for level in ("level2", "level5", "level6", "level7", "level10"): require(isinstance(integration.get(level), dict), f"integration.{level} is required")
+    require(integration["level5"].get("rendererBackend") == renderer, "Level 5 renderer identity mismatch")
+    require(integration["level6"].get("runtimeApiVersion") == m["runtime"]["apiVersion"], "Level 6 runtime API mismatch")
+    require(bool(integration["level2"].get("exporterVersion")) and bool(integration["level6"].get("hostContractVersion")) and bool(integration["level10"].get("requestId")), "integration version/request identity missing")
+    require(isinstance(integration["level5"].get("runtimeArtifactIds"), list) and isinstance(integration["level7"].get("audioArtifactIds"), list), "Level 5/7 artifact IDs must be arrays")
+    return assets, native, shaders
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+def studio_executable():
+    candidates = []
+    if os.environ.get("ANDROID_STUDIO"):
+        p = Path(os.environ["ANDROID_STUDIO"]).expanduser()
+        candidates += [p, p / "bin/studio", p / "bin/studio64.exe", p / "Contents/MacOS/studio"]
+    for command in ("studio", "studio64.exe"):
+        if shutil.which(command): candidates.append(Path(shutil.which(command)))
+    if platform.system() == "Windows":
+        for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+            if root: candidates.append(Path(root) / "Android/Android Studio/bin/studio64.exe")
+    elif platform.system() == "Darwin": candidates.append(Path("/Applications/Android Studio.app/Contents/MacOS/studio"))
+    else: candidates += [Path("/opt/android-studio/bin/studio"), Path.home() / ".local/share/Google/AndroidStudio/bin/studio"]
+    return next((p.resolve() for p in candidates if p.is_file()), None)
+
+def _version(command, pattern):
+    try:
+        p = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        match = re.search(pattern, p.stdout + "\n" + p.stderr) if p.returncode == 0 else None
+        return match.group(1) if match else None
+    except (OSError, subprocess.TimeoutExpired): return None
+
+def toolchain_report(m):
+    t, sdk = m["android"]["toolchain"], Path(os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") or "~/.android/sdk").expanduser()
+    ndk = sdk / "ndk" / t["ndk"]; props = ndk / "source.properties"
+    ndk_text = props.read_text(errors="replace") if props.is_file() else ""
+    match = re.search(r"^Pkg\.Revision\s*=\s*(.+)$", ndk_text, re.M); revision = match.group(1).strip() if match else None
+    java = shutil.which("java"); jdk = _version([java, "-version"], r'version "(\d+)') if java else None
+    gradle = shutil.which("gradle"); gradle_ok = bool(gradle and _version([gradle, "--version"], r"Gradle\s+([\d.]+)") == t["gradle"])
+    cmake = shutil.which("cmake"); cmake_ver = _version([cmake, "--version"], r"cmake version ([\d.]+)") if cmake else None
+    items = {
+        "jdk": {"expected": t["jdk"], "detectedMajor": jdk, "ready": jdk == t["jdk"]},
+        "sdk": {"root": str(sdk), "ready": (sdk / f"platforms/android-{m['android']['sdkPolicy']['compileSdk']}").is_dir() and (sdk / "build-tools").is_dir()},
+        "ndk": {"expected": t["ndk"], "detected": revision, "ready": bool(revision and revision.startswith(t["ndk"]))},
+        "cmake": {"expected": t["cmake"], "detected": cmake_ver, "ready": cmake_ver == t["cmake"]},
+        "gradle": {"expected": t["gradle"], "ready": gradle_ok},
+        "agp": {"expected": t["agp"], "ready": False, "status": "verified by Gradle during sync/build"}
+    }
+    return {"ready": all(items[k]["ready"] for k in ("jdk", "sdk", "ndk", "cmake", "gradle")), "components": items}
+
+def generate(manifest_path, output):
+    manifest_path = Path(manifest_path).resolve(strict=True)
+    m = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assets, native, shaders = validate(m, manifest_path)
+    output = Path(output).resolve()
+    require(not output.exists() or (output.is_dir() and not any(output.iterdir())), f"output must not exist or must be empty: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f".{output.name}.stage-", dir=output.parent))
+    try:
+        app, package = stage / "app", m["android"]["applicationId"]
+        java_dir = app / "src/main/java" / package.replace(".", "/"); cpp = app / "src/main/cpp"
+        java_dir.mkdir(parents=True); cpp.mkdir(parents=True)
+        abis = ", ".join(json.dumps(x) for x in m["android"]["abis"])
+        write(stage / "settings.gradle.kts", 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }\ndependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }\nrootProject.name = "GPlatformExport"\ninclude(":app")\n')
+        write(stage / "build.gradle.kts", f'plugins {{ id("com.android.application") version "{m["android"]["toolchain"]["agp"]}" apply false }}\n')
+        write(stage / "gradle.properties", "org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8\norg.gradle.parallel=true\norg.gradle.caching=true\nandroid.useAndroidX=true\nandroid.nonTransitiveRClass=true\nandroid.prefabVersion=2.0.0\n")
+        sdk = m["android"]["sdkPolicy"]; tool = m["android"]["toolchain"]
+        write(app / "build.gradle.kts", f'''plugins {{ id("com.android.application") }}
+android {{
+ namespace = "{package}"
+ compileSdk = {sdk["compileSdk"]}
+ defaultConfig {{
+  applicationId = "{package}"
+  minSdk = {sdk["minSdk"]}
+  targetSdk = {sdk["targetSdk"]}
+  ndk {{ abiFilters += listOf({abis}) }}
+  externalNativeBuild {{ cmake {{ cppFlags += "-std=c++20" }} }}
+ }}
+ buildFeatures {{ prefab = true }}
+ externalNativeBuild {{ cmake {{ path = file("src/main/cpp/CMakeLists.txt"); version = "{tool["cmake"]}" }} }}
+ buildTypes {{
+  getByName("debug") {{ isDebuggable = true }}
+  getByName("release") {{ isMinifyEnabled = false }}
+  create("profile") {{ initWith(getByName("release")); isDebuggable = true; matchingFallbacks += listOf("debug", "release") }}
+ }}
+}}
+dependencies {{ implementation("androidx.games:games-activity:4.4.2") }}
+''')
+        perms = "\n".join(f' <uses-permission android:name="{html.escape(x, quote=True)}" />' for x in m["android"].get("permissions", []))
+        feats = "\n".join(f' <uses-feature android:name="{html.escape(x["name"], quote=True)}" android:required="{str(x["required"]).lower()}" />' for x in m["android"].get("features", []))
+        write(app / "src/main/AndroidManifest.xml", f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+{perms}
+{feats}
+ <application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
+  <activity android:name=".GPlatformGameActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity>
+ </application>
+</manifest>
+''')
+        write(java_dir / "GPlatformGameActivity.java", f'''package {package};
+import com.google.androidgamesdk.GameActivity;
+public final class GPlatformGameActivity extends GameActivity {{
+ static {{ System.loadLibrary("gplatform_android_game"); }}
+}}
+''')
+        write(cpp / "GameActivityHost.cpp", '''#include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <android/log.h>
+extern "C" void android_main(android_app* app) {
+ if (!app) return;
+ app_dummy();
+ __android_log_print(ANDROID_LOG_INFO, "GPlatformAndroidHost", "GameActivity host loaded; engine runtime composition is an explicit native artifact contract.");
+ while (app->destroyRequested == 0) {
+  int events = 0; android_poll_source* source = nullptr;
+  int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
+  if (result >= 0 && source) source->process(app, source);
+ }
+}
+''')
+        cmake = ['cmake_minimum_required(VERSION 3.22.1)', 'project(GPlatformExport LANGUAGES C CXX)', 'if(NOT ANDROID)', ' message(FATAL_ERROR "Use the Android NDK CMake toolchain")', 'endif()', 'find_package(game-activity REQUIRED CONFIG)', 'add_library(gplatform_android_game SHARED GameActivityHost.cpp)', 'target_compile_features(gplatform_android_game PRIVATE cxx_std_20)', 'target_link_libraries(gplatform_android_game PRIVATE game-activity::game-activity_static android log)']
+        for abi, libs in m["nativeLibraries"].items():
+            for lib in libs:
+                target = re.sub(r"[^A-Za-z0-9_]", "_", lib["name"][:-3])
+                cmake += [f'if(ANDROID_ABI STREQUAL "{abi}")', f' add_library({target} SHARED IMPORTED GLOBAL)', f' set_target_properties({target} PROPERTIES IMPORTED_LOCATION "$' + '{CMAKE_CURRENT_LIST_DIR}/../jniLibs/' + f'{abi}/{lib["name"]})', f' target_link_libraries(gplatform_android_game PRIVATE {target})', 'endif()']
+        write(cpp / "CMakeLists.txt", "\n".join(cmake) + "\n")
+        asset_dir = app / "src/main/assets/gplatform"
+        for item in m["assets"]["dependencies"]:
+            src = file_at(assets, item, "asset"); dst = asset_dir / Path(*relative(item["path"], "asset.path").parts)
+            dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
+        for abi, libs in m["nativeLibraries"].items():
+            for lib in libs:
+                dst = app / "src/main/jniLibs" / abi / lib["name"]; dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(file_at(native, lib, "native library"), dst)
+        shader_manifest = []
+        for shader in m["shaderArtifacts"]:
+            src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / (shader["id"] + src.suffix)
+            dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
+            shader_manifest.append({k: shader[k] for k in ("id", "backend", "target", "sourceHash", "compiler", "compilerVersion", "sha256")} | {"path": "shaders/" + dst.name})
+        runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "assets": m["assets"], "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
+        write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))
+        write(stage / "gplatform-export-manifest.json", json.dumps(m, indent=2, ensure_ascii=False))
+        gradle = shutil.which("gradle"); wrapper = "bootstrap-required"; wrapper_message = "Install the pinned Gradle distribution and run gradle wrapper --gradle-version " + tool["gradle"]
+        if gradle:
+            try:
+                p = subprocess.run([gradle, "wrapper", "--gradle-version", tool["gradle"], "--distribution-type", "bin"], cwd=stage, capture_output=True, text=True, timeout=180)
+                if p.returncode == 0 and (stage / "gradlew").is_file() and (stage / "gradle/wrapper/gradle-wrapper.jar").is_file(): wrapper, wrapper_message = "generated", "Gradle Wrapper scripts and JAR generated."
+                else: wrapper, wrapper_message = "failed", (p.stderr or p.stdout or "Gradle wrapper task failed")[-3000:]
+            except (OSError, subprocess.TimeoutExpired) as exc: wrapper, wrapper_message = "failed", str(exc)
+        roles = {x.get("role") for libs in m["nativeLibraries"].values() for x in libs}
+        missing = [x for x in ("runtime", "renderer", "audio") if x not in roles]
+        report = {"schema": "gplatform.android-project-generation-report.v1", "status": "generated", "exportId": m["exportId"], "projectId": m["project"]["id"], "output": str(output), "abis": m["android"]["abis"], "rendererBackend": m["renderer"]["backend"], "buildVariant": m["build"]["variant"], "signingPolicy": m["build"]["signingPolicy"], "assetCount": len(m["assets"]["dependencies"]), "shaderCount": len(shader_manifest), "gradleWrapperStatus": wrapper, "gradleWrapperDiagnostic": wrapper_message, "toolchain": toolchain_report(m), "integrationReady": not missing, "missingNativeIntegrationRoles": missing, "playableRuntimeReady": False, "playableRuntimeDiagnostic": "Generation is not proof of Level 6 runtime composition with Level 5 rendering, Level 7 audio and the Level 2 asset provider."}
+        write(stage / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
+        write(stage / "README-GPlatform-Export.md", "# Generated GPlatform Android project\n\nGradle is the build authority. Android Studio is optional. SDK/NDK/JDK/CMake and signing credentials remain external. A generated project is not evidence of a playable game.\n")
+        if output.exists(): output.rmdir()
+        stage.replace(output)
+        return report
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Generate a standalone Android Gradle project from a GPlatform export manifest.")
+    parser.add_argument("manifest", type=Path); parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--open-android-studio", action="store_true", help="Open generated project only after explicit user request.")
+    args = parser.parse_args(argv)
+    try:
+        report = generate(args.manifest, args.output)
+        if args.open_android_studio:
+            candidates = studio_executable()
+            require(candidates is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
+            subprocess.Popen([str(candidates), str(args.output.resolve())], shell=False, close_fds=(os.name != "nt"))
+            report["androidStudio"] = {"status": "launched", "executable": str(candidates)}
+            write(args.output / "gplatform-generation-report.json", json.dumps(report, indent=2, ensure_ascii=False))
+        print(json.dumps(report, indent=2, ensure_ascii=False)); return 0
+    except (ExportError, OSError, ValueError, json.JSONDecodeError) as exc:
+        print(json.dumps({"schema": "gplatform.android-project-generation-report.v1", "status": "failed", "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+if __name__ == "__main__": raise SystemExit(main())
