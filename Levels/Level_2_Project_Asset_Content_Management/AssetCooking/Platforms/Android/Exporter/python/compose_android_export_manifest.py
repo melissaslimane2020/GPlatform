@@ -134,12 +134,16 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
                     all(isinstance(x, str) and x for x in artifact["requiredCapabilities"]),
                     f"Shader artifact {shader_id} is missing requiredCapabilities")
             if backend == "vulkan":
-                for key in ("compilerBinarySha256", "validatorBinarySha256", "reflectorBinarySha256", "interfaceHash"):
+                for key in ("compilerBinarySha256", "validatorBinarySha256", "reflectorBinarySha256",
+                            "interfaceHash", "interfaceContractSha256"):
                     require(isinstance(artifact.get(key), str) and re.fullmatch(r"[0-9a-f]{64}", artifact[key]),
                             f"Vulkan shader artifact {shader_id} is missing a valid {key}")
-                require(artifact.get("spirvVersion") == spirv_version and
+                require(artifact.get("interfaceContractSchema") == "gplatform.shader-interface-contract.v1" and
+                        isinstance(artifact.get("engineShaderAbiVersion"), str) and
+                        bool(artifact["engineShaderAbiVersion"]) and
+                        artifact.get("spirvVersion") == spirv_version and
                         isinstance(artifact.get("reflection"), dict),
-                        f"Vulkan shader artifact {shader_id} is missing SPIR-V/reflection metadata")
+                        f"Vulkan shader artifact {shader_id} is missing Level 5 ABI/SPIR-V/reflection metadata")
             else:
                 require(artifact.get("language") == "glsl-es" and
                         artifact.get("languageVersion") == "300 es" and
