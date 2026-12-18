@@ -61,6 +61,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_adb.py")
     set_tests_properties(GPlatform.AndroidAdbOrchestrator PROPERTIES
         LABELS "android;adb;deployment;device" TIMEOUT 60)
+    add_test(NAME GPlatform.AndroidEmulatorOrchestrator
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_emulator.py")
+    set_tests_properties(GPlatform.AndroidEmulatorOrchestrator PROPERTIES
+        LABELS "android;emulator;avd;boot;device" TIMEOUT 60)
 endif()
 
 install(FILES
@@ -70,6 +74,7 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_native_build.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_symbols.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_adb.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/gplatform_android_emulator.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/python/compose_android_export_manifest.py"
     DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/AndroidExporter")
 install(FILES
@@ -81,7 +86,15 @@ install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-lock.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-toolchain-report.v1.schema.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-native-symbol-manifest.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-profiles.v1.schema.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/schema/gplatform-android-emulator-session.v1.schema.json"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/Android")
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/profiles/android-emulator-profiles.v1.json"
+    DESTINATION "${CMAKE_INSTALL_BINDIR}/GPlatform/profiles")
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Exporter/ANDROID_EMULATOR.md"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}/GPlatform/Android")
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
