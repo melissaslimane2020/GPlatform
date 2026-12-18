@@ -173,7 +173,8 @@ namespace GPlatform::Editor
             }
             const auto project = ReadPath(state.window, ProjectEdit);
             const auto workspace = ReadPath(state.window, WorkspaceEdit);
-            if (project.empty() || !std::filesystem::is_directory(project))
+            std::error_code projectError;
+            if (project.empty() || !std::filesystem::is_directory(project, projectError) || projectError)
             {
                 SetStatus(state, L"Select an existing generated Android Gradle project first.");
                 return false;
@@ -562,7 +563,8 @@ namespace GPlatform::Editor
                 case CaptureCandidate: CaptureScreenshot(*state, false); return 0;
                 case CompareVisual: CompareVisual(*state); return 0;
                 case OpenOperationLog:
-                    if (!state->logPath.empty() && std::filesystem::is_regular_file(state->logPath))
+                    std::error_code logError;
+                    if (!state->logPath.empty() && std::filesystem::is_regular_file(state->logPath, logError) && !logError)
                         (void)ShellExecuteW(window, L"open", state->logPath.c_str(), nullptr,
                             state->logPath.parent_path().c_str(), SW_SHOWNORMAL);
                     else SetStatus(*state, L"No operation log exists yet.");
@@ -592,6 +594,7 @@ namespace GPlatform::Editor
                 return 0;
             case WM_DESTROY:
                 state->window = nullptr;
+                SetWindowLongPtrW(window, GWLP_USERDATA, 0);
                 if (g_state.get() == state) g_state.reset();
                 return 0;
             }
@@ -608,7 +611,9 @@ namespace GPlatform::Editor
             SetForegroundWindow(g_state->window);
             return;
         }
-        if (gplatformRoot.empty() || pythonExecutable.empty() || !std::filesystem::is_regular_file(pythonExecutable))
+        std::error_code pythonError;
+        if (gplatformRoot.empty() || pythonExecutable.empty()
+            || !std::filesystem::is_regular_file(pythonExecutable, pythonError) || pythonError)
         {
             MessageBoxW(owner, L"GPlatform source root or Python 3 executable could not be discovered.",
                 L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
