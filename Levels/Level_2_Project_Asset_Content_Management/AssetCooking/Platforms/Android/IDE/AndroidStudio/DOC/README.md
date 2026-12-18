@@ -13,11 +13,12 @@
 7. [06 - معايير الإنتاج والأمان والتوافق والنشر](06_Production_Quality_Security_and_Release.md)
 8. [07 - خطة التنفيذ والقبول والتحقق](07_Implementation_Roadmap_and_Acceptance.md)
 9. [08 - دليل Android SDK: التكامل والإنتاج وإدارة الحزم والتفاعل مع مستويات GPlatform](08_Android_SDK_Integration_and_Production_Guide.md)
+10. [09 - دليل Android NDK: بناء C/C++ وABI والتكامل الإنتاجي مع مستويات GPlatform](09_Android_NDK_Integration_and_Production_Guide.md)
 
 ## مبدأ أساسي
 
 Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle/AGP هما مسار البناء الرسمي، وNDK/CMake يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
 
-Android SDK مجموعة حزم مستقلة لواجهات Android وأدوات البناء والأجهزة. يجب اكتشافها والتحقق منها وإدارتها عبر Level 2 Toolchain، مع إبقاء تثبيتها خارج المستودع وفصلها عن NDK وJDK وGradle وAndroid Studio.
+Android SDK مجموعة حزم مستقلة لواجهات Android وأدوات البناء والأجهزة. Android NDK مجموعة أدوات ومكتبات لبناء كود C/C++ الأصلي لكل ABI. يجب اكتشاف العنصرين والتحقق منهما عبر Level 2 Toolchain، مع إبقاء تثبيتهما خارج المستودع وفصلهما عن JDK وGradle وAndroid Studio.
 
 هذه الوثائق تصف المعمارية المطلوبة وخطة الوصول إلى الإنتاج. وجود الوثائق أو فتح مشروع في Android Studio لا يعني أن تصدير ألعاب GPlatform أصبح مكتملاً.
