@@ -251,7 +251,8 @@ class AndroidExporterTests(unittest.TestCase):
         download.assert_called_once()
         self.assertEqual(info["jarSha256"], hashlib.sha256(payload).hexdigest())
         self.assertEqual((stage / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), payload)
-        self.assertTrue((stage / "gradlew").stat().st_mode & 0o111)
+        if os.name != "nt":
+            self.assertTrue((stage / "gradlew").stat().st_mode & 0o111)
 
     def test_wrapper_download_rejects_checksum_mismatch(self):
         payload = b"not-the-pinned-wrapper"
