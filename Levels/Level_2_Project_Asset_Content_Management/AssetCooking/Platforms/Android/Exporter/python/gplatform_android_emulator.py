@@ -230,9 +230,10 @@ def provision_avd(sdk: Path, emulator: Path, profile: dict, avd_name: str | None
 def _acceleration(emulator: Path) -> dict:
     result = _run([str(emulator), "-accel-check"], timeout=20, check=False)
     output = (result.stdout + "\n" + result.stderr).strip()[-3000:]
-    match = re.search(r"accel:\s*(\d+)", output, re.I)
-    return {"status": "available" if match and match.group(1) == "1" else "unavailable-or-unknown",
-            "exitCode": result.returncode, "diagnostic": output}
+    usable = bool(re.search(r"(?:installed|detected)\s+and\s+usable|hypervisor\s+is\s+usable", output, re.I))
+    return {"status": "available" if usable and result.returncode == 0 else "unavailable-or-unknown",
+            "exitCode": result.returncode, "diagnostic": output,
+            "verification": "Emulator -accel-check textual hypervisor usability diagnostic"}
 
 
 def _port_available(port: int) -> bool:
