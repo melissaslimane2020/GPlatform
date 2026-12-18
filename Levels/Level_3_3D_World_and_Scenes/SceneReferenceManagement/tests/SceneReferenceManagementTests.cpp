@@ -144,6 +144,34 @@ int main()
     Require(staleTargetReferences.PruneUnresolved() == 1);
     Require(staleTargetReferences.Size() == 0);
 
+    // Reusing an EntityId inside the same World increments its generation. The
+    // previous strong reference must remain stale and must not protect the new entity.
+    World generationSourceWorld;
+    World generationTargetWorld;
+    constexpr EntityId generationSourceId = 101;
+    constexpr EntityId generationTargetId = 102;
+    Require(generationSourceWorld.CreateEntity("Original Generation", generationSourceId) == generationSourceId);
+    Require(generationTargetWorld.CreateEntity("Generation Target", generationTargetId) == generationTargetId);
+    SceneReferenceManager generationReferences;
+    generationReferences.SetWorldResolver([&](const std::string& id) -> World* {
+        if (id == "source") return &generationSourceWorld;
+        if (id == "target") return &generationTargetWorld;
+        return nullptr;
+    });
+    Require(generationReferences.Add("source", generationSourceId, "target", generationTargetId,
+        SceneReferenceStrength::Strong, "generation-reuse", &error));
+    const EntityHandle originalGeneration = generationReferences.All().front().sourceHandle;
+    Require(generationSourceWorld.DestroyEntity(generationSourceId));
+    Require(generationSourceWorld.CreateEntity("Reused Generation", generationSourceId) == generationSourceId);
+    Require(!generationSourceWorld.IsAlive(originalGeneration));
+    Require(!generationReferences.Resolve(generationReferences.All().front()));
+    Require(generationReferences.Add("source", generationSourceId, "target", generationTargetId,
+        SceneReferenceStrength::Strong, "generation-reuse", &error));
+    Require(generationReferences.Remove(generationReferences.All().back().id));
+    Require(generationReferences.CanDeleteTarget("target", generationTargetId));
+    Require(generationReferences.PruneUnresolved() == 1);
+    Require(generationReferences.Size() == 0);
+
     // Direct World destruction remains detectable and can be explicitly pruned.
     const auto directTarget = targetWorld.CreateEntity("Directly Destroyed");
     Require(staleSourceReferences.Add("source", reusedSourceId, "target", directTarget,

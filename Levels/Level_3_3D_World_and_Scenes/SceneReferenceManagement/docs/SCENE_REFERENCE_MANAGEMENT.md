@@ -38,7 +38,7 @@ const std::size_t removed = references.RemoveAllForScene(instanceId);
 
 ## Verification
 
-tests/SceneReferenceManagementTests.cpp covers cross-scene resolution, endpoint validation, strong and weak deletion semantics, inbound/outbound cleanup, scene cleanup, stale source and target handles after World replacement while numeric entity IDs are reused, stale validation, and pruning. The test target is registered as GPlatform.SceneReferenceManagement in the root CMake configuration.
+tests/SceneReferenceManagementTests.cpp covers cross-scene resolution, endpoint validation, strong and weak deletion semantics, inbound/outbound cleanup, scene cleanup, stale source and target handles after World replacement, same-World EntityId generation reuse, stale validation, and pruning. The test target is registered as GPlatform.SceneReferenceManagement in the root CMake configuration.
 
 No Windows/MSVC build or runtime result is claimed unless separately executed and verified. This change has been source-reviewed but not built or executed in this environment.
 
