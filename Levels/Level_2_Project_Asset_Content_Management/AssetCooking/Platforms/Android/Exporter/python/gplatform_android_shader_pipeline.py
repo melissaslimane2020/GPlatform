@@ -12,6 +12,7 @@ MACRO = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INCLUDE = re.compile(r'^\s*#\s*include\s*["<]([^">]+)[">]', re.M)
 BUILD_SCHEMA = "gplatform.android-shader-build.v1"
 OUTPUT_SCHEMA = "gplatform.android-shader-artifacts.v1"
+INTERFACE_SCHEMA = "gplatform.shader-interface-contract.v1"
 
 class ShaderPipelineError(RuntimeError):
     pass
@@ -196,6 +197,23 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
         caps = item.get("requiredCapabilities", [])
         if not isinstance(caps, list) or not all(isinstance(x, str) and x for x in caps) or len(caps) != len(set(caps)):
             raise ShaderPipelineError(f"Invalid requiredCapabilities in {sid}")
+        contract_path = safe_file(root, item.get("interfaceContract", ""), sid + ".interfaceContract")
+        try:
+            contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise ShaderPipelineError(f"Cannot read Level 5 interface contract for {sid}: {error}") from error
+        if not isinstance(contract, dict) or contract.get("schema") != INTERFACE_SCHEMA:
+            raise ShaderPipelineError(f"{sid}: interface contract schema must be {INTERFACE_SCHEMA}")
+        if (contract.get("shaderId") != sid or contract.get("backend") != "vulkan" or
+                contract.get("stage") != stage or contract.get("entryPoint") != entry or
+                not isinstance(contract.get("engineShaderAbiVersion"), str) or
+                not contract["engineShaderAbiVersion"] or
+                not isinstance(contract.get("expectedInterfaceHash"), str) or
+                not re.fullmatch(r"[0-9a-f]{64}", contract["expectedInterfaceHash"]) or
+                not isinstance(contract.get("expectedReflection"), dict) or
+                contract.get("requiredCapabilities") != caps):
+            raise ShaderPipelineError(f"{sid}: Level 5 interface contract does not match shader identity/stage/entry/capabilities")
+        contract_hash = digest(contract_path)
         source = safe_file(root, item.get("source", ""), sid + ".source")
         deps = dependencies(source, root, include_dirs)
         src_hash = source_hash(source, deps, root)
@@ -208,7 +226,10 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
                     "reflector": tools["spirv-cross"], "target": lock["targetEnvironment"], "spirv": lock["spirvVersion"],
                     "stage": stage, "entry": entry, "defines": defines,
                     "includes": [p.relative_to(root).as_posix() for p in include_dirs],
-                    "optimizer": tools.get("spirv-opt") if optimize else None}
+                    "optimizer": tools.get("spirv-opt") if optimize else None,
+                     "interfaceContractSha256": contract_hash,
+                     "engineShaderAbiVersion": contract["engineShaderAbiVersion"],
+                     "expectedInterfaceHash": contract["expectedInterfaceHash"]}
         key = hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         dest = output_dir / (sid + ".spv")
         cached = cache_dir / (key + ".spv") if cache_dir else None
@@ -259,14 +280,21 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
             reflection_duration += (time.perf_counter() - reflection_started) * 1000.0
             reflection = json.loads(reflection_text)
             if not isinstance(reflection, dict): raise ShaderPipelineError("SPIRV-Cross reflection must be a JSON object")
+            if reflection != contract["expectedReflection"]:
+                raise ShaderPipelineError(f"{sid}: SPIRV-Cross reflection differs from the Level 5 interface contract")
             atomic_write(dest, temp.read_bytes())
         except ValueError as e: raise ShaderPipelineError(f"Invalid reflection JSON for {sid}") from e
         finally:
             if not hit: temp.unlink(missing_ok=True)
         reflection_hash = hashlib.sha256(json.dumps(reflection, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if reflection_hash != contract["expectedInterfaceHash"]:
+            raise ShaderPipelineError(f"{sid}: reflected interface hash differs from the Level 5 interface contract")
         artifact_record = {"id": sid, "backend": "vulkan", "target": lock["targetEnvironment"],
             "targetEnvironment": lock["targetEnvironment"], "spirvVersion": lock["spirvVersion"], "stage": stage,
             "entryPoint": entry, "sourceHash": src_hash, "compiler": "Android NDK shaderc/glslc",
+            "interfaceContractSchema": INTERFACE_SCHEMA,
+            "engineShaderAbiVersion": contract["engineShaderAbiVersion"],
+            "interfaceContractSha256": contract_hash,
             "compilerVersion": tools["glslc"]["version"], "compilerBinarySha256": tools["glslc"]["sha256"],
             "validator": "SPIRV-Tools spirv-val", "validatorVersion": tools["spirv-val"]["version"],
             "validatorBinarySha256": tools["spirv-val"]["sha256"], "reflector": "SPIRV-Cross",
