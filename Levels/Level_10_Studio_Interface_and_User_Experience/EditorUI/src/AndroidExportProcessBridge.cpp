@@ -1,0 +1,235 @@
+#include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
+
+#include <vector>
+
+namespace GPlatform::Editor
+{
+    namespace
+    {
+        constexpr wchar_t ComposerRelativePath[] =
+            L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\compose_android_export_manifest.py";
+        constexpr wchar_t GeneratorRelativePath[] =
+            L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\gplatform_android_exporter.py";
+
+        bool IsFile(const std::filesystem::path& path) noexcept
+        {
+            std::error_code error;
+            return !path.empty() && std::filesystem::is_regular_file(path, error) && !error;
+        }
+
+        bool IsDirectory(const std::filesystem::path& path) noexcept
+        {
+            std::error_code error;
+            return !path.empty() && std::filesystem::is_directory(path, error) && !error;
+        }
+
+        void SetError(std::wstring* output, const wchar_t* message)
+        {
+            if (output) *output = message;
+        }
+
+        std::wstring Win32Error(const wchar_t* operation)
+        {
+            return std::wstring(operation) + L" failed (Win32 error " + std::to_wstring(GetLastError()) + L")";
+        }
+    }
+
+    AndroidExportProcess::~AndroidExportProcess()
+    {
+        if (m_process)
+        {
+            TerminateProcess(m_process, ERROR_CANCELLED);
+            WaitForSingleObject(m_process, 5000);
+            CloseHandle(m_process);
+            m_process = nullptr;
+        }
+    }
+
+    std::wstring AndroidExportProcess::QuoteWindowsArgument(const std::wstring& value)
+    {
+        if (value.empty()) return L"\"\"";
+        if (value.find_first_of(L" \t\n\v\"") == std::wstring::npos) return value;
+
+        std::wstring result;
+        result.reserve(value.size() + 2);
+        result.push_back(L'"');
+        std::size_t backslashes = 0;
+        for (const wchar_t character : value)
+        {
+            if (character == L'\\')
+            {
+                ++backslashes;
+                continue;
+            }
+            if (character == L'"')
+            {
+                result.append(backslashes * 2 + 1, L'\\');
+                result.push_back(L'"');
+                backslashes = 0;
+                continue;
+            }
+            result.append(backslashes, L'\\');
+            backslashes = 0;
+            result.push_back(character);
+        }
+        result.append(backslashes * 2, L'\\');
+        result.push_back(L'"');
+        return result;
+    }
+
+    bool AndroidExportProcess::Start(const std::filesystem::path& executable,
+        const std::filesystem::path& workingDirectory, const std::wstring& arguments,
+        std::wstring* error) noexcept
+    {
+        if (m_process)
+        {
+            SetError(error, L"An Android export process is already active.");
+            return false;
+        }
+        if (!IsFile(executable) || !IsDirectory(workingDirectory))
+        {
+            SetError(error, L"Python executable or Android export working directory is missing.");
+            return false;
+        }
+
+        try
+        {
+            std::wstring commandLine = QuoteWindowsArgument(executable.wstring());
+            if (!arguments.empty()) commandLine += L" " + arguments;
+            std::vector<wchar_t> mutableCommand(commandLine.begin(), commandLine.end());
+            mutableCommand.push_back(L'\0');
+
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process{};
+            const BOOL started = CreateProcessW(executable.c_str(), mutableCommand.data(),
+                nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                workingDirectory.c_str(), &startup, &process);
+            if (!started)
+            {
+                if (error) *error = Win32Error(L"CreateProcessW");
+                return false;
+            }
+            CloseHandle(process.hThread);
+            m_process = process.hProcess;
+            m_processId = process.dwProcessId;
+            return true;
+        }
+        catch (const std::exception&)
+        {
+            SetError(error, L"Could not construct the Android export process command.");
+            return false;
+        }
+        catch (...)
+        {
+            SetError(error, L"Unknown Android export process launch failure.");
+            return false;
+        }
+    }
+
+    bool AndroidExportProcess::StartManifestComposition(const AndroidExportRequest& request,
+        std::wstring* error) noexcept
+    {
+        const auto script = request.gplatformRoot / ComposerRelativePath;
+        if (!IsFile(request.projectExportManifest) || !IsFile(request.androidProfile) ||
+            !IsDirectory(request.extractedProjectRoot) || !IsDirectory(request.workspaceRoot) ||
+            request.androidProfile.parent_path().lexically_normal() != request.workspaceRoot.lexically_normal())
+        {
+            SetError(error, L"Project export manifest, Android profile, extracted project or workspace is missing; profile and workspace must share a directory.");
+            return false;
+        }
+        const auto outputManifest = request.workspaceRoot / L"android-export.json";
+        const std::wstring args =
+            QuoteWindowsArgument(script.wstring()) + L" " +
+            QuoteWindowsArgument(request.projectExportManifest.wstring()) + L" " +
+            QuoteWindowsArgument(request.androidProfile.wstring()) +
+            L" --asset-root " + QuoteWindowsArgument(request.extractedProjectRoot.wstring()) +
+            L" --output " + QuoteWindowsArgument(outputManifest.wstring());
+        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+    }
+
+    bool AndroidExportProcess::StartProjectGeneration(const AndroidExportRequest& request,
+        std::wstring* error) noexcept
+    {
+        const auto script = request.gplatformRoot / GeneratorRelativePath;
+        const auto manifest = request.workspaceRoot / L"android-export.json";
+        if (!IsFile(manifest) || !IsDirectory(request.workspaceRoot) || request.generatedProject.empty())
+        {
+            SetError(error, L"Composed Android manifest, workspace or generated project path is missing.");
+            return false;
+        }
+        std::error_code filesystemError;
+        if (std::filesystem::exists(request.generatedProject, filesystemError) &&
+            (!std::filesystem::is_directory(request.generatedProject, filesystemError) ||
+                !std::filesystem::is_empty(request.generatedProject, filesystemError)))
+        {
+            SetError(error, L"Generated project path already exists and is not empty.");
+            return false;
+        }
+        const std::wstring args = QuoteWindowsArgument(script.wstring()) + L" " +
+            QuoteWindowsArgument(manifest.wstring()) + L" --output " +
+            QuoteWindowsArgument(request.generatedProject.wstring());
+        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+    }
+
+    bool AndroidExportProcess::StartOpenExistingProject(const AndroidExportRequest& request,
+        std::wstring* error) noexcept
+    {
+        const auto script = request.gplatformRoot / GeneratorRelativePath;
+        if (!IsDirectory(request.generatedProject))
+        {
+            SetError(error, L"The generated Android project directory does not exist.");
+            return false;
+        }
+        const std::wstring args = QuoteWindowsArgument(script.wstring()) +
+            L" --open-existing " + QuoteWindowsArgument(request.generatedProject.wstring());
+        return Start(request.pythonExecutable, request.workspaceRoot, args, error);
+    }
+
+    AndroidExportProcessState AndroidExportProcess::Poll(DWORD* exitCode,
+        std::wstring* error) noexcept
+    {
+        if (!m_process) return AndroidExportProcessState::NotStarted;
+        const DWORD wait = WaitForSingleObject(m_process, 0);
+        if (wait == WAIT_TIMEOUT) return AndroidExportProcessState::Running;
+        if (wait != WAIT_OBJECT_0)
+        {
+            if (error) *error = Win32Error(L"WaitForSingleObject");
+            return AndroidExportProcessState::Failed;
+        }
+        DWORD code = 1;
+        if (!GetExitCodeProcess(m_process, &code))
+        {
+            if (error) *error = Win32Error(L"GetExitCodeProcess");
+            Close();
+            return AndroidExportProcessState::Failed;
+        }
+        if (exitCode) *exitCode = code;
+        Close();
+        return code == 0 ? AndroidExportProcessState::Succeeded : AndroidExportProcessState::Failed;
+    }
+
+    bool AndroidExportProcess::Cancel(std::wstring* error) noexcept
+    {
+        if (!m_process) return true;
+        if (!TerminateProcess(m_process, ERROR_CANCELLED))
+        {
+            const DWORD wait = WaitForSingleObject(m_process, 0);
+            if (wait != WAIT_OBJECT_0)
+            {
+                if (error) *error = Win32Error(L"TerminateProcess");
+                return false;
+            }
+        }
+        WaitForSingleObject(m_process, 5000);
+        Close();
+        return true;
+    }
+
+    void AndroidExportProcess::Close() noexcept
+    {
+        if (m_process) CloseHandle(m_process);
+        m_process = nullptr;
+        m_processId = 0;
+    }
+}
