@@ -27,3 +27,18 @@ Do not add parallel Editor UI implementations elsewhere in the repository. New E
 - **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
 - **Canonical location:** this system and future additions belonging to it must live under this level's directory within `Levels/`, in the owning module. Do not create a parallel authoritative copy.
 - **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+
+
+## Android Vulkan validation controls
+
+The Android Devices & Performance Analysis window now includes a separate
+Vulkan validation section for the reviewed layer lock, external Khronos layer
+APK, device-bound validation session JSON, Begin layer session, and
+Restore/End. Begin verifies the pinned package and target app eligibility
+before changing per-app GPU debug settings. End restores the prior settings
+and removes only the temporary layer package installed by that session.
+
+The UI does not label the layer as active after provisioning. It explicitly
+states that runtime activation must be confirmed by querying the Level 5
+renderer validation status after Vulkan instance creation. The session JSON
+must be stored outside the generated project/source tree.
