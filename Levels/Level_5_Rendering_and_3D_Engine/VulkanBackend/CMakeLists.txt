@@ -16,4 +16,5 @@ target_link_libraries(GPlatformAndroidGraphicsBackend PUBLIC
     ${GPLATFORM_ANDROID_LIBRARY}
     ${GPLATFORM_EGL_LIBRARY}
     ${GPLATFORM_GLES_LIBRARY})
+target_compile_definitions(GPlatformAndroidGraphicsBackend PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
 target_compile_options(GPlatformAndroidGraphicsBackend PRIVATE -Wall -Wextra -Wpedantic)
