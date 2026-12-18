@@ -49,8 +49,8 @@ class AndroidExporterTests(unittest.TestCase):
             "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "source-hash", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
             "integration": {
                 "level2": {"exporterVersion": "1.0.0"},
-                "level5": {"rendererBackend": "vulkan", "runtimeArtifactIds": []},
-                "level6": {"runtimeApiVersion": "1.0", "hostContractVersion": "1.0"},
+                "level5": {"rendererBackend": "vulkan", "rendererArtifactIds": []},
+                "level6": {"runtimeApiVersion": "1.0", "hostContractVersion": "1.0", "runtimeArtifactIds": ["libgplatform_runtime.so"]},
                 "level7": {"audioArtifactIds": []},
                 "level10": {"requestId": "request-001"},
             },
