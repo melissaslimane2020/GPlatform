@@ -204,8 +204,8 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         if len(versions) != 1:
             raise GlesShaderPipelineError(f"{shader_id}: exactly one GLSL ES #version directive is required")
         version_number, es_suffix = versions[0]
-        if version_number not in ("300", "310", "320") or es_suffix != "es":
-            raise GlesShaderPipelineError(f"{shader_id}: expected #version 300 es, 310 es, or 320 es")
+        if version_number != "300" or es_suffix != "es":
+            raise GlesShaderPipelineError(f"{shader_id}: the current Android GLES baseline requires #version 300 es")
         version = version_number + " es"
         clean = strip_comments(expanded)
         validate_structure(clean, shader_id)
