@@ -111,6 +111,42 @@ class ProfilingContracts(unittest.TestCase):
         self.assertTrue(result["captureReady"])
         self.assertEqual(result["driverValidation"]["method"], "operator-attested-in-AGI")
 
+
+    def test_open_agi_reverifies_executable_hash_without_persisting_host_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "agi"
+            executable.write_bytes(b"AGI binary fixture")
+            executable.chmod(0o755)
+            session_path = root / "session.json"
+            tool = agi.resolve_agi(executable)
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "tool": {
+                    "sha256": tool["sha256"], "executableName": executable.name,
+                },
+            })
+            with mock.patch.object(agi.subprocess, "Popen", return_value=type("Process", (), {"pid": 123})()) as launch:
+                result = agi.open_agi(session_path, executable)
+            self.assertEqual(result["agiLaunch"]["pid"], 123)
+            self.assertEqual(launch.call_args.args[0], [str(executable.resolve())])
+            self.assertNotIn("path", result["tool"])
+
+    def test_open_agi_rejects_changed_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = root / "agi"
+            executable.write_bytes(b"original")
+            executable.chmod(0o755)
+            session_path = root / "session.json"
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "tool": {
+                    "sha256": "0" * 64, "executableName": executable.name,
+                },
+            })
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.open_agi(session_path, executable)
+        self.assertEqual(error.exception.code, "AgExecutableChanged")
+
     def test_complete_rejects_empty_trace(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
