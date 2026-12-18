@@ -38,6 +38,8 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.sdk / "platform-tools").mkdir()
         (self.sdk / "platform-tools/adb").write_text("test executable")
         (self.sdk / "platform-tools/adb.exe").write_text("test executable")
+        if sys.platform != "win32":
+            (self.sdk / "platform-tools/adb").chmod(0o755)
         (self.sdk / "cmdline-tools/latest/bin").mkdir(parents=True)
         (self.sdk / "cmdline-tools/latest/bin/sdkmanager").write_text("test executable")
         (self.sdk / "cmdline-tools/latest/bin/sdkmanager.bat").write_text("@echo off")
