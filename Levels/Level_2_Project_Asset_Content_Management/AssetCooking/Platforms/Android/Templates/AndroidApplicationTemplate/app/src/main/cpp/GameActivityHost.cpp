@@ -28,7 +28,7 @@ constexpr char kRenderer[] = "libgplatform_renderer.so";
 constexpr char kAudio[] = "libgplatform_audio.so";
 constexpr char kManifest[] = "gplatform-runtime-manifest.json";
 constexpr char kPackagedManifest[] = "gplatform/gplatform-runtime-manifest.json";
-const GpAndroidAssetApiV1 kAssetApi{sizeof(GpAndroidAssetApiV1), 1,
+const GpAndroidAssetApiV1 kAssetApi{sizeof(GpAndroidAssetApiV1), GPLATFORM_ANDROID_ASSET_API_V1,
     gplatform_android_asset_open, gplatform_android_asset_size,
     gplatform_android_asset_read, gplatform_android_asset_seek, gplatform_android_asset_close};
 
