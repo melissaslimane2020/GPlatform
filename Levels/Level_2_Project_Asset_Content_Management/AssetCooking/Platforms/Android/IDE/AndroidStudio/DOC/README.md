@@ -30,6 +30,7 @@
 24. [23 - دليل أدوات ضغط الخامات لنظام Android: ASTC وETC2 وEAC وKTX2 وتجهيز الأصول لوحدات GPU والتكامل الإنتاجي مع GPlatform](23_Android_Texture_Compression_Tools_Production_Integration_Guide.md)
 25. [24 - دليل Shader Compiler على Android: ترجمة وتجهيز Shader لكل واجهة رسومية والتحقق والتكامل الإنتاجي مع GPlatform](24_Android_Shader_Compiler_Production_Integration_Guide.md)
 26. [25 - دليل Google Play Asset Delivery: توزيع أصول الألعاب عبر install-time وfast-follow وon-demand والتكامل الإنتاجي مع GPlatform](25_Google_Play_Asset_Delivery_Android_Production_Integration_Guide.md)
+27. [26 - تقرير جرد فجوات تكامل Android Studio ومعايير القبول والأدلة الفعلية](26_Android_Studio_Integration_Gap_Report.md)
 
 ## مبدأ أساسي
 
