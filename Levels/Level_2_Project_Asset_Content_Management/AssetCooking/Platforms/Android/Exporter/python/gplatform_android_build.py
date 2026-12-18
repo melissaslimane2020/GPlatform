@@ -570,7 +570,7 @@ def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
     artifact_report = inspect_artifact(artifact_path, kind=kind, project=project, manifest=manifest,
                                        tools=tools, env=env, timeout=timeout,
                                        selected_abis=[abi] if abi else None,
-                                       expected_debuggable=(variant == "debug"))
+                                       expected_debuggable=(variant in ("debug", "profile")))
     if variant == "release":
         expected = manifest["build"]["expectedSigningCertificateSha256"].lower()
         actual = artifact_report.get("signature", {}).get("certificateSha256")
