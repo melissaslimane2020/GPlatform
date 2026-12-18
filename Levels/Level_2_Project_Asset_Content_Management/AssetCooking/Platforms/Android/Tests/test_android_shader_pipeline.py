@@ -167,6 +167,21 @@ print(json.dumps({"entryPoints": [{"name": "main", "mode": "vert"}], "types": {}
         self.assertFalse((self.root / "out/triangle_vertex.spv").exists())
 
 
+    def test_missing_interface_contract_fails_closed(self):
+        data = json.loads(self.manifest.read_text(encoding="utf-8"))
+        data["variants"][0].pop("interfaceContract")
+        self.manifest.write_text(json.dumps(data), encoding="utf-8")
+        self._run(expect=2)
+
+    def test_interface_contract_change_invalidates_build_key(self):
+        first = self._run()
+        contract = json.loads(self.contract_path.read_text(encoding="utf-8"))
+        contract["engineShaderAbiVersion"] = "renderer-abi-v2"
+        self.contract_path.write_text(json.dumps(contract), encoding="utf-8")
+        second = self._run()
+        self.assertNotEqual(first["artifacts"][0]["buildKey"], second["artifacts"][0]["buildKey"])
+        self.assertEqual(second["artifacts"][0]["engineShaderAbiVersion"], "renderer-abi-v2")
+
     def test_reflection_mismatch_fails_level5_interface_contract(self):
         wrong = {"entryPoints": [{"name": "not_main", "mode": "vert"}], "types": {}}
         self._write_contract(wrong)
