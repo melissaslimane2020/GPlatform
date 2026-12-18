@@ -68,11 +68,21 @@ namespace GPlatform::Scene
         const Payload m_payload;
     };
 
+    // A delivery ID is stable across retries of the same unacknowledged callback.
+    // IDs are coordinator-local, not globally unique across processes.
     struct SceneRuntimeSyncContext
     {
         std::string sceneId;
         std::uint64_t sceneGeneration = 0;
         std::uint64_t frame = 0;
+        std::uint64_t batchId = 0;
+        // Sequence values are comparable only within one journal epoch.
+        std::uint64_t journalEpoch = 0;
+        // Inclusive bounds. False means full resync or an empty incremental delivery;
+        // in that case changes.nextCursor is the represented high-water boundary.
+        std::uint64_t firstSequence = 0;
+        std::uint64_t lastSequence = 0;
+        bool hasSequenceRange = false;
         bool fullResynchronization = false;
         WorldChangeBatch changes;
         SceneRuntimeSyncRecoveryReason recoveryReason = SceneRuntimeSyncRecoveryReason::None;

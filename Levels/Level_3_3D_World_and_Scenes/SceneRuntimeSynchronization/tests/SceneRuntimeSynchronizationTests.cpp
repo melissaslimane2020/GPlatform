@@ -57,6 +57,7 @@ int main()
     std::vector<SceneRuntimeSyncContext> received;
     int retryAttempts = 0;
     int retryDeliveries = 0;
+    std::vector<std::uint64_t> retryBatchIds;
     int snapshotCaptures = 0;
     bool consumersShareSnapshot = false;
 
@@ -73,9 +74,10 @@ int main()
             received.push_back(context);
         });
     (void)synchronization.RegisterConsumer("retry-consumer",
-        [&retryAttempts, &retryDeliveries, &received, &consumersShareSnapshot]
+        [&retryAttempts, &retryDeliveries, &received, &consumersShareSnapshot, &retryBatchIds]
         (const World&, const SceneRuntimeSyncContext& context)
         {
+            retryBatchIds.push_back(context.batchId);
             if (context.fullResynchronization && !received.empty())
                 consumersShareSnapshot = context.snapshot == received.back().snapshot;
             if (!context.fullResynchronization && retryAttempts++ == 0)
@@ -120,10 +122,19 @@ int main()
     // journal batch again; the other consumer has already advanced independently.
     scheduler.Update(firstScene.world, 1.0f / 60.0f);
     if (received.size() != 2 || retryAttempts != 2 || retryDeliveries != 2) return 6;
+    if (retryBatchIds.size() != 3 || retryBatchIds[0] == 0 || retryBatchIds[1] == 0 ||
+        retryBatchIds[1] != retryBatchIds[2] || retryBatchIds[0] == retryBatchIds[1]) return 29;
+    if (received[1].batchId == 0 || received[1].journalEpoch == 0 ||
+        !received[1].hasSequenceRange || received[1].firstSequence == 0 ||
+        received[1].firstSequence > received[1].lastSequence ||
+        received[1].lastSequence != received[1].changes.nextCursor) return 30;
+    if (received[0].batchId == 0 || received[0].hasSequenceRange ||
+        received[0].journalEpoch != received[1].journalEpoch) return 31;
 
     Scene& secondScene = scenes.NewScene(L"Replacement Scene");
     scheduler.Update(secondScene.world, 1.0f / 60.0f);
     if (received.size() != 3 || !received.back().fullResynchronization ||
+        received.back().journalEpoch == received[1].journalEpoch || received.back().hasSequenceRange ||
         received.back().recoveryReason != SceneRuntimeSyncRecoveryReason::SceneGenerationChanged ||
         !received.back().snapshot ||
         received.back().sceneId != secondScene.id ||

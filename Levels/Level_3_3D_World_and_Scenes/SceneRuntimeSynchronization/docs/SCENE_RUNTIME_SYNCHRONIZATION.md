@@ -32,13 +32,21 @@ The provider is called synchronously on the World-owning thread. The dispatcher 
 
 The coordinator validates the observable version boundary, but cannot inspect a type-erased payload to prove that the provider copied every relevant component or metadata field. The provider must guarantee that its payload represents the exact sampled cursor and must test that guarantee. The legacy callback remains source-compatible: if no provider is configured, full synchronization continues to expose the existing `const World&` and context without an owned snapshot. That compatibility path is a synchronous read-only view, not a promise of immutable lifetime beyond the callback.
 
+## Delivery identity, journal epoch, and sequence ranges
+
+Every callback context carries a coordinator-local, monotonically increasing `batchId`. The ID is assigned per consumer delivery and retained while that delivery remains unacknowledged, so a callback retry after an exception receives the same ID. Once a callback succeeds, the next logical delivery receives a new ID. IDs are not globally unique across coordinator instances or process restarts.
+
+`journalEpoch` scopes journal sequence values. It starts at 1 and advances when the coordinator observes a different World identity or a regression of that World's journal cursor. Consumers must compare sequence values only when their journal epochs match. A World replacement therefore cannot make an old sequence range appear continuous with the replacement journal.
+
+`hasSequenceRange` indicates whether the context contains an actual incremental record range. When true, `firstSequence` and `lastSequence` are inclusive bounds taken from the first and last records in `changes.changes`; the record sequence values are ordered within the same journal epoch. When false, both bounds are zero and the represented high-water boundary is `changes.nextCursor` (or the snapshot's `JournalCursor()` for full resynchronization). Full resynchronization is not misrepresented as an empty incremental range.
+
 ## Delivery, acknowledgement, and recovery
 
 - Each consumer owns an independent journal cursor.
 - First delivery and every scene-generation change trigger full synchronization.
 - Normal frames deliver only complete records returned by `World::ReadChangesSince`.
 - A changed World identity, even if a caller reuses the same scene generation, forces full synchronization; the recovery reason is exposed in the context.\n- An expired/incomplete cursor forces full synchronization; the recovery reason is exposed in the context.
-- A throwing consumer does not advance its cursor. Its batch is retried on a later frame, and consumers must be idempotent because a callback may have partially applied work before throwing.
+- A throwing consumer does not advance its cursor. The exact pending delivery retains its Batch ID when retried, and consumers should use that ID for idempotency because a callback may have partially applied work before throwing.
 - A failed snapshot provider is isolated from incremental consumers. Consumers requiring full synchronization remain unacknowledged and retry on the next frame.
 - The coordinator acknowledges only the prefix reached by every active consumer. With no registered consumers, it acknowledges the current journal cursor; a later consumer starts with full synchronization.
 - Scheduler callbacks verify active World identity and run synchronously on the World-owning thread.

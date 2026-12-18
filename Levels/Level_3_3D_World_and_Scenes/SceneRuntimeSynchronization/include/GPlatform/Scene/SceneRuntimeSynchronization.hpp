@@ -22,6 +22,7 @@ namespace GPlatform::Scene
         using Consumer = SceneRuntimeSyncDispatcher::Consumer;
         using SnapshotProvider = SceneRuntimeSyncDispatcher::SnapshotProvider;
         using RetentionPolicy = SceneRuntimeSyncRetentionPolicy;
+        using DeliveryContext = SceneRuntimeSyncContext;
 
         SceneRuntimeSynchronization() = default;
         SceneRuntimeSynchronization(const SceneRuntimeSynchronization&) = delete;

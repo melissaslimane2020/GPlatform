@@ -158,6 +158,7 @@ namespace GPlatform::Scene
             Increment(m_stats.frames);
             m_lastSceneId = sceneId;
             m_lastSceneGeneration = sceneGeneration;
+            UpdateJournalEpoch(world);
             m_lastWorldId = world.GetWorldId();
             m_lastJournalCursor = world.GetChangeCursor();
             m_dispatching = true;
@@ -260,6 +261,32 @@ namespace GPlatform::Scene
                 context.frame = m_frame;
                 context.fullResynchronization = plan.fullResynchronization;
                 context.changes = std::move(plan.changes);
+                context.journalEpoch = m_journalEpoch;
+                const bool hasRange = !context.changes.changes.empty();
+                const std::uint64_t firstSequence = hasRange ? context.changes.changes.front().sequence : 0;
+                const std::uint64_t lastSequence = hasRange ? context.changes.changes.back().sequence : 0;
+                if (consumer.pendingBatchId == 0 ||
+                    consumer.pendingBatchJournalEpoch != context.journalEpoch ||
+                    consumer.pendingBatchFirstSequence != firstSequence ||
+                    consumer.pendingBatchLastSequence != lastSequence ||
+                    consumer.pendingBatchBoundaryCursor != context.changes.nextCursor ||
+                    consumer.pendingBatchHasSequenceRange != hasRange ||
+                    consumer.pendingBatchFullResynchronization != plan.fullResynchronization)
+                {
+                    if (m_nextBatchId == 0 || m_nextBatchId == (std::numeric_limits<std::uint64_t>::max)())
+                        throw std::overflow_error("Scene runtime synchronization batch ID space exhausted.");
+                    consumer.pendingBatchId = m_nextBatchId++;
+                    consumer.pendingBatchJournalEpoch = context.journalEpoch;
+                    consumer.pendingBatchFirstSequence = firstSequence;
+                    consumer.pendingBatchLastSequence = lastSequence;
+                    consumer.pendingBatchBoundaryCursor = context.changes.nextCursor;
+                    consumer.pendingBatchHasSequenceRange = hasRange;
+                    consumer.pendingBatchFullResynchronization = plan.fullResynchronization;
+                }
+                context.batchId = consumer.pendingBatchId;
+                context.firstSequence = firstSequence;
+                context.lastSequence = lastSequence;
+                context.hasSequenceRange = hasRange;
                 context.recoveryReason = plan.reason;
                 context.snapshot = plan.fullResynchronization ? snapshot : nullptr;
 
@@ -272,6 +299,13 @@ namespace GPlatform::Scene
                     consumer.worldId = world.GetWorldId();
                     consumer.initialized = true;
                     consumer.healthy = true;
+                    consumer.pendingBatchId = 0;
+                    consumer.pendingBatchJournalEpoch = 0;
+                    consumer.pendingBatchFirstSequence = 0;
+                    consumer.pendingBatchLastSequence = 0;
+                    consumer.pendingBatchBoundaryCursor = 0;
+                    consumer.pendingBatchHasSequenceRange = false;
+                    consumer.pendingBatchFullResynchronization = false;
                     consumer.lastSuccessfulFrame = m_frame;
                     consumer.pendingSinceFrame =
                         consumer.cursor < world.GetChangeCursor() ? m_frame : 0;
@@ -346,6 +380,13 @@ namespace GPlatform::Scene
             std::uint64_t worldId = 0;
             std::uint64_t lastSuccessfulFrame = 0;
             std::uint64_t pendingSinceFrame = 0;
+            std::uint64_t pendingBatchId = 0;
+            std::uint64_t pendingBatchJournalEpoch = 0;
+            std::uint64_t pendingBatchFirstSequence = 0;
+            std::uint64_t pendingBatchLastSequence = 0;
+            std::uint64_t pendingBatchBoundaryCursor = 0;
+            bool pendingBatchHasSequenceRange = false;
+            bool pendingBatchFullResynchronization = false;
         };
 
         std::vector<ConsumerRecord> m_consumers;
@@ -354,6 +395,10 @@ namespace GPlatform::Scene
         SceneRuntimeSyncRetentionPolicy m_retentionPolicy{};
         Duration m_slowConsumerBudget = DefaultSlowConsumerBudget;
         std::uint64_t m_nextConsumerId = 1;
+        std::uint64_t m_nextBatchId = 1;
+        std::uint64_t m_journalEpoch = 0;
+        std::uint64_t m_journalEpochWorldId = 0;
+        std::uint64_t m_journalEpochCursor = 0;
         std::uint64_t m_frame = 0;
         std::thread::id m_ownerThread{};
         bool m_dispatching = false;
@@ -372,6 +417,21 @@ namespace GPlatform::Scene
         static void Increment(std::uint64_t& value) noexcept
         {
             if (value != (std::numeric_limits<std::uint64_t>::max)()) ++value;
+        }
+
+        void UpdateJournalEpoch(const World& world)
+        {
+            const std::uint64_t worldId = world.GetWorldId();
+            const std::uint64_t cursor = world.GetChangeCursor();
+            if (m_journalEpoch == 0) m_journalEpoch = 1;
+            else if (worldId != m_journalEpochWorldId || cursor < m_journalEpochCursor)
+            {
+                if (m_journalEpoch == (std::numeric_limits<std::uint64_t>::max)())
+                    throw std::overflow_error("Scene runtime synchronization journal epoch space exhausted.");
+                ++m_journalEpoch;
+            }
+            m_journalEpochWorldId = worldId;
+            m_journalEpochCursor = cursor;
         }
 
         static std::uint64_t SaturatingAdd(std::uint64_t left, std::uint64_t right) noexcept
