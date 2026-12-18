@@ -29,6 +29,7 @@
 23. [22 - دليل Android Studio Profiler: تحليل CPU والذاكرة والطاقة وربط القياسات بأداء ألعاب GPlatform](22_Android_Studio_Profiler_CPU_Memory_Power_Production_Guide.md)
 24. [23 - دليل أدوات ضغط الخامات لنظام Android: ASTC وETC2 وEAC وKTX2 وتجهيز الأصول لوحدات GPU والتكامل الإنتاجي مع GPlatform](23_Android_Texture_Compression_Tools_Production_Integration_Guide.md)
 25. [24 - دليل Shader Compiler على Android: ترجمة وتجهيز Shader لكل واجهة رسومية والتحقق والتكامل الإنتاجي مع GPlatform](24_Android_Shader_Compiler_Production_Integration_Guide.md)
+26. [25 - دليل Google Play Asset Delivery: توزيع أصول الألعاب عبر install-time وfast-follow وon-demand والتكامل الإنتاجي مع GPlatform](25_Google_Play_Asset_Delivery_Android_Production_Integration_Guide.md)
 
 ## مبدأ أساسي
 
