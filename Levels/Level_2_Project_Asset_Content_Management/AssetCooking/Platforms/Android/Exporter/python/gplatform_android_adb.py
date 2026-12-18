@@ -147,6 +147,45 @@ def _adb(adb: Path, serial: str | None, *args: str, timeout: int = 30,
     return _run(command, timeout=timeout, max_output=max_output, check=check)
 
 
+def capture_screenshot(adb: Path, serial: str, output: Path) -> dict:
+    if not SERIAL_RE.fullmatch(serial or ""):
+        raise AdbError("InvalidDeviceSerial", "Select one explicit ADB serial.", stage="ValidatingDevice")
+    command = [str(adb), "-s", serial, "exec-out", "screencap", "-p"]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=35, shell=False)
+    except subprocess.TimeoutExpired as exc:
+        raise AdbError("ScreenshotTimeout", "Android screenshot capture exceeded 35 seconds.", stage="CapturingScreenshot") from exc
+    except OSError as exc:
+        raise AdbError("ScreenshotCaptureFailed", f"Cannot execute ADB screenshot capture: {exc}", stage="CapturingScreenshot") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace")[-2000:].strip()
+        raise AdbError("ScreenshotCaptureFailed", detail or "ADB screencap failed.", stage="CapturingScreenshot")
+    data = result.stdout
+    if len(data) < 33 or len(data) > 64 * 1024 * 1024 or data[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+        raise AdbError("ScreenshotInvalidPng", "ADB did not return a bounded PNG screenshot.", stage="ValidatingScreenshot")
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[12:16] != b"IHDR" or not (1 <= width <= 16384 and 1 <= height <= 16384):
+        raise AdbError("ScreenshotInvalidDimensions", "ADB screenshot PNG dimensions are invalid.", stage="ValidatingScreenshot")
+    destination = output.expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".capture.tmp")
+    try:
+        with temporary.open("wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+    return {"path": str(destination), "sha256": hashlib.sha256(data).hexdigest(),
+            "sizeBytes": len(data), "width": width, "height": height,
+            "serialRef": hashlib.sha256(serial.encode()).hexdigest()[:16],
+            "capturedAtUtc": _utc(), "deviceLogsCleared": False}
+
+
 def list_devices(adb: Path) -> list[dict]:
     version = _run([str(adb), "version"], timeout=12)
     if not re.search(r"Android Debug Bridge version\s+[0-9.]+", version.stdout + version.stderr, re.I):
@@ -688,6 +727,9 @@ def main(argv=None) -> int:
     parser.add_argument("--project-dir", type=Path, help="Generated Android project used for SDK discovery.")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("devices", help="List authorized and unauthorized devices without selecting one.")
+    screenshot_p = sub.add_parser("screenshot", help="Capture one explicit device's current display as a verified PNG.")
+    screenshot_p.add_argument("--serial", required=True)
+    screenshot_p.add_argument("--output", type=Path, required=True)
     details = sub.add_parser("device", help="Inspect one explicitly selected device.")
     details.add_argument("--serial", required=True)
     deploy_p = sub.add_parser("deploy", help="Validate, install and launch one APK on one explicit device.")
@@ -730,6 +772,8 @@ def main(argv=None) -> int:
         adb, _ = _toolchain_adb(args.project_dir)
         if args.command == "devices":
             result = {"adbPath": str(adb), "devices": list_devices(adb)}
+        elif args.command == "screenshot":
+            result = capture_screenshot(adb, args.serial, args.output)
         elif args.command == "device":
             result = device_details(adb, args.serial)
         elif args.command == "deploy":
