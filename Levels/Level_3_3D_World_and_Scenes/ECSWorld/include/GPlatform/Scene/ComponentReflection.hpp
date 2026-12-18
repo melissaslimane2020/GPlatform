@@ -43,6 +43,7 @@ namespace GPlatform::Scene
         bool visible = true;
         bool advanced = false;
         bool required = false;
+        bool persistent = true;
     };
 
     struct ComponentTypeMetadata
@@ -100,6 +101,7 @@ namespace GPlatform::Scene
             std::function<bool(const World&, EntityId)> has;
             std::unordered_map<std::string, std::function<std::optional<ComponentPropertyValue>(const World&, EntityId)>> getters;
             std::unordered_map<std::string, std::function<bool(World&, EntityId, const ComponentPropertyValue&, std::string*)>> setters;
+            std::unordered_map<std::string, std::function<bool(World&, EntityId, const ComponentPropertyValue&, std::string*)>> loaders;
         };
 
     public:
@@ -190,6 +192,7 @@ namespace GPlatform::Scene
             for (const auto& property : entry.metadata.properties)
             {
                 const auto getter = entry.getters.find(property.id);
+                if (!property.persistent) continue;
                 if (getter == entry.getters.end()) continue;
                 const auto value = getter->second(world, entity);
                 if (!value)
@@ -269,9 +272,9 @@ namespace GPlatform::Scene
                 }
                 if (!Validate(*property->second, value, error))
                     return false;
-                if (entry.setters.find(propertyId) == entry.setters.end())
+                if (!property->second->persistent || entry.loaders.find(propertyId) == entry.loaders.end())
                 {
-                    if (error) *error = "Serialized property has no registered setter: " + propertyId;
+                    if (error) *error = "Serialized property is not persistent or has no registered loader: " + propertyId;
                     return false;
                 }
             }
@@ -305,8 +308,8 @@ namespace GPlatform::Scene
             std::size_t applied = 0;
             for (const auto& [propertyId, value] : migrated)
             {
-                const auto setter = entry.setters.find(propertyId);
-                if (setter != entry.setters.end() && setter->second(world, entity, value, error))
+                const auto setter = entry.loaders.find(propertyId);
+                if (setter != entry.loaders.end() && setter->second(world, entity, value, error))
                 {
                     ++applied;
                     continue;
@@ -316,8 +319,8 @@ namespace GPlatform::Scene
                 for (std::size_t i = 0; i < applied; ++i)
                 {
                     const auto& original = originals[i];
-                    const auto rollback = entry.setters.find(original.first);
-                    if (rollback != entry.setters.end())
+                    const auto rollback = entry.loaders.find(original.first);
+                    if (rollback != entry.loaders.end())
                         (void)rollback->second(world, entity, original.second, nullptr);
                 }
                 if (error && error->empty()) *error = "Failed to apply serialized component property";
@@ -365,8 +368,30 @@ namespace GPlatform::Scene
                     if (!component) return std::nullopt;
                     return ToValue(component->*member);
                 });
+            auto loader = [member, metadata](World& world, EntityId entity,
+                const ComponentPropertyValue& value, std::string* error) -> bool
+            {
+                if (!world.HasComponent<T>(entity))
+                {
+                    if (error) *error = "Entity does not contain this component";
+                    return false;
+                }
+                Field converted{};
+                if (!FromValue(value, converted))
+                {
+                    if (error) *error = "Property value has an incompatible type or range";
+                    return false;
+                }
+                if (!Validate(metadata, value, error)) return false;
+                return world.UpdateComponent<T>(entity,
+                    [member, converted = std::move(converted)](T& component) mutable
+                    {
+                        component.*member = std::move(converted);
+                    });
+            };
+            entry.loaders.emplace(propertyId, loader);
             entry.setters.emplace(propertyId,
-                [member, metadata](World& world, EntityId entity,
+                [loader = std::move(loader), metadata](World& world, EntityId entity,
                     const ComponentPropertyValue& value, std::string* error) -> bool
                 {
                     if (!metadata.editable)
@@ -374,23 +399,7 @@ namespace GPlatform::Scene
                         if (error) *error = "Property is read-only";
                         return false;
                     }
-                    if (!world.HasComponent<T>(entity))
-                    {
-                        if (error) *error = "Entity does not contain this component";
-                        return false;
-                    }
-                    Field converted{};
-                    if (!FromValue(value, converted))
-                    {
-                        if (error) *error = "Property value has an incompatible type or range";
-                        return false;
-                    }
-                    if (!Validate(metadata, value, error)) return false;
-                    return world.UpdateComponent<T>(entity,
-                        [member, converted = std::move(converted)](T& component) mutable
-                        {
-                            component.*member = std::move(converted);
-                        });
+                    return loader(world, entity, value, error);
                 });
             entry.metadata.properties.push_back(std::move(metadata));
             return true;
