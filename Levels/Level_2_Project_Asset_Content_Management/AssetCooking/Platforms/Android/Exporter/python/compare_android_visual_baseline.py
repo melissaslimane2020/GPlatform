@@ -16,7 +16,7 @@ from typing import Any
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 128 * 1024 * 1024
 MAX_DIMENSION = 16384
-MAX_DECODED_BYTES = 256 * 1024 * 1024
+MAX_DECODED_BYTES = 64 * 1024 * 1024
 
 
 class VisualCompareError(ValueError):
@@ -85,7 +85,7 @@ def decode_png(path: Path) -> tuple[int, int, bytes]:
     row_bytes = width * channels
     expected_size = height * (row_bytes + 1)
     if expected_size > MAX_DECODED_BYTES:
-        raise VisualCompareError("PNG decoded image exceeds the 256 MiB processing budget.")
+        raise VisualCompareError("PNG decoded image exceeds the 64 MiB processing budget.")
     try:
         decoder = zlib.decompressobj()
         decoded = decoder.decompress(bytes(compressed), expected_size + 1)
