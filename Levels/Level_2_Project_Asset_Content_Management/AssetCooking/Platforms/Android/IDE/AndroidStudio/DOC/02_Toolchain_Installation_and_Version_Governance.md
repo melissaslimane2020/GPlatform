@@ -111,7 +111,7 @@
 python gplatform_android_toolchain.py --project-dir <generated-project> --output <generated-project>/gplatform-toolchain-report.json --strict
 \`\`\`
 
-ينتج JSON وفق \`gplatform.android-toolchain-report.v1\`. لكل مكوّن يسجل الاسم، الإصدار المطلوب والمكتشف، المسار، مصدر الاكتشاف، نظام التشغيل والمعمارية، الحالة \`compatible\` أو \`missing\` أو \`incompatible\`، وتعليمات الإصلاح. الرمز \`--strict\` يعيد exit code 2 إذا كان أحد المكونات المطلوبة مفقوداً أو غير متوافق.
+ينتج JSON وفق \`gplatform.android-toolchain-report.v1\`، وعقده محفوظ في \`Exporter/schema/gplatform-android-toolchain-report.v1.schema.json\`. لكل مكوّن يسجل الاسم، الإصدار المطلوب والمكتشف، المسار، مصدر الاكتشاف، نظام التشغيل والمعمارية، الحالة \`compatible\` أو \`missing\` أو \`incompatible\`، وتعليمات الإصلاح. الرمز \`--strict\` يعيد exit code 2 إذا كان أحد المكونات المطلوبة مفقوداً أو غير متوافق.
 
 ### ترتيب اكتشاف المسارات
 
