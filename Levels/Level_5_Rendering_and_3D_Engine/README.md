@@ -8,8 +8,8 @@ representations and GPU resources through frame submission, composition, and
 presentation.
 
 **Level 5 is not a single renderer module.** The current implementation is
-distributed across five separately owned modules: **Direct3D11RenderCore**, **Direct3D12Backend**, **ModelRendering**,
-**RuntimeRenderer**, and **Viewport3D**. They have distinct
+distributed across six separately owned modules: **Direct3D11RenderCore**, **Direct3D12Backend**, **ModelRendering**,
+**RuntimeRenderer**, **Viewport3D**, and the Android **VulkanBackend**. They have distinct
 responsibilities and integration contracts. ModelRendering is the model/mesh
 submission subsystem, not the sole implementation or owner of all Level 5
 rendering.
@@ -57,6 +57,7 @@ Each is the sole authoritative home for the responsibility described.
 | **System 45 — Model Rendering** | [ModelRendering/](./ModelRendering/README.md) | Owns scene/model draw preparation and submission, preview mesh upload, GPU vertex/index resources, model/material/texture GPU representations, and renderer-side model resource maps. | Exposes `D3D11SceneRenderer`, which is constructed with a reference to the shared D3D11RenderCore and used by RuntimeRenderer and Viewport3D. |
 | **System 49 — Runtime Renderer** | [RuntimeRenderer/](./RuntimeRenderer/README.md) | Owns standalone game/player rendering orchestration, runtime asset synchronization, runtime frame rendering/resize/shutdown, and the `GPlatformPlayer` host targets. | `D3D11RuntimeRenderer` composes D3D11RenderCore, D3D11SceneRenderer, and RuntimeAssetResolver. The player host owns the window/message loop and invokes the renderer. |
 | **System 48 — 3D Viewport** | [Viewport3D/](./Viewport3D/README.md) | Owns the editor's native 3D viewport window, camera interaction, scene/model picking and selection, transform gizmos, editor overlays, preview integration, and viewport-specific rendering lifecycle. | `D3D11Viewport` composes D3D11RenderCore, D3D11SceneRenderer, and D3D11VideoFramePresenter. The editor host owns and invokes the viewport; it is not a second viewport implementation. |
+| **Android Vulkan Backend** | [VulkanBackend/](./VulkanBackend/README.md) | Owns Android Vulkan instance/device/surface/swapchain setup, clear/present, GLES fallback, and Vulkan validation-layer activation/diagnostics. | Built by the Android NDK native build graph as `GPlatformAndroidGraphicsBackend`; current rendering remains a surface clear/present foundation, not the full scene renderer. |
 
 ### Module-level source of truth
 
@@ -99,6 +100,18 @@ Each is the sole authoritative home for the responsibility described.
   - The editor host remains outside this module and owns the viewport instance.
     Viewport3D owns the viewport implementation and its interaction state; it
     does not own project/scene authority or a second D3D11 core.
+
+- **Android VulkanBackend**
+  - Public APIs: `VulkanBackend/include/GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp`
+    and `AndroidGraphicsBackendC.h`.
+  - Implementations: `VulkanBackend/AndroidGraphicsBackend.cpp` and
+    `AndroidGraphicsBackendC.cpp`.
+  - Build target: `GPlatformAndroidGraphicsBackend` in the Level 2 Android NDK
+    native build graph. It owns Android Vulkan surface/swapchain clear/present,
+    capability-checked GLES fallback, optional Khronos validation-layer
+    activation, debug-utils diagnostics, and renderer-side teardown. It does
+    not yet provide scene/model submission, graphics pipelines/descriptors,
+    swapchain recreation, or device-loss recovery.
 
 The module READMEs and architecture/roadmap documents are the detailed
 module-level references. When a source file, build target, or public contract
@@ -293,8 +306,9 @@ that every planned rendering feature is present.
    tone-mapping stage.
 6. Desktop and Android implementations may differ by backend, but must preserve
    the same documented rendering contracts and clearly state platform limits.
-   The modules listed above currently establish a Windows/Direct3D 11 path;
-   they do not establish a verified Android renderer.
+   The Windows modules establish the desktop Direct3D path. The separate Android
+   VulkanBackend establishes a native surface clear/present path; it does not
+   establish a complete or physically qualified Android 3D renderer.
 7. Rendering diagnostics must distinguish implemented, partially supported,
    fallback, and unavailable features.
 8. Each module is the sole authoritative owner of its stated responsibility.
