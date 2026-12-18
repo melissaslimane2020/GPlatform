@@ -263,6 +263,8 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             bundle.write_bytes(b"bundle")
             tool = project / "bundletool.jar"
             tool.write_bytes(b"jar")
+            java = project / "java"
+            java.write_bytes(b"java")
             def run(command, *, cwd, env, timeout):
                 if command[-1] == "version":
                     return subprocess.CompletedProcess(command, 0, "1.0.0", "")
@@ -275,7 +277,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                  mock.patch.object(build, "inspect_artifact", return_value={"kind": "apk", "sha256": "a" * 64}) as inspect:
                 report = build._build_and_verify_aab_apk_set(
                     bundle, project=project, manifest={"android": {}},
-                    tools={"java": "java"}, env={"GPLATFORM_ANDROID_BUNDLETOOL": str(tool), "GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.0.0"},
+                    tools={"java": str(java)}, env={"GPLATFORM_ANDROID_BUNDLETOOL": str(tool), "GPLATFORM_ANDROID_BUNDLETOOL_VERSION": "1.0.0"},
                     timeout=10)
             self.assertEqual(report["status"], "generated-and-verified")
             self.assertEqual(report["bundletool"]["version"], "1.0.0")
