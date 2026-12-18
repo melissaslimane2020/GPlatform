@@ -25,6 +25,11 @@ target_link_libraries(GPlatformAndroidGraphicsBackend PUBLIC
     ${GPLATFORM_EGL_LIBRARY}
     ${GPLATFORM_GLES_LIBRARY})
 target_compile_definitions(GPlatformAndroidGraphicsBackend PRIVATE VK_USE_PLATFORM_ANDROID_KHR)
+option(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION
+    "Enable bounded Android system-trace sections in the Profile renderer build" OFF)
+if(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
+    target_compile_definitions(GPlatformAndroidGraphicsBackend PRIVATE GPLATFORM_GPU_PROFILING=1)
+endif()
 target_compile_options(GPlatformAndroidGraphicsBackend PRIVATE -Wall -Wextra -Wpedantic)
 
 target_link_options(GPlatformAndroidGraphicsBackend PRIVATE "-Wl,-z,max-page-size=16384")
