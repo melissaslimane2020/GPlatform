@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Deterministic contract tests for the host-side AGI session manager."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+MODULE = Path(__file__).resolve().parents[1] / "Exporter" / "python" / "gplatform_android_gpu_profiling.py"
+SPEC = importlib.util.spec_from_file_location("gplatform_android_gpu_profiling", MODULE)
+agi = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+import sys
+sys.modules[SPEC.name] = agi
+SPEC.loader.exec_module(agi)
+
+
+class Result:
+    def __init__(self, stdout="", returncode=0):
+        self.stdout = stdout
+        self.returncode = returncode
+
+
+class ProfilingContracts(unittest.TestCase):
+    def test_resolver_reports_missing_without_assuming_cli(self):
+        with mock.patch.object(agi.shutil, "which", return_value=None):
+            result = agi.resolve_agi(None)
+        self.assertEqual(result["status"], "ToolMissing")
+        self.assertIsNone(result["version"])
+
+    def test_resolver_hashes_explicit_executable_and_keeps_version_unknown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "agi"
+            executable.write_bytes(b"AGI test executable")
+            executable.chmod(0o755)
+            result = agi.resolve_agi(executable)
+        self.assertEqual(result["status"], "Available")
+        self.assertEqual(result["versionStatus"], "VersionUnknown")
+        self.assertEqual(len(result["sha256"]), 64)
+
+    def test_resolver_rejects_untrusted_version_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "agi"
+            executable.write_bytes(b"agi")
+            executable.chmod(0o755)
+            with self.assertRaises(agi.ProfilingError):
+                agi.resolve_agi(executable, "version\nmalicious")
+
+    def test_atomic_session_round_trip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            value = {"schema": agi.SCHEMA, "sessionId": "test", "status": "prepared"}
+            agi.atomic_json(path, value)
+            self.assertEqual(agi.load_session(path), value)
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_load_rejects_wrong_schema(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "session.json"
+            path.write_text(json.dumps({"schema": "wrong"}), encoding="utf-8")
+            with self.assertRaises(agi.ProfilingError):
+                agi.load_session(path)
+
+    def test_complete_hashes_trace_and_binds_frame_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_path = root / "session.json"
+            trace_path = root / "capture.agi"
+            trace_path.write_bytes(b"trace payload")
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "status": "prepared",
+                "capture": {}, "artifacts": {},
+            })
+            result = agi.complete_session(session_path, trace_path, 42)
+            self.assertEqual(result["status"], "trace-ready")
+            self.assertEqual(result["capture"]["frameIndex"], 42)
+            self.assertEqual(result["artifacts"]["trace"]["sha256"], agi.sha256_file(trace_path))
+            self.assertEqual(agi.load_session(session_path)["status"], "trace-ready")
+
+    def test_complete_rejects_empty_trace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_path = root / "session.json"
+            trace_path = root / "empty.trace"
+            trace_path.touch()
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "capture": {}, "artifacts": {},
+            })
+            with self.assertRaises(agi.ProfilingError):
+                agi.complete_session(session_path, trace_path)
+
+    def test_complete_rejects_negative_frame(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_path = root / "session.json"
+            trace_path = root / "trace"
+            trace_path.write_bytes(b"x")
+            agi.atomic_json(session_path, {
+                "schema": agi.SCHEMA, "sessionId": "s1", "capture": {}, "artifacts": {},
+            })
+            with self.assertRaises(agi.ProfilingError):
+                agi.complete_session(session_path, trace_path, -1)
+
+    def test_restore_only_changes_settings_still_owned_by_session(self):
+        adb = Path("adb")
+        values = {"enable_gpu_debug_layers": "1", "gpu_debug_app": "other.package"}
+        def read(_adb, _serial, key):
+            return values.get(key)
+        def write(_adb, _serial, key, value):
+            if value is None:
+                values.pop(key, None)
+            else:
+                values[key] = value
+        session = {"deviceSettings": {
+            "enable_gpu_debug_layers": {"previous": None, "written": "1"},
+            "gpu_debug_app": {"previous": "old.package", "written": "our.package"},
+        }}
+        with mock.patch.object(agi, "_read_setting", side_effect=read), mock.patch.object(agi, "_write_setting", side_effect=write):
+            result = agi.restore_owned_settings(adb, "serial", session)
+        self.assertIsNone(values.get("enable_gpu_debug_layers"))
+        self.assertEqual(values["gpu_debug_app"], "other.package")
+        self.assertEqual(result["enable_gpu_debug_layers"], "restored")
+        self.assertIn("changed-after-session", result["gpu_debug_app"])
+        self.assertEqual(session["cleanup"]["status"], "partial-conflict")
+
+    def test_preflight_requires_one_explicit_online_device(self):
+        with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {})), \
+             mock.patch.object(agi, "list_devices", return_value=[
+                 {"serial": "one", "state": "device"}, {"serial": "two", "state": "device"}]):
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.preflight(None, "missing", "com.example.game", Path("agi"))
+        self.assertEqual(error.exception.code, "DeviceNotFound")
+
+    def test_preflight_rejects_unauthorized_device(self):
+        with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {})), \
+             mock.patch.object(agi, "list_devices", return_value=[{"serial": "one", "state": "unauthorized"}]):
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.preflight(None, "one", "com.example.game", Path("agi"))
+        self.assertEqual(error.exception.code, "DeviceUnauthorized")
+
+    def test_preflight_requires_android_11(self):
+        with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {})), \
+             mock.patch.object(agi, "list_devices", return_value=[{"serial": "one", "state": "device"}]), \
+             mock.patch.object(agi, "device_details", return_value={"apiLevel": 29}):
+            with self.assertRaises(agi.ProfilingError) as error:
+                agi.preflight(None, "one", "com.example.game", Path("agi"))
+        self.assertEqual(error.exception.code, "DeviceApiUnsupported")
+
+    def test_preflight_does_not_claim_driver_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "agi"
+            executable.write_bytes(b"agi")
+            executable.chmod(0o755)
+            with mock.patch.object(agi, "_toolchain_adb", return_value=(Path("adb"), {"detectedVersion": "35"})), \
+                 mock.patch.object(agi, "list_devices", return_value=[{"serial": "one", "state": "device"}]), \
+                 mock.patch.object(agi, "device_details", return_value={"apiLevel": 35, "model": "test"}), \
+                 mock.patch.object(agi, "_adb", side_effect=[Result("package:/data/app/base.apk"), *[Result("") for _ in range(6)]]):
+                result = agi.preflight(None, "one", "com.example.game", executable)
+        self.assertEqual(result["driverValidation"]["status"], "not-performed")
+        self.assertFalse(result["captureReady"])
+
+    def test_begin_rejects_release_variant(self):
+        with self.assertRaises(agi.ProfilingError) as error:
+            agi.begin_session(
+                project_dir=None, serial="one", package="com.example.game", agi_path=None,
+                output=Path("unused"), build_id="b", export_id="e", git_revision="r",
+                backend="Vulkan", scenario_id="scene", variant="release")
+        self.assertEqual(error.exception.code, "ProfileVariantRequired")
+
+    def test_begin_rejects_unknown_backend(self):
+        with self.assertRaises(agi.ProfilingError) as error:
+            agi.begin_session(
+                project_dir=None, serial="one", package="com.example.game", agi_path=None,
+                output=Path("unused"), build_id="b", export_id="e", git_revision="r",
+                backend="DirectX", scenario_id="scene", variant="profile")
+        self.assertEqual(error.exception.code, "UnsupportedGraphicsBackend")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
