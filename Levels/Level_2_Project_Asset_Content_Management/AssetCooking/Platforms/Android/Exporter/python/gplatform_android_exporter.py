@@ -321,7 +321,7 @@ void on_frame(long frameTimeNanos, void* context) {
    post_frame(state);
    return;
   }
-  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Renderer presentation stopped: %s", error ? error : "unknown error");
+  __android_log_print(ANDROID_LOG_ERROR, kLogTag, "Renderer presentation stopped: %s", error.c_str());
   return;
  }
  post_frame(state);
