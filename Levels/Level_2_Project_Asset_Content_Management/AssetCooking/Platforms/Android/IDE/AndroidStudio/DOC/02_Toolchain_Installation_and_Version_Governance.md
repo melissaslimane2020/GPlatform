@@ -62,7 +62,7 @@
 
 القالب الحالي يثبت:
 - AGP 9.4.0.
-- Gradle 9.6 في wrapper properties.
+- Gradle 9.6.0 في Gradle Wrapper.
 - JDK 17 كخط أساس موثق.
 - NDK 28.2.13676358.
 - CMake 3.31.6.
@@ -70,7 +70,7 @@
 - minSdk 29.
 - arm64-v8a وx86_64.
 
-هذه مجموعة القالب الحالية، ويجب اختبارها مع إصدار Android Studio المختار قبل اعتمادها كسياسة دعم رسمية. لا تغير إصدار AGP وحده: الإصدارات الحديثة قد تتطلب إصدار Gradle مختلفاً. لا تنسخ هذه القيم إلى مشاريع أخرى دون مراجعة متطلبات النشر والتوافق.
+هذه مجموعة القفل الحالية. الحد الأدنى المقفل لـ Android Studio هو 2026.1.4 (Quail 4)، والإصدار الموصى به في مراجعة 2026-12-18 هو 2026.2.3. يذكر جدول Android الرسمي أن Quail 4 يدعم AGP 9.4، وأن AGP 9.4 يتطلب Gradle 9.6.0 وJDK 17 وBuild-Tools 36.0.0. هذا يثبت توافق الإصدارات المعلن، ولا يغني عن بناء المشروع واختباره على الأجهزة. لا تغير إصدار AGP وحده: الإصدارات الحديثة قد تتطلب إصدار Gradle مختلفاً. لا تنسخ هذه القيم إلى مشاريع أخرى دون مراجعة متطلبات النشر والتوافق.
 
 ## 6. تقرير Toolchain
 
@@ -91,3 +91,51 @@
 - SDK tools update: https://developer.android.com/studio/intro/update
 - JDK for builds: https://developer.android.com/build/jdks
 - AGP compatibility: https://developer.android.com/build/releases/about-agp
+
+
+## 8. التنفيذ البرمجي في Level 2
+
+مصدر الحقيقة لإصدارات Android هو:
+
+\`Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/toolchain/android-toolchain.lock.json\`
+
+ويحكمه المخطط \`schema/gplatform-android-toolchain-lock.v1.schema.json\`. يمنع مولد Android قبول Manifest/Profile يحمل JDK أو Gradle أو AGP أو NDK أو CMake أو SDK policy مختلفة عن القفل. يجب تحديث القفل ومخططاته واختباراته كحزمة واحدة.
+
+تم تنفيذ Resolver للقراءة فقط في:
+
+\`Exporter/python/gplatform_android_toolchain.py\`
+
+تشغيله:
+
+\`\`\`sh
+python gplatform_android_toolchain.py --project-dir <generated-project> --output <generated-project>/gplatform-toolchain-report.json --strict
+\`\`\`
+
+ينتج JSON وفق \`gplatform.android-toolchain-report.v1\`. لكل مكوّن يسجل الاسم، الإصدار المطلوب والمكتشف، المسار، مصدر الاكتشاف، نظام التشغيل والمعمارية، الحالة \`compatible\` أو \`missing\` أو \`incompatible\`، وتعليمات الإصلاح. الرمز \`--strict\` يعيد exit code 2 إذا كان أحد المكونات المطلوبة مفقوداً أو غير متوافق.
+
+### ترتيب اكتشاف المسارات
+
+- SDK: \`local.properties:sdk.dir\` أولاً، ثم \`ANDROID_SDK_ROOT\`، ثم \`ANDROID_HOME\`، ثم إعداد SDK المحفوظ في Android Studio، ثم المسار الافتراضي للنظام.
+- NDK: \`ANDROID_NDK_HOME\` أو \`ANDROID_NDK_ROOT\` إن كان المسار صالحاً، وإلا NDK side-by-side المحدد داخل SDK. تتم قراءة \`source.properties\` ومقارنة \`Pkg.Revision\` بالإصدار المقفول.
+- Gradle JDK: إعداد Gradle JDK للمشروع في \`.idea/gradle.xml\` و\`.gradle/config.properties\`، ثم \`org.gradle.java.home\`، ثم \`JAVA_HOME\`، ثم JBR المرفق مع Android Studio، وأخيراً Java الموجودة في PATH.
+- Android Studio: \`ANDROID_STUDIO\`، ثم PATH، ثم مواقع التثبيت المعروفة. يقرأ Resolver بيانات \`product-info.json\` أو build metadata عند توفرها.
+- CMake وSDK Platform وBuild-Tools وPlatform-Tools وCommand-line Tools: تفحص في مواقع SDK المعتمدة وبحسب سياسة القفل.
+
+يسجل التقرير JBR الخاص بالـ IDE منفصلاً عن Gradle JDK. لا يفترض أن اختيار أحدهما يضبط الآخر. Android Studio وEmulator اختياريان لبناء CLI؛ غياب IDE لا يمنع البناء باستخدام Gradle Wrapper. Emulator اختياري أيضاً عند استخدام هاتف فعلي.
+
+### سياسة عدم التغيير الصامت
+
+Resolver لا يثبت حزم SDK، ولا ينزل Gradle أو NDK، ولا يعدل PATH أو متغيرات البيئة، ولا يكتب local.properties، ولا يغير إعدادات Android Studio، ولا يقرأ أسرار التوقيع. إنه يفحص ويصدر تقريراً فقط.
+
+توليد المشروع لا يشغل Gradle عالمي تلقائياً ولا يصطنع Wrapper JAR. إذا احتاج المطور إنشاء Wrapper لأول مرة، يجب أن يطلب ذلك صراحة:
+
+\`\`\`sh
+python gplatform_android_exporter.py <android-export.json> --output <generated-project> --bootstrap-gradle-wrapper
+\`\`\`
+
+يتطلب هذا الإجراء تثبيت Gradle 9.6.0 مسبقاً وبالإصدار المطابق تماماً للقفل. أي إصدار آخر أو عدم وجود Gradle يؤدي إلى رفض العملية. قد يتطلب تشغيل مهمة Wrapper حل اعتماديات Plugins من المستودعات المحددة. بعد إنشاء Wrapper يستخدم البناء اللاحق \`gradlew\` أو \`gradlew.bat\` والتوزيعة المقفولة، ولا يعتمد على Gradle عالمي.
+
+### حدود تقرير الجاهزية
+
+حالة AGP المتوافقة تعني أن تصريح الإصدار في ملف Gradle المولد يطابق القفل ومتطلبات Gradle. لا تعني أن AGP نُزّل أو أن Gradle Sync أو APK/AAB build نجح. لا تعتبر Toolchain جاهزة إلا بعد نجاح Resolver، ثم البناء الفعلي لكل ABI، ثم اختبار Emulator أو جهاز حقيقي. Android Studio ليس شرطاً لبناء CLI، لكنه يجب أن يطابق الحد الأدنى المسجل عند استخدامه كـ IDE.
+
