@@ -132,9 +132,20 @@ descriptor/resource binding, swapchain recreation, and device-loss recovery
 remain separate implementation gates. The validation C ABI and package/session
 tooling do not turn the clear/present backend into a playable 3D runtime.
 
+The current Level 10 panel provisions/restores the external layer session but
+does not yet select the Level 5 validation mode or stream live severity counts
+and VUID/object/frame-grouped diagnostics into the editor. The C++ adapter
+exposes the runtime status/message API to the game host, but the generated
+GameActivity host has not yet connected that stream to the editor report UI.
+The resolver verifies a locally supplied official archive against a reviewed
+lock; it does not yet download/cache releases automatically. No real release
+lock is committed until an exact Android archive, per-ABI binaries, and
+license digest have been independently pinned.
+
 Before production acceptance, run the Vulkan backend C++ contract test with
 the Android NDK, run the Level 2 Python contract tests, build both supported
 ABIs with the pinned NDK, exercise actual validation-layer activation and
 controlled callback output on physical devices, verify synchronization/GPU-AV
-capability behavior, and inspect final Release APK/AAB outputs. Do not claim
-these device/build checks from source registration alone.
+capability behavior, connect runtime status and diagnostics to Level 10, and
+inspect final Release APK/AAB outputs. Do not claim these device/build checks
+from source registration alone.
