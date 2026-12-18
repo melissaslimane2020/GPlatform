@@ -200,7 +200,7 @@ int main() {
         auto blocker = bus.Subscribe<ShutdownEvent>(
             [&](const ShutdownEvent&) {
                 callbackEntered.store(true, std::memory_order_release);
-                while (bus.Snapshot().state != EventBusState::Stopping) {
+                while (bus.Snapshot().state == EventBusState::Running) {
                     std::this_thread::yield();
                 }
 
