@@ -218,7 +218,7 @@ class AndroidExporterTests(unittest.TestCase):
         ):
             result = exporter.main(["--open-existing", str(project)])
         self.assertEqual(result, 0)
-        launch.assert_called_once_with([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=(os.name != "nt"))
+        launch.assert_called_once_with([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=True)
         self.assertIn('"status": "opened"', output.getvalue())
 
     def test_studio_discovery_and_launch_are_explicit(self):
