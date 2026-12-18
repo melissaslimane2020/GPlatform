@@ -297,7 +297,7 @@ class ProfilingContracts(unittest.TestCase):
         with self.assertRaises(agi.ProfilingError) as error:
             agi.begin_session(
                 project_dir=None, serial="one", package="com.example.game", agi_path=None,
-                output=Path("unused"), build_id="b", export_id="e", git_revision="r",
+                output=Path("unused"), build_report=Path("unused"),
                 backend="Vulkan", scenario_id="scene", variant="release")
         self.assertEqual(error.exception.code, "ProfileVariantRequired")
 
@@ -305,7 +305,7 @@ class ProfilingContracts(unittest.TestCase):
         with self.assertRaises(agi.ProfilingError) as error:
             agi.begin_session(
                 project_dir=None, serial="one", package="com.example.game", agi_path=None,
-                output=Path("unused"), build_id="b", export_id="e", git_revision="r",
+                output=Path("unused"), build_report=Path("unused"),
                 backend="DirectX", scenario_id="scene", variant="profile")
         self.assertEqual(error.exception.code, "UnsupportedGraphicsBackend")
 
