@@ -4,13 +4,18 @@
   "title": "Android visual baseline comparison",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "status", "baseline", "candidate", "dimensions", "pixelCount", "changedPixelCount", "changedPixelPercent", "meanAbsoluteRgbError", "p95MaximumChannelDelta", "thresholds"],
+  "required": ["schema", "status", "baseline", "candidate", "dimensions", "captureProvenance", "pixelCount", "changedPixelCount", "changedPixelPercent", "meanAbsoluteRgbError", "p95MaximumChannelDelta", "thresholds"],
   "properties": {
     "schema": {"const": "gplatform.android-visual-comparison.v1"},
     "status": {"enum": ["pass", "visual-regression"]},
     "baseline": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
     "candidate": {"type": "object", "required": ["path", "sha256"], "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}},
     "dimensions": {"type": "object", "required": ["width", "height"], "properties": {"width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
+    "captureProvenance": {"type": "object", "required": ["status", "device", "serialRef"], "properties": {
+      "status": {"enum": ["verified", "unavailable", "incomplete"]},
+      "device": {"type": ["object", "null"]},
+      "serialRef": {"type": ["string", "null"], "pattern": "^[a-f0-9]{16}$"}
+    }},
     "pixelCount": {"type": "integer", "minimum": 1},
     "changedPixelCount": {"type": "integer", "minimum": 0},
     "changedPixelPercent": {"type": "number", "minimum": 0, "maximum": 100},
