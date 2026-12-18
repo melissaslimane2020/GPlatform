@@ -129,6 +129,150 @@ namespace
         Require(instancing.GetInstance(secondId), "existing instance depended on template lifetime");
     }
 
+    void TestComponentPayloadAndAssetReferenceIsolation()
+    {
+        Scene source = BuildSourceScene();
+        SceneInstancingSystem instancing;
+        std::string error;
+        Require(instancing.RegisterTemplate("resource-isolation", source, &error), error.c_str());
+
+        std::string firstId;
+        std::string secondId;
+        Require(instancing.InstantiateTemplate("resource-isolation", firstId, &error), error.c_str());
+        Require(instancing.InstantiateTemplate("resource-isolation", secondId, &error), error.c_str());
+
+        Scene* first = instancing.GetInstance(firstId);
+        Scene* second = instancing.GetInstance(secondId);
+        const Scene* savedTemplate = instancing.GetTemplate("resource-isolation");
+        Require(first && second && savedTemplate, "resource-isolation scenes were not created");
+
+        const EntityId firstPlayer = FindByName(first->world, "Player");
+        const EntityId secondPlayer = FindByName(second->world, "Player");
+        const EntityId templatePlayer = FindByName(savedTemplate->world, "Player");
+        const EntityId firstWeapon = FindByName(first->world, "Weapon");
+        const EntityId secondWeapon = FindByName(second->world, "Weapon");
+        const EntityId templateWeapon = FindByName(savedTemplate->world, "Weapon");
+        Require(firstPlayer && secondPlayer && templatePlayer &&
+            firstWeapon && secondWeapon && templateWeapon,
+            "resource-isolation entity lookup failed");
+
+        const auto* firstModel = first->world.GetComponent<ModelComponent>(firstPlayer);
+        const auto* secondModel = second->world.GetComponent<ModelComponent>(secondPlayer);
+        const auto* templateModel = savedTemplate->world.GetComponent<ModelComponent>(templatePlayer);
+        Require(firstModel && secondModel && templateModel,
+            "model resource references were not cloned");
+        Require(firstModel->assetGuid == "soldier-model" &&
+            secondModel->assetGuid == firstModel->assetGuid &&
+            templateModel->assetGuid == firstModel->assetGuid,
+            "clones did not preserve the shared immutable asset identity");
+
+        // Asset GUIDs identify shared external assets; the mutable component
+        // records that contain those references must remain instance-local.
+        Require(first->world.UpdateComponent<ModelComponent>(firstPlayer,
+            [](ModelComponent& model) { model.assetGuid = "first-instance-model-override"; }),
+            "could not edit first instance model reference");
+        Require(first->world.UpdateComponent<MaterialComponent>(firstPlayer,
+            [](MaterialComponent& material) { material.assetGuid = "first-instance-material-override"; }),
+            "could not edit first instance material reference");
+        Require(first->world.UpdateComponent<AudioSourceComponent>(firstWeapon,
+            [](AudioSourceComponent& audio)
+            {
+                audio.sources.front().displayName = "First instance rifle";
+                audio.sources.front().volume = 0.25f;
+                audio.sources.push_back(AudioSourceSettings{
+                    "first-instance-only", "Extra sound", "extra-audio"});
+            }),
+            "could not edit first instance audio resource settings");
+
+        const auto* editedModel = first->world.GetComponent<ModelComponent>(firstPlayer);
+        const auto* untouchedSecondModel = second->world.GetComponent<ModelComponent>(secondPlayer);
+        const auto* untouchedTemplateModel = savedTemplate->world.GetComponent<ModelComponent>(templatePlayer);
+        Require(editedModel && editedModel->assetGuid == "first-instance-model-override",
+            "first instance model reference edit was not retained");
+        Require(untouchedSecondModel && untouchedSecondModel->assetGuid == "soldier-model",
+            "model reference edit leaked into the second instance");
+        Require(untouchedTemplateModel && untouchedTemplateModel->assetGuid == "soldier-model",
+            "model reference edit leaked into the template");
+
+        const auto* secondMaterial = second->world.GetComponent<MaterialComponent>(secondPlayer);
+        const auto* templateMaterial = savedTemplate->world.GetComponent<MaterialComponent>(templatePlayer);
+        Require(secondMaterial && secondMaterial->assetGuid == "soldier-material" &&
+            templateMaterial && templateMaterial->assetGuid == "soldier-material",
+            "material reference edit leaked outside its instance");
+
+        const auto* firstAudio = first->world.GetComponent<AudioSourceComponent>(firstWeapon);
+        const auto* secondAudio = second->world.GetComponent<AudioSourceComponent>(secondWeapon);
+        const auto* templateAudio = savedTemplate->world.GetComponent<AudioSourceComponent>(templateWeapon);
+        Require(firstAudio && firstAudio->sources.size() == 2 &&
+            firstAudio->sources.front().displayName == "First instance rifle" &&
+            firstAudio->sources.front().volume == 0.25f,
+            "first instance audio settings were not independently editable");
+        Require(secondAudio && secondAudio->sources.size() == 1 &&
+            secondAudio->sources.front().displayName == "Rifle" &&
+            secondAudio->sources.front().volume == 1.0f,
+            "audio vector or nested settings were aliased by the second instance");
+        Require(templateAudio && templateAudio->sources.size() == 1 &&
+            templateAudio->sources.front().displayName == "Rifle" &&
+            templateAudio->sources.front().volume == 1.0f,
+            "audio vector or nested settings were aliased by the template");
+    }
+
+    void TestRelationshipRemappingAndInstanceLocality()
+    {
+        Scene source = BuildSourceScene();
+        const EntityId sourceRoot = FindByName(source.world, "Root");
+        const EntityId sourcePlayer = FindByName(source.world, "Player");
+        const EntityId sourceWeapon = FindByName(source.world, "Weapon");
+        Require(sourceRoot && sourcePlayer && sourceWeapon,
+            "source relationship lookup failed");
+
+        SceneInstancingSystem instancing;
+        std::string error;
+        Require(instancing.RegisterTemplate("relationship-isolation", source, &error), error.c_str());
+        std::string firstId;
+        std::string secondId;
+        Require(instancing.InstantiateTemplate("relationship-isolation", firstId, &error), error.c_str());
+        Require(instancing.InstantiateTemplate("relationship-isolation", secondId, &error), error.c_str());
+
+        Scene* first = instancing.GetInstance(firstId);
+        Scene* second = instancing.GetInstance(secondId);
+        const Scene* savedTemplate = instancing.GetTemplate("relationship-isolation");
+        Require(first && second && savedTemplate, "relationship-isolation scenes were not created");
+
+        const EntityId firstRoot = FindByName(first->world, "Root");
+        const EntityId firstPlayer = FindByName(first->world, "Player");
+        const EntityId firstWeapon = FindByName(first->world, "Weapon");
+        const EntityId secondPlayer = FindByName(second->world, "Player");
+        const EntityId secondWeapon = FindByName(second->world, "Weapon");
+        const EntityId templatePlayer = FindByName(savedTemplate->world, "Player");
+        const EntityId templateWeapon = FindByName(savedTemplate->world, "Weapon");
+        Require(firstRoot && firstPlayer && firstWeapon && secondPlayer &&
+            secondWeapon && templatePlayer && templateWeapon,
+            "cloned relationship lookup failed");
+
+        Require(first->world.GetHandle(firstPlayer).world == first->world.GetWorldId() &&
+            second->world.GetHandle(secondPlayer).world == second->world.GetWorldId() &&
+            savedTemplate->world.GetHandle(templatePlayer).world == savedTemplate->world.GetWorldId(),
+            "entity handles were not rebound to their owning worlds");
+        Require(first->world.GetHandle(firstPlayer).world != source.world.GetWorldId() &&
+            second->world.GetHandle(secondPlayer).world != source.world.GetWorldId(),
+            "an instance retained a source-world entity handle");
+        Require(first->world.GetParent(firstWeapon) == firstPlayer &&
+            second->world.GetParent(secondWeapon) == secondPlayer &&
+            savedTemplate->world.GetParent(templateWeapon) == templatePlayer,
+            "internal parent relationships were not remapped to each owning scene");
+
+        Require(first->world.SetParent(firstWeapon, firstRoot),
+            "could not change the first instance relationship");
+        Require(first->world.GetParent(firstWeapon) == firstRoot,
+            "first instance relationship edit was not applied");
+        Require(second->world.GetParent(secondWeapon) == secondPlayer,
+            "first instance relationship edit leaked into the second instance");
+        Require(savedTemplate->world.GetParent(templateWeapon) == templatePlayer &&
+            source.world.GetParent(sourceWeapon) == sourcePlayer,
+            "first instance relationship edit leaked into the template or source scene");
+    }
+
     void TestSceneManagerIntegration()
     {
         SceneManager manager;
@@ -176,9 +320,11 @@ int main()
     try
     {
         TestTemplateInstancesAreIndependent();
+        TestComponentPayloadAndAssetReferenceIsolation();
+        TestRelationshipRemappingAndInstanceLocality();
         TestSceneManagerIntegration();
         TestInvalidTemplateAndDirectSceneClone();
-        std::cout << "PASS independent scene instances, templates, hierarchy and component cloning\n";
+        std::cout << "PASS independent scene instances, component payloads, asset references and relationships\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& exception)
