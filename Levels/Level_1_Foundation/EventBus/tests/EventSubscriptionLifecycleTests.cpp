@@ -62,6 +62,14 @@ int main() {
         assert(first.IsActive());
         bus.Publish(OrderedEvent{});
         assert(calls == 10);
+
+        {
+            auto scoped = bus.Subscribe<OrderedEvent>(
+                [&](const OrderedEvent&) { ++calls; });
+            assert(scoped.IsActive());
+        }
+        assert(bus.Publish(OrderedEvent{}).status == EventStatus::NoSubscribers);
+        assert(calls == 10);
     }
 
     {

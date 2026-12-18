@@ -105,6 +105,10 @@ public:
         Shutdown(true);
     }
 
+    // Each Publish snapshots the current registrations, then invokes listeners
+    // by ascending priority while preserving registration order for ties.
+    // Subscription changes during a callback affect nested and later publishes,
+    // not the dispatch snapshot that is already in progress.
     template<class T, class F>
     EventSubscription Subscribe(F&& listener, EventSubscriptionOptions options = {}) {
         using Listener = std::decay_t<F>;
@@ -154,6 +158,8 @@ public:
             options);
     }
 
+    // Listener order is deterministic within this publication. Concurrent
+    // publications are independent and do not imply a global completion order.
     template<class T>
     EventResult Publish(const T& event, EventContext context = {}) {
         return Dispatch<T>(state_, event, context, false);
