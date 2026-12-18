@@ -4,11 +4,12 @@ Owns the user-facing Android export workflow inside GPlatform Studio. The curren
 
 ## Level 2 process integration
 
-The UI invokes this Level 2 tool on a worker thread:
+The UI first asks the existing Level 2 ProjectExportService to cook the selected project and write its gplatform.export-manifest.v1 dependency manifest. The extracted cooked project, selected native libraries and shader artifacts are staged under one Android export workspace. The UI then invokes the Level 2 manifest composer and project generator on a worker thread:
 
-python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_exporter.py <manifest-path> --output <generated-project-path>
+python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/compose_android_export_manifest.py <GPlatformExportManifest.json> <android-profile.json> --asset-root <workspace>/assets --output <workspace>/android-export.json
+python <GPlatformRoot>/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/gplatform_android_exporter.py <workspace>/android-export.json --output <generated-project-path>
 
-The manifest must come from a validated export request and immutable Level 2 project/asset snapshot. Level 10 supplies integration.level10.requestId. Process arguments must be passed as an argument vector, never concatenated into a shell command.
+The Android profile carries the selected renderer, toolchain lock, ABI list, entry scene, build/signing policy and Level 5/6/7 artifact IDs. Level 10 supplies integration.level10.requestId. The composer transfers project identity and dependency records from the Level 2 manifest; it does not recreate the asset registry or infer dependencies. Process arguments must be passed as an argument vector, never concatenated into a shell command.
 
 Parse stdout JSON and the generated gplatform-generation-report.json. Present:
 - generation success/failure separately from build success;
