@@ -303,6 +303,17 @@ inline std::string LowerAscii(std::string_view value) {
         if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
     return result;
 }
+
+inline bool EqualAsciiInsensitive(std::string_view left, std::string_view right) noexcept {
+    if (left.size() != right.size()) return false;
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        char a = left[i], b = right[i];
+        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return true;
+}
 } // namespace shader_manifest_detail
 
 class AndroidRuntimeShaderManifest final {
@@ -514,9 +525,8 @@ public:
     [[nodiscard]] std::string_view Backend() const noexcept { return m_backend; }
     [[nodiscard]] std::size_t ArtifactCount() const noexcept { return m_artifacts.size(); }
     [[nodiscard]] const Artifact* Find(std::string_view id) const noexcept {
-        const auto folded = shader_manifest_detail::LowerAscii(id);
         const auto found = std::find_if(m_artifacts.begin(), m_artifacts.end(),
-            [&](const Artifact& item) { return shader_manifest_detail::LowerAscii(item.id) == folded; });
+            [&](const Artifact& item) { return shader_manifest_detail::EqualAsciiInsensitive(item.id, id); });
         return found == m_artifacts.end() ? nullptr : &*found;
     }
 
