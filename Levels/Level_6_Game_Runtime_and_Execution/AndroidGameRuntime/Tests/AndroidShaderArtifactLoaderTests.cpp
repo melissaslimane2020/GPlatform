@@ -80,7 +80,7 @@ struct MockDevice final : IAndroidVulkanShaderModuleDevice {
 };
 
 GpAndroidAssetApiV1 MakeAssetApi() {
-    return {sizeof(GpAndroidAssetApiV1), GPLATFORM_ANDROID_RUNTIME_ABI_V1,
+    return {sizeof(GpAndroidAssetApiV1), GPLATFORM_ANDROID_ASSET_API_V1,
             &OpenAsset, &AssetSize, &ReadAsset, &SeekAsset, &CloseAsset};
 }
 
