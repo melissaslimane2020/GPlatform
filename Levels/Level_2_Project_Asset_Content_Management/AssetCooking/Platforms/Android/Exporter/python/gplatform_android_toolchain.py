@@ -535,18 +535,39 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
 
     # LLDB is a host-side NDK debugger, not a compiler or a substitute for
     # device-side lldb-server. Resolve it from the exact selected NDK host tag.
-    lldb_name = "lldb.exe" if host["os"] == "windows" else "lldb"
-    lldb = ndk_bin / lldb_name
+    lldb_names = ("lldb.exe", "lldb.cmd", "lldb.bat") if host["os"] == "windows" else ("lldb.sh", "lldb")
+    lldb = next((ndk_bin / name for name in lldb_names if (ndk_bin / name).is_file()), ndk_bin / lldb_names[0])
     lldb_version = _run_version([str(lldb), "--version"],
-                                [r"lldb version\s+([0-9.]+)", r"LLDB\s+([0-9.]+)"]) if lldb.is_file() else None
-    lldb_ready = ndk_ready and lldb.is_file() and bool(lldb_version)
+                                [r"lldb version\\s+([0-9.]+)", r"LLDB\\s+([0-9.]+)"]) if lldb.is_file() else None
+    lldb_executable = lldb.is_file() and (host["os"] == "windows" or os.access(lldb, os.X_OK))
+    lldb_ready = ndk_ready and lldb_executable and bool(lldb_version)
     records.append(_record(
-        "android-lldb", False, "NDK-matched LLDB debugger", lldb_version,
+        "android-lldb", False, "NDK-matched LLDB host client", lldb_version,
         lldb if lldb.is_file() else ndk_bin, ndk_source, lldb_ready,
-        "Install/repair the locked Android NDK and verify toolchains/llvm/prebuilt/<host>/bin/lldb; Android Studio's native debugger also requires a compatible device-side debug transport."
+        "Install/repair the locked Android NDK and verify its host client (lldb.sh on Linux/macOS or the Windows LLDB launcher); do not substitute a debugger from another LLVM/NDK revision."
     ))
-    records[-1]["diagnosticCode"] = "compatible" if lldb_ready else ("DebuggerUnavailable" if not lldb.is_file() else "DebuggerVersionUnavailable")
-    records[-1]["verification"] = "The selected NDK host LLDB executable is invoked with --version; this does not prove Android Studio attach or device-side lldb-server compatibility."
+    records[-1]["diagnosticCode"] = "compatible" if lldb_ready else ("DebuggerUnavailable" if not lldb_executable else "DebuggerVersionUnavailable")
+    records[-1]["verification"] = "The selected NDK host LLDB launcher is invoked with --version; device attach additionally requires the matching per-ABI lldb-server."
+
+    server_arches = {"arm64-v8a": "aarch64", "x86_64": "x86_64"}
+    server_paths = {}
+    for abi, server_arch in server_arches.items():
+        candidates = []
+        for library_dir in ("lib", "lib64"):
+            candidates.extend(ndk_prebuilt.glob(f"{library_dir}/clang/*/lib/linux/{server_arch}/lldb-server"))
+        found = next((item for item in candidates if item.is_file()), None)
+        if found:
+            server_paths[abi] = str(found)
+    server_ready = ndk_ready and set(server_paths) == set(server_arches)
+    records.append(_record(
+        "android-lldb-server", False, ["arm64-v8a", "x86_64"],
+        ",".join(sorted(server_paths)) if server_paths else None,
+        ndk_prebuilt, ndk_source, server_ready,
+        "Repair the locked NDK and verify the matching lldb-server binaries under toolchains/llvm/prebuilt/<host>/lib[64]/clang/<version>/lib/linux/<abi-arch>/."
+    ))
+    records[-1]["serverPathsByAbi"] = server_paths
+    records[-1]["diagnosticCode"] = "compatible" if server_ready else "DebuggerServerUnavailable"
+    records[-1]["verification"] = "Host-side presence of matching NDK lldb-server binaries is checked for each supported ABI; actual ADB transfer, launch and attach must be device-tested."
 
     ndk_stack_name = "ndk-stack.cmd" if host["os"] == "windows" else "ndk-stack"
     ndk_stack = ndk_dir / ndk_stack_name
