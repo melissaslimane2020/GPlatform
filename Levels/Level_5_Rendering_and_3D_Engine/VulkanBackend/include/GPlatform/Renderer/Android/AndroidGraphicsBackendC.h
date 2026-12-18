@@ -9,6 +9,29 @@ struct ANativeWindow;
 extern "C" {
 #endif
 typedef void* GpAndroidRendererHandle;
+#define GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1 1u
+#define GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENUMERATED (1u << 0)
+#define GPLATFORM_ANDROID_VULKAN_VALIDATION_LAYER_ENABLED (1u << 1)
+#define GPLATFORM_ANDROID_VULKAN_DEBUG_UTILS_ENABLED (1u << 2)
+#define GPLATFORM_ANDROID_VULKAN_FEATURES_CONFIGURED (1u << 3)
+#define GPLATFORM_ANDROID_VULKAN_GPU_ASSISTED_CONFIGURED (1u << 4)
+typedef struct GpAndroidVulkanValidationConfigV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t mode; /* bit 0 core, bit 1 best practices, bit 2 synchronization, bit 3 GPU-assisted */
+    uint32_t require_layer;
+    uint32_t require_requested_features;
+    uint32_t enable_debug_utils;
+} GpAndroidVulkanValidationConfigV1;
+typedef struct GpAndroidVulkanValidationStatusV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    uint32_t requested_mode;
+    uint32_t flags;
+    uint64_t error_count;
+    uint64_t warning_count;
+    uint64_t dropped_message_count;
+} GpAndroidVulkanValidationStatusV1;
 uint32_t gplatform_android_renderer_abi_version(void);
 GpAndroidRendererHandle gplatform_android_renderer_create(void);
 void gplatform_android_renderer_destroy(GpAndroidRendererHandle handle);
@@ -18,6 +41,12 @@ int32_t gplatform_android_renderer_present_clear(GpAndroidRendererHandle handle,
 int32_t gplatform_android_renderer_resize(GpAndroidRendererHandle handle, ANativeWindow* window);
 uint32_t gplatform_android_renderer_api(GpAndroidRendererHandle handle);
 const char* gplatform_android_renderer_last_error(GpAndroidRendererHandle handle);
+int32_t gplatform_android_renderer_configure_validation(
+    GpAndroidRendererHandle handle, const GpAndroidVulkanValidationConfigV1* config);
+int32_t gplatform_android_renderer_get_validation_status(
+    GpAndroidRendererHandle handle, GpAndroidVulkanValidationStatusV1* status);
+int32_t gplatform_android_renderer_pop_validation_message(
+    GpAndroidRendererHandle handle, char* destination, uint32_t capacity, uint32_t* required_bytes);
 #ifdef __cplusplus
 }
 #endif
