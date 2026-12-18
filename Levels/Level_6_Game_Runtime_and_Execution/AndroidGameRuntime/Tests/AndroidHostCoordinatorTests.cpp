@@ -1,4 +1,10 @@
 #include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
+#include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
+#include <type_traits>
+static_assert(GPLATFORM_ANDROID_RUNTIME_ABI_V1 == 1u);
+static_assert(std::is_standard_layout_v<GpAndroidRuntimeHostV1>);
+static_assert(std::is_standard_layout_v<GpAndroidAssetApiV1>);
+static_assert(std::is_standard_layout_v<GpAndroidRuntimeApiV1>);
 #include <cstdlib>
 #include <limits>
 #include <iostream>

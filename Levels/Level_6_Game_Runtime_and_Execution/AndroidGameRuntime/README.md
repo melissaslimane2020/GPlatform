@@ -44,3 +44,15 @@ ctest --test-dir build --output-on-failure
 ```
 
 The Android template additionally requires Android SDK/NDK, CMake, Gradle, and the pinned AndroidX GameActivity AAR. Device validation must cover cold start, pause/resume, background/foreground, surface destruction/recreation, focus transitions, and process termination on physical hardware.
+
+
+## Android runtime build gate
+
+The host ABI and GameActivity adapter are now defined, but a concrete Android `libgplatform_runtime.so` is deliberately not fabricated. The existing `GameSessionController` cannot yet be instantiated in the Android native build without porting its dependencies:
+
+- `include/GPlatform/Input/InputSystem.hpp` includes Win32 headers and exposes `HWND`, `UINT`, `WPARAM` and `LPARAM`; it has no platform-neutral Android input submission API.
+- `Levels/Level_1_Foundation/JobSystem/CMakeLists.txt` currently terminates configuration for every non-MSVC toolchain, even though the implementation uses standard C++ threading primitives.
+- `Levels/Level_3_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp` uses Win32 Unicode conversion and `MoveFileExW`, preventing Android compilation.
+- `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative/CMakeLists.txt` explicitly does not build the Level 6 runtime target.
+
+Consequently the current exporter validates and requires the runtime artifact supplied by the project, while the repository's native build orchestrator still does not produce it. The next implementation gate is to make InputSystem, JobSystem and SceneSerializer platform-neutral, provide the Android runtime composition around `GameSessionController`, resolve the entry-scene document from the export manifest, and build/test that shared library for every declared ABI. Until that is done, the host can initialize the Android boundary but cannot claim a ready GPlatform game session or a rendered 3D first frame. No placeholder runtime should report ready.
