@@ -8,7 +8,7 @@ This module adds a real Direct3D 12 device backend under Level 5. It is delibera
 - `D3D11BackendAdapter` adapts the existing externally-owned `D3D11RenderCore` and its `D3D11GpuLifetime` queue to that contract.
 - `D3D12Backend` owns its D3D12 device, direct command queue, fence, event, upload buffers, and deferred-retirement queue.
 
-Resource handles carry both an ID and device generation. A handle from an earlier device generation is rejected. Resource retirement is associated with the last fence signaled after submitted work; resources remain retained until that fence completes. D3D12 command lists must be submitted through `Execute`, which executes them on the owned queue and signals the completion fence immediately afterward. `WaitIdle` inserts a new fence point and waits with a caller-supplied timeout.
+Resource handles carry both an ID and device generation. A handle from an earlier device generation is rejected. `MappedData` exposes the persistently mapped CPU address for upload-buffer writes; that address is borrowed and becomes invalid when its handle is retired or the backend shuts down. Callers must not overwrite bytes while submitted GPU work may still read them; use fence-aware reuse or a ring-buffer strategy. Resource retirement is associated with the last fence signaled after submitted work; resources remain retained until that fence completes. D3D12 command lists must be submitted through `Execute`, which executes them on the owned queue and signals the completion fence immediately afterward. `WaitIdle` inserts a new fence point and waits with a caller-supplied timeout.
 
 ## Current implementation boundary
 
@@ -20,7 +20,7 @@ Not yet implemented: DXGI swap-chain/presentation ownership, graphics/compute pi
 
 Initialization binds the D3D12 backend to the calling render thread. Device creation, resource creation/retirement, command-list execution, fence submission/wait, and shutdown are render-thread operations. A command list and every resource it references must remain valid until its following queue fence completes. Retiring a resource before submitting the commands that use it is a caller error. The D3D11 adapter delegates thread enforcement to the existing `D3D11GpuLifetime` contract.
 
-The D3D12 backend must be shut down before its native resources or command lists are used again. The D3D11 adapter must be shut down before its referenced `D3D11RenderCore` is destroyed.
+The D3D12 backend must be shut down before its native resources or command lists are used again. Device-loss recovery is not automatic in this initial backend; recreate the backend explicitly and rebuild resources from their owning CPU-side sources. The D3D11 adapter must be shut down before its referenced `D3D11RenderCore` is destroyed.
 
 ## Build and verification
 
