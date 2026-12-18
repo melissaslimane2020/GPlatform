@@ -45,14 +45,12 @@
         "sourceRevision",
         "applicationId",
         "apk",
-        "manifestPolicy"
+        "manifestPolicy",
+        "nativeSymbols"
       ],
       "properties": {
         "variant": {
-          "enum": [
-            "debug",
-            "profile"
-          ]
+          "const": "profile"
         },
         "buildId": {
           "type": "string",
@@ -67,7 +65,8 @@
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
         },
         "applicationId": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "apk": {
           "type": "object",
@@ -98,10 +97,36 @@
           ],
           "properties": {
             "debuggable": {
-              "type": "boolean"
+              "const": false
             },
             "profileable": {
-              "type": "boolean"
+              "const": true
+            }
+          }
+        },
+        "nativeSymbols": {
+          "type": "object",
+          "required": [
+            "manifestSha256",
+            "nativeArtifactCount",
+            "abiInventory"
+          ],
+          "properties": {
+            "manifestSha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "nativeArtifactCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "abiInventory": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         }
@@ -111,35 +136,95 @@
     "device": {
       "type": "object",
       "required": [
-        "serial",
+        "serialSha256",
         "state",
         "manufacturer",
         "model",
         "apiLevel",
         "abis"
-      ]
+      ],
+      "properties": {
+        "serialSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "state": {
+          "const": "device"
+        },
+        "manufacturer": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "apiLevel": {
+          "type": "integer",
+          "minimum": 29
+        },
+        "abis": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
     },
     "scenario": {
       "type": "object",
       "required": [
         "id",
+        "warmupSeconds",
+        "captureSeconds",
+        "repeatCount",
+        "measurementFocus",
+        "steps",
         "repeatability",
         "instructions"
       ],
       "properties": {
         "id": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
-        "repeatability": {
-          "type": "string"
+        "warmupSeconds": {
+          "type": "integer",
+          "minimum": 0
         },
-        "instructions": {
+        "captureSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repeatCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "measurementFocus": {
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "repeatability": {
+          "const": "operator-guided"
+        },
+        "instructions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
         }
-      }
+      },
+      "additionalProperties": true
     },
     "capabilities": {
       "type": "object",
