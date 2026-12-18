@@ -172,6 +172,7 @@ def capture_provenance(path: Path, width: int, height: int) -> dict[str, Any] | 
             or not isinstance(value.get("serialRef"), str)):
         raise VisualCompareError(f"Screenshot provenance sidecar is invalid: {sidecar_path}")
     if (image.get("path") != path.name or image.get("sha256") != sha256_file(path)
+            or image.get("sizeBytes") != path.stat().st_size
             or image.get("width") != width or image.get("height") != height):
         raise VisualCompareError(f"Screenshot provenance does not match its PNG bytes/dimensions: {sidecar_path}")
     required_device = ("manufacturer", "model", "androidRelease", "apiLevel", "abis", "hardware")
