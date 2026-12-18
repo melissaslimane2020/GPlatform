@@ -858,6 +858,368 @@ void TestNonFiniteNumbersCannotBeSerialized() {
     ConfigurationSerializer serializer;
     assert(!serializer.Serialize(values));
 }
+
+
+class ControlledConfigurationStore final : public ConfigurationStore {
+    mutable std::mutex mutex_;
+    ConfigurationSnapshot snapshot_;
+    std::optional<ConfigurationError> loadFailure_;
+    std::optional<ConfigurationError> saveFailure_;
+
+public:
+    explicit ControlledConfigurationStore(ConfigurationSnapshot initial = {})
+        : snapshot_(std::move(initial)) {}
+
+    ConfigurationResult<ConfigurationSnapshot> Load() override {
+        std::lock_guard lock(mutex_);
+        if (loadFailure_) return *loadFailure_;
+        return snapshot_;
+    }
+
+    ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
+        std::lock_guard lock(mutex_);
+        if (saveFailure_) return *saveFailure_;
+        if (snapshot.revision < snapshot_.revision) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Conflict, "Refusing stale test snapshot");
+        }
+        snapshot_ = snapshot;
+        return {};
+    }
+
+    void FailLoad(ConfigurationErrorCode code, std::string message) {
+        std::lock_guard lock(mutex_);
+        loadFailure_ = ConfigurationError{code, std::move(message), {}};
+    }
+
+    void FailSave(ConfigurationErrorCode code, std::string message) {
+        std::lock_guard lock(mutex_);
+        saveFailure_ = ConfigurationError{code, std::move(message), {}};
+    }
+
+    void ClearFailures() {
+        std::lock_guard lock(mutex_);
+        loadFailure_.reset();
+        saveFailure_.reset();
+    }
+
+    void Seed(ConfigurationSnapshot snapshot) {
+        std::lock_guard lock(mutex_);
+        snapshot_ = std::move(snapshot);
+    }
+
+    ConfigurationSnapshot StoredSnapshot() const {
+        std::lock_guard lock(mutex_);
+        return snapshot_;
+    }
+};
+
+void TestServiceReportsMissingStoreAndPersistenceFailures() {
+    ConfigurationService withoutStore;
+    const auto load = withoutStore.Load();
+    assert(!load && load.Error().code == ConfigurationErrorCode::Unsupported);
+    const auto save = withoutStore.Save();
+    assert(!save && save.Error().code == ConfigurationErrorCode::Unsupported);
+
+    ConfigurationSnapshot initial;
+    initial.revision = 3;
+    initial.values.emplace("persisted.value", ConfigurationValue(std::int64_t{3}));
+    auto store = std::make_shared<ControlledConfigurationStore>(initial);
+    ConfigurationService service(store);
+    const auto before = service.Snapshot();
+
+    store->FailLoad(ConfigurationErrorCode::Io, "injected load failure");
+    const auto failedLoad = service.Load();
+    assert(!failedLoad && failedLoad.Error().code == ConfigurationErrorCode::Io);
+    assert(service.Snapshot().revision == before.revision);
+    assert(service.Snapshot().values == before.values);
+
+    store->ClearFailures();
+    assert(service.Set(ConfigurationPath::Parse("runtime.value").Value(), ConfigurationValue(true)));
+    const auto inMemory = service.Snapshot();
+    store->FailSave(ConfigurationErrorCode::Io, "injected save failure");
+    const auto failedSave = service.Save();
+    assert(!failedSave && failedSave.Error().code == ConfigurationErrorCode::Io);
+    assert(service.Snapshot().revision == inMemory.revision);
+    assert(service.Snapshot().values == inMemory.values);
+    assert(store->StoredSnapshot().revision == initial.revision);
+}
+
+void TestServiceCommitValidationRejectsAtomicallyAndUpdatesDiagnostics() {
+    ConfigurationService service;
+
+    ConfigurationRule required;
+    required.path = ConfigurationPath::Parse("security.enabled").Value();
+    required.expected_type = "boolean";
+    required.required = true;
+    assert(service.Define(required));
+
+    ConfigurationRule bounded;
+    bounded.path = ConfigurationPath::Parse("audio.volume").Value();
+    bounded.expected_type = "double";
+    bounded.minimum = 0.0;
+    bounded.maximum = 1.0;
+    assert(service.Define(bounded));
+
+    assert(service.Set(ConfigurationPath::Parse("security.enabled").Value(), ConfigurationValue(true)));
+    assert(service.Set(ConfigurationPath::Parse("audio.volume").Value(), ConfigurationValue(0.5)));
+    const auto baseline = service.Snapshot();
+
+    auto wrongType = service.BeginTransaction();
+    wrongType.Set("security.enabled", ConfigurationValue(std::string("yes")));
+    wrongType.Set("must.not.publish", ConfigurationValue(true));
+    const auto rejectedType = service.Commit(wrongType);
+    assert(!rejectedType && rejectedType.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(rejectedType.Error().path == "security.enabled");
+    assert(service.Snapshot().revision == baseline.revision);
+    assert(service.Snapshot().values == baseline.values);
+    assert(!service.Get(ConfigurationPath::Parse("must.not.publish").Value()).has_value());
+
+    auto missingRequired = service.BeginTransaction();
+    missingRequired.Erase("security.enabled");
+    const auto rejectedMissing = service.Commit(missingRequired);
+    assert(!rejectedMissing && rejectedMissing.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(service.Snapshot().revision == baseline.revision);
+    assert(service.Snapshot().values == baseline.values);
+
+    const auto rejectedBound = service.Set(
+        ConfigurationPath::Parse("audio.volume").Value(), ConfigurationValue(1.5));
+    assert(!rejectedBound && rejectedBound.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(service.Snapshot().revision == baseline.revision);
+    assert(service.Snapshot().values == baseline.values);
+
+    const auto diagnostics = service.Diagnostics();
+    assert(diagnostics.rejected_updates == 3);
+    assert(!diagnostics.last_error.empty());
+
+    const auto invalidPath = service.Set(ConfigurationPath{}, ConfigurationValue(true));
+    assert(!invalidPath && invalidPath.Error().code == ConfigurationErrorCode::InvalidPath);
+}
+
+void TestServiceLoadRejectsFutureAndStaleSnapshotsWithoutPublishing() {
+    ConfigurationSnapshot future;
+    future.revision = 8;
+    future.format_version = 99;
+    future.values.emplace("future.value", ConfigurationValue(true));
+    auto futureStore = std::make_shared<ControlledConfigurationStore>(future);
+    ConfigurationService futureService(futureStore);
+    const auto unsupported = futureService.Load();
+    assert(!unsupported && unsupported.Error().code == ConfigurationErrorCode::Unsupported);
+    assert(futureService.Snapshot().revision == 0);
+    assert(futureService.Snapshot().values.empty());
+
+    ConfigurationSnapshot stale;
+    stale.revision = 1;
+    stale.values.emplace("persisted.value", ConfigurationValue(std::int64_t{1}));
+    auto staleStore = std::make_shared<ControlledConfigurationStore>(stale);
+    ConfigurationService staleService(staleStore);
+    assert(staleService.Set(ConfigurationPath::Parse("newer.value").Value(), ConfigurationValue(true)));
+    const auto before = staleService.Snapshot();
+    const auto conflict = staleService.Load();
+    assert(!conflict && conflict.Error().code == ConfigurationErrorCode::Conflict);
+    assert(staleService.Snapshot().revision == before.revision);
+    assert(staleService.Snapshot().values == before.values);
+}
+
+void TestServiceMigrationFailuresAreTransactionalAndSuccessfulChainsPersist() {
+    ConfigurationSnapshot legacy;
+    legacy.revision = 12;
+    legacy.format_version = 1;
+    legacy.values.emplace("legacy.value", ConfigurationValue(std::int64_t{7}));
+
+    auto missingStore = std::make_shared<ControlledConfigurationStore>(legacy);
+    ConfigurationService missingMigration(missingStore);
+    assert(missingMigration.SetCurrentFormatVersion(2));
+    const auto missing = missingMigration.Load();
+    assert(!missing && missing.Error().code == ConfigurationErrorCode::Unsupported);
+    assert(missingMigration.Snapshot().revision == 0);
+    assert(missingStore->StoredSnapshot().format_version == 1);
+
+    auto callbackFailureStore = std::make_shared<ControlledConfigurationStore>(legacy);
+    ConfigurationService callbackFailure(callbackFailureStore);
+    assert(callbackFailure.SetCurrentFormatVersion(2));
+    assert(callbackFailure.RegisterMigration(1, [](ConfigurationSnapshot& candidate) {
+        candidate.values.insert_or_assign("partially.changed", ConfigurationValue(true));
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::ValidationFailed, "injected migration failure");
+    }));
+    const auto failedMigration = callbackFailure.Load();
+    assert(!failedMigration && failedMigration.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(callbackFailure.Snapshot().revision == 0);
+    assert(callbackFailure.Snapshot().values.empty());
+    assert(callbackFailureStore->StoredSnapshot().values == legacy.values);
+    assert(callbackFailureStore->StoredSnapshot().format_version == 1);
+
+    auto persistenceFailureStore = std::make_shared<ControlledConfigurationStore>(legacy);
+    ConfigurationService persistenceFailure(persistenceFailureStore);
+    assert(persistenceFailure.SetCurrentFormatVersion(3));
+    assert(persistenceFailure.RegisterMigration(1, [](ConfigurationSnapshot& candidate) {
+        candidate.values.insert_or_assign("middle.value", ConfigurationValue(std::int64_t{8}));
+        candidate.values.erase("legacy.value");
+        return ConfigurationResult<void>::Success();
+    }));
+    assert(persistenceFailure.RegisterMigration(2, [](ConfigurationSnapshot& candidate) {
+        candidate.values.insert_or_assign("current.value", ConfigurationValue(std::int64_t{9}));
+        candidate.values.erase("middle.value");
+        return ConfigurationResult<void>::Success();
+    }));
+    persistenceFailureStore->FailSave(ConfigurationErrorCode::Io, "migration persistence failure");
+    const auto failedPersistence = persistenceFailure.Load();
+    assert(!failedPersistence && failedPersistence.Error().code == ConfigurationErrorCode::Io);
+    assert(persistenceFailure.Snapshot().revision == 0);
+    assert(persistenceFailure.Snapshot().values.empty());
+    assert(persistenceFailureStore->StoredSnapshot().revision == legacy.revision);
+    assert(persistenceFailureStore->StoredSnapshot().format_version == 1);
+    assert(persistenceFailureStore->StoredSnapshot().values == legacy.values);
+
+    persistenceFailureStore->ClearFailures();
+    assert(persistenceFailure.Load());
+    const auto migrated = persistenceFailure.Snapshot();
+    assert(migrated.revision == 13);
+    assert(migrated.format_version == 3);
+    assert(!migrated.values.contains("legacy.value"));
+    assert(!migrated.values.contains("middle.value"));
+    assert(std::get<std::int64_t>(migrated.values.at("current.value").Data()) == 9);
+    const auto persisted = persistenceFailureStore->StoredSnapshot();
+    assert(persisted.revision == 13);
+    assert(persisted.format_version == 3);
+    assert(persisted.values == migrated.values);
+}
+
+void TestConcurrentServiceCommitsPreserveEveryWriteAndNotification() {
+    ConfigurationService service;
+    constexpr int threadCount = 6;
+    constexpr int writesPerThread = 24;
+    constexpr int expectedWrites = threadCount * writesPerThread;
+
+    std::atomic<bool> start{false};
+    std::atomic<bool> writersDone{false};
+    std::atomic<bool> unexpectedFailure{false};
+    std::atomic<int> notifications{0};
+    std::atomic<int> observedRevisionRegressions{0};
+    service.Watcher().Subscribe([&](const ConfigurationChangedEvent&) {
+        notifications.fetch_add(1, std::memory_order_relaxed);
+    });
+
+    std::thread reader([&] {
+        std::uint64_t previousRevision = 0;
+        while (!writersDone.load(std::memory_order_acquire)) {
+            const auto snapshot = service.Snapshot();
+            if (snapshot.revision < previousRevision || snapshot.values.size() > snapshot.revision)
+                observedRevisionRegressions.fetch_add(1, std::memory_order_relaxed);
+            previousRevision = snapshot.revision;
+            std::this_thread::yield();
+        }
+    });
+
+    std::vector<std::thread> writers;
+    writers.reserve(threadCount);
+    for (int threadIndex = 0; threadIndex < threadCount; ++threadIndex) {
+        writers.emplace_back([&, threadIndex] {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            for (int writeIndex = 0; writeIndex < writesPerThread; ++writeIndex) {
+                const std::string key = "parallel.worker" + std::to_string(threadIndex) +
+                                        ".entry" + std::to_string(writeIndex);
+                bool committed = false;
+                for (int attempt = 0; attempt < expectedWrites && !committed; ++attempt) {
+                    auto transaction = service.BeginTransaction();
+                    transaction.Set(key, ConfigurationValue(
+                        static_cast<std::int64_t>(threadIndex * writesPerThread + writeIndex)));
+                    const auto result = service.Commit(transaction);
+                    if (result) {
+                        committed = true;
+                    } else if (result.Error().code == ConfigurationErrorCode::Conflict) {
+                        std::this_thread::yield();
+                    } else {
+                        unexpectedFailure.store(true, std::memory_order_relaxed);
+                        break;
+                    }
+                }
+                if (!committed) unexpectedFailure.store(true, std::memory_order_relaxed);
+            }
+        });
+    }
+
+    start.store(true, std::memory_order_release);
+    for (auto& writer : writers) writer.join();
+    writersDone.store(true, std::memory_order_release);
+    reader.join();
+
+    const auto finalSnapshot = service.Snapshot();
+    assert(!unexpectedFailure.load(std::memory_order_relaxed));
+    assert(observedRevisionRegressions.load(std::memory_order_relaxed) == 0);
+    assert(finalSnapshot.revision == static_cast<std::uint64_t>(expectedWrites));
+    assert(finalSnapshot.values.size() == static_cast<std::size_t>(expectedWrites));
+    assert(notifications.load(std::memory_order_relaxed) == expectedWrites);
+    for (int threadIndex = 0; threadIndex < threadCount; ++threadIndex) {
+        for (int writeIndex = 0; writeIndex < writesPerThread; ++writeIndex) {
+            const std::string key = "parallel.worker" + std::to_string(threadIndex) +
+                                    ".entry" + std::to_string(writeIndex);
+            assert(finalSnapshot.values.contains(key));
+        }
+    }
+}
+
+void TestCommittedTransactionCannotBeReusedAndWatcherCanReenter() {
+    ConfigurationService service;
+    std::atomic<int> notifications{0};
+    service.Watcher().Subscribe([&](const ConfigurationChangedEvent&) {
+        const int count = notifications.fetch_add(1, std::memory_order_relaxed);
+        if (count == 0) {
+            const auto nested = service.Set(
+                ConfigurationPath::Parse("watcher.reentered").Value(), ConfigurationValue(true));
+            assert(nested);
+        }
+    });
+
+    auto transaction = service.BeginTransaction();
+    transaction.Set("watcher.initial", ConfigurationValue(true));
+    assert(service.Commit(transaction));
+    assert(transaction.Committed());
+    const auto reused = service.Commit(transaction);
+    assert(!reused && reused.Error().code == ConfigurationErrorCode::Conflict);
+
+    const auto snapshot = service.Snapshot();
+    assert(snapshot.revision == 2);
+    assert(snapshot.values.contains("watcher.initial"));
+    assert(snapshot.values.contains("watcher.reentered"));
+    assert(notifications.load(std::memory_order_relaxed) == 2);
+}
+
+void TestFailedProfileActivationLeavesActiveProfileAndStateUntouched() {
+    ConfigurationService service;
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("display.enabled").Value();
+    rule.expected_type = "boolean";
+    assert(service.Define(rule));
+
+    ConfigurationProfile valid;
+    valid.name = "valid";
+    valid.values.emplace("display.enabled", ConfigurationValue(true));
+    assert(service.RegisterProfile(std::move(valid)));
+
+    ConfigurationProfile invalid;
+    invalid.name = "invalid";
+    invalid.values.emplace("display.enabled", ConfigurationValue(std::string("not-a-boolean")));
+    invalid.values.emplace("partial.profile.value", ConfigurationValue(true));
+    assert(service.RegisterProfile(std::move(invalid)));
+
+    assert(service.ActivateProfile("valid"));
+    const auto before = service.Snapshot();
+    const auto failed = service.ActivateProfile("invalid");
+    assert(!failed && failed.Error().code == ConfigurationErrorCode::TypeMismatch);
+    const auto after = service.Snapshot();
+    assert(after.revision == before.revision);
+    assert(after.active_profile == "valid");
+    assert(after.values == before.values);
+    assert(after.values.contains("display.enabled"));
+    assert(!after.values.contains("partial.profile.value"));
+
+    const auto missing = service.ActivateProfile("does-not-exist");
+    assert(!missing && missing.Error().code == ConfigurationErrorCode::NotFound);
+    assert(service.Snapshot().active_profile == "valid");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -907,5 +1269,12 @@ int main(int argc, char** argv) {
     TestProfileActivationWatcherCanReenterWithoutDeadlock();
     TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
+    TestServiceReportsMissingStoreAndPersistenceFailures();
+    TestServiceCommitValidationRejectsAtomicallyAndUpdatesDiagnostics();
+    TestServiceLoadRejectsFutureAndStaleSnapshotsWithoutPublishing();
+    TestServiceMigrationFailuresAreTransactionalAndSuccessfulChainsPersist();
+    TestConcurrentServiceCommitsPreserveEveryWriteAndNotification();
+    TestCommittedTransactionCannotBeReusedAndWatcherCanReenter();
+    TestFailedProfileActivationLeavesActiveProfileAndStateUntouched();
     return 0;
 }
