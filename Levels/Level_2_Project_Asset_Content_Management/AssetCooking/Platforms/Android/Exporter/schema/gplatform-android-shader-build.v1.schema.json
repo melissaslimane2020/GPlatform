@@ -32,7 +32,8 @@
         "required": [
           "id",
           "source",
-          "stage"
+          "stage",
+          "interfaceContract"
         ],
         "properties": {
           "id": {
@@ -84,6 +85,11 @@
               "minLength": 1
             },
             "uniqueItems": true
+          },
+          "interfaceContract": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Project-relative Level 5 shader interface contract JSON"
           }
         }
       }
