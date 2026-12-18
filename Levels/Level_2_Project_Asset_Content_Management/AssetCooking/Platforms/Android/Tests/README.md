@@ -16,4 +16,4 @@ The AGP governance tests also verify the exact plugin/dependency repository allo
 
 The Android host tests also cover Build Tools package revision and executable resolution, AGP `output-metadata.json` artifact discovery, DEX presence, bundletool APK-set gating, and hash verification of packaged game assets, project documents, shaders and native libraries. These are host-side contract tests; they do not replace an SDK-backed Gradle build or device validation.
 
-For Release AAB verification, configure `GPLATFORM_ANDROID_BUNDLETOOL` with the approved bundletool JAR or executable. The build verifier will fail closed when the tool is not configured rather than silently skipping APK-set generation.
+For Release AAB verification, configure `GPLATFORM_ANDROID_BUNDLETOOL` with the approved bundletool JAR or executable and set `GPLATFORM_ANDROID_BUNDLETOOL_VERSION` to its exact version. The build verifier will fail closed when the tool is not configured rather than silently skipping APK-set generation.
