@@ -339,3 +339,56 @@ Start selects a free Emulator console/ADB port pair, launches the chosen AVD wit
 The `deploy` subcommand consumes a saved owned session and calls the existing ADB artifact verifier/installer with the exact session serial. It updates the session with install and launch evidence while keeping Runtime readiness and test-suite execution as `NOT_RUN`. Each AVD is protected by an exclusive session lock in the AVD home; concurrent GPlatform sessions cannot share the same userdata, and stale/unverifiable locks fail closed.
 
 The session deliberately reports `runtimeReady` and `testSuite` as `NOT_RUN`. The current Level 6 host still lacks a production Runtime-ready/first-frame event contract, and ADB's process observation is not equivalent to gameplay readiness. The selected Emulator GPU flag is also not represented as the actual Level 5 renderer/backend. See `ANDROID_EMULATOR.md` for the complete command contract, safety boundaries and acceptance limits.
+
+## Backend-specific Android shader cooking
+
+Vulkan and OpenGL ES use different artifact contracts. Do not send GLES source through the Vulkan glslc pipeline.
+
+### Vulkan AOT
+
+Use gplatform_android_shader_pipeline.py with the locked NDK/Vulkan toolchain to produce .spv artifacts, spirv-val validation, SPIRV-Cross reflection, and a content-addressed report. The report status is validated; this means the host-side SPIR-V and reflection stages passed, not that a device pipeline was created.
+
+### OpenGL ES 3.0 source preparation
+
+Create a manifest matching schema/gplatform-android-gles-shader-build.v1.schema.json:
+
+```json
+{
+  "schema": "gplatform.android-gles-shader-build.v1",
+  "projectRoot": ".",
+  "includeDirectories": ["Shaders/Common"],
+  "variants": [
+    {
+      "id": "basic_vertex",
+      "backend": "opengles",
+      "source": "Shaders/GLES/basic.vert",
+      "stage": "vert",
+      "entryPoint": "main",
+      "defines": {"QUALITY_TIER": 2},
+      "requiredCapabilities": []
+    },
+    {
+      "id": "basic_fragment",
+      "backend": "opengles",
+      "source": "Shaders/GLES/basic.frag",
+      "stage": "frag",
+      "entryPoint": "main"
+    }
+  ]
+}
+```
+
+Run:
+
+```sh
+python gplatform_android_gles_shader_pipeline.py path/to/gles-shader-build.json \
+  --output-dir build/android-shaders/gles \
+  --cache-dir build/shader-cache/gles \
+  --output-manifest build/android-shaders/gles-artifacts.json
+```
+
+The current baseline is GLSL ES 3.00 (#version 300 es) with explicit vertex/fragment stages and main entry point. Includes are expanded by the host cooker after path/cycle checks; defines are injected after #version. The cooker performs UTF-8, version, entry-point, delimiter and dependency checks and emits .glsl source artifacts. Its report status is source-prepared and validationLevel=source-policy-only; it deliberately does not claim driver compilation or link success. The GLES driver must compile/link packaged sources on the target device.
+
+Set the Android profile renderer.backend to opengles, shaderBuild.report to the generated GLES report, and shaderBuild.artifactRoot to its output directory. compose_android_export_manifest.py verifies report schema/status, backend, source revision for Profile/Release, artifact hashes/sizes, language/stage/target, and dependency metadata before packaging. The Android exporter rechecks artifact integrity and packages GLSL ES source, never SPIR-V, for this backend.
+
+The Level 5 renderer C ABI exposes runtime GLES compile/link and Vulkan shader-module creation. These operations are not pipeline creation: full Vulkan graphics/compute pipelines, descriptor/pipeline ABI validation, variant selection, GLES program caching, and physical-device rendering qualification remain separate acceptance gates.
