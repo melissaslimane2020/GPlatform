@@ -27,7 +27,7 @@ python -m unittest discover -s Tests -p "test_android_toolchain.py" -v
 python -m unittest discover -s Tests -p "test_android_build.py" -v
 ```
 
-The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-server and ndk-stack discovery, plus fail-closed diagnostics when the host debugger is absent. Build tests verify that packaged Debug APKs are debuggable while Release APKs are not. These deterministic host-side tests do not prove Android Studio attach, device-side lldb-server operation, source stepping in a live process, or symbolication of a production tombstone. Those remain explicit device/integration acceptance gates.
+The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol rejection. Toolchain tests verify the NDK LLDB host launcher, per-ABI lldb-server and ndk-stack discovery, plus fail-closed diagnostics when the host debugger is absent. Build tests verify that packaged Debug and Profile APKs are debuggable while Release APKs are not. These deterministic host-side tests do not prove Android Studio attach, device-side lldb-server operation, source stepping in a live process, or symbolication of a production tombstone. Those remain explicit device/integration acceptance gates.
 
 ## ADB orchestration contract tests
 
@@ -58,3 +58,23 @@ python -m unittest discover -s Tests -p "test_android_shader_pipeline.py" -v
 ```
 
 The suite uses fake, isolated host tools and does not download or require an installed NDK/Vulkan SDK. It covers the locked NDK revision gate, Vulkan-only backend selection, safe source/include resolution, missing includes and include cycles, content-addressed cache reuse/invalidation/tamper rejection, SPIR-V header checks, validator failure, reflection JSON validation and artifact metadata. A passing fixture suite does not prove that a real glslc/spirv-val/spirv-cross installation is compatible or that a physical Android GPU accepts the generated shader/pipeline. Run the pipeline against the approved host toolchain and follow with real-device renderer tests.
+## Android GPU Inspector profiling session tests
+
+CMake registers `GPlatform.AndroidGPUProfiling` and
+`GPlatform.AndroidGradleContract` when Python 3.10+ is available. Run the
+session manager tests directly with:
+
+```sh
+python -m unittest discover -s Tests -p "test_android_gpu_profiling.py" -v
+python -m unittest discover -s Tests -p "test_android_gradle_contract.py" -v
+```
+
+The AGI host-side suite covers explicit serial selection, authorization and
+Android API gates, debuggable Profile preflight, executable hashing without
+assuming undocumented AGI CLI flags, explicit driver-validation attestation,
+trace workspace/hash binding, device-bound cleanup, and restoration that
+leaves externally changed GPU settings untouched. The Gradle contract suite
+checks that Profile inherits Release-like optimization while remaining
+debuggable and separate from Release policy. These are deterministic host
+contracts; they do not run AGI, validate a real GPU driver, capture a device
+trace, parse proprietary trace contents, or replace physical-device acceptance.
