@@ -83,6 +83,7 @@ namespace GPlatform::Renderer
         float m_cameraPitch = 0.28f;
         float m_cameraDistance = 7.0f;
         bool m_vsync = true;
+        bool m_minimized = false;
         Modeling::Mesh* m_modelingMesh = nullptr;
         TransformTool m_transformTool = TransformTool::Translate;
         bool m_editableMeshDirty = false;
