@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -40,6 +41,9 @@ namespace GPlatform::Renderer
   [[nodiscard]] bool UploadPreviewMesh() noexcept;
   [[nodiscard]] bool UploadModel(const Project::MeshAsset&, GPUModelResource&) noexcept;
   D3D11RenderCore& m_core;
+  // Serializes immediate-context use with all GPU-resource map mutations and releases.
+  // The owning scene itself must remain stable for the duration of RenderScene.
+  mutable std::mutex m_resourceMutex;
   Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
   Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
