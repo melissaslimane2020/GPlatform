@@ -52,7 +52,7 @@ def _gradle_jvm_metadata(output: str, expected_major: int) -> dict:
     return {
         "gradleVersion": gradle_version.group(1) if gradle_version else None,
         "launcherJvm": launcher.group(1).strip(),
-        "daemonJvm": daemon.group(1).strip(),
+        "daemonJvmCriteria": daemon.group(1).strip(),
         "lockedFeatureVersion": expected_major,
         "verification": "wrapper --version"
     }
