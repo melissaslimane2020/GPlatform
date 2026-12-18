@@ -72,3 +72,95 @@ android {
 dependencies {
     implementation("androidx.games:games-activity:4.4.2")
 }
+
+// The export manifest is the source of truth for ABI/native artifact identity.
+// Fail before AGP packaging if the staged .so files drift from their verified hashes.
+val gplatformRuntimeManifest = layout.projectDirectory.file(
+    "src/main/assets/gplatform/gplatform-runtime-manifest.json"
+)
+val gplatformJniLibsDirectory = layout.projectDirectory.dir("src/main/jniLibs")
+
+val verifyGPlatformNativeArtifacts = tasks.register("verifyGPlatformNativeArtifacts") {
+    group = "verification"
+    description = "Verifies staged Android native libraries against the Level 2 runtime manifest."
+    inputs.file(gplatformRuntimeManifest)
+    inputs.dir(gplatformJniLibsDirectory)
+
+    doLast {
+        val manifestFile = gplatformRuntimeManifest.asFile
+        if (!manifestFile.isFile) {
+            throw GradleException("Missing GPlatform runtime manifest: $manifestFile")
+        }
+        val manifest = groovy.json.JsonSlurper().parse(manifestFile) as? Map<*, *>
+            ?: throw GradleException("GPlatform runtime manifest root must be an object.")
+        val android = manifest["android"] as? Map<*, *>
+            ?: throw GradleException("GPlatform runtime manifest has no android object.")
+        val abis = android["abis"] as? List<*>
+            ?: throw GradleException("GPlatform runtime manifest has no ABI list.")
+        val librariesByAbi = manifest["nativeLibraries"] as? Map<*, *>
+            ?: throw GradleException("GPlatform runtime manifest has no nativeLibraries map.")
+        val expectedAbis = abis.map {
+            it as? String ?: throw GradleException("GPlatform ABI entries must be strings.")
+        }.toSet()
+        if (expectedAbis.isEmpty() || expectedAbis.size != abis.size) {
+            throw GradleException("GPlatform ABI list must be non-empty and unique.")
+        }
+        if (librariesByAbi.keys.filterIsInstance<String>().toSet() != expectedAbis) {
+            throw GradleException("Native library ABI keys do not exactly match the runtime manifest ABI list.")
+        }
+
+        val jniRoot = gplatformJniLibsDirectory.asFile.canonicalFile
+        val expectedFiles = mutableSetOf<String>()
+        for (abi in expectedAbis) {
+            val records = librariesByAbi[abi] as? List<*>
+                ?: throw GradleException("No native library records declared for ABI $abi.")
+            if (records.isEmpty()) {
+                throw GradleException("Native library list is empty for ABI $abi.")
+            }
+            for (recordValue in records) {
+                val record = recordValue as? Map<*, *>
+                    ?: throw GradleException("Native library record for $abi must be an object.")
+                val name = record["name"] as? String
+                    ?: throw GradleException("Native library name is missing for $abi.")
+                val digest = record["sha256"] as? String
+                    ?: throw GradleException("Native library SHA-256 is missing for $abi.")
+                val packagedPath = record["packagedPath"] as? String
+                    ?: throw GradleException("Native library packagedPath is missing for $abi.")
+                if (!name.matches(Regex("lib[A-Za-z0-9_.+-]+\\.so")) ||
+                    !digest.matches(Regex("[0-9a-f]{64}")) ||
+                    packagedPath != "jniLibs/$abi/$name") {
+                    throw GradleException("Unsafe or inconsistent native library declaration: $abi/$name.")
+                }
+                val library = java.io.File(jniRoot, "$abi/$name").canonicalFile
+                if (!library.toPath().startsWith(jniRoot.toPath()) || !library.isFile) {
+                    throw GradleException("Declared native library is missing or escapes jniLibs: $abi/$name.")
+                }
+                val actualDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(library.readBytes())
+                    .joinToString("") { "%02x".format(it) }
+                if (actualDigest != digest) {
+                    throw GradleException("Native library SHA-256 mismatch: $abi/$name.")
+                }
+                expectedFiles += "$abi/$name"
+            }
+        }
+
+        val actualFiles = if (jniRoot.isDirectory) {
+            jniRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }
+                .map { it.relativeTo(jniRoot).invariantSeparatorsPath }.toSet()
+        } else {
+            emptySet()
+        }
+        if (actualFiles != expectedFiles) {
+            val missing = expectedFiles - actualFiles
+            val unexpected = actualFiles - expectedFiles
+            throw GradleException("Native library set differs from export manifest. Missing=$missing; unexpected=$unexpected")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "preBuild") {
+        dependsOn(verifyGPlatformNativeArtifacts)
+    }
+}
