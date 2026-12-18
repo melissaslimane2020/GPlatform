@@ -384,9 +384,72 @@ def validate_metrics(value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+def _verified_completed_session(metrics_path: Path, metrics: dict[str, Any]) -> dict[str, Any]:
+    metric_file = metrics_path.expanduser().resolve()
+    workspace = metric_file.parent.resolve()
+    matches: list[tuple[Path, dict[str, Any]]] = []
+    for session_path in workspace.glob("apa-session-*.json"):
+        session = read_json(session_path)
+        if session.get("schema") != SCHEMA or session.get("status") != "trace-ready":
+            continue
+        record = session.get("metrics")
+        if not isinstance(record, dict) or not isinstance(record.get("path"), str):
+            continue
+        recorded_metrics = (session_path.parent / record["path"]).resolve()
+        try:
+            recorded_metrics.relative_to(workspace)
+        except ValueError:
+            raise ApaError("SessionMetricsOutsideWorkspace", "APA session metrics path escapes its session workspace.")
+        if recorded_metrics == metric_file:
+            matches.append((session_path, session))
+    if len(matches) != 1:
+        raise ApaError("CompletedSessionNotUnique", "Each APA metrics file must be bound by exactly one completed apa-session sidecar in its workspace.")
+    session_path, session = matches[0]
+    metric_record = session["metrics"]
+    if metric_record.get("sha256") != sha256_file(metric_file):
+        raise ApaError("SessionMetricsHashMismatch", "Normalized metrics changed after APA session completion.")
+    capture = session.get("capture")
+    if not isinstance(capture, dict) or not isinstance(capture.get("path"), str):
+        raise ApaError("SessionTraceMissing", "Completed APA session has no Perfetto trace reference.")
+    trace = (session_path.parent / capture["path"]).resolve()
+    try:
+        trace.relative_to(workspace)
+    except ValueError as exc:
+        raise ApaError("SessionTraceOutsideWorkspace", "APA session trace path escapes its session workspace.") from exc
+    if (not trace.is_file() or capture.get("sha256") != sha256_file(trace)
+            or capture.get("sizeBytes") != trace.stat().st_size):
+        raise ApaError("SessionTraceHashMismatch", "Perfetto trace is missing or changed after APA session completion.")
+    environment = metrics["environment"]
+    device = session.get("device", {})
+    scenario = session.get("scenario", {})
+    build = session.get("build", {})
+    expected = {
+        "deviceModel": f"{device.get('manufacturer', '')} {device.get('model', '')}".strip(),
+        "apiLevel": str(device.get("apiLevel")),
+        "gpu": device.get("gpu", {}).get("ro.hardware.vulkan") or device.get("hardware") or "unknown",
+        "driver": device.get("gpu", {}).get("ro.gfx.driver.0") or "unknown",
+        "buildId": build.get("buildId"),
+        "scenarioId": scenario.get("id"),
+        "graphicsApi": scenario.get("graphicsApi"),
+        "resolution": scenario.get("resolution"),
+    }
+    if environment != expected:
+        raise ApaError("SessionMetricsMismatch", "Metrics environment does not match its completed APA session's device, build, scenario and display.")
+    provider = session.get("provider", {})
+    if provider.get("providerId") != "android-performance-analyzer":
+        raise ApaError("SessionProviderMismatch", "Metrics session was not captured by the independent APA provider.")
+    return {
+        "sessionSha256": sha256_file(session_path),
+        "traceSha256": capture["sha256"],
+        "serialRef": device.get("serialRef"),
+        "buildId": build.get("buildId"),
+        "sessionId": session.get("sessionId"),
+    }
+
+
 def compare_metrics(baseline_path: Path, candidate_path: Path,
                     frame_regression: float = 0.05, memory_regression: float = 0.10,
-                    thermal_delta_c: float = 2.0, power_regression: float = 0.10) -> dict[str, Any]:
+                    thermal_delta_c: float = 2.0, power_regression: float = 0.10,\n                    require_session_provenance: bool = False) -> dict[str, Any]:
     baseline, candidate = validate_metrics(read_json(baseline_path)), validate_metrics(read_json(candidate_path))
     baseline_environment = baseline["environment"]
     candidate_environment = candidate["environment"]
@@ -397,6 +460,14 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         raise ApaError("EnvironmentMismatch", "Baseline and candidate must use the identical device, GPU/driver, scenario, graphics API and resolution.")
     if baseline_environment.get("buildId") == candidate_environment.get("buildId"):
         raise ApaError("BuildIdentityNotChanged", "A/B comparison requires distinct verified build IDs.")
+    baseline_session = candidate_session = None
+    if require_session_provenance:
+        baseline_session = _verified_completed_session(baseline_path, baseline)
+        candidate_session = _verified_completed_session(candidate_path, candidate)
+        if baseline_session["serialRef"] != candidate_session["serialRef"]:
+            raise ApaError("SessionDeviceMismatch", "Baseline and candidate APA sessions must use the same physical device serial.")
+        if baseline_session["buildId"] == candidate_session["buildId"]:
+            raise ApaError("SessionBuildIdentityMismatch", "Baseline and candidate sessions must bind distinct verified build IDs.")
     b, c = baseline["metrics"], candidate["metrics"]
     changes = {
         "frameTimeP50Ratio": c["frameTimeP50Ms"] / b["frameTimeP50Ms"] - 1.0,
@@ -439,6 +510,8 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         "baselineSamples": baseline["sampleCount"], "candidateSamples": candidate["sampleCount"],
         "baselineMetricsSha256": sha256_file(baseline_path.expanduser().resolve()),
         "candidateMetricsSha256": sha256_file(candidate_path.expanduser().resolve()),
+        "sessionProvenance": ({"status": "verified", "baseline": baseline_session, "candidate": candidate_session}
+                              if baseline_session and candidate_session else {"status": "not-required"}),
         "environment": {key: baseline_environment[key] for key in comparable_fields},
         "baselineBuildId": baseline_environment["buildId"], "candidateBuildId": candidate_environment["buildId"],
         "changes": changes, "optionalChanges": optional_changes,
@@ -474,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     complete.add_argument("--trace", type=Path, required=True); complete.add_argument("--metrics", type=Path)
     compare = sub.add_parser("compare")
     compare.add_argument("--baseline", type=Path, required=True); compare.add_argument("--candidate", type=Path, required=True)
+    compare.add_argument("--require-session-provenance", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.command == "doctor":
@@ -487,7 +561,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "complete":
             result = complete_session(args.session, args.serial, args.trace, args.project_dir, args.metrics)
         else:
-            result = compare_metrics(args.baseline, args.candidate)
+            result = compare_metrics(args.baseline, args.candidate,\n                                     require_session_provenance=args.require_session_provenance)
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
         return 0
     except (AdbError, ApaError, OSError, ValueError, KeyError, TypeError) as exc:
