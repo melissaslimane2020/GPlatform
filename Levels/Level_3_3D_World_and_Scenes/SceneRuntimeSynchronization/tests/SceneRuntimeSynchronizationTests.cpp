@@ -113,6 +113,7 @@ int main()
         diagnostics.consumers[1].name != "retry-consumer" ||
         diagnostics.consumers[1].retryCount != 1 ||
         !diagnostics.consumers[1].healthy ||
+        diagnostics.consumers[1].lastFailure.empty() ||
         diagnostics.worldId != secondScene.world.GetWorldId())
         return 9;
 

@@ -79,7 +79,7 @@ namespace GPlatform::Scene
                 result.consumers.push_back(SceneRuntimeSyncConsumerDiagnostics{
                     consumer.id, consumer.name, consumer.worldId, consumer.cursor,
                     consumer.generation, consumer.retryCount, consumer.lastFailureFrame,
-                    consumer.initialized, consumer.lastFailure.empty(), consumer.lastFailure});
+                    consumer.initialized, consumer.healthy, consumer.lastFailure});
             }
             return result;
         }
@@ -183,7 +183,7 @@ namespace GPlatform::Scene
                     consumer.generation = sceneGeneration;
                     consumer.worldId = world.GetWorldId();
                     consumer.initialized = true;
-                    consumer.lastFailure.clear();
+                    consumer.healthy = true;
                     Increment(m_stats.deliveredBatches);
                     m_stats.deliveredChanges = SaturatingAdd(m_stats.deliveredChanges,
                         static_cast<std::uint64_t>(context.changes.changes.size()));
@@ -235,6 +235,7 @@ namespace GPlatform::Scene
             std::uint64_t cursor = 0;
             std::uint64_t generation = 0;
             bool initialized = false;
+            bool healthy = false;
             std::uint64_t retryCount = 0;
             std::uint64_t lastFailureFrame = 0;
             std::string lastFailure;
