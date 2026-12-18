@@ -325,6 +325,7 @@ public:
         }
 
         auto current = ReadOne(path_);
+        const bool primaryIsValid = static_cast<bool>(current);
         if (!current) current = ReadOne(path_ + ".bak");
         if (snapshot.format_version == 0) {
             return ConfigurationResult<void>::Failure(
@@ -343,7 +344,10 @@ public:
                     return ConfigurationResult<void>::Failure(
                         ConfigurationErrorCode::Conflict, "Snapshot revision is already used by different persisted data", path_);
                 }
-                return ConfigurationResult<void>::Success();
+                // A matching backup is not enough to declare success: when the primary
+                // was missing or corrupt, continue through the atomic replacement below
+                // to heal it from the already validated snapshot.
+                if (primaryIsValid) return ConfigurationResult<void>::Success();
             }
         }
 
