@@ -74,6 +74,13 @@ namespace GPlatform::Project
             return key;
         }
 
+        std::string AssetIdKey(std::string value)
+        {
+            std::transform(value.begin(), value.end(), value.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return value;
+        }
+
         bool IsValidAssetId(const std::string& value)
         {
             if (value.size() != 36) return false;
@@ -430,8 +437,12 @@ namespace GPlatform::Project
 
     const AssetRecord* AssetRegistrySnapshot::FindById(const std::string& id) const noexcept
     {
-        const auto found = byId.find(id);
-        return found == byId.end() || found->second >= assets.size() ? nullptr : &assets[found->second];
+        try
+        {
+            const auto found = byId.find(AssetIdKey(id));
+            return found == byId.end() || found->second >= assets.size() ? nullptr : &assets[found->second];
+        }
+        catch (...) { return nullptr; }
     }
 
     const AssetRecord* AssetRegistrySnapshot::FindByPath(const std::filesystem::path& path) const noexcept
@@ -553,6 +564,7 @@ namespace GPlatform::Project
                     if (!IsAssetRelativePath(normalizedAssetDirectory, storedPath) ||
                         !IsValidAssetId(id)) return false;
                     KnownAsset metadata{};
+                    id = AssetIdKey(std::move(id));
                     metadata.id = id;
                     metadata.relativePath = storedPath;
                     record >> std::ws;
@@ -644,7 +656,7 @@ namespace GPlatform::Project
                     assetId = it->second.id;
                 else
                 {
-                    do { assetId = Core::NewGuid(); }
+                    do { assetId = AssetIdKey(Core::NewGuid()); }
                     while (!IsValidAssetId(assetId) || assignedIds.find(assetId) != assignedIds.end());
                     assignedIds.emplace(assetId, true);
                 }
@@ -828,7 +840,7 @@ namespace GPlatform::Project
         if (!matches) return {};
         std::vector<AssetRecord> duplicates;
         for (const auto index : *matches)
-            if (index < snapshot->assets.size() && snapshot->assets[index].id != assetId)
+            if (index < snapshot->assets.size() && snapshot->assets[index].id != selected->id)
                 duplicates.push_back(snapshot->assets[index]);
         return duplicates;
     }
