@@ -33,9 +33,21 @@ python gplatform_android_build.py --project-dir <generated-project> \\
   --variant profile --artifact apk
 ```
 
-Install that verified APK using the existing ADB deploy workflow with
-`--variant profile`; then use the exact package ID from the generated export
-manifest for the preflight and session commands below.
+Install and launch that verified APK through the existing ADB orchestrator,
+requiring both the first-surface-frame and runtime-ready host markers:
+
+```bash
+python gplatform_android_adb.py --project-dir <generated-project> deploy \
+  --serial <adb-serial> --apk <profile-apk> --sha256 <profile-apk-sha256> \
+  --build-report <generated-project>/build-report/android-profile-apk-report.json \
+  --package <manifest-application-id> --activity <launcher-activity> \
+  --variant profile --require-runtime-ready \
+  --report <profiling-workspace>/android-profile-deployment.json
+```
+
+The deployment report must finish with `runtime-ready` and prove the selected
+serial, APK hash, successful install verification, first presented surface
+frame and Runtime ready marker. Use that exact package ID for profiling below.
 
 ## Preflight
 
@@ -60,12 +72,15 @@ python gplatform_android_gpu_profiling.py --project-dir <generated-project> begi
   --serial <adb-serial> --package com.example.game --agi <path-to-agi> \
   --output <profiling-workspace> \
   --build-report <generated-project>/build-report/android-profile-apk-report.json \
+  --deployment-report <profiling-workspace>/android-profile-deployment.json \
   --backend Vulkan --scenario-id scene_city_day --variant profile
 ```
 
 The command verifies the Profile build report, APK SHA-256/size, package ID,
-debuggable manifest, source revision and device minSdk compatibility, then derives
-Build ID, Export ID and Git revision from that report. The command writes
+debuggable manifest, source revision and device minSdk compatibility. It also
+verifies the device-bound deployment report, successful install, first presented
+frame and Runtime ready marker, then derives Build ID, Export ID and Git revision
+from the verified build report. The command writes
 `agi-session-<uuid>.json`. Keep the report and trace outside
 the Git working tree by default. The tool does not install or launch the game,
 start capture through UI automation, or guess at AGI CLI arguments. Open AGI
