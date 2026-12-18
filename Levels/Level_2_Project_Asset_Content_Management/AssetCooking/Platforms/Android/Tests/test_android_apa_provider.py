@@ -157,6 +157,80 @@ class ApaProviderContracts(unittest.TestCase):
         self.assertEqual(report["status"], "no-regression-detected")
         self.assertTrue(any("visual correctness" in item for item in report["limitations"]))
 
+    def test_profile_session_binds_trace_metrics_and_before_after_device_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            apk = root / "profile.apk"
+            apk.write_bytes(b"verified profile apk")
+            apa_executable = root / "apa.exe"
+            apa_executable.write_bytes(b"APA provider")
+            build_report = root / "build.json"
+            deployment_report = root / "deployment.json"
+            build_id, export_id, serial = "a" * 24, "export-1", "serial"
+            build = {
+                "schema": "gplatform.android-build-report.v1", "status": "verified",
+                "variant": "profile", "artifactKind": "apk", "buildId": build_id,
+                "exportId": export_id, "sourceRevision": "b" * 40,
+                "artifact": {"kind": "apk", "path": str(apk), "sha256": apa.sha256_file(apk),
+                    "sizeBytes": apk.stat().st_size,
+                    "manifestPolicy": {"applicationId": "com.example.game.profile",
+                        "debuggable": True, "minSdk": 26, "targetSdk": 35}},
+            }
+            stages = {name: True for name in (
+                "deviceAuthorized", "previousProcessStopped", "artifactValidated",
+                "installSucceeded", "installVerified", "launchRequested", "processObserved",
+                "surfaceFramePresented", "runtimeReady", "smokeTestPassed")}
+            deployment = {
+                "schemaVersion": 1, "status": "runtime-ready",
+                "device": {"serialRef": __import__("hashlib").sha256(serial.encode()).hexdigest()[:16]},
+                "stages": stages, "buildId": build_id, "exportId": export_id,
+                "deploymentSessionId": "deployment-1",
+                "artifact": {"sha256": build["artifact"]["sha256"], "variant": "profile",
+                    "buildProvenance": {"buildId": build_id, "exportId": export_id,
+                        "variant": "profile", "artifactSha256": build["artifact"]["sha256"]}},
+            }
+            build_report.write_text(json.dumps(build), encoding="utf-8")
+            deployment_report.write_text(json.dumps(deployment), encoding="utf-8")
+            readiness = {
+                "provider": {"provider": "Android Performance Analyzer",
+                    "providerId": "android-performance-analyzer", "status": "available",
+                    "executableName": apa_executable.name, "sha256": apa.sha256_file(apa_executable),
+                    "sizeBytes": apa_executable.stat().st_size, "version": None,
+                    "versionStatus": "not-reported-by-undocumented-cli",
+                    "host": {"os": "Windows", "architecture": "AMD64"}},
+                "device": {"manufacturer": "Example Vendor", "model": "Example Device",
+                    "apiLevel": 35, "hardware": "example-hardware", "abis": ["arm64-v8a"],
+                    "gpu": {"ro.hardware.vulkan": "example-gpu", "ro.gfx.driver.0": "1.2.3"},
+                    "serialRef": __import__("hashlib").sha256(serial.encode()).hexdigest()[:16]},
+                "application": {"packageName": "com.example.game.profile", "installed": True},
+            }
+            workspace = root / "session-workspace"
+            with mock.patch.object(apa, "preflight", return_value=readiness), \
+                 mock.patch.object(apa, "_toolchain_adb", return_value=(Path("adb"), {})), \
+                 mock.patch.object(apa, "_device_snapshot", return_value={"artifacts": {}}):
+                session = apa.begin_session(project_dir=None, serial=serial,
+                    package="com.example.game.profile", apa_path=apa_executable,
+                    build_report=build_report, deployment_report=deployment_report,
+                    output=workspace, scenario_id="main-menu", graphics_api="Vulkan",
+                    resolution="1920x1080")
+                trace = workspace / "capture.pftrace"
+                trace.write_bytes(b"perfetto trace fixture")
+                metrics_path = workspace / "metrics.json"
+                metric_data = metrics(build_id=build_id)
+                metric_data["environment"].update({
+                    "deviceModel": "Example Vendor Example Device", "apiLevel": "35",
+                    "gpu": "example-gpu", "driver": "1.2.3",
+                    "scenarioId": "main-menu", "graphicsApi": "Vulkan",
+                    "resolution": "1920x1080"})
+                metrics_path.write_text(json.dumps(metric_data), encoding="utf-8")
+                completed = apa.complete_session(session_path=workspace / session["sessionFile"],
+                    serial=serial, trace_path=trace, metrics_path=metrics_path)
+            self.assertEqual(session["status"], "prepared")
+            self.assertEqual(completed["status"], "trace-ready")
+            self.assertEqual(completed["capture"]["sha256"], apa.sha256_file(trace))
+            self.assertEqual(completed["metrics"]["sha256"], apa.sha256_file(metrics_path))
+            self.assertIsNotNone(completed["snapshots"]["after"])
+
     def test_optional_gpu_and_power_coverage_can_flag_power_regression(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
