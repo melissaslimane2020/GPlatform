@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -351,7 +352,7 @@ public:
             shader_manifest_detail::JsonReader reader(json);
             if (!reader.Parse(root)) { error = reader.Error(); return false; }
             const auto* schema = shader_manifest_detail::String(root, "schema");
-            if (!schema || *schema != kSchema) {
+            if (!schema || std::string_view(*schema) != kSchema) {
                 error = "Runtime manifest schema must be gplatform.android-runtime-manifest.v1.";
                 return false;
             }
@@ -371,7 +372,7 @@ public:
 
             AndroidRuntimeShaderManifest parsed;
             parsed.m_backend = *backend;
-            std::vector<std::string> ids;
+            std::unordered_set<std::string> ids;
             parsed.m_artifacts.reserve(artifacts->size());
             for (const auto& item : *artifacts) {
                 Artifact artifact;
@@ -410,11 +411,10 @@ public:
                     return false;
                 }
                 const auto foldedId = shader_manifest_detail::LowerAscii(artifact.id);
-                if (std::find(ids.begin(), ids.end(), foldedId) != ids.end()) {
+                if (!ids.emplace(foldedId).second) {
                     error = "Runtime shader manifest contains duplicate artifact IDs.";
                     return false;
                 }
-                ids.push_back(foldedId);
 
                 const auto* capsValue = shader_manifest_detail::Member(item, "requiredCapabilities");
                 if (capsValue) {
