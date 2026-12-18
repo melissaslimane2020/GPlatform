@@ -1,6 +1,6 @@
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackendC.h>
-#include <GPlatform/Renderer/Android/../../../../ShaderPipeline/Android/AndroidShaderVariantSelector.hpp>
+#include <AndroidShaderVariantSelector.hpp>
 #include <array>
 #include <cstdlib>
 #include <iostream>
