@@ -66,7 +66,7 @@ std::vector<ImporterProbeMatch> ImporterRegistry::Probe(const ImportRequest& req
     std::vector<ImporterProbeMatch> matches;
     for(const auto& importer:snapshot) {
         auto probe=importer->Probe(request);
-        if(probe.Supported()) matches.push_back({importer->Id(),std::move(probe),importer->Capabilities()});
+        if(probe.Supported()) matches.push_back({importer->Id(),importer->Version(),std::move(probe),importer->Capabilities()});
     }
     std::stable_sort(matches.begin(),matches.end(),[](const auto& a,const auto& b){
         return a.probe.confidence>b.probe.confidence;
@@ -80,6 +80,16 @@ std::vector<ImporterCapability> ImporterRegistry::DiscoverCapabilities() const
     std::vector<ImporterCapability> capabilities; capabilities.reserve(m_importers.size());
     for(const auto& importer:m_importers) capabilities.push_back(importer->Capabilities());
     return capabilities;
+}
+
+std::unordered_map<std::string,std::uint32_t> ImporterRegistry::DiscoverVersions() const
+{
+    std::shared_lock lock(m_mutex);
+    std::unordered_map<std::string,std::uint32_t> versions;
+    versions.reserve(m_importers.size());
+    for(const auto& importer:m_importers)
+        if(importer) versions.emplace(importer->Id(),importer->Version());
+    return versions;
 }
 
 ImportResult<CIRDocument> ImporterRegistry::ImportBest(const ImportRequest& request) const
