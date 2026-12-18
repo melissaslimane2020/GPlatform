@@ -232,6 +232,64 @@ class ApaProviderContracts(unittest.TestCase):
             self.assertEqual(completed["metrics"]["sha256"], apa.sha256_file(metrics_path))
             self.assertIsNotNone(completed["snapshots"]["after"])
 
+    def _write_completed_metrics_session(self, workspace, label, build_id, serial_ref="1234567890abcdef"):
+        workspace.mkdir(parents=True)
+        metrics_path = workspace / "metrics.json"
+        value = metrics(build_id=build_id)
+        metrics_path.write_text(json.dumps(value), encoding="utf-8")
+        trace_path = workspace / "capture.pftrace"
+        trace_path.write_bytes((label + " trace fixture").encode("utf-8"))
+        session = {
+            "schema": apa.SCHEMA, "sessionId": label, "status": "trace-ready",
+            "provider": {"providerId": "android-performance-analyzer"},
+            "build": {"buildId": build_id},
+            "device": {"serialRef": serial_ref, "manufacturer": "Example Vendor",
+                "model": "Example Device", "apiLevel": 35, "hardware": "example-gpu",
+                "gpu": {"ro.hardware.vulkan": "example-gpu", "ro.gfx.driver.0": "1.2.3"}},
+            "scenario": {"id": "main-menu", "graphicsApi": "Vulkan", "resolution": "1920x1080"},
+            "capture": {"path": trace_path.name, "sha256": apa.sha256_file(trace_path),
+                "sizeBytes": trace_path.stat().st_size},
+            "metrics": {"path": metrics_path.name, "sha256": apa.sha256_file(metrics_path)},
+        }
+        session_path = workspace / ("apa-session-" + label + ".json")
+        apa.atomic_json(session_path, session)
+        return metrics_path, session_path
+
+    def test_apa_comparison_requires_completed_trace_backed_same_device_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, _ = self._write_completed_metrics_session(root / "baseline",
+                "baseline", "a" * 24)
+            candidate, _ = self._write_completed_metrics_session(root / "candidate",
+                "candidate", "b" * 24)
+            result = apa.compare_metrics(baseline, candidate, require_session_provenance=True)
+        self.assertEqual(result["sessionProvenance"]["status"], "verified")
+        self.assertEqual(result["sessionProvenance"]["baseline"]["buildId"], "a" * 24)
+        self.assertEqual(result["sessionProvenance"]["candidate"]["buildId"], "b" * 24)
+
+    def test_apa_comparison_rejects_metrics_or_trace_changed_after_session_completion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, _ = self._write_completed_metrics_session(root / "baseline",
+                "baseline", "a" * 24)
+            candidate, _ = self._write_completed_metrics_session(root / "candidate",
+                "candidate", "b" * 24)
+            candidate.write_text(candidate.read_text(encoding="utf-8") + " ", encoding="utf-8")
+            with self.assertRaises(apa.ApaError) as error:
+                apa.compare_metrics(baseline, candidate, require_session_provenance=True)
+        self.assertEqual(error.exception.code, "SessionMetricsHashMismatch")
+
+    def test_apa_comparison_rejects_different_physical_device_serials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline, _ = self._write_completed_metrics_session(root / "baseline",
+                "baseline", "a" * 24, "aaaaaaaaaaaaaaaa")
+            candidate, _ = self._write_completed_metrics_session(root / "candidate",
+                "candidate", "b" * 24, "bbbbbbbbbbbbbbbb")
+            with self.assertRaises(apa.ApaError) as error:
+                apa.compare_metrics(baseline, candidate, require_session_provenance=True)
+        self.assertEqual(error.exception.code, "SessionDeviceMismatch")
+
     def test_optional_gpu_and_power_coverage_can_flag_power_regression(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
