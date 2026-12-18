@@ -392,3 +392,9 @@ The current baseline is GLSL ES 3.00 (#version 300 es) with explicit vertex/frag
 Set the Android profile renderer.backend to opengles, shaderBuild.report to the generated GLES report, and shaderBuild.artifactRoot to its output directory. compose_android_export_manifest.py verifies report schema/status, backend, source revision for Profile/Release, artifact hashes/sizes, language/stage/target, and dependency metadata before packaging. The Android exporter rechecks artifact integrity and packages GLSL ES source, never SPIR-V, for this backend.
 
 The Level 5 renderer C ABI exposes runtime GLES compile/link and Vulkan shader-module creation. These operations are not pipeline creation: full Vulkan graphics/compute pipelines, descriptor/pipeline ABI validation, variant selection, GLES program caching, and physical-device rendering qualification remain separate acceptance gates.
+
+### Level 5 shader interface ABI contract (Vulkan)
+
+Every Vulkan shader variant must declare an interfaceContract path in the build manifest. The contract follows Level 5 schema gplatform.shader-interface-contract.v1 and binds shaderId, backend, stage, entry point, engineShaderAbiVersion, required capabilities, expectedReflection and expectedInterfaceHash. The host pipeline compares the complete SPIRV-Cross reflection object to expectedReflection and independently recomputes the canonical interface hash. A mismatch fails before the SPIR-V artifact is published. The contract file SHA-256 and ABI version participate in the content-addressed build key and are copied into the Android export metadata.
+
+This is a build-time ABI check, not a substitute for device pipeline creation. The current Level 5 selector consumes the engine ABI version and interface hash for Vulkan variant selection. GLES driver reflection is not yet normalized to this contract and is therefore rejected by the selector rather than being accepted on declared metadata alone.
