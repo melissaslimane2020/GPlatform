@@ -1,11 +1,48 @@
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackendC.h>
+#include <GPlatform/Renderer/Android/../../../../ShaderPipeline/Android/AndroidShaderVariantSelector.hpp>
+#include <array>
 #include <cstdlib>
 #include <iostream>
 
 using namespace GPlatform::Renderer::Android;
 
 int main() {
+    using namespace GPlatform::Renderer::Shaders::Android;
+    constexpr std::string_view interfaceHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    constexpr std::array<std::string_view, 1> requiredCapabilities{"shaderInt16"};
+    constexpr std::array<std::string_view, 2> availableCapabilities{"shaderInt16", "shaderFloat16"};
+    const ShaderVariantDescriptor vulkanVariant{
+        "pbr_vertex", ShaderBackend::Vulkan, "vulkan1.1", "spv1.3", "",
+        "vert", "main", "renderer-abi-v1", interfaceHash, requiredCapabilities};
+    const ShaderDeviceProfile vulkanDevice{
+        ShaderBackend::Vulkan, 1, 1, "renderer-abi-v1", interfaceHash, availableCapabilities};
+    const auto selectedVulkan = SelectShaderVariant(
+        std::span<const ShaderVariantDescriptor>(&vulkanVariant, 1), vulkanDevice);
+    if (selectedVulkan.variant != &vulkanVariant || selectedVulkan.error != ShaderSelectionError::None) {
+        return EXIT_FAILURE;
+    }
+    const ShaderDeviceProfile olderVulkan{
+        ShaderBackend::Vulkan, 1, 0, "renderer-abi-v1", interfaceHash, availableCapabilities};
+    if (CheckShaderVariant(vulkanVariant, olderVulkan) != ShaderSelectionError::DeviceApiTooOld) {
+        return EXIT_FAILURE;
+    }
+    constexpr std::array<std::string_view, 1> missingCapabilities{"shaderInt64"};
+    const ShaderDeviceProfile limitedVulkan{
+        ShaderBackend::Vulkan, 1, 1, "renderer-abi-v1", interfaceHash, missingCapabilities};
+    if (CheckShaderVariant(vulkanVariant, limitedVulkan) != ShaderSelectionError::MissingCapability) {
+        return EXIT_FAILURE;
+    }
+    const ShaderVariantDescriptor glesVariant{
+        "basic_vertex", ShaderBackend::OpenGLES, "opengles3.0", "", "300 es",
+        "vert", "main", "renderer-abi-v1", interfaceHash, {}};
+    const ShaderDeviceProfile glesDevice{
+        ShaderBackend::OpenGLES, 3, 0, "renderer-abi-v1", interfaceHash, {}};
+    const auto selectedGles = SelectShaderVariant(
+        std::span<const ShaderVariantDescriptor>(&glesVariant, 1), glesDevice);
+    if (selectedGles.variant != &glesVariant || selectedGles.error != ShaderSelectionError::None) {
+        return EXIT_FAILURE;
+    }
     AndroidGraphicsBackend backend;
     auto status = backend.ValidationStatus();
     if (status.requestedMode != VulkanValidationDisabled || status.layerEnabled) return EXIT_FAILURE;
