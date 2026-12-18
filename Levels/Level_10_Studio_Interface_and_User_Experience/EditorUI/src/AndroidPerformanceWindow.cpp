@@ -35,7 +35,7 @@ namespace GPlatform::Editor
             BaselineMetricsBrowse, CandidateMetricsEdit, CandidateMetricsBrowse,
             CompareMetrics, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaseline,
             VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidate, CompareVisual,
-            OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio,
+            OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio, PrepareStudioProfiler, CompleteStudioProfiler,
             ValidationLockEdit, ValidationLockBrowse, ValidationArchiveEdit, ValidationArchiveBrowse,
             ValidationLicenseEdit, ValidationLicenseBrowse, ValidationSessionEdit, ValidationSessionBrowse,
             BeginValidationSession, EndValidationSession
@@ -45,7 +45,7 @@ namespace GPlatform::Editor
         {
             None, Devices, Device, Deploy, Doctor, Begin, Launch, Complete,
             CompareMetrics, CaptureBaseline, CaptureCandidate, CompareVisual,
-            ValidationBegin, ValidationEnd, OpenStudio
+            ValidationBegin, ValidationEnd, OpenStudio, StudioPrepare, StudioComplete
         };
 
         struct WindowState
@@ -273,7 +273,7 @@ namespace GPlatform::Editor
             const bool success = processState == AndroidExportProcessState::Succeeded;
             if (success && state.operation == Operation::Devices)
                 PopulateDevices(state, output);
-            if (success && state.operation == Operation::Begin)
+            if (success && (state.operation == Operation::Begin || state.operation == Operation::StudioPrepare))
             {
                 const std::regex sessionFile(R"rx("sessionFile"\s*:\s*"([^"]+)")rx");
                 std::smatch match;
@@ -291,6 +291,45 @@ namespace GPlatform::Editor
             message += Utf8ToWide(output);
             SetStatus(state, message);
             state.operation = Operation::None;
+        }
+
+        void PrepareStudioProfiler(WindowState& state)
+        {
+            const auto serial = SelectedSerial(state);
+            const auto package = ReadText(state.window, PackageEdit);
+            const auto build = ReadPath(state.window, BuildReportEdit);
+            const auto workspace = ReadPath(state.window, WorkspaceEdit);
+            const auto scenario = ReadText(state.window, ScenarioEdit);
+            if (serial.empty() || package.empty() || build.empty() || workspace.empty() || scenario.empty())
+            {
+                SetStatus(state, L"Select a device, application ID, verified Profile build report, workspace and scenario ID.");
+                return;
+            }
+            const auto session = workspace / L"android-studio-profiler-session.json";
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"prepare", L"--serial", serial, L"--package", package,
+                L"--build-report", build.wstring(), L"--scenario-id", scenario,
+                L"--output", session.wstring() });
+            (void)Start(state, Operation::StudioPrepare,
+                Script(state, L"gplatform_android_studio_profiler.py"), args);
+        }
+
+        void CompleteStudioProfiler(WindowState& state)
+        {
+            const auto session = ReadPath(state.window, SessionEdit);
+            const auto trace = ReadPath(state.window, TraceEdit);
+            const auto metrics = ReadPath(state.window, MetricsEdit);
+            if (session.empty() || trace.empty())
+            {
+                SetStatus(state, L"Select the prepared Android Studio Profiler session and exported Perfetto/System Trace file.");
+                return;
+            }
+            auto args = ProjectArgs(state);
+            args.insert(args.end(), { L"complete", L"--session", session.wstring(),
+                L"--trace", trace.wstring(), L"--output", session.wstring() });
+            if (!metrics.empty()) args.insert(args.end(), { L"--metrics", metrics.wstring() });
+            (void)Start(state, Operation::StudioComplete,
+                Script(state, L"gplatform_android_studio_profiler.py"), args);
         }
 
         void LaunchAndroidStudio(WindowState& state)
@@ -531,16 +570,18 @@ namespace GPlatform::Editor
             AddEdit(window, ResolutionEdit, L"1920x1080", 775, 210, 180);
 
             AddButton(window, OpenAndroidStudio, L"Open in Android Studio", 18, 247, 140);
-            AddButton(window, ApaDoctor, L"APA Preflight", 165, 247, 120);
-            AddButton(window, BeginApaSession, L"Prepare APA Session", 292, 247, 150);
-            AddButton(window, LaunchApa, L"Launch APA", 449, 247, 120);
-            AddButton(window, CompleteApaSession, L"Complete Session", 576, 247, 150);
+            AddButton(window, PrepareStudioProfiler, L"Prepare Profiler", 165, 247, 125);
+            AddButton(window, CompleteStudioProfiler, L"Import Profiler Trace", 296, 247, 145);
+            AddButton(window, ApaDoctor, L"APA Preflight", 447, 247, 115);
+            AddButton(window, BeginApaSession, L"Prepare APA Session", 568, 247, 140);
+            AddButton(window, LaunchApa, L"Launch APA", 714, 247, 105);
+            AddButton(window, CompleteApaSession, L"Complete APA", 825, 247, 125);
 
-            AddLabel(window, L"APA session JSON", 18, 283, 145);
+            AddLabel(window, L"Profiler / APA session JSON", 18, 283, 145);
             state.sessionEdit = AddEdit(window, SessionEdit, L"", 165, 280, 680);
             AddButton(window, SessionBrowse, L"Browse...", 855, 279, 100);
 
-            AddLabel(window, L"Perfetto trace", 18, 316, 145);
+            AddLabel(window, L"Profiler / Perfetto trace", 18, 316, 145);
             AddEdit(window, TraceEdit, L"", 165, 313, 680);
             AddButton(window, TraceBrowse, L"Browse...", 855, 312, 100);
 
@@ -627,6 +668,8 @@ namespace GPlatform::Editor
                 }
                 case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
                 case OpenAndroidStudio: LaunchAndroidStudio(*state); return 0;
+                case PrepareStudioProfiler: PrepareStudioProfiler(*state); return 0;
+                case CompleteStudioProfiler: CompleteStudioProfiler(*state); return 0;
                 case RefreshDevices: RefreshDevices(*state); return 0;
                 case InspectDevice: InspectDevice(*state); return 0;
                 case DeployProfile: DeployProfile(*state); return 0;
