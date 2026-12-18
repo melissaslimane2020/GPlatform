@@ -53,6 +53,10 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / "build.gradle.kts").write_text(
             'plugins { id("com.android.application") version "9.4.0" apply false }\n'
         )
+        (self.project / "app").mkdir()
+        (self.project / "app/build.gradle.kts").write_text(
+            'dependencies { implementation("androidx.games:games-activity:4.4.2") }\\n'
+        )
         studio_root = self.root / "AndroidStudio"
         (studio_root / "bin").mkdir(parents=True)
         self.studio = studio_root / "bin/studio"
@@ -61,10 +65,12 @@ class AndroidToolchainTests(unittest.TestCase):
         (studio_root / "product-info.json").write_text(json.dumps({
             "version": "2026.1.4", "buildNumber": "AI-261.0000"
         }))
+        alternate_sdk = self.root / "alternate-sdk"
+        alternate_sdk.mkdir()
         self.env = {
             "ANDROID_STUDIO": str(studio_root),
             "JAVA_HOME": str(self.root / "jdk"),
-            "ANDROID_SDK_ROOT": str(self.root / "sdk"),
+            "ANDROID_SDK_ROOT": str(alternate_sdk),
         }
 
     def tearDown(self):
