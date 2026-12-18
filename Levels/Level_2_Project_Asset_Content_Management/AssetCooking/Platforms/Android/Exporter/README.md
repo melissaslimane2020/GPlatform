@@ -90,7 +90,7 @@ Run a read-only check independently of project generation:
 python gplatform_android_toolchain.py --project-dir <generated-project> --output <generated-project>/gplatform-toolchain-report.json --strict
 \`\`\`
 
-The resolver emits \`gplatform.android-toolchain-report.v1\`. Each component includes its name, required/detected version, resolved path, resolution source, host OS/architecture, \`compatible\` / \`missing\` / \`incompatible\` status and a remediation instruction. The report also includes the lock version, IDE policy, SDK path provenance and the resolved build policy.
+The resolver emits \`gplatform.android-toolchain-report.v1, validated by `schema/gplatform-android-toolchain-report.v1.schema.json`\`. Each component includes its name, required/detected version, resolved path, resolution source, host OS/architecture, \`compatible\` / \`missing\` / \`incompatible\` status and a remediation instruction. The report also includes the lock version, IDE policy, SDK path provenance and the resolved build policy.
 
 Resolution order:
 
