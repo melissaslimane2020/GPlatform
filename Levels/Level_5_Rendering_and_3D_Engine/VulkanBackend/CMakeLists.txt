@@ -7,7 +7,7 @@ find_library(GPLATFORM_ANDROID_LIBRARY android REQUIRED)
 find_library(GPLATFORM_EGL_LIBRARY EGL REQUIRED)
 find_library(GPLATFORM_GLES_LIBRARY GLESv3 REQUIRED)
 
-add_library(GPlatformAndroidGraphicsBackend STATIC AndroidGraphicsBackend.cpp)
+add_library(GPlatformAndroidGraphicsBackend SHARED\n    AndroidGraphicsBackend.cpp\n    AndroidGraphicsBackendC.cpp)\nset_target_properties(GPlatformAndroidGraphicsBackend PROPERTIES\n    OUTPUT_NAME gplatform_renderer\n    POSITION_INDEPENDENT_CODE ON)
 target_include_directories(GPlatformAndroidGraphicsBackend PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(GPlatformAndroidGraphicsBackend PUBLIC cxx_std_20)
