@@ -12,8 +12,8 @@ This directory is the one and only authoritative home for GPlatform geometry und
 
 - Each committed edit stores complete before/after `Mesh` value snapshots.
 - Snapshots preserve mesh name, vertices and normals, polygon faces, edges, triangulated indices, component selections, and selection mode.
-- Undo restores the exact pre-edit snapshot; Redo restores the exact post-edit snapshot.
-- A commit after Undo invalidates the abandoned redo branch.
+- Undo restores the exact pre-edit snapshot; Redo restores the exact post-edit snapshot. Both operations prepare a temporary copy and publish it with a no-throw swap, so allocation failure leaves the live mesh and history cursor unchanged.
+- A commit after Undo invalidates the abandoned redo branch only after the replacement snapshots and required vector capacity have been prepared successfully; allocation failure preserves the old redo branch.
 - Capacity is configurable (default 128); oldest entries are discarded when exceeded. Capacity zero disables history.
 - This is an in-memory history primitive. Persistent history serialization, multi-object atomic transactions, and automatic editor command wiring are not claimed.
 
@@ -25,7 +25,7 @@ See [ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) for the audi
 
 - `include/` — sole public API.
 - `src/` — sole implementation.
-- `tests/` — snapshot, undo/redo, branch invalidation, capacity, and clear tests.
+- `tests/` — snapshot round-trips, undo/redo, branch invalidation, count-capacity eviction, large-mesh retention, long operation sequences, allocation-failure atomicity, and clear tests.
 - `docs/GEOMETRY_UNDO_REDO.md` — state and lifecycle contract.
 - `CMakeLists.txt` — standalone target, installation, and test registration.
 
