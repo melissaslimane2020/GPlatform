@@ -647,6 +647,20 @@ namespace GPlatform::Project
             }
             return true;
         }
+        bool HasExtension(const std::filesystem::path& path, std::initializer_list<std::string_view> supported)
+        {
+            const auto extension = Lower(path.extension().string());
+            return std::find(supported.begin(), supported.end(), extension) != supported.end();
+        }
+
+        bool RejectUnsupportedExtension(const std::filesystem::path& path, std::string_view format,
+            std::string& error)
+        {
+            error = "Unsupported " + std::string(format) + " file extension: " +
+                (path.has_extension() ? path.extension().string() : std::string("<none>"));
+            return false;
+        }
+
         bool NoDependencies(const std::filesystem::path&, const std::filesystem::path&, const DependencyExtractorRegistry::FileReadCallback&,std::stop_token,std::vector<AssetDependencyReference>&,std::string&)
         { return true; }
     }
@@ -657,14 +671,25 @@ namespace GPlatform::Project
             const auto ext=Lower(path.extension().string());
             if(ext==".obj")return ExtractObj(root,path,read,cancellation,out,error);
             if(ext==".gltf"||ext==".glb")return ExtractGltf(root,path,read,cancellation,out,error);
+            if(ext!=".fbx")return RejectUnsupportedExtension(path,"model",error);
             return ExtractAssimpModel(root,path,read,cancellation,out,error);
         });
-        RegisterSecure(AssetType::Material,ExtractMtl);
-        RegisterSecure(AssetType::Shader,ExtractShader);
-        // A standalone texture file has no nested project-file references.
-        // Audio, video, native-mesh and unknown types remain unsupported until
-        // their sidecar/container semantics have dedicated extractors.
-        RegisterSecure(AssetType::Texture,NoDependencies);
+        RegisterSecure(AssetType::Material,[](const auto& root,const auto& path,const auto& read,std::stop_token cancellation,auto& out,auto& error) {
+            if(!HasExtension(path,{".mtl"}))return RejectUnsupportedExtension(path,"material",error);
+            return ExtractMtl(root,path,read,cancellation,out,error);
+        });
+        RegisterSecure(AssetType::Shader,[](const auto& root,const auto& path,const auto& read,std::stop_token cancellation,auto& out,auto& error) {
+            if(!HasExtension(path,{".hlsl",".hlsli",".fx"}))return RejectUnsupportedExtension(path,"shader",error);
+            return ExtractShader(root,path,read,cancellation,out,error);
+        });
+        // A standalone image texture has no nested project-file references.
+        // Validate the same image extensions classified by AssetRegistry before
+        // declaring the asset dependency-free.
+        RegisterSecure(AssetType::Texture,[](const auto&,const auto& path,const auto&,std::stop_token,auto&,auto& error) {
+            if(!HasExtension(path,{".png",".jpg",".jpeg",".bmp",".tif",".tiff",".gif",".ico",".webp"}))
+                return RejectUnsupportedExtension(path,"texture",error);
+            return true;
+        });
     }
 
     bool DependencyExtractorRegistry::Register(AssetType type,Extractor extractor)
