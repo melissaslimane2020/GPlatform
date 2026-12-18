@@ -10,6 +10,8 @@
     "sourceRevision",
     "exportId",
     "artifactSha256",
+    "toolchain",
+    "sourcePathPolicy",
     "variant",
     "abiInventory",
     "nativeArtifacts",
@@ -118,6 +120,15 @@
     },
     "absolutePathsIncluded": {
       "const": false
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "sourcePathPolicy": {
+      "const": "native-cmake-file-prefix-map-requested; third-party DWARF paths not inspected"
     }
   }
 }
