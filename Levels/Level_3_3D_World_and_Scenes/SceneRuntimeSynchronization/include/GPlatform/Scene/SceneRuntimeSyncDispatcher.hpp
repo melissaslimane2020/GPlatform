@@ -33,11 +33,14 @@ namespace GPlatform::Scene
         SceneRuntimeSyncDispatcher(const SceneRuntimeSyncDispatcher&) = delete;
         SceneRuntimeSyncDispatcher& operator=(const SceneRuntimeSyncDispatcher&) = delete;
 
-        [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback)
+        [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback,
+            const SceneRuntimeSyncConsumerOptions& options = {})
         {
             EnsureManagementAllowed();
             if (name.empty() || !callback)
                 throw std::invalid_argument("Scene runtime synchronization consumer requires a name and callback.");
+            if (options.timeout < Duration::zero())
+                throw std::invalid_argument("Consumer deadline timeout cannot be negative.");
             if (name.size() > MaxConsumerNameLength)
                 throw std::length_error("Scene runtime synchronization consumer name exceeds its limit.");
             if (m_consumers.size() >= MaxConsumers)
@@ -49,7 +52,7 @@ namespace GPlatform::Scene
                 throw std::overflow_error("Scene runtime synchronization consumer ID space exhausted.");
 
             const auto id = m_nextConsumerId++;
-            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback)});
+            m_consumers.push_back(ConsumerRecord{id, std::move(name), std::move(callback), options});
             return id;
         }
 
@@ -135,7 +138,7 @@ namespace GPlatform::Scene
                     consumer.lastDurationNanoseconds, consumer.maxDurationNanoseconds,
                     consumer.slowCallCount, consumer.lastSlowFrame, consumer.exceededBudgetLastCall,
                     consumer.initialized, consumer.healthy, consumer.lastFailure,
-                    pending, lagFrames, pending > 0 &&
+                    consumer.lastFailureKind, pending, lagFrames, pending > 0 &&
                         (pending > m_retentionPolicy.maxPendingChanges ||
                          lagFrames > m_retentionPolicy.maxLagFrames)});
             }
@@ -251,7 +254,7 @@ namespace GPlatform::Scene
 
                 if (plan.fullResynchronization && m_snapshotProvider && snapshotFailed)
                 {
-                    RecordFailure(consumer, m_lastSnapshotFailure);
+                    RecordFailure(consumer, m_lastSnapshotFailure, SceneRuntimeSyncFailureKind::SnapshotFailure);
                     continue;
                 }
 
@@ -289,11 +292,49 @@ namespace GPlatform::Scene
                 context.hasSequenceRange = hasRange;
                 context.recoveryReason = plan.reason;
                 context.snapshot = plan.fullResynchronization ? snapshot : nullptr;
+                context.cancellation = consumer.options.cancellation;
+                if (consumer.options.timeout > Duration::zero())
+                {
+                    const auto deadlineNow = SceneRuntimeSyncDeadline::Clock::now();
+                    const auto available = SceneRuntimeSyncDeadline::Clock::time_point::max() - deadlineNow;
+                    if (consumer.options.timeout <
+                        std::chrono::duration_cast<Duration>(available))
+                        context.deadline.timePoint = deadlineNow +
+                            std::chrono::duration_cast<SceneRuntimeSyncDeadline::Clock::duration>(
+                                consumer.options.timeout);
+                }
 
                 const auto callbackStarted = std::chrono::steady_clock::now();
+                if (context.cancellation.IsCancellationRequested())
+                {
+                    RecordFailure(consumer, "Consumer delivery was cancelled before callback execution.",
+                        SceneRuntimeSyncFailureKind::Cancelled);
+                    RecordDuration(consumer, Duration::zero());
+                    continue;
+                }
+                if (context.deadline.IsExpired())
+                {
+                    RecordFailure(consumer, "Consumer deadline expired before callback execution.",
+                        SceneRuntimeSyncFailureKind::DeadlineExceeded);
+                    RecordDuration(consumer, Duration::zero());
+                    continue;
+                }
+
                 try
                 {
                     consumer.callback(world, context);
+                    if (context.cancellation.IsCancellationRequested())
+                    {
+                        RecordFailure(consumer, "Consumer delivery was cancelled during callback execution.",
+                            SceneRuntimeSyncFailureKind::Cancelled);
+                    }
+                    else if (context.deadline.IsExpired())
+                    {
+                        RecordFailure(consumer, "Consumer callback returned after its deadline.",
+                            SceneRuntimeSyncFailureKind::DeadlineExceeded);
+                    }
+                    else
+                    {
                     consumer.cursor = context.changes.nextCursor;
                     consumer.generation = sceneGeneration;
                     consumer.worldId = world.GetWorldId();
@@ -316,14 +357,20 @@ namespace GPlatform::Scene
                     m_stats.deliveredChanges = SaturatingAdd(m_stats.deliveredChanges,
                         static_cast<std::uint64_t>(context.changes.changes.size()));
                     if (context.fullResynchronization) Increment(m_stats.fullResynchronizations);
+                    }
+                }
+                catch (const SceneRuntimeSyncConsumerFailure& error)
+                {
+                    RecordFailure(consumer, error.what(), error.Kind());
                 }
                 catch (const std::exception& error)
                 {
-                    RecordFailure(consumer, error.what());
+                    RecordFailure(consumer, error.what(), SceneRuntimeSyncFailureKind::ConsumerException);
                 }
                 catch (...)
                 {
-                    RecordFailure(consumer, "Consumer failed with a non-standard exception.");
+                    RecordFailure(consumer, "Consumer failed with a non-standard exception.",
+                        SceneRuntimeSyncFailureKind::NonStandardException);
                 }
                 RecordDuration(consumer, std::chrono::duration_cast<Duration>(
                     std::chrono::steady_clock::now() - callbackStarted));
@@ -365,6 +412,7 @@ namespace GPlatform::Scene
             std::uint64_t id = 0;
             std::string name;
             Consumer callback;
+            SceneRuntimeSyncConsumerOptions options;
             std::uint64_t cursor = 0;
             std::uint64_t generation = 0;
             bool initialized = false;
@@ -372,6 +420,7 @@ namespace GPlatform::Scene
             std::uint64_t retryCount = 0;
             std::uint64_t lastFailureFrame = 0;
             std::string lastFailure;
+            SceneRuntimeSyncFailureKind lastFailureKind = SceneRuntimeSyncFailureKind::None;
             std::uint64_t lastDurationNanoseconds = 0;
             std::uint64_t maxDurationNanoseconds = 0;
             std::uint64_t slowCallCount = 0;
@@ -461,12 +510,34 @@ namespace GPlatform::Scene
             }
         }
 
-        void RecordFailure(ConsumerRecord& consumer, const std::string& reason)
+        void RecordFailure(ConsumerRecord& consumer, const std::string& reason,
+            SceneRuntimeSyncFailureKind kind = SceneRuntimeSyncFailureKind::RetryableFailure)
         {
             Increment(m_stats.consumerFailures);
+            switch (kind)
+            {
+            case SceneRuntimeSyncFailureKind::Cancelled:
+                Increment(m_stats.cancelledDeliveries);
+                break;
+            case SceneRuntimeSyncFailureKind::DeadlineExceeded:
+                Increment(m_stats.deadlineExceededDeliveries);
+                break;
+            case SceneRuntimeSyncFailureKind::PermanentFailure:
+                Increment(m_stats.permanentConsumerFailures);
+                break;
+            case SceneRuntimeSyncFailureKind::RetryableFailure:
+            case SceneRuntimeSyncFailureKind::ConsumerException:
+            case SceneRuntimeSyncFailureKind::NonStandardException:
+            case SceneRuntimeSyncFailureKind::SnapshotFailure:
+                Increment(m_stats.retryableConsumerFailures);
+                break;
+            default:
+                break;
+            }
             Increment(m_stats.consumerRetries);
             Increment(consumer.retryCount);
             consumer.lastFailureFrame = m_frame;
+            consumer.lastFailureKind = kind;
             consumer.healthy = false;
             consumer.exceededBudgetLastCall = false;
             consumer.lastFailure = reason.empty()
