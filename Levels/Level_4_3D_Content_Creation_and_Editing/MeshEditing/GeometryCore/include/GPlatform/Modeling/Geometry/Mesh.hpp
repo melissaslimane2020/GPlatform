@@ -64,7 +64,7 @@ namespace GPlatform::Modeling
         SelectionMode selectionMode = SelectionMode::Vertex;
     };
 
-    class PrimitiveFactory final
+    struct PrimitiveSettings;\n\n    class PrimitiveFactory final
     {
     public:
         [[nodiscard]] static Mesh Cube(float size = 1.0f);

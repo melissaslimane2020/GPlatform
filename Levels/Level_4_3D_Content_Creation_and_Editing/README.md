@@ -1,60 +1,15 @@
 # Level 4 — 3D Content Creation and Editing
 
-## Purpose
+Level 4 owns 3D content authoring and editable source representations. Level 2 owns asset identity, registration, storage, and import/export; Level 3 owns worlds, scenes, and runtime scene state. Generic rendering and infrastructure remain with their lower-level owners.
 
-This level owns the authoring tools and workflows used to create, modify, and
-prepare three-dimensional content objects that are subsequently organized in
-worlds and scenes.
+## Systems
 
-## Scope
+- Primitive and procedural mesh creation: [Primitive Factory — System 38](PrimitiveFactory/README.md).
+- Editable mesh data and modeling operations: [Mesh Editing — System 39](MeshEditing/README.md).
+- Mesh operations: [System 40](MeshOperations/README.md).
+- Versioned mesh serialization: [System 41](MeshSerialization/README.md).
+- Geometry undo/redo: [System 42](GeometryUndoRedo/README.md).
 
-The level contains cohesive content-authoring systems, including:
+PrimitiveFactory has its own source directory, settings API, implementation, dedicated tests, and installable GPlatform::PrimitiveFactory target. It depends on GPlatform::GeometryCore, which owns the shared mesh model. The dependency is one-way; GeometryCore does not depend on PrimitiveFactory. Other authoring capabilities must not be inferred to exist merely because they are in the architectural scope.
 
-- Primitive and procedural mesh/object creation, implemented by [Primitive Factory — System 38](MeshEditing/GeometryCore/README.md). Its canonical source module is nested under Mesh Editing and exports the standalone `GPlatform::PrimitiveFactory` build target; there is no separate `PrimitiveFactory/` directory.
-- Editable geometry, mesh topology, and modeling operations, implemented by the shared mesh core under [Mesh Editing — System 39](MeshEditing/README.md).
-- Geometry before/after snapshots and bounded undo/redo history, owned exclusively by [Geometry Undo/Redo — System 42](GeometryUndoRedo/README.md).
-- Versioned mesh serialization and persistence, owned exclusively by [Mesh Serialization — System 41](MeshSerialization/README.md).
-- Sculpting, deformation, and shape-editing workflows.
-- Object-level construction tools, modifiers, and non-destructive editing.
-- Mesh inspection, validation, optimization, and authoring-time previews.
-- Content-authoring interactions and editor tools dedicated to creating or
-  changing 3D objects.
-- Packaging and handoff of authored objects to Level 2 asset/content workflows
-  and placement/consumption by Level 3 world and scene systems.
-
-## Ownership boundaries
-
-Level 4 owns the authoring process and editable source representation of
-created 3D content. Level 2 remains responsible for project identity, asset
-registration, storage, import/export pipelines, and content lifecycle. Level 3
-remains responsible for worlds, scenes, spatial composition, and runtime scene
-state. Generic rendering, graphics-device, memory, job, event, and diagnostics
-services remain in their lower-level infrastructure owners.
-
-Level 4 may depend on Levels 1, 2, and 3 through explicit APIs. Levels 1–3 must
-not depend on Level 4. Circular dependencies are forbidden.
-
-## Implementation status
-
-Primitive Factory (System 38) is implemented in
-`MeshEditing/GeometryCore`: its public mesh and primitive API is declared in
-`include/GPlatform/Modeling/Geometry/Mesh.hpp`, implemented in
-`src/Mesh.cpp`, built and installed through the standalone
-`GPlatform::PrimitiveFactory` target, and covered by
-`GPlatform.PrimitiveFactory` tests. The implementation is intentionally
-co-located with the renderer-independent mesh core; it is not a separate
-top-level module directory.
-
-Geometry Undo/Redo (System 42) and Mesh Serialization (System 41) have their
-own canonical module directories and build targets. Other tools and workflows
-listed in this level's scope must not be inferred to be implemented merely
-because they are architectural responsibilities.
-
-## GPlatform level architecture and canonical placement
-
-- **Dependency direction:** Level 4 may depend on systems in Level 4 and all lower levels (Levels 1 through 3). No level may depend on a higher level.
-- **Same-level dependencies:** permitted only through documented public contracts and must remain acyclic.
-- **Upward impact:** this level publishes capabilities consumed by higher levels. Changes to its contracts can directly affect every higher-level consumer; document compatibility, versioning, migration, and verification impact.
-- **Lower-level ownership:** lower levels provide capabilities through their own public APIs/events and never acquire dependencies on this level.
-- **Canonical location:** each system's source and documentation must remain in its actual owning module under this level. A separately exported build target does not imply a separate source directory. Do not create a parallel authoritative copy.
-- **Truthful status:** distinguish implemented and integrated behavior from planned, partial, placeholder, or unverified work.
+Same-level dependencies must use public contracts and remain acyclic. Build declarations do not prove that a build or test has been executed; report only actual verification.
