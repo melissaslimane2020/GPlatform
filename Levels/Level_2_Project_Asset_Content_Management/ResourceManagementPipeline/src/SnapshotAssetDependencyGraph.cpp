@@ -83,6 +83,21 @@ namespace GPlatform::Resources
             return true;
         }
 
+
+        bool MatchesSnapshotRecord(
+            const Project::AssetRegistrySnapshot& snapshot,
+            const Project::AssetRecord& supplied,
+            const Project::AssetType expectedType)
+        {
+            if (supplied.id.empty() || supplied.type != expectedType) return false;
+            const auto* indexed = snapshot.FindById(supplied.id);
+            return indexed &&
+                indexed->relativePath.lexically_normal() == supplied.relativePath.lexically_normal() &&
+                indexed->type == supplied.type &&
+                indexed->sizeBytes == supplied.sizeBytes &&
+                indexed->modifiedTime == supplied.modifiedTime;
+        }
+
         struct Builder
         {
             SnapshotAssetDependencyGraph graph;
@@ -95,7 +110,10 @@ namespace GPlatform::Resources
 
             Builder(std::shared_ptr<const Project::AssetRegistrySnapshot> value,
                 const std::filesystem::path& root, const Project::AssetImport::ImportLimits& importLimits)
-                : snapshot(std::move(value)), resolver(root), limits(importLimits) {}
+                : snapshot(std::move(value)), resolver(root), limits(importLimits)
+            {
+                graph.snapshotGeneration = snapshot ? snapshot->generation : 0;
+            }
 
             bool AddNode(const Project::AssetRecord& record, SnapshotAssetKind kind,
                 const std::string& variant = {})
@@ -109,7 +127,7 @@ namespace GPlatform::Resources
                 }
                 nodeIndices.emplace(key, graph.nodes.size());
                 graph.nodes.push_back({record.id, kind,
-                    static_cast<std::uint64_t>(record.sizeBytes), snapshot->generation, variant});
+                    static_cast<std::uint64_t>(record.sizeBytes), graph.snapshotGeneration, variant});
                 return true;
             }
 
@@ -579,17 +597,19 @@ namespace GPlatform::Resources
         const Project::MeshAsset& mesh, const Project::AssetImport::ImportLimits& limits)
     {
         Builder builder(std::move(snapshot), projectRoot, limits);
-        if (!builder.snapshot || projectRoot.empty() || meshRecord.id.empty() ||
+        if (!builder.snapshot || projectRoot.empty() ||
             (meshRecord.type != Project::AssetType::Model &&
-                meshRecord.type != Project::AssetType::NativeMesh))
+                meshRecord.type != Project::AssetType::NativeMesh) ||
+            !MatchesSnapshotRecord(*builder.snapshot, meshRecord, meshRecord.type))
         {
-            builder.graph.error = "Invalid snapshot, project root, or mesh registry record.";
+            builder.graph.error = "Mesh registry record does not match the immutable asset snapshot.";
             return std::move(builder.graph);
         }
+        const auto* snapshotMeshRecord = builder.snapshot->FindById(meshRecord.id);
 
         Project::AssetImport::ResolvedAssetFile resolvedMesh;
         Project::AssetImport::ImportDiagnostic diagnostic;
-        if (!builder.resolver.ResolveProjectFile(meshRecord.relativePath, limits, resolvedMesh, diagnostic))
+        if (!builder.resolver.ResolveProjectFile(snapshotMeshRecord->relativePath, limits, resolvedMesh, diagnostic))
         {
             builder.graph.error = diagnostic.message.empty() ? "Mesh source path could not be resolved."
                 : diagnostic.message;
@@ -597,7 +617,7 @@ namespace GPlatform::Resources
         }
 
         for (const auto& libraryPath : mesh.materialLibraryPaths)
-            if (!builder.AddMaterialLibrary(meshRecord, mesh, resolvedMesh.absolutePath, libraryPath))
+            if (!builder.AddMaterialLibrary(*snapshotMeshRecord, mesh, resolvedMesh.absolutePath, libraryPath))
                 return std::move(builder.graph);
 
         for (std::size_t materialIndex = 0; materialIndex < mesh.materials.size(); ++materialIndex)
@@ -606,8 +626,8 @@ namespace GPlatform::Resources
             const bool embeddedInterchangeMaterial = material.sourcePath.empty() &&
                 mesh.materialLibraryPaths.empty();
             const bool added = embeddedInterchangeMaterial
-                ? builder.AddEmbeddedMaterial(meshRecord, resolvedMesh.absolutePath, material, materialIndex)
-                : builder.AddMaterialSource(meshRecord, resolvedMesh.absolutePath, material);
+                ? builder.AddEmbeddedMaterial(*snapshotMeshRecord, resolvedMesh.absolutePath, material, materialIndex)
+                : builder.AddMaterialSource(*snapshotMeshRecord, resolvedMesh.absolutePath, material);
             if (!added) return std::move(builder.graph);
         }
 
@@ -627,7 +647,7 @@ namespace GPlatform::Resources
         }
 
         (void)PopulateGenericTopology(builder.graph,
-            {"mesh", meshRecord.id, {}},
+            {"mesh", snapshotMeshRecord->id, {}},
             static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
 
         return std::move(builder.graph);
@@ -639,16 +659,17 @@ namespace GPlatform::Resources
         const Project::AssetImport::ImportLimits& limits, const std::string& materialVariant)
     {
         Builder builder(std::move(snapshot), projectRoot, limits);
-        if (!builder.snapshot || projectRoot.empty() || materialRecord.id.empty() ||
-            materialRecord.type != Project::AssetType::Material)
+        if (!builder.snapshot || projectRoot.empty() ||
+            !MatchesSnapshotRecord(*builder.snapshot, materialRecord, Project::AssetType::Material))
         {
-            builder.graph.error = "Invalid snapshot, project root, or material registry record.";
+            builder.graph.error = "Material registry record does not match the immutable asset snapshot.";
             return std::move(builder.graph);
         }
+        const auto* snapshotMaterialRecord = builder.snapshot->FindById(materialRecord.id);
 
         Project::AssetImport::ResolvedAssetFile resolvedMaterial;
         Project::AssetImport::ImportDiagnostic diagnostic;
-        if (!builder.resolver.ResolveProjectFile(materialRecord.relativePath, limits,
+        if (!builder.resolver.ResolveProjectFile(snapshotMaterialRecord->relativePath, limits,
             resolvedMaterial, diagnostic))
         {
             builder.graph.error = diagnostic.message.empty() ? "Material source path could not be resolved."
@@ -667,12 +688,12 @@ namespace GPlatform::Resources
         binding.materialAssetId = materialRecord.id;
         binding.materialVariant = materialVariant;
         if (!material->diffuseTexture.empty() &&
-            !builder.AddTexture(materialRecord, SnapshotAssetKind::Material,
+            !builder.AddTexture(*snapshotMaterialRecord, SnapshotAssetKind::Material,
                 resolvedMaterial.absolutePath, material->diffuseTexture, binding.textureAssetId, materialVariant))
             return std::move(builder.graph);
 
         (void)PopulateGenericTopology(builder.graph,
-            {"material", materialRecord.id, materialVariant},
+            {"material", snapshotMaterialRecord->id, materialVariant},
             static_cast<std::size_t>(limits.maxDependencies) + 1, 64);
         return std::move(builder.graph);
     }
