@@ -58,3 +58,66 @@ Level 2 does not depend upward on Levels 5/6/7/10. Their artifacts and versions 
 Toolchain discovery is read-only. It checks the JDK major, SDK platform/build-tools directories, exact NDK revision, CMake and Gradle versions. AGP is resolved by Gradle and remains pending until Gradle sync/build. When local Gradle exists, the generator invokes its wrapper task with the pinned version. Without local Gradle, the report says bootstrap-required; no wrapper JAR is fabricated or silently downloaded. External signing reads GPLATFORM_ANDROID_KEYSTORE, GPLATFORM_ANDROID_KEYSTORE_PASSWORD, GPLATFORM_ANDROID_KEY_ALIAS and GPLATFORM_ANDROID_KEY_PASSWORD from the build environment. The report exposes only readiness, never credential values; no secret belongs in the manifest.
 
 status=generated means manifest validation and atomic project staging succeeded. It does not mean Gradle sync/build, APK/AAB packaging, signing, deployment, rendering, audio or gameplay succeeded. playableRuntimeReady remains false until Level 6 runtime entry composition, Level 5 rendering, Level 7 audio and Level 2 runtime asset loading are implemented and device-verified.
+
+
+## Locked Android toolchain
+
+The authoritative version set is \`toolchain/android-toolchain.lock.json\` (\`gplatform.android-toolchain-lock.v1\`). The Android profile and export manifest are rejected when their JDK, Gradle, AGP, NDK, CMake or SDK policy values differ from this lock. Do not update one version independently.
+
+Current reviewed baseline (2026-12-18):
+
+| Component | Locked value | Policy |
+|---|---:|---|
+| Android Studio | minimum \`2026.1.4\`, recommended \`2026.2.3\` | optional for CLI; minimum applies to IDE support |
+| Android Gradle Plugin | \`9.4.0\` | exact |
+| Gradle | \`9.6.0\` | exact Wrapper distribution |
+| Gradle JDK | \`17\` | exact runtime major |
+| compileSdk / targetSdk / minSdk | \`36 / 36 / 29\` | exact profile policy |
+| SDK Build-Tools | \`36.0.0\` | exact |
+| SDK Platform-Tools | installed compatible release | required |
+| SDK Command-line Tools | latest installed | required |
+| NDK | \`28.2.13676358\` | exact side-by-side revision |
+| CMake | \`3.31.6\` | exact SDK-managed revision |
+| GameActivity | \`androidx.games:games-activity:4.4.2\` | exact dependency |
+
+The baseline is internally aligned with the official AGP 9.4 requirements (Gradle 9.6.0, JDK 17, Build-Tools 36.0.0 and default NDK 28.2.13676358). Android Studio 2026.1.4 is the minimum IDE version whose published AGP compatibility includes 9.4.0. The lock records the official compatibility references and review date. A new lock requires a compatibility review, fixture/test updates and a clean build/device validation; the lock alone is not proof of device support.
+
+## Toolchain Resolver
+
+Run a read-only check independently of project generation:
+
+\`\`\`sh
+python gplatform_android_toolchain.py --project-dir <generated-project> --output <generated-project>/gplatform-toolchain-report.json --strict
+\`\`\`
+
+The resolver emits \`gplatform.android-toolchain-report.v1\`. Each component includes its name, required/detected version, resolved path, resolution source, host OS/architecture, \`compatible\` / \`missing\` / \`incompatible\` status and a remediation instruction. The report also includes the lock version, IDE policy, SDK path provenance and the resolved build policy.
+
+Resolution order:
+
+- Android SDK: generated project's \`local.properties\` (\`sdk.dir\`), \`ANDROID_SDK_ROOT\`, \`ANDROID_HOME\`, Android Studio's saved SDK setting, then the conventional OS path.
+- NDK: \`ANDROID_NDK_HOME\` / \`ANDROID_NDK_ROOT\` when set and valid, otherwise the exact side-by-side NDK under the resolved SDK. The \`source.properties\` revision is checked; an environment variable is never trusted merely because it exists.
+- Gradle JDK: Android Studio's project Gradle JDK selection (\`.idea/gradle.xml\` and \`.gradle/config.properties\`), \`org.gradle.java.home\`, \`JAVA_HOME\`, Android Studio bundled JBR, then \`java\` on PATH. The IDE JBR and Gradle JDK are reported separately.
+- Android Studio: \`ANDROID_STUDIO\`, PATH, then standard installation locations. Its \`product-info.json\` / build metadata is inspected when available.
+- CMake, SDK Platform, Build-Tools, Platform-Tools and Command-line Tools are checked at the exact SDK-managed locations required by the lock.
+
+Android Studio and Emulator are optional components for command-line builds. A missing IDE does not make a valid Gradle CLI environment unusable. The Emulator is optional; use a physical device when no matching AVD image is installed. The Gradle Wrapper and declared AGP version are required for a generated project to be marked ready. AGP declaration inspection does not replace Gradle dependency resolution or a successful build.
+
+The resolver does not install packages, download distributions, change PATH, write \`local.properties\`, change IDE preferences, or read signing secrets. It only reports. It does not launch Android Studio.
+
+## Gradle Wrapper bootstrap is explicit
+
+By default project generation does not invoke a global Gradle installation and reports \`gradleWrapperStatus=bootstrap-required\` when the generated project has no Wrapper. This is intentional: the Wrapper is the build authority, not whichever \`gradle\` happens to be on PATH.
+
+If the developer deliberately chooses to bootstrap the Wrapper, use:
+
+\`\`\`sh
+python gplatform_android_exporter.py <workspace/android-export.json> --output <generated-project> --bootstrap-gradle-wrapper
+\`\`\`
+
+This explicit action requires an already-installed global Gradle whose version exactly matches the lock (\`9.6.0\`). It may resolve the declared build plugins from configured repositories. A mismatched or missing global Gradle is rejected; no wrapper files are fabricated. Once the Wrapper exists, build using \`generated-project/gradlew\` (or \`gradlew.bat\`) and the pinned distribution. The first Wrapper build may download the locked Gradle distribution through the official Wrapper mechanism.
+
+## SDK Manager installation guidance
+
+Use Android Studio > Settings/Preferences > Languages & Frameworks > Android SDK (SDK Manager) to install only the locked packages: Android SDK Platform 36, Build-Tools 36.0.0, Platform-Tools, Command-line Tools (latest), NDK (Side by side) 28.2.13676358 and CMake 3.31.6. Install Android Emulator and a system image only when using an AVD. The equivalent \`sdkmanager\` package installation is an explicit developer action; the resolver never runs it.
+
+Do not commit SDK/NDK/JDK/IDE installations, local.properties, absolute workstation paths, keystores or signing credentials. The generated project's \`.gitignore\` excludes local.properties and signing keystores.
