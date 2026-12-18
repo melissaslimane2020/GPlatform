@@ -4,6 +4,7 @@
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
+#include "GPlatform/Editor/AndroidPerformanceWindow.hpp"
 #include "GPlatform/Editor/WorldEditorWindow.hpp"
 #include "GPlatform/Editor/LogViewerWindow.hpp"
 #include "GPlatform/Editor/Theme.hpp"
@@ -465,25 +466,8 @@ namespace
 
     void OpenAndroidPerformanceAnalyzer(HWND window)
     {
-        constexpr wchar_t apaFilter[] =
-            L"Android Performance Analyzer executable (*.exe)\\0*.exe\\0All files (*.*)\\0*.*\\0\\0";
-        const auto executable = ChooseFile(window, false, apaFilter, L"exe");
-        if (executable.empty()) return;
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(executable, error) || error)
-        {
-            MessageBoxW(window, L"Select the installed Android Performance Analyzer executable.",
-                L"GPlatform Android Performance", MB_OK | MB_ICONWARNING);
-            return;
-        }
-        // APA documents a GUI workflow; no undocumented command-line arguments are passed.
-        const HINSTANCE result = ShellExecuteW(window, L"open", executable.c_str(), nullptr,
-            executable.parent_path().c_str(), SW_SHOWNORMAL);
-        if (reinterpret_cast<INT_PTR>(result) <= 32)
-        {
-            MessageBoxW(window, L"Android Performance Analyzer could not be launched. Verify the selected executable and host requirements.",
-                L"GPlatform Android Performance", MB_OK | MB_ICONERROR);
-        }
+        GPlatform::Editor::ShowAndroidPerformanceWindow(window,
+            FindGPlatformSourceRoot(), FindPythonExecutable());
     }
 
     void CancelAndroidExportStep(HWND window)
@@ -2779,7 +2763,7 @@ namespace
         AppendMenuW(file, MF_STRING, CommandGenerateAndroidProject, L"Generate Android Gradle Project...");
         AppendMenuW(file, MF_STRING, CommandOpenAndroidProject, L"Open Android Project in Android Studio...");
         AppendMenuW(file, MF_STRING, CommandCancelAndroidProcess, L"Cancel Android Export Process");
-        AppendMenuW(file, MF_STRING, CommandOpenAndroidPerformanceAnalyzer, L"Open Android Performance Analyzer...");
+        AppendMenuW(file, MF_STRING, CommandOpenAndroidPerformanceAnalyzer, L"Android Devices & Performance Analysis...");
         AppendMenuW(file, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(file, MF_STRING, CommandNewScene, L"New Scene");
         AppendMenuW(file, MF_STRING, CommandOpenScene, L"Open Scene...");
