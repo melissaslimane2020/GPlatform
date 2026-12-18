@@ -532,6 +532,33 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         ndk_toolchain_ready,
         "Repair or reinstall the locked NDK; verify the host prebuilt compiler binaries, sysroot/usr/include and build/cmake/android.toolchain.cmake."
     ))
+
+    # LLDB is a host-side NDK debugger, not a compiler or a substitute for
+    # device-side lldb-server. Resolve it from the exact selected NDK host tag.
+    lldb_name = "lldb.exe" if host["os"] == "windows" else "lldb"
+    lldb = ndk_bin / lldb_name
+    lldb_version = _run_version([str(lldb), "--version"],
+                                [r"lldb version\s+([0-9.]+)", r"LLDB\s+([0-9.]+)"]) if lldb.is_file() else None
+    lldb_ready = ndk_ready and lldb.is_file() and bool(lldb_version)
+    records.append(_record(
+        "android-lldb", False, "NDK-matched LLDB debugger", lldb_version,
+        lldb if lldb.is_file() else ndk_bin, ndk_source, lldb_ready,
+        "Install/repair the locked Android NDK and verify toolchains/llvm/prebuilt/<host>/bin/lldb; Android Studio's native debugger also requires a compatible device-side debug transport."
+    ))
+    records[-1]["diagnosticCode"] = "compatible" if lldb_ready else ("DebuggerUnavailable" if not lldb.is_file() else "DebuggerVersionUnavailable")
+    records[-1]["verification"] = "The selected NDK host LLDB executable is invoked with --version; this does not prove Android Studio attach or device-side lldb-server compatibility."
+
+    ndk_stack_name = "ndk-stack.cmd" if host["os"] == "windows" else "ndk-stack"
+    ndk_stack = ndk_dir / ndk_stack_name
+    if not ndk_stack.is_file() and host["os"] == "windows":
+        ndk_stack = ndk_dir / "ndk-stack"
+    records.append(_record(
+        "android-ndk-stack", False, "NDK-matched ndk-stack", "present" if ndk_stack.is_file() else None,
+        ndk_stack if ndk_stack.is_file() else ndk_dir, ndk_source, ndk_stack.is_file(),
+        "Repair the locked NDK installation; ndk-stack is required for offline native tombstone symbolication."
+    ))
+    records[-1]["diagnosticCode"] = "compatible" if ndk_stack.is_file() else "ToolMissing"
+    records[-1]["verification"] = "NDK ndk-stack entrypoint presence is checked; execution against a real tombstone and matching symbols is a separate acceptance test."
     cmake_bin = sdk / "cmake" / lock["cmake"]["version"] / "bin" / ("cmake.exe" if host["os"] == "windows" else "cmake")
     cmake_path = cmake_bin if cmake_bin.is_file() else None
     cmake_version = _run_version([str(cmake_path), "--version"], [r"cmake version\s+([0-9.]+)"]) if cmake_path else None
