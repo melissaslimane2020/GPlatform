@@ -31,3 +31,7 @@ AssetCooking consumes the existing ProjectManagement, AssetRegistry, DependencyE
 ## Verification policy
 
 A source change is not considered validated until the relevant MSVC build and module/integration tests have actually run. GitHub Actions are never started by automated repository work; the repository owner starts workflows manually.
+
+## Android native game export
+
+The Android game-export adapter is owned under [Platforms/Android](Platforms/Android/README.md). It extends this module's existing cooking/export contracts and does not create a second cooker or asset registry. Toolchain discovery, Gradle project generation, APK/AAB packaging, and export tests are documented there. The Android runtime remains owned by Level 6; graphics backends by Level 5; studio export UI by Level 10. The Android adapter is an initial architecture and lifecycle-contract scaffold, not a completed or integrated exporter.
