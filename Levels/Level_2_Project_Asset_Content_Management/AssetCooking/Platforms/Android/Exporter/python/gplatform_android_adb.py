@@ -400,8 +400,9 @@ def deploy(apk: Path, *, serial: str, package: str, component: str,
         report["stages"]["launchRequested"] = True
         report["launch"] = {"component": launch, "exitCode": launch_result.returncode,
                             "output": launch_result.stdout[-3000:]}
-        if "Error:" in launch_result.stdout or "Exception" in launch_result.stdout:
-            raise AdbError("LaunchRejected", launch_result.stdout[-2000:], stage="Launching")
+        if ("Error:" in launch_result.stdout or "Exception" in launch_result.stdout
+                or not re.search(r"^Status:\\s*ok\\s*$", launch_result.stdout, re.M | re.I)):
+            raise AdbError("LaunchRejected", launch_result.stdout[-2000:] or "Activity Manager did not confirm Status: ok.", stage="Launching")
         report["status"] = "waiting-for-process"
         deadline = time.monotonic() + min(max(timeout, 10), 90)
         process_id = None
