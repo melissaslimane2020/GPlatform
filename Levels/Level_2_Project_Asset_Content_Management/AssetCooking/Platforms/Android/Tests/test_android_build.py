@@ -45,7 +45,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             aapt2 = root / "aapt2"
             aapt2.write_text("fixture", encoding="utf-8")
             completed = subprocess.CompletedProcess(
-                ["aapt2"], 0, "E: manifest\\n  E: application\\n", "")
+                ["aapt2"], 0, "E: manifest\n  E: application\n", "")
             with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", return_value=completed):
                 report = build._verify_release_validation_exclusion(
                     archive, set(archive.namelist()), kind="apk", artifact=artifact,
@@ -83,7 +83,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             artifact = self._validation_archive(root, {"AndroidManifest.xml": b"binary"})
             aapt2 = root / "aapt2"
             aapt2.write_text("fixture", encoding="utf-8")
-            output = ('E: meta-data\\n  A: android:name="com.android.graphics.injectLayers.enable"\\n')
+            output = ('E: meta-data\n  A: android:name="com.android.graphics.injectLayers.enable"\n')
             completed = subprocess.CompletedProcess(["aapt2"], 0, output, "")
             with zipfile.ZipFile(artifact) as archive, mock.patch.object(build, "_run", return_value=completed):
                 with self.assertRaisesRegex(build.BuildError, "injection metadata"):
@@ -221,12 +221,12 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             apk.write_bytes(b"apk")
             badging = subprocess.CompletedProcess(
                 ["aapt2"], 0,
-                "package: name='com.example.game' versionCode='1' versionName='1.0'\\n"
-                "sdkVersion:'29'\\ntargetSdkVersion:'36'\\n", "")
+                "package: name='com.example.game' versionCode='1' versionName='1.0'\n"
+                "sdkVersion:'29'\ntargetSdkVersion:'36'\n", "")
             xmltree = subprocess.CompletedProcess(
                 ["aapt2"], 0,
-                "E: manifest\\n  E: application\\n    E: profileable\\n"
-                "      A: android:shell(0x0101062f)=(type 0x12)0xffffffff\\n", "")
+                "E: manifest\n  E: application\n    E: profileable\n"
+                "      A: android:shell(0x0101062f)=(type 0x12)0xffffffff\n", "")
             with mock.patch.object(build, "_run", side_effect=[badging, xmltree]):
                 report = build._verify_apk_manifest_policy(
                     apk, Path("aapt2"), expected_package="com.example.game",
@@ -235,13 +235,25 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
             self.assertFalse(report["debuggable"])
             self.assertTrue(report["profileable"])
             missing_profileable = subprocess.CompletedProcess(
-                ["aapt2"], 0, "E: manifest\\n  E: application\\n", "")
+                ["aapt2"], 0, "E: manifest\n  E: application\n", "")
             with mock.patch.object(build, "_run", side_effect=[badging, missing_profileable]):
-                with self.assertRaisesRegex(build.BuildError, "profileable manifest policy mismatch"):
+                with self.assertRaisesRegex(build.BuildError, "exactly one <profileable android:shell="):
                     build._verify_apk_manifest_policy(
                         apk, Path("aapt2"), expected_package="com.example.game",
                         expected_permissions=[], expected_debuggable=False,
                         expected_profileable=True, cwd=Path(temporary), env={}, timeout=10)
+            with mock.patch.object(build, "_run", side_effect=[badging, missing_profileable]):
+                report = build._verify_apk_manifest_policy(
+                    apk, Path("aapt2"), expected_package="com.example.game",
+                    expected_permissions=[], expected_debuggable=False,
+                    expected_profileable=False, cwd=Path(temporary), env={}, timeout=10)
+            self.assertFalse(report["profileable"])
+            with mock.patch.object(build, "_run", side_effect=[badging, xmltree]):
+                with self.assertRaisesRegex(build.BuildError, "must not contain a profileable element"):
+                    build._verify_apk_manifest_policy(
+                        apk, Path("aapt2"), expected_package="com.example.game",
+                        expected_permissions=[], expected_debuggable=False,
+                        expected_profileable=False, cwd=Path(temporary), env={}, timeout=10)
 
     def test_android_variant_application_ids_are_isolated(self):
         self.assertEqual(build._variant_application_id("com.example.game", "debug"),
