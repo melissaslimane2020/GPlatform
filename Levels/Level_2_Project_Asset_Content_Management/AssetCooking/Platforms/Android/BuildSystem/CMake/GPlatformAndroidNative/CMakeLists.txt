@@ -62,6 +62,10 @@ if(NOT _gplatform_android_abi IN_LIST _gplatform_supported_abis)
         "Unsupported Android ABI '${_gplatform_android_abi}'. Supported production/QA ABIs: ${_gplatform_supported_abis}.")
 endif()
 
+# Static native dependencies may be linked into Android shared libraries; set PIC
+# before creating any of those targets, including Level 1's static JobSystem.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 # Level 1's job scheduler is a platform-neutral C++20 subsystem. It is a real
 # dependency for asynchronous scene/content loading and is compiled by NDK Clang.
 add_subdirectory(
@@ -73,7 +77,6 @@ add_subdirectory(
 set(GPLATFORM_AUDIO_ONLY_BUILD ON)
 set(GPLATFORM_AUDIO_BUILD_TESTS OFF)
 set(BUILD_TESTING OFF)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 add_subdirectory(
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation"
