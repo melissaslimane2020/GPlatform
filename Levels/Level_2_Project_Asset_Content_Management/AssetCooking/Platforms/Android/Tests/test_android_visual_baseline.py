@@ -28,7 +28,7 @@ def png(path: Path, width: int, height: int, rgba: bytes) -> None:
     path.write_bytes(visual.PNG_SIGNATURE + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def sidecar(path: Path, serial_ref="1234567890abcdef") -> None:
+def sidecar(path: Path, serial_ref="1234567890abcdef", scenario_id="main-menu", rotation=0) -> None:
     sidecar_path = Path(str(path) + ".capture.json")
     sidecar_path.write_text(json.dumps({
         "schema": "gplatform.android-screenshot.v1",
@@ -37,8 +37,8 @@ def sidecar(path: Path, serial_ref="1234567890abcdef") -> None:
         "device": {"manufacturer": "Example", "model": "Phone",
                    "androidRelease": "15", "apiLevel": 35,
                    "abis": ["arm64-v8a"], "hardware": "example"},
-        "serialRef": serial_ref, "scenarioId": "main-menu",
-        "display": {"rotation": 0, "accelerometerRotation": "1",
+        "serialRef": serial_ref, "scenarioId": scenario_id,
+        "display": {"rotation": rotation, "accelerometerRotation": "1",
                     "wmSize": "Physical size: 2x1", "wmDensity": "Physical density: 320"},
         "capturedAtUtc": "2026-12-18T00:00:00Z",
     }), encoding="utf-8")
@@ -90,6 +90,30 @@ class VisualBaselineTests(unittest.TestCase):
             png(b, 2, 1, pixels)
             sidecar(a, "aaaaaaaaaaaaaaaa")
             sidecar(b, "bbbbbbbbbbbbbbbb")
+            with self.assertRaises(visual.VisualCompareError):
+                visual.compare(a, b, require_capture_provenance=True)
+
+    def test_visual_comparison_rejects_different_workload_scenarios(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "a.png", root / "b.png"
+            pixels = bytes((1, 2, 3, 255, 4, 5, 6, 255))
+            png(a, 2, 1, pixels)
+            png(b, 2, 1, pixels)
+            sidecar(a, scenario_id="main-menu")
+            sidecar(b, scenario_id="gameplay")
+            with self.assertRaises(visual.VisualCompareError):
+                visual.compare(a, b, require_capture_provenance=True)
+
+    def test_visual_comparison_rejects_different_display_rotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            a, b = root / "a.png", root / "b.png"
+            pixels = bytes((1, 2, 3, 255, 4, 5, 6, 255))
+            png(a, 2, 1, pixels)
+            png(b, 2, 1, pixels)
+            sidecar(a, rotation=0)
+            sidecar(b, rotation=1)
             with self.assertRaises(visual.VisualCompareError):
                 visual.compare(a, b, require_capture_provenance=True)
 
