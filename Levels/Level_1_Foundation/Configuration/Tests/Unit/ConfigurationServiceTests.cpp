@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <string_view>
@@ -1220,6 +1222,72 @@ void TestFailedProfileActivationLeavesActiveProfileAndStateUntouched() {
     assert(service.Snapshot().active_profile == "valid");
 }
 
+
+
+void TestServiceEraseEventsAndPublicLifecycleValidation() {
+    ConfigurationService service;
+    const auto path = ConfigurationPath::Parse("ui.scale").Value();
+    std::vector<ConfigurationChangedEvent> events;
+    const auto subscription = service.Watcher().Subscribe(
+        [&](const ConfigurationChangedEvent& event) { events.push_back(event); });
+
+    assert(service.Set(path, ConfigurationValue(1.0)));
+    assert(service.Set(path, ConfigurationValue(1.5)));
+    assert(service.Set(path, ConfigurationValue{}));
+    assert(!service.Get(path).has_value());
+    assert(!service.Snapshot().values.contains("ui.scale"));
+    assert(!service.Snapshot().value_sources.contains("ui.scale"));
+    assert(events.size() == 3);
+    assert(events[0].key == "ui.scale");
+    assert(events[0].old_value.IsNull());
+    assert(std::get<double>(events[0].new_value.Data()) == 1.0);
+    assert(events[0].revision == 1);
+    assert(std::get<double>(events[1].old_value.Data()) == 1.0);
+    assert(std::get<double>(events[1].new_value.Data()) == 1.5);
+    assert(events[1].revision == 2);
+    assert(std::get<double>(events[2].old_value.Data()) == 1.5);
+    assert(events[2].new_value.IsNull());
+    assert(events[2].revision == 3);
+    assert(service.Watcher().Unsubscribe(subscription));
+    assert(!service.Watcher().Unsubscribe(subscription));
+    assert(service.Set(path, ConfigurationValue(2.0)));
+    assert(events.size() == 3);
+
+    ConfigurationService lifecycle;
+    assert(!lifecycle.SetCurrentFormatVersion(0));
+    assert(lifecycle.SetCurrentFormatVersion(2));
+    const auto backwards = lifecycle.SetCurrentFormatVersion(1);
+    assert(!backwards && backwards.Error().code == ConfigurationErrorCode::InvalidArgument);
+
+    const auto emptyMigration = lifecycle.RegisterMigration(1, {});
+    assert(!emptyMigration && emptyMigration.Error().code == ConfigurationErrorCode::InvalidArgument);
+    const auto migration = [](ConfigurationSnapshot&) { return ConfigurationResult<void>::Success(); };
+    assert(lifecycle.RegisterMigration(1, migration));
+    const auto duplicateMigration = lifecycle.RegisterMigration(1, migration);
+    assert(!duplicateMigration && duplicateMigration.Error().code == ConfigurationErrorCode::InvalidArgument);
+
+    ConfigurationProfile unnamed;
+    const auto invalidProfile = lifecycle.RegisterProfile(std::move(unnamed));
+    assert(!invalidProfile && invalidProfile.Error().code == ConfigurationErrorCode::InvalidArgument);
+
+    ConfigurationRule defaulted;
+    defaulted.path = ConfigurationPath::Parse("startup.count").Value();
+    defaulted.default_value = ConfigurationValue(std::int64_t{5});
+    assert(lifecycle.Define(defaulted));
+    assert(std::get<std::int64_t>(
+        lifecycle.Get(ConfigurationPath::Parse("startup.count").Value())->Data()) == 5);
+
+    const auto duplicateRule = lifecycle.Define(defaulted);
+    assert(!duplicateRule && duplicateRule.Error().code == ConfigurationErrorCode::Conflict);
+
+    ConfigurationRule invalidBounds;
+    invalidBounds.path = ConfigurationPath::Parse("invalid.range").Value();
+    invalidBounds.minimum = 2.0;
+    invalidBounds.maximum = 1.0;
+    const auto rejectedRule = lifecycle.Define(invalidBounds);
+    assert(!rejectedRule && rejectedRule.Error().code == ConfigurationErrorCode::InvalidArgument);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1276,5 +1344,6 @@ int main(int argc, char** argv) {
     TestConcurrentServiceCommitsPreserveEveryWriteAndNotification();
     TestCommittedTransactionCannotBeReusedAndWatcherCanReenter();
     TestFailedProfileActivationLeavesActiveProfileAndStateUntouched();
+    TestServiceEraseEventsAndPublicLifecycleValidation();
     return 0;
 }
