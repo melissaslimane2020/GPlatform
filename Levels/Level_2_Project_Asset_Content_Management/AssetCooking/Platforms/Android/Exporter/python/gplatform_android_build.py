@@ -381,24 +381,24 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
         require(bundletool is not None and bundletool.is_file(),
                 "Pinned bundletool is required to decode the protobuf AAB manifest for Release validation exclusion")
         expected_version = env.get("GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
-        require(expected_version and re.fullmatch(r"\\d+(?:\\.\\d+){1,3}", expected_version),
+        require(expected_version and re.fullmatch(r"\d+(?:\.\d+){1,3}", expected_version),
                 "AAB validation audit requires a pinned GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
         require(java is not None and java.is_file(),
                 "Resolved JDK java executable is required to run bundletool for AAB validation audit")
         command_prefix = ([str(java), "-jar", str(bundletool)]
                           if bundletool.suffix.lower() == ".jar" else [str(bundletool)])
         version_process = _run(command_prefix + ["version"], cwd=cwd, env=env, timeout=timeout)
-        version_output = (version_process.stdout + "\\n" + version_process.stderr).strip()
-        version_match = re.search(r"\\b(\\d+(?:\\.\\d+){1,3})\\b", version_output)
+        version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
+        version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
         require(version_process.returncode == 0 and version_match is not None
                 and version_match.group(1) == expected_version,
                 f"bundletool version mismatch during AAB release audit: expected {expected_version}, got {version_output[-1000:]!r}")
         decoded = _run(command_prefix + ["dump", "manifest", f"--bundle={artifact}", "--module=base"],
                        cwd=cwd, env=env, timeout=timeout)
-        output = decoded.stdout + "\\n" + decoded.stderr
+        output = decoded.stdout + "\n" + decoded.stderr
         require(decoded.returncode == 0,
                 "bundletool could not decode release AAB manifest: " + output[-3000:])
-        xml_match = re.search(r"<manifest[\\s\\S]*?</manifest>", output)
+        xml_match = re.search(r"<manifest[\s\S]*?</manifest>", output)
         require(xml_match is not None, "bundletool output did not contain a decoded base manifest")
         try:
             root = ET.fromstring(xml_match.group(0))
@@ -539,15 +539,15 @@ def _build_and_verify_aab_apk_set(bundle: Path, *, project: Path, manifest: dict
     bundletool_path = Path(bundletool).expanduser().resolve()
     require(bundletool_path.is_file(), f"Configured bundletool does not exist: {bundletool_path}")
     expected_version = env.get("GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
-    require(expected_version and re.fullmatch(r"\d+(?:\.\d+){1,3}", expected_version),
+        require(expected_version and re.fullmatch(r"\d+(?:\.\d+){1,3}", expected_version),
             "AAB verification requires GPLATFORM_ANDROID_BUNDLETOOL_VERSION pinned to the approved bundletool version")
     java = tools.get("java")
     require(java and Path(java).is_file(), "AAB APK-set generation requires the resolved JDK java executable")
     command_prefix = ([str(java), "-jar", str(bundletool_path)]
                       if bundletool_path.suffix.lower() == ".jar" else [str(bundletool_path)])
     version_process = _run(command_prefix + ["version"], cwd=project, env=env, timeout=timeout)
-    version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
-    version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
+        version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
+        version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
     require(version_process.returncode == 0 and version_match is not None
             and version_match.group(1) == expected_version,
             f"bundletool version mismatch: expected {expected_version}, detected {version_output[-1000:]!r}")
