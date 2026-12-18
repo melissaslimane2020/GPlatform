@@ -17,6 +17,7 @@ target_link_libraries(GPlatformViewport3D
         GPlatformRuntime
         GPlatformD3D11RenderCore
         GPlatformModelRendering
+        GPlatformGeometryUndoRedo
         d3d11 dxgi d3dcompiler windowscodecs user32 gdi32
 )
 
