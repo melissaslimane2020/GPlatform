@@ -198,6 +198,31 @@
           "diagnosticCode": {
             "type": "string"
           },
+          "packageRevision": {
+            "type": ["string", "null"]
+          },
+          "executablePaths": {
+            "type": "object",
+            "additionalProperties": {"type": "string"}
+          },
+          "missingExecutables": {
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "nonExecutableTools": {
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "executable": {
+            "type": "boolean"
+          },
+          "versionVerification": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": ["string", "null"],
+            "pattern": "^[0-9a-f]{64}$"
+          },
           "serverPathsByAbi": {
             "type": "object",
             "additionalProperties": {
