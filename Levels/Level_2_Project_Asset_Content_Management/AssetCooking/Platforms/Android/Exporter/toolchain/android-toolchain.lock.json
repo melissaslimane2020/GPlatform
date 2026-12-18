@@ -5,6 +5,7 @@
   "policy": "Exact build-tool versions are locked; Android Studio is optional for CLI builds but its supported version range is reported.",
   "androidStudio": {
     "minimumVersion": "2026.1.4",
+    "maximumVersion": "2026.2.3",
     "recommendedVersion": "2026.2.3",
     "agpCompatibility": {
       "minimum": "9.4.0",
