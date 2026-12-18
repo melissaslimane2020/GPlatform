@@ -283,20 +283,30 @@ namespace GPlatform::Scene
             template<class Function> std::size_t Each(Function&& function) const
             {
                 if (!m_world || HasContradiction()) return 0;
-                std::size_t matched = 0;
+                // Snapshot IDs before invoking user code. Callbacks may migrate entities,
+                // erase the last member of an archetype, or create a new archetype.
+                std::vector<EntityId> candidates;
                 for (const auto& [signature, ids] : m_world->m_archetypes)
                 {
                     if (!MatchesSignature(signature)) continue;
-                    for (const EntityId id : ids)
-                    {
-                        if (!m_world->FindEntity(id)) continue;
-                        bool accepted = true;
-                        for (const auto& predicate : m_predicates)
-                            if (!predicate(id)) { accepted = false; break; }
-                        if (!accepted) continue;
-                        std::invoke(function, id);
-                        ++matched;
-                    }
+                    candidates.insert(candidates.end(), ids.begin(), ids.end());
+                }
+
+                std::size_t matched = 0;
+                for (const EntityId id : candidates)
+                {
+                    if (!m_world->FindEntity(id)) continue;
+                    const auto current = m_world->m_entityArchetypes.find(id);
+                    if (current == m_world->m_entityArchetypes.end()
+                        || !MatchesSignature(current->second)) continue;
+
+                    bool accepted = true;
+                    for (const auto& predicate : m_predicates)
+                        if (!predicate(id)) { accepted = false; break; }
+                    if (!accepted) continue;
+
+                    std::invoke(function, id);
+                    ++matched;
                 }
                 return matched;
             }
@@ -468,28 +478,33 @@ namespace GPlatform::Scene
             return archetype == m_archetypes.end() ? 0 : archetype->second.size();
         }
 
-        // Iterates only archetypes whose exact signatures contain every requested
-        // component. Callbacks must not mutate component composition or destroy entities
-        // while the query is running because those operations migrate archetype membership.
+        // Iterate a stable snapshot. New entities are deferred until the next pass;
+        // destroyed entities and entities missing required components are skipped.
+        // Do not use a component reference after removing it or destroying its entity.
         template<class First, class... Rest, class Function>
         void ForEach(Function&& function)
         {
             const std::type_index firstType(typeid(First));
+            std::vector<EntityId> candidates;
             for (const auto& [signature, entityIds] : m_archetypes)
             {
                 if (!std::binary_search(signature.begin(), signature.end(), firstType)) continue;
                 if (!(std::binary_search(signature.begin(), signature.end(),
                     std::type_index(typeid(Rest))) && ...)) continue;
-                for (const EntityId id : entityIds)
-                {
-                    if (!FindEntity(id)) continue;
-                    auto* first = GetComponent<First>(id);
-                    if (!first) continue;
-                    if constexpr (sizeof...(Rest) == 0)
-                        function(id, *first);
-                    else
-                        function(id, *first, *GetComponent<Rest>(id)...);
-                }
+                candidates.insert(candidates.end(), entityIds.begin(), entityIds.end());
+            }
+
+            for (const EntityId id : candidates)
+            {
+                if (!FindEntity(id) || !HasComponent<First>(id)
+                    || !(HasComponent<Rest>(id) && ...)) continue;
+
+                auto* first = GetComponent<First>(id);
+                if (!first) continue;
+                if constexpr (sizeof...(Rest) == 0)
+                    function(id, *first);
+                else
+                    function(id, *first, *GetComponent<Rest>(id)...);
             }
         }
         void NotifyEntityChanged(EntityId id) const
