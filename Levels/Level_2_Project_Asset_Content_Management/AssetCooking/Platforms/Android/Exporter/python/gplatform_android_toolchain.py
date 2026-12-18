@@ -21,8 +21,26 @@ class ToolchainError(RuntimeError):
 
 def load_lock(path=LOCK_PATH):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if data.get("schema") != "gplatform.android-toolchain-lock.v1":
+    if not isinstance(data, dict) or data.get("schema") != "gplatform.android-toolchain-lock.v1":
         raise ToolchainError("Unsupported Android toolchain lock schema")
+    try:
+        required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "supportedHostPlatforms")
+        if any(key not in data for key in required):
+            raise ToolchainError("Android toolchain lock is missing required component definitions")
+        if _version_tuple(data["gradle"]["version"]) < _version_tuple(data["gradle"]["minimumForAgp"]):
+            raise ToolchainError("Locked Gradle version is below the minimum required by the locked AGP")
+        agp = _version_tuple(data["agp"]["version"])
+        agp_min = _version_tuple(data["androidStudio"]["agpCompatibility"]["minimum"])
+        agp_max = _version_tuple(data["androidStudio"]["agpCompatibility"]["maximum"].replace("x", "0"))
+        if not agp_min <= agp <= agp_max:
+            raise ToolchainError("Locked AGP is outside the declared Android Studio compatibility range")
+        sdk = data["sdk"]
+        if not sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"]:
+            raise ToolchainError("Locked Android SDK policy must satisfy minSdk <= targetSdk <= compileSdk")
+        if _version_tuple(data["androidStudio"]["recommendedVersion"]) < _version_tuple(data["androidStudio"]["minimumVersion"]):
+            raise ToolchainError("Recommended Android Studio version is below the minimum supported version")
+    except (KeyError, TypeError) as exc:
+        raise ToolchainError(f"Malformed Android toolchain lock: {exc}") from exc
     return data
 
 
@@ -399,7 +417,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             "androidStudioRequiredForCliBuild": False,
             "globalGradleUsedForBuild": False,\n            "globalGradleMayOnlyBootstrapWrapper": True,
             "sdkOrPathMutated": False,
-            "downloadsPerformed": False,
+            "resolverDownloadsPerformed": False,
             "signingSecretsRead": False
         }
     }
