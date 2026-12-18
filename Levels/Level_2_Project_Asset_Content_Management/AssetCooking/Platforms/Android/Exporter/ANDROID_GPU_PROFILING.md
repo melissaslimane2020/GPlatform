@@ -63,8 +63,9 @@ Level 2's `gplatform_android_adb.py screenshot` command captures the display
 from one explicit authorized ADB serial using `exec-out screencap -p`. It
 validates the PNG signature and dimensions, bounds the transfer, atomically
 writes the image and a .capture.json sidecar, and records the image SHA-256,
-serial reference, manufacturer/model, Android release/API, ABI and hardware.
-The sidecar follows schema/gplatform-android-screenshot.v1.schema.json. It does
+serial reference, manufacturer/model, Android release/API, ABI, hardware,
+workload scenario, display rotation, auto-rotation setting, logical size and
+density. The sidecar follows schema/gplatform-android-screenshot.v1.schema.json. It does
 not clear Logcat or change device settings.
 
 ```powershell
@@ -82,8 +83,9 @@ maximum-channel delta. Exit code 0 means the configured pixel budget passed;
 exit code 3 means a visual regression; exit code 2 means comparison failed.
 
 For meaningful golden-image acceptance, hold device model, OS build, display
-density/resolution, orientation, scene, camera, animation state, UI state,
-lighting and capture timing constant. The initial threshold is a strict pixel
+density/resolution, orientation, scenario, scene, camera, animation state, UI
+state, lighting and capture timing constant. The comparator rejects mismatched
+scenario, device serial, orientation or display density/size metadata. The initial threshold is a strict pixel
 budget, not perceptual similarity: it does not align images, mask dynamic
 regions or compute SSIM. Review diffs and approve the baseline explicitly.
 A visual pass does not imply performance or thermal stability.
