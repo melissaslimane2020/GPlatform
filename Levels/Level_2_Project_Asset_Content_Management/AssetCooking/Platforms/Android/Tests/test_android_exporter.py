@@ -156,6 +156,35 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertTrue((output / "app/src/main/assets/gplatform/project/Scenes/main.gscene").is_file())
         self.assertTrue((output / "app/src/main/assets/gplatform/project/Timelines/main.gtimeline").is_file())
         self.assertFalse(report["playableRuntimeReady"])
+        self.assertEqual(report["gradleWrapperStatus"], "bootstrap-required")
+        self.assertFalse(report["gradleWrapperBootstrapRequested"])
+        self.assertEqual(report["toolchain"]["schema"], "gplatform.android-toolchain-report.v1")
+
+    def test_rejects_toolchain_drift_from_repository_lock(self):
+        self.manifest["android"]["toolchain"]["gradle"] = "9.6"
+        self.save()
+        with self.assertRaises(exporter.ExportError):
+            exporter.generate(self.manifest_path, self.root / "generated")
+
+    def test_default_generation_never_invokes_global_gradle(self):
+        original_which = exporter.shutil.which
+        def guarded_which(command):
+            if command == "gradle":
+                raise AssertionError("global Gradle must not be invoked without explicit bootstrap")
+            return original_which(command)
+        with mock.patch.object(exporter.shutil, "which", side_effect=guarded_which):
+            report = exporter.generate(self.manifest_path, self.root / "generated")
+        self.assertEqual(report["gradleWrapperStatus"], "bootstrap-required")
+        self.assertFalse(report["gradleWrapperBootstrapRequested"])
+
+    def test_explicit_wrapper_bootstrap_rejects_wrong_global_gradle(self):
+        original_which = exporter.shutil.which
+        def fake_which(command):
+            return "/usr/bin/gradle" if command == "gradle" else original_which(command)
+        with mock.patch.object(exporter.shutil, "which", side_effect=fake_which), \
+             mock.patch.object(exporter, "_version", return_value="9.5.0"):
+            with self.assertRaises(exporter.ExportError):
+                exporter.generate(self.manifest_path, self.root / "generated", bootstrap_gradle_wrapper=True)
 
     def test_rejects_traversal(self):
         self.manifest["assets"]["dependencies"][0]["path"] = "../outside.bin"
