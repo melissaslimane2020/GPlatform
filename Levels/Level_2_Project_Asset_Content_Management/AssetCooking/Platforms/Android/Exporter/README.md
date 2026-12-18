@@ -107,7 +107,7 @@ The resolver does not install packages, download distributions, change PATH, wri
 
 ## Generated Gradle Wrapper and trust chain
 
-Every successful export contains both launchers (`gradlew`, `gradlew.bat`), the locked `gradle-wrapper.properties`, and the official `gradle-wrapper.jar`. The generator does not invoke `gradle` from PATH and no `--bootstrap-gradle-wrapper` option is required.
+Every successful export contains both launchers (`gradlew`, `gradlew.bat`), the locked `gradle-wrapper.properties`, and the official `gradle-wrapper.jar`. The generator does not invoke `gradle` from PATH; Wrapper creation is part of every successful export.
 
 The Wrapper JAR is fetched from the version-specific URL in the lock or restored from the per-user cache. Before staging, the exporter verifies the official SHA-256, ZIP integrity and `org/gradle/wrapper/GradleWrapperMain.class` entry. A bad cache entry is discarded and fetched again. A network failure with no valid cache or any checksum mismatch aborts the atomic export instead of producing a project that only appears buildable.
 
