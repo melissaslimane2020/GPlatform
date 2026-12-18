@@ -60,7 +60,7 @@ class AndroidToolchainTests(unittest.TestCase):
         (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
         wrapper = self.project / "gradle/wrapper"
         wrapper.mkdir(parents=True)
-        (self.project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=17\n", encoding="utf-8")
+        (self.project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=17\ntoolchainVendor=ADOPTIUM\n", encoding="utf-8")
         jar_path = wrapper / "gradle-wrapper.jar"
         with zipfile.ZipFile(jar_path, "w") as archive:
             archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"test fixture only")
@@ -132,6 +132,7 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["jdk"]["version"], "17")
         self.assertEqual(lock["jdk"]["runtime"]["featureVersion"], 17)
         self.assertTrue(lock["jdk"]["runtime"]["daemonJvmCriteriaRequired"])
+        self.assertEqual(lock["jdk"]["runtime"]["vendorPolicy"], "ADOPTIUM")
         self.assertEqual(lock["jdk"]["javaCompiler"]["featureVersion"], 17)
         self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
         self.assertEqual(lock["cmake"]["version"], "3.31.6")
@@ -182,6 +183,7 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["gradle-jdk"]["jdkArchitecture"], "aarch64" if resolver._host()["architecture"] == "aarch64" else "amd64")
         self.assertEqual(components["java-compiler-and-jdk-tools"]["detectedVersion"], "17.0.13")
         self.assertEqual(components["gradle-daemon-jvm-criteria"]["detectedVersion"], "17")
+        self.assertEqual(components["gradle-daemon-jvm-criteria"]["vendor"], "ADOPTIUM")
         self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
         self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
         report_schema_path = EXPORTER.parent / "schema/gplatform-android-toolchain-report.v1.schema.json"
@@ -193,6 +195,17 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(components["android-game-activity"]["detectedVersion"], "4.4.2")
         self.assertEqual(components["android-sdk-root"]["status"], "compatible")
         self.assertEqual(components["gradle-wrapper"]["hostOS"], resolver._host()["os"])
+
+    def test_unapproved_jdk_vendor_is_rejected(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=lambda command, patterns, timeout=12:
+                               "Oracle Corporation" if "java.vendor" in patterns[0] else
+                               self.fake_run_version(command, patterns, timeout)), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(x for x in report["components"] if x["name"] == "gradle-jdk")
+        self.assertEqual(component["status"], "incompatible")
+        self.assertEqual(component["vendor"], "Oracle Corporation")
+        self.assertFalse(report["ready"])
 
     def test_jdk_architecture_must_match_host_architecture(self):
         with mock.patch.object(resolver, "_run_version", side_effect=lambda command, patterns, timeout=12:
