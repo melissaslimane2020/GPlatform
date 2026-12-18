@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-vulkan-validation-lock.v1.schema.json",
+  "title": "GPlatform Android Vulkan Validation Layer Lock",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "release", "upstream", "assetUrl", "package", "license", "artifacts"],
+  "properties": {
+    "schema": {"const": "gplatform.android-vulkan-validation-lock.v1"},
+    "release": {
+      "type": "string",
+      "minLength": 1,
+      "not": {"enum": ["latest", "main", "master"]}
+    },
+    "upstream": {
+      "const": "https://github.com/KhronosGroup/Vulkan-ValidationLayers"
+    },
+    "assetUrl": {
+      "type": "string",
+      "pattern": "^https://github\\.com/KhronosGroup/Vulkan-ValidationLayers/releases/download/[^/]+/[^?]+\\.apk$"
+    },
+    "package": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "versionCode", "sha256", "certificateSha256"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"},
+        "versionCode": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "certificateSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["spdxId", "archivePath"],
+      "properties": {
+        "spdxId": {"const": "Apache-2.0"},
+        "archivePath": {"type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"}
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "arm64-v8a": {
+          "$ref": "#/$defs/arm64"
+        },
+        "x86_64": {
+          "$ref": "#/$defs/x86_64"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "arm64": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "elfMachine"],
+      "properties": {
+        "path": {"const": "lib/arm64-v8a/libVkLayer_khronos_validation.so"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "elfMachine": {"const": 183}
+      }
+    },
+    "x86_64": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "elfMachine"],
+      "properties": {
+        "path": {"const": "lib/x86_64/libVkLayer_khronos_validation.so"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "elfMachine": {"const": 62}
+      }
+    }
+  }
+}
