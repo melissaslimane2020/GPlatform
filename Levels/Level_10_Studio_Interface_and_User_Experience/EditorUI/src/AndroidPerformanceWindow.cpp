@@ -239,7 +239,7 @@ namespace GPlatform::Editor
                         static_cast<LPARAM>(state.serials.size() - 1));
                 }
             }
-            if (!state.serials.empty()) SendMessageW(state.deviceCombo, CB_SETCURSEL, 0, 0);
+            // Deliberately leave the selection empty: device discovery never authorizes deployment.
         }
 
         std::string ReadLog(const std::filesystem::path& path)
@@ -546,7 +546,11 @@ namespace GPlatform::Editor
                     BrowsePath(window, CandidateMetricsEdit, false, L"Select candidate APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case CompareMetrics: CompareMetrics(*state); return 0;
                 case VisualBaselineBrowse:
-                    BrowsePath(window, VisualBaselineEdit, false, L"Select approved visual baseline PNG", L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png"); return 0;
+                {
+                    const auto path = PickFile(window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
+                    if (!path.empty()) WriteText(window, VisualBaselineEdit, path.wstring());
+                    return 0;
+                }
                 case CaptureBaseline: CaptureScreenshot(*state, true); return 0;
                 case VisualCandidateBrowse:
                 {
