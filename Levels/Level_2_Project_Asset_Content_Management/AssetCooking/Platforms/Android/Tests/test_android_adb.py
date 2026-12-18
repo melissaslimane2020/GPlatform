@@ -98,11 +98,12 @@ class AdbContractTests(unittest.TestCase):
 
 
     def test_logcat_filter_keeps_game_and_android_crash_evidence(self):
-        raw = (b"12-18 12:00:00.000 I OtherApp: unrelated\n"
-               b"12-18 12:00:01.000 I com.example.gplatform: game boot\n"
-               b"12-18 12:00:02.000 E AndroidRuntime: FATAL EXCEPTION\n"
-               b"java.lang.RuntimeException: crash detail\n"
-               b"12-18 12:00:03.000 I OtherApp: unrelated again\n")
+        raw = (b"12-18 12:00:00.000 I OtherApp: unrelated\\n"
+               b"12-18 12:00:01.000 I com.example.gplatform: game boot\\n"
+               b"12-18 12:00:02.000 E AndroidRuntime: FATAL EXCEPTION\\n"
+               b"12-18 12:00:02.001 E AndroidRuntime: java.lang.RuntimeException: crash detail\\n"
+               b"12-18 12:00:02.002 E AndroidRuntime: at com.example.Game.run(Game.java:1)\\n"
+               b"12-18 12:00:03.000 I OtherApp: unrelated again\\n")
         filtered = adb._filter_logcat(raw, PACKAGE)
         self.assertNotIn(b"OtherApp", filtered)
         self.assertIn(b"game boot", filtered)
