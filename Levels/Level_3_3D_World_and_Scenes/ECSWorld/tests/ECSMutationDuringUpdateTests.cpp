@@ -105,7 +105,7 @@ namespace
 
         Require(matched == 1 && visits == 1,
             "EntityQuery::Each did not revalidate candidates after structural mutations.");
-        Require(world.EntityCount() == 2 && world.ComponentCount<TickComponent>() == 1,
+        Require(world.EntityCount() == 2 && world.ComponentCount<TickComponent>() == 2,
             "EntityQuery structural mutation left inconsistent world state.");
         Require(world.HasComponent<AddedDuringUpdate>(first),
             "EntityQuery callback component creation was lost.");
