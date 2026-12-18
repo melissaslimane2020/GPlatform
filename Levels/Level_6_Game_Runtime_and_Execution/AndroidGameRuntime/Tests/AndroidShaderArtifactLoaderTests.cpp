@@ -11,6 +11,9 @@ using namespace GPlatform::Runtime::Android;
 using namespace GPlatform::Renderer::Shaders::Android;
 
 namespace {
+constexpr std::string_view kInterfaceHash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+constexpr std::string_view kArtifactHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
 struct AssetStore {
     std::vector<std::byte> bytes;
     std::string lastPath;
@@ -86,13 +89,13 @@ AndroidShaderArtifactDescriptor MakeArtifact(
     std::uint64_t size = 20,
     std::string_view backend = "vulkan") {
     return {"basic.vert", backend, path, "vulkan1.3", "spv1.6", "vert", "main",
-            "abi-v1", std::string_view(64, 'a'), std::string_view(64, 'b'),
+            "abi-v1", kInterfaceHash, kArtifactHash,
             size, {}};
 }
 
 ShaderDeviceProfile MakeDevice(std::uint32_t major = 1, std::uint32_t minor = 3) {
     return {ShaderBackend::Vulkan, major, minor, "abi-v1",
-            std::string_view(64, 'a'), {}};
+            kInterfaceHash, {}};
 }
 
 bool Check(bool condition, const char* expression, int line) {
@@ -121,7 +124,7 @@ int main() {
         CHECK(store.lastPath == "shaders/basic.vert.spv");
         CHECK(store.offset == 20 && store.closes == 1);
         CHECK(device.creates == 1 && device.lastByteCount == 20);
-        CHECK(device.lastTarget == "vulkan1.3" && device.lastSha == std::string(64, 'b'));
+        CHECK(device.lastTarget == "vulkan1.3" && device.lastSha == std::string(kArtifactHash));
         LoadedAndroidShaderModule moved(std::move(module));
         CHECK(moved.IsValid() && !module.IsValid());
         CHECK(device.destroys == 0);
