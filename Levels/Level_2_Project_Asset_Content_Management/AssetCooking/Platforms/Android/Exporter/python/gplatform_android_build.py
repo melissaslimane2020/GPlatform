@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Reproducible Android Gradle build and artifact verification for GPlatform exports."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+from gplatform_android_toolchain import ToolchainError, resolve_toolchain
+
+class BuildError(RuntimeError):
+    pass
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise BuildError(message)
+
+def _component(report: dict, name: str) -> dict:
+    return next((item for item in report.get("components", []) if item.get("name") == name), {})
+
+def _run(command: list[str], *, cwd: Path, env: dict, timeout: int) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(command, cwd=cwd, env=env, capture_output=True,
+                              text=True, errors="replace", timeout=timeout, shell=False)
+    except subprocess.TimeoutExpired as exc:
+        raise BuildError(f"Command timed out after {timeout}s: {command[0]}") from exc
+    except OSError as exc:
+        raise BuildError(f"Cannot execute {command[0]}: {exc}") from exc
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+def _elf_load_alignment(path: Path) -> list[int]:
+    """Return PT_LOAD p_align values for little-endian ELF32/ELF64 shared objects."""
+    data = path.read_bytes()
+    require(len(data) >= 52 and data[:4] == b"\x7fELF", f"Not an ELF shared library: {path.name}")
+    require(data[5] == 1, f"Unsupported non-little-endian ELF: {path.name}")
+    elf_class = data[4]
+    if elf_class == 2:
+        require(len(data) >= 64, f"Truncated ELF64 header: {path.name}")
+        phoff = struct.unpack_from("<Q", data, 32)[0]
+        phentsize, phnum = struct.unpack_from("<HH", data, 54)
+        fmt, minimum = "<IIQQQQQQ", 56
+    elif elf_class == 1:
+        phoff = struct.unpack_from("<I", data, 28)[0]
+        phentsize, phnum = struct.unpack_from("<HH", data, 42)
+        fmt, minimum = "<IIIIIIII", 32
+    else:
+        raise BuildError(f"Unsupported ELF class in {path.name}")
+    require(phentsize >= minimum and phnum > 0 and phoff + phentsize * phnum <= len(data),
+            f"Invalid ELF program-header table: {path.name}")
+    alignments = []
+    for index in range(phnum):
+        entry = data[phoff + index * phentsize: phoff + (index + 1) * phentsize]
+        values = struct.unpack_from(fmt, entry)
+        p_type = values[0]
+        if p_type == 1:
+            alignments.append(values[7] if elf_class == 2 else values[7])
+    require(alignments, f"No PT_LOAD segments found in {path.name}")
+    return alignments
+
+def _verify_signature(apk: Path, apksigner: Path, *, cwd: Path, env: dict, timeout: int) -> dict:
+    result = _run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
+                  cwd=cwd, env=env, timeout=timeout)
+    require(result.returncode == 0, "APK signature verification failed: " + (result.stdout + result.stderr)[-6000:])
+    return {"verified": True, "details": (result.stdout + result.stderr)[-6000:]}
+
+def inspect_artifact(artifact: Path, *, kind: str, project: Path, manifest: dict,
+                     tools: dict, env: dict, timeout: int) -> dict:
+    require(artifact.is_file() and artifact.stat().st_size > 0, f"Expected {kind.upper()} artifact is missing or empty: {artifact}")
+    require(zipfile.is_zipfile(artifact), f"Build output is not a valid ZIP-based {kind.upper()} artifact")
+    with zipfile.ZipFile(artifact) as archive:
+        bad = archive.testzip()
+        require(bad is None, f"Corrupt archive entry: {bad}")
+        names = set(archive.namelist())
+        if kind == "apk":
+            require("AndroidManifest.xml" in names, "APK has no AndroidManifest.xml")
+            native_paths = sorted(name for name in names if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name))
+            runtime_manifest = "assets/gplatform/gplatform-runtime-manifest.json"
+            require(runtime_manifest in names, "APK is missing the GPlatform runtime manifest")
+            runtime = json.loads(archive.read(runtime_manifest).decode("utf-8"))
+            package = manifest["android"]["applicationId"]
+            require(runtime.get("android", {}).get("applicationId") == package, "Packaged runtime applicationId mismatch")
+            required_abis = set(manifest["android"]["abis"])
+            actual_abis = {name.split("/")[1] for name in native_paths}
+            require(required_abis <= actual_abis, f"APK is missing native ABI payloads: {sorted(required_abis - actual_abis)}")
+            for abi in required_abis:
+                require(f"lib/{abi}/libgplatform_android_game.so" in names,
+                        f"APK is missing GameActivity host library for {abi}")
+            for name in native_paths:
+                with archive.open(name) as stream:
+                    temp_path = project / ".gplatform-elf-inspection.tmp"
+                    temp_path.write_bytes(stream.read())
+                try:
+                    alignments = _elf_load_alignment(temp_path)
+                finally:
+                    temp_path.unlink(missing_ok=True)
+                require(all(value >= 16384 for value in alignments),
+                        f"{name} has a PT_LOAD segment below 16 KiB alignment: {alignments}")
+        else:
+            require("base/manifest/AndroidManifest.xml" in names, "AAB has no base module manifest")
+            require(any(name.startswith("base/assets/gplatform/") and name.endswith("gplatform-runtime-manifest.json") for name in names),
+                    "AAB is missing the GPlatform runtime manifest")
+            native_paths = sorted(name for name in names if re.fullmatch(r"base/lib/[^/]+/[^/]+\.so", name))
+            required_abis = set(manifest["android"]["abis"])
+            actual_abis = {name.split("/")[2] for name in native_paths}
+            require(required_abis <= actual_abis, f"AAB is missing native ABI payloads: {sorted(required_abis - actual_abis)}")
+            for abi in required_abis:
+                require(f"base/lib/{abi}/libgplatform_android_game.so" in names,
+                        f"AAB is missing GameActivity host library for {abi}")
+    result = {"path": str(artifact.resolve()), "kind": kind, "sizeBytes": artifact.stat().st_size,
+              "sha256": _sha256(artifact), "archiveIntegrity": "passed",
+              "nativeLibraryCount": len(native_paths), "abis": sorted(required_abis)}
+    if kind == "apk":
+        apksigner = tools.get("apksigner")
+        require(apksigner and Path(apksigner).is_file(), "Build Tools apksigner is required to verify APK signatures")
+        result["signature"] = _verify_signature(artifact, Path(apksigner), cwd=project, env=env, timeout=timeout)
+        zipalign = tools.get("zipalign")
+        require(zipalign and Path(zipalign).is_file(), "Build Tools zipalign is required to verify APK alignment")
+        aligned = _run([str(zipalign), "-c", "-P", "16", "-v", "4", str(artifact)],
+                       cwd=project, env=env, timeout=timeout)
+        require(aligned.returncode == 0, "APK zip alignment verification failed: " + (aligned.stdout + aligned.stderr)[-4000:])
+        result["zipAlignment"] = "16KiB-verified"
+    return result
+
+def build(project_dir: Path, *, variant: str = "debug", kind: str = "apk",
+          timeout: int = 1800, abi: str | None = None) -> dict:
+    project = project_dir.resolve(strict=True)
+    require(project.is_dir(), "project-dir must be a directory")
+    manifest_path = project / "gplatform-export-manifest.json"
+    require(manifest_path.is_file(), "Generated export manifest is missing")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    require(manifest.get("schema") == "gplatform.android-export.v1", "Unsupported GPlatform export manifest")
+    require(variant in ("debug", "profile", "release"), "variant must be debug, profile or release")
+    require(kind in ("apk", "aab"), "kind must be apk or aab")
+    if kind == "aab":
+        require(variant == "release", "AAB generation is supported only for the release variant")
+    if variant == "debug":
+        require(manifest["build"]["signingPolicy"] == "debug", "Debug build requires debug signing policy")
+    if variant == "release" and manifest["build"]["signingPolicy"] == "external":
+        required = ("GPLATFORM_ANDROID_KEYSTORE", "GPLATFORM_ANDROID_KEYSTORE_PASSWORD",
+                    "GPLATFORM_ANDROID_KEY_ALIAS", "GPLATFORM_ANDROID_KEY_PASSWORD")
+        missing = [key for key in required if not os.environ.get(key)]
+        require(not missing, "External release signing variables are missing: " + ", ".join(missing))
+        require(Path(os.environ["GPLATFORM_ANDROID_KEYSTORE"]).is_file(), "External keystore file does not exist")
+    allowed_abis = set(manifest["android"]["abis"])
+    require(abi is None or abi in allowed_abis, f"ABI {abi!r} is not present in export manifest")
+    resolver = resolve_toolchain(project_dir=project)
+    require(resolver.get("ready") is True, "Android CLI toolchain is not ready: " +
+            "; ".join(x.get("remediation", x.get("name", "unknown")) for x in resolver.get("components", [])
+                      if x.get("required") and x.get("status") != "compatible"))
+    wrapper = project / ("gradlew.bat" if os.name == "nt" else "gradlew")
+    require(wrapper.is_file(), "Gradle Wrapper launcher is missing; global Gradle is never used")
+    if os.name != "nt":
+        require(os.access(wrapper, os.X_OK), "gradlew is not executable; restore its executable bit")
+    components = {item["name"]: item for item in resolver.get("components", [])}
+    jdk = components.get("gradle-jdk", {}).get("resolvedPath")
+    sdk = resolver.get("androidSdk", {}).get("resolvedPath")
+    require(jdk and Path(jdk).is_dir(), "Resolved CLI JDK path is missing")
+    require(sdk and Path(sdk).is_dir(), "Resolved Android SDK path is missing")
+    env = os.environ.copy()
+    env["JAVA_HOME"] = jdk
+    env["ANDROID_SDK_ROOT"] = sdk
+    env["ANDROID_HOME"] = sdk
+    env.pop("GRADLE_OPTS", None)
+    task = (":app:bundle" if kind == "aab" else ":app:assemble") + variant.capitalize()
+    command = [str(wrapper), task, "--no-daemon", "--stacktrace", "--console=plain"]
+    if abi:
+        command.append(f"-Pandroid.injected.build.abi={abi}")
+    report_dir = project / "build-report"
+    report_dir.mkdir(exist_ok=True)
+    log_path = report_dir / f"gradle-{variant}-{kind}.log"
+    started = time.time()
+    process = _run(command, cwd=project, env=env, timeout=timeout)
+    log_path.write_text("$ " + " ".join(command) + "\n\n[stdout]\n" + process.stdout +
+                        "\n[stderr]\n" + process.stderr, encoding="utf-8")
+    require(process.returncode == 0, f"Gradle task failed ({process.returncode}); full output: {log_path}\n" +
+            (process.stderr or process.stdout)[-8000:])
+    output_root = project / "app/build/outputs" / ("bundle" if kind == "aab" else "apk") / variant
+    extension = ".aab" if kind == "aab" else ".apk"
+    candidates = sorted(p for p in output_root.rglob("*" + extension) if p.is_file()) if output_root.is_dir() else []
+    if abi:
+        filtered = [p for p in candidates if abi in p.name]
+        if filtered:
+            candidates = filtered
+    require(len(candidates) == 1, f"Expected exactly one {kind.upper()} artifact under {output_root}; found {len(candidates)}")
+    build_tools = components.get("android-sdk-build-tools", {}).get("resolvedPath")
+    require(build_tools, "Resolved Android Build Tools path is missing")
+    tools = {name: str(Path(build_tools) / (name + (".exe" if os.name == "nt" else "")))
+             for name in ("apksigner", "zipalign", "aapt2")}
+    artifact_report = inspect_artifact(candidates[0], kind=kind, project=project, manifest=manifest,
+                                       tools=tools, env=env, timeout=timeout)
+    result = {"schema": "gplatform.android-build-report.v1", "status": "verified",
+              "exportId": manifest["exportId"], "variant": variant, "artifactKind": kind,
+              "gradleTask": task, "command": command, "durationSeconds": round(time.time() - started, 3),
+              "gradleLog": str(log_path), "toolchainReport": resolver,
+              "artifact": artifact_report, "deviceRuntimeTested": False,
+              "deviceRuntimeDiagnostic": "Artifact checks do not prove installation or a rendered gameplay frame on a device/emulator."}
+    (report_dir / f"android-{variant}-{kind}-report.json").write_text(
+        json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return result
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Build and verify a generated GPlatform Android project using its Gradle Wrapper.")
+    parser.add_argument("--project-dir", required=True, type=Path)
+    parser.add_argument("--variant", choices=("debug", "profile", "release"), default="debug")
+    parser.add_argument("--artifact", choices=("apk", "aab"), default="apk")
+    parser.add_argument("--abi", help="Optional ABI already declared in export-manifest.json")
+    parser.add_argument("--timeout", type=int, default=1800)
+    args = parser.parse_args(argv)
+    try:
+        require(args.timeout > 0, "timeout must be positive")
+        print(json.dumps(build(args.project_dir, variant=args.variant, kind=args.artifact,
+                               timeout=args.timeout, abi=args.abi), indent=2, ensure_ascii=False))
+        return 0
+    except (BuildError, ToolchainError, OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        print(json.dumps({"schema": "gplatform.android-build-report.v1", "status": "failed",
+                          "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
