@@ -40,14 +40,14 @@ class AdbContractTests(unittest.TestCase):
                 "artifactKind": "apk",
                 "artifact": {
                     "path": str(apk.resolve()), "kind": "apk", "sha256": digest,
-                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "minSdk": 29},
+                    "manifestPolicy": {"applicationId": PACKAGE, "versionCode": 100, "minSdk": 29, "targetSdk": 36},
                     "signature": {"certificateSha256": signer}
                 }
             }
             report_path.write_text(json.dumps(report), encoding="utf-8")
             result = adb._validate_build_report(
                 report_path, apk, expected_sha256=digest, package=PACKAGE,
-                metadata={"versionCode": "100", "minSdk": 29}, variant="debug",
+                metadata={"versionCode": "100", "minSdk": 29, "targetSdk": 36}, variant="debug",
                 signature={"certificateSha256": signer}, export_id=None,
                 build_id=None, expected_cert_sha256=None)
             self.assertEqual(result["buildId"], "build-123")
