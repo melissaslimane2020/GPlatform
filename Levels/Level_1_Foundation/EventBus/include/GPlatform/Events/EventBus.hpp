@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -49,6 +50,8 @@ class EventBus final {
         // user code, which prevents cross-subscription lock-order deadlocks.
         std::shared_ptr<std::recursive_mutex> admissionGate =
             std::make_shared<std::recursive_mutex>();
+        std::condition_variable_any idle;
+        std::size_t inFlight = 0;
         std::function<void(const void*)> callback;
         EventSubscriptionOptions options;
     };
@@ -253,6 +256,17 @@ public:
             slot->active->store(false, std::memory_order_release);
         }
 
+        // External shutdown waits for callbacks already admitted to finish.
+        // Shutdown called from inside a callback must not wait for itself.
+        if (callbackDepth_ == 0) {
+            for (const auto& slot : slotsToDeactivate) {
+                std::unique_lock admissionLock(*slot->admissionGate);
+                slot->idle.wait(admissionLock, [&] {
+                    return slot->inFlight == 0;
+                });
+            }
+        }
+
         state_->lifecycle.store(EventBusState::Stopped, std::memory_order_release);
     }
 
@@ -321,6 +335,7 @@ private:
                             slot->active->store(
                                 false, std::memory_order_release);
                         }
+                        ++slot->inFlight;
                         admitted = true;
                     }
                 }
@@ -330,17 +345,27 @@ private:
                 }
 
                 // User code must run outside both registry and admission locks.
-                try {
-                    slot->callback(&event);
-                    ++result.delivered;
-                } catch (const std::exception& exception) {
-                    failed = true;
-                    result.message = exception.what();
-                    state->metrics.Failed();
-                } catch (...) {
-                    failed = true;
-                    result.message = "Unknown listener exception";
-                    state->metrics.Failed();
+                {
+                    CallbackDepthGuard callbackScope;
+                    try {
+                        slot->callback(&event);
+                        ++result.delivered;
+                    } catch (const std::exception& exception) {
+                        failed = true;
+                        result.message = exception.what();
+                        state->metrics.Failed();
+                    } catch (...) {
+                        failed = true;
+                        result.message = "Unknown listener exception";
+                        state->metrics.Failed();
+                    }
+                }
+                {
+                    std::scoped_lock admissionLock(*slot->admissionGate);
+                    --slot->inFlight;
+                    if (slot->inFlight == 0) {
+                        slot->idle.notify_all();
+                    }
                 }
             }
 
@@ -356,7 +381,9 @@ private:
                 const auto found = state->slots.find(typeid(T));
                 if (found != state->slots.end()) {
                     std::erase_if(found->second, [](const auto& slot) {
-                        return !slot->active->load(std::memory_order_acquire);
+                        std::scoped_lock admissionLock(*slot->admissionGate);
+                        return !slot->active->load(std::memory_order_acquire) &&
+                               slot->inFlight == 0;
                     });
                     if (found->second.empty()) {
                         state->slots.erase(found);
@@ -381,6 +408,13 @@ private:
                 "Middleware threw an unknown exception");
         }
     }
+
+    struct CallbackDepthGuard {
+        CallbackDepthGuard() { ++callbackDepth_; }
+        ~CallbackDepthGuard() { --callbackDepth_; }
+    };
+
+    inline static thread_local std::size_t callbackDepth_ = 0;
 
     static void Worker(const std::shared_ptr<State>& state) {
         std::function<void()> task;
