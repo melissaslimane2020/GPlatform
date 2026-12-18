@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
+#include <limits>
 
 namespace GPlatform::Runtime::Android {
 class IAndroidGameSession {
@@ -102,7 +103,7 @@ public:
       !std::isfinite(deltaSeconds) || deltaSeconds <= 0.0) return false;
   // Avoid feeding a long background/stall interval into gameplay after the scheduler resumes.
   deltaSeconds = std::min(deltaSeconds, 0.25);
-  if (m_frameIndex == UINT64_MAX) return false;
+  if (m_frameIndex == std::numeric_limits<std::uint64_t>::max()) return false;
   const auto frameIndex = ++m_frameIndex;
   if (!m_session.AdvanceFrame(deltaSeconds)) return false;
   return m_renderer.RenderFrame(frameIndex);
