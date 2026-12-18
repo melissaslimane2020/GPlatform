@@ -434,7 +434,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     if project_dir:
         gradle_version, wrapper_path, wrapper_ok, wrapper_diag = _gradle_wrapper(project_dir, lock["gradle"]["version"], lock["gradle"]["distribution"], host["os"], lock["gradle"]["wrapperJarSha256"], lock["gradle"]["distributionSha256Sum"])
         records.append(_record("gradle-wrapper", True, lock["gradle"]["version"], gradle_version, wrapper_path, "generated-project:gradle/wrapper", wrapper_ok is True, wrapper_diag))
-        records[-1]["verification"] = "Wrapper scripts, JAR presence and distributionUrl inspected; wrapper execution still required."
+        records[-1]["verification"] = "Cross-platform launchers, official Wrapper JAR ZIP/class contents and SHA-256, pinned distribution URL and official distribution SHA-256 inspected; wrapper execution still required."
         build_script = project_dir / "build.gradle.kts"
         try:
             build_text = build_script.read_text(encoding="utf-8", errors="replace")
