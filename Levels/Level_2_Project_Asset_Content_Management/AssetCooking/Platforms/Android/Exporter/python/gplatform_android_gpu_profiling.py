@@ -306,7 +306,7 @@ def _load_deployment_report(path: Path, serial: str, package: str,
             or provenance.get("artifactSha256") != build_identity["artifactSha256"]):
         raise ProfilingError("DeploymentBuildMismatch", "Installed Profile APK does not match the verified Profile build report.")
     metadata = artifact.get("metadata")
-    if isinstance(metadata, dict) and metadata.get("applicationId") not in (None, package):
+    if isinstance(metadata, dict) and metadata.get("packageId") not in (None, package):
         raise ProfilingError("DeploymentPackageMismatch", "Deployment report package ID differs from the requested application.")
     deployment_session_id = report.get("deploymentSessionId")
     if not isinstance(deployment_session_id, str) or not deployment_session_id:
