@@ -185,6 +185,9 @@ void RunMetadataFieldParserTests()
  using namespace GPlatform::Project::MetadataFields;
  for(unsigned i=1;i<=8;++i) if(!NormalizeTag("Exif","Orientation",std::to_string(i))) std::exit(EXIT_FAILURE);
  Require(!NormalizeTag("Exif","Orientation","9"),"invalid orientation rejected");
+ Require(NormalizeTag("/app1/ifd","{ushort=274}","6")==std::optional<std::string>("Rotate90CW"),"WIC numeric EXIF orientation mapping");
+ Require(NormalizeTag("/app1/ifd","{ushort=36867}","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"WIC numeric EXIF date mapping");
+ Require(NormalizeTag("/app1/ifd","{ushort=33434}","1/125")==std::optional<std::string>("0.008"),"WIC numeric EXIF rational mapping");
  Require(NormalizeTag("Exif","DateTimeOriginal","2024:02:29 23:59:58")==std::optional<std::string>("2024-02-29T23:59:58"),"EXIF datetime");
  Require(!NormalizeTag("Exif","DateTimeOriginal","2023:02:29 23:59:58"),"invalid EXIF date");
  Require(NormalizeTag("IPTC","DateCreated","20240229")==std::optional<std::string>("2024-02-29T00:00:00"),"IPTC date");
@@ -201,9 +204,11 @@ void RunMetadataFieldParserTests()
  auto profile=ParseIccHeader(icc);Require(profile&&profile->colorSpace=="RGB "&&profile->renderingIntent=="Perceptual","ICC header");
  icc[36]='x';Require(!ParseIccHeader(icc),"ICC signature validation");
  icc[36]='a';icc[3]=0;Require(!ParseIccHeader(icc),"ICC declared-size validation");
+ icc[3]=128;icc[67]=4;Require(!ParseIccHeader(icc),"ICC rendering-intent validation");
  Require(DescribeHdrTransfer(14,true,false)=="PQ","PQ");Require(DescribeHdrTransfer(18,false,true)=="HLG","HLG");Require(DescribeHdrTransfer(1,false,false)=="SDR","SDR");
  Require(DescribeChannelLayout(3,2)=="FL+FR","stereo layout");
  Require(DescribeChannelLayout(63,6)=="FL+FR+FC+LFE+BL+BR","5.1 layout");
+ Require(DescribeChannelLayout(0x63f,8).find("FL+FR+FC+LFE+BL+BR+SL+SR")==0,"7.1 side-channel layout");
  Require(DescribeChannelLayout(0,2)=="Unspecified (2 channels)","unspecified layout");
  Require(DescribeChannelLayout(0x80000000,1).find("Unknown(0x80000000)")!=std::string::npos,"unknown speaker bits");
  Require(FormatBitrate(128000)=="128000 bit/s"&&FormatBitrate(0).empty(),"bitrate format");
