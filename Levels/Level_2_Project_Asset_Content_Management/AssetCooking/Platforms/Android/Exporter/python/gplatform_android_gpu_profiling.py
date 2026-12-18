@@ -277,13 +277,13 @@ def begin_session(*, project_dir: Path | None, serial: str, package: str,
                   agi_layer_abi: str = "arm64v8a") -> dict[str, Any]:
     if variant != "profile":
         raise ProfilingError("ProfileVariantRequired", "GPU profiling sessions must use the dedicated profile variant.")
-    build_identity = _load_profile_build_report(build_report, package)
-    if not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160:
-        raise ProfilingError("InvalidSessionIdentity", "scenarioId must be a non-empty identifier of at most 160 characters.")
     if backend not in ("Vulkan", "OpenGLES"):
         raise ProfilingError("UnsupportedGraphicsBackend", "Backend must be Vulkan or OpenGLES.")
     if agi_layer_abi not in ("arm64v8a", "armeabi-v7a", "x86", "x86_64"):
         raise ProfilingError("InvalidAgLayerAbi", "Unsupported AGI layer ABI.")
+    if not isinstance(scenario_id, str) or not scenario_id.strip() or len(scenario_id) > 160:
+        raise ProfilingError("InvalidSessionIdentity", "scenarioId must be a non-empty identifier of at most 160 characters.")
+    build_identity = _load_profile_build_report(build_report, package)
     report = preflight(project_dir, serial, package, agi_path, agi_version, build_identity["minSdk"])
     adb, _ = _toolchain_adb(project_dir)
     session_id = str(uuid.uuid4())
