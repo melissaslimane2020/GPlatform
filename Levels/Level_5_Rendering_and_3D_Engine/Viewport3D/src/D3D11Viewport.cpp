@@ -39,6 +39,39 @@ namespace GPlatform::Renderer
             XMMATRIX worldViewProjection;
         };
 
+        std::vector<std::uint32_t> CollectSelectedVertices(const Modeling::Mesh& mesh)
+        {
+            std::vector<std::uint32_t> selected;
+            const auto append = [&](const std::uint32_t index)
+            {
+                if (index < mesh.vertices.size()) selected.push_back(index);
+            };
+            switch (mesh.GetSelectionMode())
+            {
+            case Modeling::SelectionMode::Vertex:
+                for (const auto index : mesh.selectedVertices) append(index);
+                break;
+            case Modeling::SelectionMode::Edge:
+                for (const auto edgeIndex : mesh.selectedEdges)
+                {
+                    if (edgeIndex >= mesh.edges.size()) continue;
+                    append(mesh.edges[edgeIndex].a);
+                    append(mesh.edges[edgeIndex].b);
+                }
+                break;
+            case Modeling::SelectionMode::Face:
+                for (const auto faceIndex : mesh.selectedFaces)
+                {
+                    if (faceIndex >= mesh.faces.size()) continue;
+                    for (const auto index : mesh.faces[faceIndex].vertices) append(index);
+                }
+                break;
+            }
+            std::sort(selected.begin(), selected.end());
+            selected.erase(std::unique(selected.begin(), selected.end()), selected.end());
+            return selected;
+        }
+
     }
 
     LRESULT CALLBACK D3D11Viewport::WindowProcedure(HWND window, const UINT message, const WPARAM wParam, const LPARAM lParam)
@@ -61,20 +94,7 @@ namespace GPlatform::Renderer
                 const int x = GET_X_LPARAM(lParam), y = GET_Y_LPARAM(lParam);
                 // Test the three visible gizmo handles before attempting component picking.
                 // A hit keeps the existing component selection and starts an axis-constrained drag.
-                std::vector<std::uint32_t> gizmoSelection;
-                const auto gizmoMode = self->m_modelingMesh->GetSelectionMode();
-                if (gizmoMode == Modeling::SelectionMode::Vertex) gizmoSelection = self->m_modelingMesh->selectedVertices;
-                else if (gizmoMode == Modeling::SelectionMode::Edge) {
-                    for (auto edge : self->m_modelingMesh->selectedEdges) if (edge < self->m_modelingMesh->edges.size()) {
-                        gizmoSelection.push_back(self->m_modelingMesh->edges[edge].a);
-                        gizmoSelection.push_back(self->m_modelingMesh->edges[edge].b);
-                    }
-                } else {
-                    for (auto face : self->m_modelingMesh->selectedFaces) if (face < self->m_modelingMesh->faces.size())
-                        gizmoSelection.insert(gizmoSelection.end(), self->m_modelingMesh->faces[face].vertices.begin(), self->m_modelingMesh->faces[face].vertices.end());
-                }
-                std::sort(gizmoSelection.begin(), gizmoSelection.end());
-                gizmoSelection.erase(std::unique(gizmoSelection.begin(), gizmoSelection.end()), gizmoSelection.end());
+                const auto gizmoSelection = CollectSelectedVertices(*self->m_modelingMesh);
                 int hitAxis = -1;
                 POINT axisStart{}, axisEnd{};
                 if (!gizmoSelection.empty()) {
@@ -129,20 +149,9 @@ namespace GPlatform::Renderer
                     self->m_dragBefore = *self->m_modelingMesh;
                     self->m_dragStart = POINT{x, y};
                     self->m_dragSelectionCenter = {};
-                    std::vector<std::uint32_t> selected;
-                    const auto mode = self->m_modelingMesh->GetSelectionMode();
-                    if (mode == Modeling::SelectionMode::Vertex) selected = self->m_modelingMesh->selectedVertices;
-                    else if (mode == Modeling::SelectionMode::Edge) {
-                        for (auto e : self->m_modelingMesh->selectedEdges) if (e < self->m_modelingMesh->edges.size()) {
-                            selected.push_back(self->m_modelingMesh->edges[e].a); selected.push_back(self->m_modelingMesh->edges[e].b);
-                        }
-                    }
-                    else if (mode == Modeling::SelectionMode::Face) {
-                        for (auto f : self->m_modelingMesh->selectedFaces) if (f < self->m_modelingMesh->faces.size())
-                            selected.insert(selected.end(), self->m_modelingMesh->faces[f].vertices.begin(), self->m_modelingMesh->faces[f].vertices.end());
-                    }
-                    std::sort(selected.begin(), selected.end()); selected.erase(std::unique(selected.begin(), selected.end()), selected.end());
-                    for (auto index : selected) self->m_dragSelectionCenter = self->m_dragSelectionCenter + self->m_modelingMesh->vertices[index].position;
+                    const auto selected = CollectSelectedVertices(*self->m_modelingMesh);
+                    for (const auto index : selected)
+                        self->m_dragSelectionCenter = self->m_dragSelectionCenter + self->m_modelingMesh->vertices[index].position;
                     if (!selected.empty()) self->m_dragSelectionCenter = self->m_dragSelectionCenter * (1.0f / static_cast<float>(selected.size()));
                     SetCapture(window);
                 }
@@ -218,6 +227,7 @@ namespace GPlatform::Renderer
                     for (std::uint32_t i=0;i<self->m_modelingMesh->edges.size();++i)
                     {
                         const auto& e=self->m_modelingMesh->edges[i];
+                        if (e.a >= self->m_modelingMesh->vertices.size() || e.b >= self->m_modelingMesh->vertices.size()) continue;
                         if (inside(self->m_modelingMesh->vertices[e.a].position) && inside(self->m_modelingMesh->vertices[e.b].position))
                             self->m_modelingMesh->SelectEdge(i,true);
                     }
@@ -399,12 +409,7 @@ namespace GPlatform::Renderer
                     const float meshExtent=(std::max)({boundsMax.x-boundsMin.x,boundsMax.y-boundsMin.y,boundsMax.z-boundsMin.z,1.0e-3f});
                     const float worldPerPixel=self->m_cameraDistance*0.828427f/static_cast<float>((std::max)(1u,self->m_height))*meshExtent*0.5f;
                     const float amount=projectedPixels*worldPerPixel;
-                    std::vector<std::uint32_t> targets;
-                    const auto mode=self->m_modelingMesh->GetSelectionMode();
-                    if(mode==Modeling::SelectionMode::Vertex) targets=self->m_modelingMesh->selectedVertices;
-                    else if(mode==Modeling::SelectionMode::Edge) { for(auto e:self->m_modelingMesh->selectedEdges) if(e<self->m_modelingMesh->edges.size()){targets.push_back(self->m_modelingMesh->edges[e].a);targets.push_back(self->m_modelingMesh->edges[e].b);} }
-                    else if(mode==Modeling::SelectionMode::Face) { for(auto f:self->m_modelingMesh->selectedFaces) if(f<self->m_modelingMesh->faces.size()) targets.insert(targets.end(),self->m_modelingMesh->faces[f].vertices.begin(),self->m_modelingMesh->faces[f].vertices.end()); }
-                    std::sort(targets.begin(),targets.end());targets.erase(std::unique(targets.begin(),targets.end()),targets.end());
+                    const auto targets = CollectSelectedVertices(*self->m_modelingMesh);
                     const Modeling::Vec3 axis=self->m_dragAxis==0?Modeling::Vec3{1,0,0}:self->m_dragAxis==1?Modeling::Vec3{0,1,0}:Modeling::Vec3{0,0,1};
                     const float angle=projectedPixels*0.01f;
                     const float factor=(std::max)(0.01f,std::exp(projectedPixels*0.01f));
@@ -438,12 +443,7 @@ namespace GPlatform::Renderer
                 }
                 else
                 {
-                    std::vector<std::uint32_t> targets;
-                    const auto mode=self->m_modelingMesh->GetSelectionMode();
-                    if(mode==Modeling::SelectionMode::Vertex) targets=self->m_modelingMesh->selectedVertices;
-                    else if(mode==Modeling::SelectionMode::Edge) { for(auto e:self->m_modelingMesh->selectedEdges) if(e<self->m_modelingMesh->edges.size()){targets.push_back(self->m_modelingMesh->edges[e].a);targets.push_back(self->m_modelingMesh->edges[e].b);} }
-                    else if(mode==Modeling::SelectionMode::Face) { for(auto f:self->m_modelingMesh->selectedFaces) if(f<self->m_modelingMesh->faces.size()) targets.insert(targets.end(),self->m_modelingMesh->faces[f].vertices.begin(),self->m_modelingMesh->faces[f].vertices.end()); }
-                    std::sort(targets.begin(),targets.end());targets.erase(std::unique(targets.begin(),targets.end()),targets.end());
+                    const auto targets = CollectSelectedVertices(*self->m_modelingMesh);
                     const float angle=static_cast<float>(dx)*0.01f;
                     const float factor=(std::max)(0.01f,std::exp(static_cast<float>(dx)*0.01f));
                     for(auto index:targets) if(index<self->m_modelingMesh->vertices.size()){
@@ -470,6 +470,14 @@ namespace GPlatform::Renderer
                 return 0;
             }
             break;
+        case WM_SIZE:
+        {
+            const UINT width = LOWORD(lParam);
+            const UINT height = HIWORD(lParam);
+            if (width > 0 && height > 0)
+                self->Resize(static_cast<int>(width), static_cast<int>(height));
+            return 0;
+        }
         case WM_ERASEBKGND:
             return 1;
         default:
@@ -479,6 +487,7 @@ namespace GPlatform::Renderer
 
     bool D3D11Viewport::Create(HWND parent, HINSTANCE instance)
     {
+        if (m_window || !parent || !instance) return false;
         WNDCLASSEXW windowClass{};
         windowClass.cbSize = sizeof(windowClass);
         windowClass.style = CS_HREDRAW | CS_VREDRAW;
@@ -499,12 +508,27 @@ namespace GPlatform::Renderer
         GetClientRect(m_window, &client);
         m_width = static_cast<UINT>((std::max)(1L, client.right - client.left));
         m_height = static_cast<UINT>((std::max)(1L, client.bottom - client.top));
-        if (!CreateDeviceAndSwapChain() || !m_sceneRenderer.Initialize() || !m_videoPresenter.Initialize()) return false;
-        D3D11_BUFFER_DESC overlayDescription{};
-        overlayDescription.ByteWidth = sizeof(MatrixConstants);
-        overlayDescription.Usage = D3D11_USAGE_DEFAULT;
-        overlayDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        return m_core.CreateBuffer(overlayDescription, nullptr, &m_editorOverlayConstantBuffer);
+
+        m_deviceResourceCallbackId = m_core.RegisterDeviceResourceCallbacks(
+            [this]() noexcept { m_editorOverlayConstantBuffer.Reset(); },
+            [this](ID3D11Device* device, std::uint64_t) noexcept
+            {
+                if (!device) return false;
+                D3D11_BUFFER_DESC description{};
+                description.ByteWidth = sizeof(MatrixConstants);
+                description.Usage = D3D11_USAGE_DEFAULT;
+                description.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+                return SUCCEEDED(device->CreateBuffer(&description, nullptr,
+                    m_editorOverlayConstantBuffer.ReleaseAndGetAddressOf()));
+            });
+        if (m_deviceResourceCallbackId == 0 || !CreateDeviceAndSwapChain() ||
+            !m_sceneRenderer.Initialize() || !m_videoPresenter.Initialize() ||
+            !m_editorOverlayConstantBuffer)
+        {
+            Destroy();
+            return false;
+        }
+        return true;
     }
 
     void D3D11Viewport::SetVideoPreviewFrame(std::shared_ptr<const Media::DecodedSample> frame) noexcept
@@ -709,7 +733,16 @@ namespace GPlatform::Renderer
             for(std::uint32_t i=0;i<m_modelingMesh->vertices.size();++i){const float d=distance(m_modelingMesh->vertices[i].position);if(d<best){best=d;bestIndex=i;found=true;}}
             if(found)m_modelingMesh->SelectVertex(bestIndex,additive);
         } else if(mode==Modeling::SelectionMode::Edge){
-            for(std::uint32_t i=0;i<m_modelingMesh->edges.size();++i){const auto e=m_modelingMesh->edges[i];float ax,ay,az,bx,by,bz;if(!ProjectModelPoint(m_modelingMesh->vertices[e.a].position,ax,ay,az)||!ProjectModelPoint(m_modelingMesh->vertices[e.b].position,bx,by,bz))continue;const float vx=bx-ax,vy=by-ay,len=vx*vx+vy*vy;const float t=len>0?(std::clamp)(((x-ax)*vx+(y-ay)*vy)/len,0.0f,1.0f):0.0f;const float d=std::sqrt((ax+t*vx-x)*(ax+t*vx-x)+(ay+t*vy-y)*(ay+t*vy-y));if(d<best){best=d;bestIndex=i;found=true;}}
+            for(std::uint32_t i=0;i<m_modelingMesh->edges.size();++i){
+                const auto e=m_modelingMesh->edges[i];
+                if(e.a>=m_modelingMesh->vertices.size() || e.b>=m_modelingMesh->vertices.size()) continue;
+                float ax,ay,az,bx,by,bz;
+                if(!ProjectModelPoint(m_modelingMesh->vertices[e.a].position,ax,ay,az)||!ProjectModelPoint(m_modelingMesh->vertices[e.b].position,bx,by,bz))continue;
+                const float vx=bx-ax,vy=by-ay,len=vx*vx+vy*vy;
+                const float t=len>0?(std::clamp)(((x-ax)*vx+(y-ay)*vy)/len,0.0f,1.0f):0.0f;
+                const float d=std::sqrt((ax+t*vx-x)*(ax+t*vx-x)+(ay+t*vy-y)*(ay+t*vy-y));
+                if(d<best){best=d;bestIndex=i;found=true;}
+            }
             if(found)m_modelingMesh->SelectEdge(bestIndex,additive);
         } else {
             // Test the actual projected face triangles, not their centroids. Interpolated
@@ -718,7 +751,10 @@ namespace GPlatform::Renderer
             for (std::uint32_t faceIndex = 0; faceIndex < m_modelingMesh->faces.size(); ++faceIndex)
             {
                 const auto& face = m_modelingMesh->faces[faceIndex];
-                if (face.vertices.size() < 3) continue;
+                if (face.vertices.size() < 3 ||
+                    std::any_of(face.vertices.begin(), face.vertices.end(),
+                        [this](const std::uint32_t index) { return index >= m_modelingMesh->vertices.size(); }))
+                    continue;
                 float ax=0, ay=0, az=0;
                 if (!ProjectModelPoint(m_modelingMesh->vertices[face.vertices[0]].position, ax, ay, az)) continue;
                 for (std::size_t corner = 1; corner + 1 < face.vertices.size(); ++corner)
@@ -804,12 +840,23 @@ namespace GPlatform::Renderer
 
     void D3D11Viewport::Resize(const int width, const int height) noexcept
     {
-        if (!IsReady() || width <= 0 || height <= 0) return;
-        if (m_core.Resize(static_cast<UINT>(width), static_cast<UINT>(height)))
+        if (width <= 0 || height <= 0) return;
+        const UINT requestedWidth = static_cast<UINT>(width);
+        const UINT requestedHeight = static_cast<UINT>(height);
+
+        if (m_core.IsDeviceLost() && !m_core.RecoverDevice()) return;
+        if (!IsReady()) return;
+
+        if (!m_core.Resize(requestedWidth, requestedHeight))
         {
-            m_width = static_cast<UINT>(width);
-            m_height = static_cast<UINT>(height);
+            if (!m_core.IsDeviceLost() || !m_core.RecoverDevice() ||
+                !m_core.Resize(requestedWidth, requestedHeight))
+                return;
         }
+
+        m_width = requestedWidth;
+        m_height = requestedHeight;
+        m_hasPickMatrices = false;
     }
 
     
@@ -821,18 +868,7 @@ namespace GPlatform::Renderer
         // Screen-visible three-axis transform gizmo at the active component selection.
         if (m_modelingMesh)
         {
-            std::vector<std::uint32_t> selected;
-            const auto mode=m_modelingMesh->GetSelectionMode();
-            if(mode==Modeling::SelectionMode::Vertex) selected=m_modelingMesh->selectedVertices;
-            else if(mode==Modeling::SelectionMode::Edge) {
-                for(auto e:m_modelingMesh->selectedEdges) if(e<m_modelingMesh->edges.size()) {
-                    selected.push_back(m_modelingMesh->edges[e].a); selected.push_back(m_modelingMesh->edges[e].b);
-                }
-            } else {
-                for(auto f:m_modelingMesh->selectedFaces) if(f<m_modelingMesh->faces.size())
-                    selected.insert(selected.end(),m_modelingMesh->faces[f].vertices.begin(),m_modelingMesh->faces[f].vertices.end());
-            }
-            std::sort(selected.begin(),selected.end()); selected.erase(std::unique(selected.begin(),selected.end()),selected.end());
+            const auto selected = CollectSelectedVertices(*m_modelingMesh);
             if(!selected.empty())
             {
                 Modeling::Vec3 center{}; for(auto i:selected) if(i<m_modelingMesh->vertices.size()) center=center+m_modelingMesh->vertices[i].position;
@@ -907,6 +943,7 @@ namespace GPlatform::Renderer
 
     void D3D11Viewport::Render(Scene::Scene* scene) noexcept
     {
+        if (m_core.IsDeviceLost()) (void)m_core.RecoverDevice();
         m_sceneForPicking = scene;
         m_hasPickMatrices = false;
         if (!IsReady() || m_width == 0 || m_height == 0) return;
@@ -965,6 +1002,11 @@ namespace GPlatform::Renderer
         }
         m_editorOverlayConstantBuffer.Reset();
         m_core.Shutdown();
+        if (m_deviceResourceCallbackId != 0)
+        {
+            m_core.UnregisterDeviceResourceCallbacks(m_deviceResourceCallbackId);
+            m_deviceResourceCallbackId = 0;
+        }
         if (m_window)
         {
             DestroyWindow(m_window);
