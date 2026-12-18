@@ -72,7 +72,7 @@ class ProfilingContracts(unittest.TestCase):
             trace_path = root / "capture.agi"
             trace_path.write_bytes(b"trace payload")
             agi.atomic_json(session_path, {
-                "schema": agi.SCHEMA, "sessionId": "s1", "status": "prepared",
+                "schema": agi.SCHEMA, "sessionId": "s1", "status": "ready",
                 "driverValidation": {"status": "passed"}, "captureReady": True,
                 "capture": {}, "artifacts": {},
             })
@@ -154,8 +154,8 @@ class ProfilingContracts(unittest.TestCase):
             trace_path = root / "empty.trace"
             trace_path.touch()
             agi.atomic_json(session_path, {
-                "schema": agi.SCHEMA, "sessionId": "s1", "driverValidation": {"status": "passed"},
-                "captureReady": True, "capture": {}, "artifacts": {},
+                "schema": agi.SCHEMA, "sessionId": "s1", "status": "ready",
+                "driverValidation": {"status": "passed"}, "captureReady": True, "capture": {}, "artifacts": {},
             })
             with self.assertRaises(agi.ProfilingError):
                 agi.complete_session(session_path, trace_path)
