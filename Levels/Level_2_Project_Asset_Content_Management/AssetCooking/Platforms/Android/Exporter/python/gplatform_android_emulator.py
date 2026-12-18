@@ -118,3 +118,123 @@ def _image_inventory(sdk: Path) -> list[dict]:
     for package_xml in root.glob("android-*/*/*/package.xml"):
         package = "system-images;" + package_xml.parent.relative_to(root).as_posix().replace("/", ";")
         match = IMAGE_RE.fullmatch(package)
+        if not match:
+            continue
+        revision = None
+        try:
+            import xml.etree.ElementTree as ET
+            doc = ET.parse(package_xml).getroot()
+            local_package = doc.find("localPackage")
+            if local_package is None or local_package.attrib.get("path") != package:
+                continue
+            rev = doc.find("localPackage/revision")
+            if rev is None:
+                continue
+            parts = [x.text or "0" for x in list(rev) if x.tag in ("major", "minor", "micro")]
+            revision = ".".join(parts) if parts else None
+            if not revision:
+                continue
+        except (OSError, ValueError, ET.ParseError):
+            continue
+        found.append({"package": package, "apiLevel": int(match.group(1)),
+                      "variant": match.group(2), "abi": match.group(3),
+                      "revision": revision, "path": str(package_xml.parent.resolve())})
+    return sorted(found, key=lambda x: (x["apiLevel"], x["abi"], x["variant"]))
+
+
+def _avd_home(env: dict | None = None) -> Path:
+    env = os.environ if env is None else env
+    configured = env.get("ANDROID_AVD_HOME")
+    return Path(configured).expanduser().resolve() if configured else (Path.home() / ".android" / "avd")
+
+
+def _list_avds(emulator: Path) -> list[str]:
+    result = _run([str(emulator), "-list-avds"], timeout=15)
+    # Existing developer AVDs may have names outside our managed profile
+    # grammar. Inventory them, but only accept validated names for operations.
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def _avd_config(name: str, env: dict | None = None) -> dict:
+    path = _avd_home(env) / f"{name}.avd" / "config.ini"
+    if not path.is_file():
+        raise EmulatorError("AvdConfigMissing", f"AVD {name} has no readable config.ini.", "Profile")
+    values = {}
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line and not line.startswith(("#", "!")) and "=" in line:
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip()
+    return values
+
+
+def _resolve_profile(sdk: Path, emulator: Path, profile: dict, avd_name: str | None = None) -> dict:
+    images = _image_inventory(sdk)
+    image = next((x for x in images if x["package"] == profile["systemImagePackage"]), None)
+    if image is None:
+        raise EmulatorError("SystemImageMissing", f"Required image {profile['systemImagePackage']} is not installed. Install it explicitly with SDK Manager.", "Profile")
+    if image["apiLevel"] < int(profile.get("minimumApi", 1)):
+        raise EmulatorError("SystemImageApiTooLow", "Installed system image is below the profile minimum API.", "Profile")
+    avds = _list_avds(emulator)
+    selected = avd_name or profile.get("avdName")
+    if not isinstance(selected, str) or not NAME_RE.fullmatch(selected):
+        raise EmulatorError("InvalidAvdName", "Resolved AVD name is missing or invalid.", "Profile")
+    config = _avd_config(selected) if selected in avds else None
+    if config is not None:
+        configured_abi = config.get("abi.type")
+        configured_image = config.get("image.sysdir.1", "").strip("/")
+        expected_dir = Path(image["path"]).relative_to(sdk).as_posix()
+        if configured_abi and configured_abi != image["abi"]:
+            raise EmulatorError("AvdAbiMismatch", f"AVD {selected} ABI {configured_abi} differs from profile {image['abi']}.", "Profile")
+        if configured_image and configured_image != expected_dir:
+            raise EmulatorError("AvdSystemImageMismatch", f"AVD {selected} system image differs from profile package.", "Profile")
+        screen = profile.get("screen", {})
+        for field, key in (("width", "hw.lcd.width"), ("height", "hw.lcd.height"), ("density", "hw.lcd.density")):
+            if field in screen and key in config and config[key].isdigit() and int(config[key]) != int(screen[field]):
+                raise EmulatorError("AvdScreenMismatch", f"AVD {selected} {key}={config[key]} differs from profile {screen[field]}.", "Profile")
+    return {"profileId": profile["profileId"], "avdName": selected,
+            "avdExists": selected in avds, "systemImage": image,
+            "deviceId": profile.get("deviceId"), "graphics": profile["graphics"],
+            "executionMode": profile.get("executionMode", "interactive"),
+            "avdConfig": config}
+
+
+def _avdmanager(sdk: Path) -> Path:
+    candidates = sorted((sdk / "cmdline-tools").glob("*/bin/avdmanager"), reverse=True)
+    if os.name == "nt":
+        candidates = sorted((sdk / "cmdline-tools").glob("*/bin/avdmanager.bat"), reverse=True)
+    for path in candidates:
+        if path.is_file():
+            return path.resolve()
+    raise EmulatorError("AvdManagerMissing", "Android SDK Command-line Tools avdmanager is required to provision an AVD.", "Provisioning")
+
+
+def provision_avd(sdk: Path, emulator: Path, profile: dict, avd_name: str | None = None) -> dict:
+    resolved = _resolve_profile(sdk, emulator, profile, avd_name)
+    if resolved["avdExists"]:
+        return {"created": False, "avdName": resolved["avdName"], "reason": "already-exists", "profileId": resolved["profileId"]}
+    manager = _avdmanager(sdk)
+    command = [str(manager), "create", "avd", "--name", resolved["avdName"],
+               "--package", profile["systemImagePackage"]]
+    if resolved.get("deviceId"):
+        command += ["--device", str(resolved["deviceId"])]
+    result = _run(command, timeout=180)
+    names = _list_avds(emulator)
+    if resolved["avdName"] not in names:
+        raise EmulatorError("AvdProvisioningUnverified", "avdmanager returned success but the AVD is not listed by Emulator.", "Provisioning")
+    verified = _resolve_profile(sdk, emulator, profile, resolved["avdName"])
+    return {"created": True, "avdName": resolved["avdName"], "profileId": resolved["profileId"],
+            "exitCode": result.returncode, "verified": verified["avdExists"]}
+
+
+def _acceleration(emulator: Path) -> dict:
+    result = _run([str(emulator), "-accel-check"], timeout=20, check=False)
+    output = (result.stdout + "\n" + result.stderr).strip()[-3000:]
+    match = re.search(r"accel:\s*(\d+)", output, re.I)
+    return {"status": "available" if match and match.group(1) == "1" else "unavailable-or-unknown",
+            "exitCode": result.returncode, "diagnostic": output}
+
+
+def _port_available(port: int) -> bool:
+    sockets = []
+    try:
