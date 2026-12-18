@@ -320,14 +320,14 @@ def _gradle_wrapper(project_dir, expected, distribution="bin", host_os=None,
         content = props.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return None, None, None, f"Cannot read Gradle Wrapper properties: {exc}"
-    match = re.search(r"^distributionUrl\\s*=\\s*.*?gradle-([0-9.]+)-(bin|all)\\.zip\\s*$", content, re.M)
+    match = re.search(r"^distributionUrl\s*=\s*.*?gradle-([0-9.]+)-(bin|all)\.zip\s*$", content, re.M)
     version = match.group(1) if match else None
     actual_distribution = match.group(2) if match else None
     if not version:
         return None, props, None, "Gradle Wrapper distributionUrl is missing or unrecognized."
     if version != expected or actual_distribution != distribution:
         return f"{version}-{actual_distribution}", props, False, f"Set Gradle Wrapper distributionUrl to gradle-{expected}-{distribution}.zip."
-    distribution_match = re.search(r"^distributionSha256Sum\\s*=\\s*([0-9a-f]{64})\\s*$", content, re.M)
+    distribution_match = re.search(r"^distributionSha256Sum\s*=\s*([0-9a-f]{64})\s*$", content, re.M)
     if not distribution_match or distribution_match.group(1) != distribution_sha256:
         return version, props, False, "Gradle Wrapper distributionSha256Sum is missing or differs from the official repository lock."
     try:
