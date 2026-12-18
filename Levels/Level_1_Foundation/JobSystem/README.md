@@ -9,7 +9,16 @@ The JobSystem library owns worker lifecycle, priority queues, worker affinity, w
 - `RuntimeTaskCoordinator` executes dependency/resource-safe batches and rejects unknown dependencies and cycles.
 - Synchronization primitives expose blocking, timed and cooperative-cancellation waits where applicable.
 
-See ARCHITECTURE.md and THREADING_MODEL.md for ownership and scheduling semantics.
+## Android/NDK portability
+
+The implementation is platform-neutral C++20: it uses the standard threading, synchronization, atomic, future and stop-token facilities and does not call Win32 APIs. The target therefore supports MSVC, Clang and GCC. Win32 compatibility definitions and MSVC-specific warning/sanitizer switches are applied only to Windows/MSVC builds; Android builds use the pinned NDK Clang compiler and the NDK-provided C++ runtime.
+
+The Android native build graph compiles this module as `GPlatformJobSystem` and exposes it through `GPlatform::AndroidNative`. This makes the scheduler available to a future concrete Level 6 runtime for bounded worker-based scene and content loading. It does not itself instantiate a game session or claim that scene loading is integrated.
+
+## Verification requirements
+- Build this target with the repository's locked Android NDK/CMake toolchain for every declared ABI.
+- Run the JobSystem unit tests on a host toolchain and Android-target compile checks under NDK Clang.
+- Exercise worker start/submit/future completion/shutdown and cancellation behavior on device before treating Android runtime scheduling as accepted.
 
 ## GPlatform level architecture and canonical placement
 
