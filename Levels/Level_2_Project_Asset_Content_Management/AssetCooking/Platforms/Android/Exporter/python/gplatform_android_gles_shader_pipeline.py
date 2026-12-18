@@ -100,6 +100,8 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
         path = path.resolve(strict=True)
         if not path.is_relative_to(root):
             raise GlesShaderPipelineError(f"Include escapes projectRoot: {path}")
+        if len(active) >= 64:
+            raise GlesShaderPipelineError("GLSL ES include depth exceeds the 64-file safety limit")
         if path in active:
             chain = " -> ".join(p.relative_to(root).as_posix() for p in active + [path])
             raise GlesShaderPipelineError(f"GLSL ES include cycle: {chain}")
@@ -107,6 +109,8 @@ def expand_includes(source_path: Path, root: Path, include_dirs: list[Path]):
             # Repeated includes are expanded at each call site; visited only records identity.
             pass
         active.append(path)
+        if path.stat().st_size > 4 * 1024 * 1024:
+            raise GlesShaderPipelineError(f"Shader source/include exceeds the 4 MiB file limit: {path.relative_to(root)}")
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
@@ -165,11 +169,11 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         raise GlesShaderPipelineError("projectRoot must be relative and cannot traverse upward")
     root = (manifest_path.parent / Path(*project_relative.parts)).resolve(strict=True)
     variants = manifest.get("variants")
-    if not isinstance(variants, list) or not variants:
-        raise GlesShaderPipelineError("variants must be a non-empty array")
+    if not isinstance(variants, list) or not variants or len(variants) > 4096:
+        raise GlesShaderPipelineError("variants must contain between 1 and 4096 entries")
     declared_dirs = manifest.get("includeDirectories", [])
-    if not isinstance(declared_dirs, list):
-        raise GlesShaderPipelineError("includeDirectories must be an array")
+    if not isinstance(declared_dirs, list) or len(declared_dirs) > 128:
+        raise GlesShaderPipelineError("includeDirectories must contain at most 128 entries")
     include_dirs = []
     for value in declared_dirs:
         directory = safe_path(root, value, "include directory", expect_directory=True)
@@ -233,6 +237,8 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
             expanded = expanded[:insert_at] + "\n" + "\n".join(define_lines) + expanded[insert_at:]
         expanded = expanded.replace("\r\n", "\n").replace("\r", "\n")
         source_bytes = expanded.encode("utf-8")
+        if len(source_bytes) > 16 * 1024 * 1024:
+            raise GlesShaderPipelineError(f"{shader_id}: expanded GLSL ES source exceeds the 16 MiB limit")
         dependency_hashes = {name: sha256_file(path) for name, path in sorted(dependencies.items())}
         source_hash_material = json.dumps({
             "source": sha256_bytes(source_bytes),
