@@ -14,6 +14,7 @@
 8. [07 - خطة التنفيذ والقبول والتحقق](07_Implementation_Roadmap_and_Acceptance.md)
 9. [08 - دليل Android SDK: التكامل والإنتاج وإدارة الحزم والتفاعل مع مستويات GPlatform](08_Android_SDK_Integration_and_Production_Guide.md)
 10. [09 - دليل Android NDK: بناء C/C++ وABI والتكامل الإنتاجي مع مستويات GPlatform](09_Android_NDK_Integration_and_Production_Guide.md)
+11. [10 - دليل CMake: إعداد وبناء مكونات Android الأصلية والتكامل الإنتاجي مع مستويات GPlatform](10_CMake_Android_Native_Build_Integration_and_Production_Guide.md)
 
 ## مبدأ أساسي
 
