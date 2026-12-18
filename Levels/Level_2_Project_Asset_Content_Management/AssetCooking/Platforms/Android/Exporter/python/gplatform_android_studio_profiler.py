@@ -95,10 +95,10 @@ def verified_build(report_path: Path, package: str) -> dict:
     expected_profileable = True
     if policy.get("debuggable") is not expected_debuggable:
         raise ProfilerError("ProfilerDebuggableMismatch",
-            "Build manifest debuggable policy does not match the selected Debug/Profile variant.")
+            "Profile APK manifest must be non-debuggable.")
     if policy.get("profileable") is not expected_profileable:
         raise ProfilerError("ProfilerProfileableMismatch",
-            "Build manifest profileable policy does not match the selected Debug/Profile variant.")
+            "Profile APK manifest must declare shell profileability.")
     if policy.get("applicationId") != package:
         raise ProfilerError("ProfilerPackageMismatch",
             "Selected package does not match the verified APK applicationId.")
