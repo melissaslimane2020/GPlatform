@@ -278,7 +278,7 @@ int main()
         TestFirstSaveReadBackFailureRemovesInvalidDestination();
         std::cout << "PASS first-save cleanup after read-back failure\n";
         TestFirstSaveCleanupFailureIsReported();
-        std::cout << "PASS failed first-save cleanup reporting\\n";
+        std::cout << "PASS failed first-save cleanup reporting\n";
         return EXIT_SUCCESS;
     }
     catch (const std::exception& error)
