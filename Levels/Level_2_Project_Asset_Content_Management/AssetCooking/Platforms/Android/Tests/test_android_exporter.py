@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -76,8 +77,30 @@ class AndroidExporterTests(unittest.TestCase):
         ).hexdigest()
         self.manifest_path = self.root / "export.json"
         self.save()
+        self.wrapper_patch = mock.patch.object(exporter, "_install_gradle_wrapper", side_effect=self.fake_install_wrapper)
+        self.wrapper_patch.start()
+
+    def fake_install_wrapper(self, stage, template_root, lock=None):
+        stage = Path(stage)
+        template_root = Path(template_root)
+        wrapper_dir = stage / "gradle/wrapper"
+        wrapper_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("gradlew", "gradlew.bat"):
+            (stage / name).write_bytes((template_root / name).read_bytes())
+        (wrapper_dir / "gradle-wrapper.properties").write_bytes(
+            (template_root / "gradle/wrapper/gradle-wrapper.properties").read_bytes()
+        )
+        jar = wrapper_dir / "gradle-wrapper.jar"
+        with zipfile.ZipFile(jar, "w") as archive:
+            archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"test fixture only")
+        if os.name != "nt":
+            (stage / "gradlew").chmod(0o755)
+        lock = lock or exporter.load_lock()
+        return {"version": lock["gradle"]["version"], "jarSha256": lock["gradle"]["wrapperJarSha256"],
+                "distributionSha256": lock["gradle"]["distributionSha256Sum"]}
 
     def tearDown(self):
+        self.wrapper_patch.stop()
         self.temp.cleanup()
 
     def save(self):
@@ -176,8 +199,12 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertTrue((output / "app/src/main/assets/gplatform/project/Scenes/main.gscene").is_file())
         self.assertTrue((output / "app/src/main/assets/gplatform/project/Timelines/main.gtimeline").is_file())
         self.assertFalse(report["playableRuntimeReady"])
-        self.assertEqual(report["gradleWrapperStatus"], "bootstrap-required")
-        self.assertFalse(report["gradleWrapperBootstrapRequested"])
+        self.assertEqual(report["gradleWrapperStatus"], "generated")
+        self.assertEqual(report["gradleWrapperSource"], "official-verified-artifact")
+        self.assertTrue((output / "gradlew").is_file())
+        self.assertTrue((output / "gradlew.bat").is_file())
+        self.assertTrue((output / "gradle/wrapper/gradle-wrapper.jar").is_file())
+        self.assertIn("distributionSha256Sum=", (output / "gradle/wrapper/gradle-wrapper.properties").read_text())
         self.assertEqual(report["toolchain"]["schema"], "gplatform.android-toolchain-report.v1")
 
     def test_android_asset_provider_rejects_unsafe_paths_and_uses_asset_manager(self):
@@ -195,25 +222,45 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaises(exporter.ExportError):
             exporter.generate(self.manifest_path, self.root / "generated")
 
-    def test_default_generation_never_invokes_global_gradle(self):
+    def test_default_generation_never_invokes_global_gradle_and_emits_complete_wrapper(self):
         original_which = exporter.shutil.which
         def guarded_which(command):
             if command == "gradle":
-                raise AssertionError("global Gradle must not be invoked without explicit bootstrap")
+                raise AssertionError("project generation must not invoke a global Gradle installation")
             return original_which(command)
         with mock.patch.object(exporter.shutil, "which", side_effect=guarded_which):
             report = exporter.generate(self.manifest_path, self.root / "generated")
-        self.assertEqual(report["gradleWrapperStatus"], "bootstrap-required")
-        self.assertFalse(report["gradleWrapperBootstrapRequested"])
+        self.assertEqual(report["gradleWrapperStatus"], "generated")
+        self.assertTrue((self.root / "generated/gradle/wrapper/gradle-wrapper.jar").is_file())
+        self.assertTrue((self.root / "generated/gradle/wrapper/gradle-wrapper.properties").is_file())
+        self.assertTrue((self.root / "generated/gradlew").is_file())
+        self.assertTrue((self.root / "generated/gradlew.bat").is_file())
 
-    def test_explicit_wrapper_bootstrap_rejects_wrong_global_gradle(self):
-        original_which = exporter.shutil.which
-        def fake_which(command):
-            return "/usr/bin/gradle" if command == "gradle" else original_which(command)
-        with mock.patch.object(exporter.shutil, "which", side_effect=fake_which), \
-             mock.patch.object(exporter, "_version", return_value="9.5.0"):
-            with self.assertRaises(exporter.ExportError):
-                exporter.generate(self.manifest_path, self.root / "generated", bootstrap_gradle_wrapper=True)
+    def test_wrapper_download_is_pinned_and_checksum_verified(self):
+        payload_stream = io.BytesIO()
+        with zipfile.ZipFile(payload_stream, "w") as archive:
+            archive.writestr("org/gradle/wrapper/GradleWrapperMain.class", b"fixture")
+        payload = payload_stream.getvalue()
+        lock = exporter.load_lock()
+        lock["gradle"]["wrapperJarSha256"] = hashlib.sha256(payload).hexdigest()
+        stage = self.root / "wrapper-stage"
+        cache = self.root / "cache/gradle-wrapper.jar"
+        with mock.patch.object(exporter, "_wrapper_cache_path", return_value=cache), \
+             mock.patch.object(exporter.urllib.request, "urlopen", return_value=io.BytesIO(payload)) as download:
+            info = exporter._install_gradle_wrapper(stage, SOURCE.parents[1] / "Templates/AndroidApplicationTemplate", lock)
+        download.assert_called_once()
+        self.assertEqual(info["jarSha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual((stage / "gradle/wrapper/gradle-wrapper.jar").read_bytes(), payload)
+        self.assertTrue((stage / "gradlew").stat().st_mode & 0o111)
+
+    def test_wrapper_download_rejects_checksum_mismatch(self):
+        payload = b"not-the-pinned-wrapper"
+        lock = exporter.load_lock()
+        stage = self.root / "wrapper-stage"
+        with mock.patch.object(exporter, "_wrapper_cache_path", return_value=self.root / "cache/gradle-wrapper.jar"), \
+             mock.patch.object(exporter.urllib.request, "urlopen", return_value=io.BytesIO(payload)):
+            with self.assertRaisesRegex(exporter.ExportError, "SHA-256 mismatch"):
+                exporter._install_gradle_wrapper(stage, SOURCE.parents[1] / "Templates/AndroidApplicationTemplate", lock)
 
     def test_rejects_traversal(self):
         self.manifest["assets"]["dependencies"][0]["path"] = "../outside.bin"
