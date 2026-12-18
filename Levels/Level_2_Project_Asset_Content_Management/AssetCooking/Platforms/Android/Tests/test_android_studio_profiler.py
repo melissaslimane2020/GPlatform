@@ -98,6 +98,35 @@ class AndroidStudioProfilerSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(profiler.ProfilerError, "Unknown scenario ID"):
             profiler.load_scenario("unregistered-scenario")
 
+    def test_scenario_catalog_rejects_boolean_and_non_positive_timing_values(self):
+        invalid = {
+            "schema": "gplatform.android-studio-profiler-scenarios.v1",
+            "scenarios": [{
+                "id": "invalid", "warmupSeconds": True, "captureSeconds": 0,
+                "repeatCount": 0, "measurementFocus": ["CPU"], "steps": ["Capture"]
+            }]
+        }
+        with mock.patch.object(profiler, "read_json", return_value=invalid):
+            with self.assertRaisesRegex(profiler.ProfilerError, "durations"):
+                profiler.load_scenario("invalid")
+
+    def test_session_schema_matches_privacy_safe_device_and_symbol_evidence(self):
+        schema_path = (MODULE_DIR.parent / "schema" /
+            "gplatform-android-studio-profiler-session.v1.schema.json")
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        build_required = schema["properties"]["build"]["required"]
+        device_required = schema["properties"]["device"]["required"]
+        scenario_required = schema["properties"]["scenario"]["required"]
+        self.assertIn("nativeSymbols", build_required)
+        self.assertIn("serialSha256", device_required)
+        self.assertNotIn("serial", device_required)
+        for field in ("warmupSeconds", "captureSeconds", "repeatCount", "measurementFocus", "steps"):
+            self.assertIn(field, scenario_required)
+        self.assertIs(schema["properties"]["build"]["properties"]["manifestPolicy"]
+            ["properties"]["debuggable"]["const"], False)
+        self.assertIs(schema["properties"]["build"]["properties"]["manifestPolicy"]
+            ["properties"]["profileable"]["const"], True)
+
     def test_profile_build_must_be_non_debuggable_and_shell_profileable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
