@@ -127,7 +127,10 @@ struct AndroidGraphicsBackend::Impl {
   std::ostringstream s; s<<stage<<" failed (VkResult "<<static_cast<int>(result)<<")"; error=s.str();
  }
  void DestroyVulkan() noexcept {
+  std::lock_guard<std::mutex> shaderLock(shaderMutex);
   if(device) vkDeviceWaitIdle(device);
+  if(device) for(const auto& item:shaderModules) if(item.second) vkDestroyShaderModule(device,item.second,nullptr);
+  shaderModules.clear();
   if(device && fence) vkDestroyFence(device,fence,nullptr);
   if(device && acquired) vkDestroySemaphore(device,acquired,nullptr);
   if(device) for(auto semaphore:presented) if(semaphore) vkDestroySemaphore(device,semaphore,nullptr);
@@ -290,7 +293,17 @@ struct AndroidGraphicsBackend::Impl {
   caps={GraphicsApi::OpenGLES,3,0,true,true};return true;
  }
  void DestroyGles() noexcept {
-  if(display!=EGL_NO_DISPLAY){eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);if(eglSurface!=EGL_NO_SURFACE)eglDestroySurface(display,eglSurface);if(eglContext!=EGL_NO_CONTEXT)eglDestroyContext(display,eglContext);eglTerminate(display);}
+  std::lock_guard<std::mutex> shaderLock(shaderMutex);
+  if(display!=EGL_NO_DISPLAY){
+   if(eglContext!=EGL_NO_CONTEXT&&eglSurface!=EGL_NO_SURFACE&&eglMakeCurrent(display,eglSurface,eglSurface,eglContext))
+    for(const auto program:glesPrograms) if(program) glDeleteProgram(program);
+   glesPrograms.clear();
+   eglMakeCurrent(display,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+   if(eglSurface!=EGL_NO_SURFACE)eglDestroySurface(display,eglSurface);
+   if(eglContext!=EGL_NO_CONTEXT)eglDestroyContext(display,eglContext);
+   eglTerminate(display);
+  }
+  glesPrograms.clear();
   display=EGL_NO_DISPLAY;eglSurface=EGL_NO_SURFACE;eglContext=EGL_NO_CONTEXT;
  }
 };
@@ -506,8 +519,7 @@ bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std
   std::memcpy(words.data(),spirvBytes,byteCount);
   VkShaderModuleCreateInfo createInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
   createInfo.codeSize=byteCount;createInfo.pCode=words.data();
-  VkShaderModule module=VK_NULL_HANDLE;
-  const VkResult result=vkCreateShaderModule(m_impl->device,&createInfo,nullptr,&module);
+  const VkResult result=vkCreateShaderModule(m_impl->device,&createInfo,nullptr,&createdModule);
   if(result!=VK_SUCCESS) {
    std::ostringstream message;message<<"vkCreateShaderModule failed (VkResult "<<static_cast<int>(result)<<").";
    CopyShaderDiagnostic(message.str(),diagnostic,diagnosticCapacity,requiredBytes);
@@ -515,9 +527,11 @@ bool AndroidGraphicsBackend::CreateVulkanShaderModule(const void* spirvBytes,std
   }
   std::uint64_t handle=m_impl->nextShaderModuleHandle++;
   if(handle==0)handle=m_impl->nextShaderModuleHandle++;
-  m_impl->shaderModules.emplace_back(handle,module);
+  m_impl->shaderModules.emplace_back(handle,createdModule);
+  createdModule=VK_NULL_HANDLE;
   *moduleHandle=handle;
  } catch(...) {
+  if(createdModule!=VK_NULL_HANDLE)vkDestroyShaderModule(m_impl->device,createdModule,nullptr);
   CopyShaderDiagnostic("Unable to allocate or retain Vulkan shader module state.",diagnostic,diagnosticCapacity,requiredBytes);
   return false;
  }
