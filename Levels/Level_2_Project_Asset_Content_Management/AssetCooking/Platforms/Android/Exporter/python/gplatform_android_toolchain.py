@@ -30,6 +30,8 @@ def load_lock(path=LOCK_PATH):
         if any(key not in data for key in required):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
         jdk = data["jdk"]
+        if jdk["runtime"]["vendorPolicy"] != "ADOPTIUM":
+            raise ToolchainError("The Android build lock only approves the Adoptium JDK vendor")
         if (str(jdk["runtimeMajor"]) != str(jdk["version"])
                 or jdk["runtime"]["featureVersion"] != jdk["runtimeMajor"]
                 or jdk["javaCompiler"]["featureVersion"] != jdk["runtimeMajor"]
@@ -317,7 +319,7 @@ def _gradle_daemon_jvm_criteria(project_dir, expected_version, expected_vendor):
     """Read the checked-in Gradle Daemon JVM criteria without executing Gradle."""
     path = project_dir / "gradle/gradle-daemon-jvm.properties"
     if not path.is_file():
-        return path, None, False
+        return path, None, None, False
     values = _parse_local_properties(path)
     version = values.get("toolchainVersion")
     vendor = values.get("toolchainVendor")
@@ -508,11 +510,12 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     normalized_java_arch = {"amd64": "x86_64", "x86_64": "x86_64",
                             "aarch64": "aarch64", "arm64": "aarch64"}.get((java_architecture or "").lower())
     approved_vendor = lock["jdk"]["runtime"]["vendorPolicy"]
-    vendor_ok = bool(java_vendor and ("adoptium" in java_vendor.lower() or "temurin" in java_vendor.lower()))
+    vendor_ok = (approved_vendor == "ADOPTIUM" and bool(java_vendor)
+                 and ("adoptium" in java_vendor.lower() or "temurin" in java_vendor.lower()))
     jdk_ok = (java_major == lock["jdk"]["runtimeMajor"] and vendor_ok
               and normalized_java_arch == host["architecture"])
     records.append(_record("gradle-jdk", True, lock["jdk"]["version"], java_version, java, java_source, jdk_ok,
-        f"Use a complete JDK {lock['jdk']['version']} whose reported java.vendor and os.arch match the host architecture; inspect JAVA_HOME and the JDK installation."))
+        f"Use a complete JDK {lock['jdk']['version']} whose approved Adoptium/Temurin java.vendor and os.arch match the host architecture; inspect JAVA_HOME and the JDK installation."))
     records[-1]["vendor"] = java_vendor
     records[-1]["vendorPolicy"] = approved_vendor
     records[-1]["jdkArchitecture"] = java_architecture
@@ -544,7 +547,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         records.append(_record("gradle-daemon-jvm-criteria", True,
             str(lock["jdk"]["runtimeMajor"]), criteria_version, criteria_path,
             "generated-project:gradle/gradle-daemon-jvm.properties", criteria_ok,
-            "Generate gradle/gradle-daemon-jvm.properties with toolchainVersion=17; omit toolchainUrl entries so the resolver never downloads a JDK implicitly."))
+            "Generate gradle/gradle-daemon-jvm.properties with toolchainVersion=17 and toolchainVendor=ADOPTIUM; omit toolchainUrl entries so the resolver never downloads a JDK implicitly."))
         records[-1]["vendor"] = criteria_vendor
         records[-1]["verification"] = "Gradle Daemon JVM feature version and Adoptium vendor criteria are inspected; Wrapper --version reports the daemon requirement, not the live daemon process identity."
     ide_java_home, ide_java_source = _android_studio_gradle_java_home(project_dir, env, studio)
