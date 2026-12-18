@@ -236,7 +236,11 @@ filename-only inventory. It reads each staged ELF shared library, verifies its
 ABI machine type, extracts the GNU ELF build ID, finds exactly one matching
 symbol file for that ABI, verifies the symbol file's build ID, requires DWARF
 `.debug_info`, and records SHA-256 for both files plus the exact source
-revision, export ID and packaged APK/AAB SHA-256. Release symbols must come from
+revision, export ID, packaged APK/AAB SHA-256 and locked AGP/Gradle/JDK/NDK/CMake
+versions. Native CMake builds request `-ffile-prefix-map=<checkout>=.` so
+project-owned DWARF paths are repository-relative. The verifier does not inspect
+all DWARF path strings in third-party symbols, so those archives must be reviewed
+before they are shared outside the restricted build environment. Release symbols must come from
 the single AGP FULL native-symbol ZIP. Debug symbols are resolved from the
 staged, unstripped ABI libraries. Any missing, ambiguous, stale, cross-ABI,
 build-ID-mismatched or DWARF-incomplete symbol file fails the build report
