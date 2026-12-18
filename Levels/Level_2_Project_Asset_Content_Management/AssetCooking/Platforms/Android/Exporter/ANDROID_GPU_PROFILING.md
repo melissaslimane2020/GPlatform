@@ -60,20 +60,22 @@ interface.
 Level 2's `gplatform_android_adb.py screenshot` command captures the display
 from one explicit authorized ADB serial using `exec-out screencap -p`. It
 validates the PNG signature and dimensions, bounds the transfer, atomically
-writes the image, and reports its SHA-256 and dimensions. It does not clear
-Logcat or change device settings.
+writes the image and a .capture.json sidecar, and records the image SHA-256,
+serial reference, manufacturer/model, Android release/API, ABI and hardware.
+The sidecar follows schema/gplatform-android-screenshot.v1.schema.json. It does
+not clear Logcat or change device settings.
 
 ```powershell
 python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/baseline.png
 python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/candidate.png
-python compare_android_visual_baseline.py --baseline <workspace>/baseline.png --candidate <workspace>/candidate.png --output <workspace>/visual-comparison.json --channel-threshold 8 --max-changed-percent 0.5
+python compare_android_visual_baseline.py --baseline <workspace>/baseline.png --candidate <workspace>/candidate.png --output <workspace>/visual-comparison.json --channel-threshold 8 --max-changed-percent 0.5 --require-capture-provenance
 ```
 
 The comparator is dependency-free and validates PNG chunk CRCs, decoded-size
 limits and image dimensions. It supports non-interlaced 8-bit grayscale,
 grayscale-alpha, indexed, RGB and RGBA images. A different image size or
-malformed/truncated PNG is a hard error. The report binds both image hashes
-and includes changed-pixel percentage, mean absolute RGB error and p95
+malformed/truncated PNG is a hard error. The report binds both image hashes and requires matching device-bound capture
+sidecars when --require-capture-provenance is used. It includes changed-pixel percentage, mean absolute RGB error and p95
 maximum-channel delta. Exit code 0 means the configured pixel budget passed;
 exit code 3 means a visual regression; exit code 2 means comparison failed.
 
