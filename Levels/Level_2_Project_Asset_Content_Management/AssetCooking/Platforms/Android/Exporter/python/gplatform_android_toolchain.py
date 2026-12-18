@@ -188,10 +188,14 @@ def _sdk_from_studio_config(host):
         try:
             root = ET.parse(config).getroot()
             for node in root.iter():
-                if node.attrib.get("key") in ("android.sdk.path", "sdkPath", "android.sdk.location"):
+                setting_key = node.attrib.get("key") or node.attrib.get("name")
+                if setting_key in ("android.sdk.path", "sdkPath", "android.sdk.location"):
                     value = node.attrib.get("value")
-                    if value and Path(value).expanduser().is_dir():
-                        return Path(value).expanduser(), f"android-studio-config:{config}"
+                    if value:
+                        value = value.replace("$USER_HOME$", str(home))
+                        candidate = Path(value).expanduser()
+                        if candidate.is_dir():
+                            return candidate, f"android-studio-config:{config}"
         except (OSError, ET.ParseError):
             continue
     return None, None
