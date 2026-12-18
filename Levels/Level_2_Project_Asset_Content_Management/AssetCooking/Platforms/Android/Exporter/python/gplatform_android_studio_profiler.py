@@ -58,6 +58,29 @@ def atomic_json(path: Path, value: dict) -> None:
     temp.replace(path)
 
 
+def load_scenario(scenario_id: str) -> dict:
+    catalog_path = Path(__file__).resolve().parent.parent / "profiles" / "android-studio-profiler-scenarios.v1.json"
+    catalog = read_json(catalog_path, "Android Studio Profiler scenario catalog")
+    if catalog.get("schema") != "gplatform.android-studio-profiler-scenarios.v1":
+        raise ProfilerError("ProfilerScenarioCatalogInvalid", "Unsupported Profiler scenario catalog schema.")
+    scenarios = catalog.get("scenarios")
+    if not isinstance(scenarios, list):
+        raise ProfilerError("ProfilerScenarioCatalogInvalid", "Profiler scenario catalog has no scenarios array.")
+    matches = [item for item in scenarios if isinstance(item, dict) and item.get("id") == scenario_id]
+    if len(matches) != 1:
+        raise ProfilerError("UnknownProfilerScenario",
+            f"Unknown scenario ID {scenario_id!r}; use a scenario defined in the versioned Android Profiler catalog.")
+    scenario = matches[0]
+    if (not isinstance(scenario.get("warmupSeconds"), int)
+            or not isinstance(scenario.get("captureSeconds"), int)
+            or not isinstance(scenario.get("repeatCount"), int)
+            or not isinstance(scenario.get("measurementFocus"), list)
+            or not isinstance(scenario.get("steps"), list)
+            or not scenario["steps"]):
+        raise ProfilerError("ProfilerScenarioCatalogInvalid", "Profiler scenario definition is incomplete.")
+    return scenario
+
+
 def verified_build(report_path: Path, package: str) -> dict:
     report = read_json(report_path, "verified Android build report")
     artifact = report.get("artifact")
@@ -108,6 +131,7 @@ def prepare_session(*, project_dir: Path, build_report: Path, serial: str,
                     package: str, scenario_id: str, output: Path) -> dict:
     if not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", scenario_id or ""):
         raise ProfilerError("InvalidScenarioId", "Scenario ID must be 1..160 safe printable characters.")
+    scenario_definition = load_scenario(scenario_id)
     build = verified_build(build_report.resolve(strict=True), package)
     try:
         adb_path, _ = adb._toolchain_adb(project_dir.resolve(strict=True))
@@ -133,13 +157,9 @@ def prepare_session(*, project_dir: Path, build_report: Path, serial: str,
         "build": build,
         "device": device,
         "scenario": {
-            "id": scenario_id,
-            "repeatability": "operator-controlled",
-            "instructions": [
-                "Use the same app state and repeat the same action sequence for every baseline/candidate capture.",
-                "Keep screen resolution, refresh mode, orientation, connectivity and background-app conditions consistent.",
-                "Record the warm-up period and capture duration in the session notes before comparing runs."
-            ]
+            **scenario_definition,
+            "repeatability": "operator-guided",
+            "instructions": scenario_definition["steps"]
         },
         "capabilities": {
             "cpu": {"status": "not-verified", "captureMode": "sampling-recommended"},
