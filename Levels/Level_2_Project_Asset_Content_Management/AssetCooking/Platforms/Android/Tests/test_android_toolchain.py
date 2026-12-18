@@ -151,7 +151,7 @@ class AndroidToolchainTests(unittest.TestCase):
         props.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n")
         with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
              mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
-            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
         wrapper = next(x for x in report["components"] if x["name"] == "gradle-wrapper")
         self.assertEqual(wrapper["status"], "incompatible")
         self.assertFalse(report["ready"])
