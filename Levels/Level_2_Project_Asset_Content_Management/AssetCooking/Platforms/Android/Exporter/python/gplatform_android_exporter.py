@@ -365,10 +365,22 @@ extern "C" void android_main(android_app* app) {
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Generate a standalone Android Gradle project from a GPlatform export manifest.")
-    parser.add_argument("manifest", type=Path); parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--open-android-studio", action="store_true", help="Open generated project only after explicit user request.")
+    parser.add_argument("manifest", nargs="?", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--open-android-studio", action="store_true", help="Open generated project after generation; explicit user request only.")
+    parser.add_argument("--open-existing", type=Path, help="Open an already generated project without regenerating it.")
     args = parser.parse_args(argv)
     try:
+        if args.open_existing:
+            require(args.manifest is None and args.output is None and not args.open_android_studio, "--open-existing cannot be combined with generation arguments")
+            project = args.open_existing.resolve(strict=True)
+            require(project.is_dir(), "--open-existing must identify a generated project directory")
+            studio = studio_executable()
+            require(studio is not None, "Android Studio not found; set ANDROID_STUDIO to its executable or installation directory.")
+            subprocess.Popen([str(studio), str(project)], shell=False, close_fds=(os.name != "nt"))
+            print(json.dumps({"status": "opened", "project": str(project), "androidStudio": str(studio)}, indent=2))
+            return 0
+        require(args.manifest is not None and args.output is not None, "manifest and --output are required for generation")
         report = generate(args.manifest, args.output)
         if args.open_android_studio:
             candidates = studio_executable()
