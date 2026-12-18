@@ -385,15 +385,15 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
         require(bundletool is not None and bundletool.is_file(),
                 "Pinned bundletool is required to decode protobuf AAB manifests for Release validation exclusion")
         expected_version = env.get("GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
-        require(expected_version and re.fullmatch(r"\\d+(?:\\.\\d+){1,3}", expected_version),
+        require(expected_version and re.fullmatch(r"\d+(?:\.\d+){1,3}", expected_version),
                 "AAB validation audit requires a pinned GPLATFORM_ANDROID_BUNDLETOOL_VERSION")
         require(java is not None and java.is_file(),
                 "Resolved JDK java executable is required to run bundletool for AAB validation audit")
         command_prefix = ([str(java), "-jar", str(bundletool)]
                           if bundletool.suffix.lower() == ".jar" else [str(bundletool)])
         version_process = _run(command_prefix + ["version"], cwd=cwd, env=env, timeout=timeout)
-        version_output = (version_process.stdout + "\\n" + version_process.stderr).strip()
-        version_match = re.search(r"\\b(\\d+(?:\\.\\d+){1,3})\\b", version_output)
+        version_output = (version_process.stdout + "\n" + version_process.stderr).strip()
+        version_match = re.search(r"\b(\d+(?:\.\d+){1,3})\b", version_output)
         require(version_process.returncode == 0 and version_match is not None
                 and version_match.group(1) == expected_version,
                 f"bundletool version mismatch during AAB release audit: expected {expected_version}, got {version_output[-1000:]!r}")
@@ -406,10 +406,10 @@ def _verify_release_validation_exclusion(archive: zipfile.ZipFile, names: set[st
         for module in modules:
             decoded = _run(command_prefix + ["dump", "manifest", f"--bundle={artifact}", f"--module={module}"],
                            cwd=cwd, env=env, timeout=timeout)
-            output = decoded.stdout + "\\n" + decoded.stderr
+            output = decoded.stdout + "\n" + decoded.stderr
             require(decoded.returncode == 0,
                     f"bundletool could not decode release AAB module {module!r} manifest: " + output[-3000:])
-            xml_match = re.search(r"<manifest[\\s\\S]*?</manifest>", output)
+            xml_match = re.search(r"<manifest[\s\S]*?</manifest>", output)
             require(xml_match is not None,
                     f"bundletool output did not contain a decoded manifest for AAB module {module!r}")
             try:
