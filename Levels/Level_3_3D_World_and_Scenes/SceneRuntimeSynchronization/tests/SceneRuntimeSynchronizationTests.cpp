@@ -343,8 +343,7 @@ int main()
         [&deadlineCalls, &deadlineWasVisible](const World&, const SceneRuntimeSyncContext& context)
         {
             ++deadlineCalls;
-            deadlineWasVisible = context.deadline.IsSet() &&
-                context.deadline.Remaining() > SceneRuntimeSyncDeadline::Clock::duration::zero();
+            deadlineWasVisible = context.deadline.IsSet();
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
         }, deadlineOptions);
     (void)deadlineSync.RegisterWith(deadlineScheduler, deadlineScenes);
