@@ -77,6 +77,8 @@ Level 7 يملك محرك الصوت الحالي. `Engine/include/GPlatform/Aud
 ## 6. Android assets وLevel 2
 
 Level 2 يصدر:
+- Android AssetManager C ABI لقراءة الملفات المعبأة streaming، مع رفض absolute paths وpath traversal والمقاطع الفارغة.
+- GameActivity host يفتح runtime manifest المعبأ ويتحقق من وجوده، لكن لا يحمّل بعد Project/Scene/Timeline داخل GameSessionController.
 - cooked assets مع dependency closure وSHA-256.
 - Project.gproj والمشاهد والجداول الزمنية.
 - runtime manifest وshader manifest.
