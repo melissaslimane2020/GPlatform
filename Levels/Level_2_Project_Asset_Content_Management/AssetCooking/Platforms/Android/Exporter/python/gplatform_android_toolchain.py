@@ -455,8 +455,10 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
         "apksigner": "lib/apksigner.jar" if host["os"] == "windows" else "apksigner",
     }
     tool_paths = {name: build_tools / filename for name, filename in tool_filenames.items()}
-    missing_tools = [name for name, path in tool_paths.items()
-                     if not path.is_file() or (host["os"] != "windows" and not os.access(path, os.X_OK))]
+    missing_files = [name for name, path in tool_paths.items() if not path.is_file()]
+    non_executable = [name for name, path in tool_paths.items()
+                      if path.is_file() and host["os"] != "windows" and not os.access(path, os.X_OK)]
+    missing_tools = missing_files + non_executable
     build_tools_status = (
         "compatible" if build_tools_revision == lock["sdk"]["buildTools"] and not missing_tools
         else "missing" if not build_tools.is_dir() or not build_tools_properties.is_file()
@@ -471,12 +473,14 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     build_tools_record["status"] = build_tools_status
     build_tools_record["packageRevision"] = build_tools_revision
     build_tools_record["executablePaths"] = {name: str(path) for name, path in tool_paths.items() if path.is_file()}
-    build_tools_record["missingExecutables"] = missing_tools
+    build_tools_record["missingExecutables"] = missing_files
+    build_tools_record["nonExecutableTools"] = non_executable
     build_tools_record["diagnosticCode"] = (
         "compatible" if build_tools_ready else
+        "UnsupportedHost" if not supported else
         "MissingPackage" if not build_tools.is_dir() or not build_tools_properties.is_file() else
         "RevisionMismatch" if build_tools_revision != lock["sdk"]["buildTools"] else
-        "MissingExecutable" if missing_tools else "PermissionDenied"
+        "MissingExecutable" if missing_files else "PermissionDenied"
     )
     records.append(build_tools_record)
     platform_tools = sdk / "platform-tools"
