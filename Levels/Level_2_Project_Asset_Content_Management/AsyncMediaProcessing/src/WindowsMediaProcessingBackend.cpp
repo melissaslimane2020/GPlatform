@@ -43,6 +43,37 @@ namespace GPlatform::Project
             bool Usable() const noexcept { return SUCCEEDED(result); }
         };
 
+        class MediaBufferLock final
+        {
+        public:
+            explicit MediaBufferLock(IMFMediaBuffer* buffer) noexcept : m_buffer(buffer)
+            {
+                if (!m_buffer) { m_result = E_POINTER; return; }
+                m_result = m_buffer->Lock(&m_bytes, &m_maximumLength, &m_currentLength);
+                m_locked = SUCCEEDED(m_result);
+            }
+            MediaBufferLock(const MediaBufferLock&) = delete;
+            MediaBufferLock& operator=(const MediaBufferLock&) = delete;
+            ~MediaBufferLock() { if (m_locked) (void)m_buffer->Unlock(); }
+            [[nodiscard]] bool IsValid() const noexcept { return m_locked && m_bytes != nullptr; }
+            [[nodiscard]] BYTE* Data() const noexcept { return m_bytes; }
+            [[nodiscard]] DWORD MaximumLength() const noexcept { return m_maximumLength; }
+            [[nodiscard]] DWORD CurrentLength() const noexcept { return m_currentLength; }
+            [[nodiscard]] HRESULT Unlock() noexcept
+            {
+                if (!m_locked) return m_result;
+                m_locked = false;
+                return m_buffer->Unlock();
+            }
+        private:
+            IMFMediaBuffer* m_buffer = nullptr;
+            BYTE* m_bytes = nullptr;
+            DWORD m_maximumLength = 0;
+            DWORD m_currentLength = 0;
+            HRESULT m_result = E_FAIL;
+            bool m_locked = false;
+        };
+
         bool WritePng(const std::filesystem::path& destination, UINT width, UINT height,
             const std::vector<BYTE>& pixels)
         {
@@ -357,12 +388,12 @@ namespace GPlatform::Project
 
                 ComPtr<IMFMediaBuffer> buffer;
                 if (FAILED(sample->ConvertToContiguousBuffer(&buffer))) return false;
-                BYTE* bytes = nullptr;
-                DWORD maximum = 0, current = 0;
-                const HRESULT lockResult = buffer->Lock(&bytes, &maximum, &current);
-                if (FAILED(lockResult)) return false;
-                if (!bytes) { (void)buffer->Unlock(); return false; }
-                const bool valid = current >= frameBytes && frameBytes <=
+                MediaBufferLock lockedBuffer(buffer.Get());
+                if (!lockedBuffer.IsValid()) return false;
+                BYTE* bytes = lockedBuffer.Data();
+                const DWORD maximum = lockedBuffer.MaximumLength();
+                const DWORD current = lockedBuffer.CurrentLength();
+                const bool valid = current <= maximum && current >= frameBytes && frameBytes <=
                     static_cast<std::uint64_t>((std::numeric_limits<UINT>::max)());
                 std::vector<BYTE> bgra;
                 if (valid)
@@ -385,8 +416,8 @@ namespace GPlatform::Project
                     }
                     catch (...) { bgra.clear(); }
                 }
-                (void)buffer->Unlock();
-                if (bgra.empty() || cancelled.load(std::memory_order_relaxed)) return false;
+                if (FAILED(lockedBuffer.Unlock())) return false;
+                if (!valid || bgra.empty() || cancelled.load(std::memory_order_relaxed)) return false;
                 return WritePng(destination, width, height, bgra);
             }
 
