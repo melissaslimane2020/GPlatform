@@ -347,6 +347,11 @@ namespace GPlatform::Project
             if (std::filesystem::is_regular_file(assetDatabase)) files.insert(L".gplatform-assets");
             if (options.useExplicitAssetList)
             {
+                // Explicit dependency selection applies to Assets only. Scenes and
+                // Timelines are project documents and every one must survive export.
+                if (!CollectTree(root, root / L"Scenes", files) ||
+                    !CollectTree(root, root / L"Timelines", files))
+                { SetError(error, "Project scene or Timeline directory contains an invalid entry"); return false; }
                 const auto absoluteAssetRoot = std::filesystem::weakly_canonical(root / assetDirectory);
                 for (const auto& relativeAsset : options.includedAssetPaths)
                 {

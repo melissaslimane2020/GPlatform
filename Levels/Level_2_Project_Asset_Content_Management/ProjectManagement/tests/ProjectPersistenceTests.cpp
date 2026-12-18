@@ -492,8 +492,8 @@ int main()
         !std::filesystem::exists(preparingDirectory),
         "Recovery did not discard an unpublished PREPARING directory.");
 
-    // The editor package contains startup content, while the export service cooks
-    // only the recursively resolved assets plus the persistent asset identity index.
+    // The generic cooker retains full-project packaging. The export service below
+    // selects reachable assets while preserving every project Scene and Timeline.
     const auto packagePath = root / L"Exports" / L"Project.gpack";
     std::string packageError;
     Require(AssetCooker::CookProject(manifestPath, packagePath, &packageError),
@@ -551,6 +551,48 @@ int main()
         orphan << "unreferenced asset";
         Require(static_cast<bool>(orphan), "Could not create unreferenced asset fixture.");
     }
+
+    // Non-startup project documents are part of the export contract too. Exercise
+    // every Scene reference family and enabled/disabled Timeline clips in nested folders.
+    const auto additionalScenePath = root / L"Scenes" / L"Nested" / L"Additional.gscene";
+    std::filesystem::create_directories(additionalScenePath.parent_path(), error);
+    Require(!error, "Could not create nested Scene fixture directory.");
+    GPlatform::Scene::Scene additionalScene;
+    const auto additionalEntity = additionalScene.world.CreateEntity("Complete export references");
+    additionalScene.world.AddComponent<GPlatform::Scene::ModelComponent>(additionalEntity,
+        GPlatform::Scene::ModelComponent{stableAssetId});
+    additionalScene.world.AddComponent<GPlatform::Scene::MaterialComponent>(additionalEntity,
+        GPlatform::Scene::MaterialComponent{stableAssetId});
+    additionalScene.world.AddComponent<GPlatform::Scene::TextureComponent>(additionalEntity,
+        GPlatform::Scene::TextureComponent{stableAssetId});
+    GPlatform::Scene::AudioSourceSettings additionalAudioSource;
+    additionalAudioSource.sourceId = "export-audio-source";
+    additionalAudioSource.displayName = "Export audio";
+    additionalAudioSource.assetGuid = stableAssetId;
+    GPlatform::Scene::AudioSourceComponent additionalAudio;
+    additionalAudio.sources.push_back(additionalAudioSource);
+    additionalScene.world.AddComponent<GPlatform::Scene::AudioSourceComponent>(additionalEntity, additionalAudio);
+    Require(GPlatform::Scene::SceneSerializer::Save(additionalScene, additionalScenePath),
+        "Could not persist nested Scene export fixture.");
+
+    const auto additionalTimelinePath = root / L"Timelines" / L"Nested" / L"Additional.gtimeline";
+    std::filesystem::create_directories(additionalTimelinePath.parent_path(), error);
+    Require(!error, "Could not create nested Timeline fixture directory.");
+    GPlatform::Timeline::TimelineEngine additionalTimeline;
+    Require(additionalTimeline.SetDuration(10 * GPlatform::Timeline::TicksPerSecond),
+        "Could not set nested Timeline duration.");
+    const auto additionalTrack = additionalTimeline.AddTrack(
+        GPlatform::Timeline::TrackType::Audio, "Export audio");
+    Require(additionalTrack.has_value(), "Could not create nested Timeline track.");
+    Require(additionalTimeline.AddClip(*additionalTrack, stableAssetId, 0, 100, 0).has_value() &&
+        additionalTimeline.AddClip(*additionalTrack, stableAssetId, 100, 200, 100).has_value(),
+        "Could not create nested Timeline asset references.");
+    auto additionalTimelineState = additionalTimeline.Snapshot();
+    additionalTimelineState.clips.back().enabled = false;
+    Require(additionalTimeline.ReplaceState(additionalTimelineState),
+        "Could not create a disabled Timeline asset-reference fixture.");
+    Require(GPlatform::Timeline::TimelineSerializer::Save(additionalTimeline, additionalTimelinePath),
+        "Could not persist nested Timeline export fixture.");
 
     // Exercise the asynchronous export service and its durable manifest/report.
     const auto asyncPackage = root / L"Exports" / L"AsyncProject.gpack";
@@ -616,6 +658,34 @@ int main()
     }
     Require(ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
         packageError.empty() ? "Player rejected a valid embedded export manifest." : packageError.c_str());
+    Require(std::filesystem::is_regular_file(asyncExtractedPath / L"Scenes" / L"Nested" / L"Additional.gscene") &&
+        std::filesystem::is_regular_file(asyncExtractedPath / L"Timelines" / L"Nested" / L"Additional.gtimeline"),
+        "Explicit dependency export omitted non-startup nested Scene or Timeline documents.");
+    GPlatform::Scene::Scene importedAdditionalScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(importedAdditionalScene,
+        asyncExtractedPath / L"Scenes" / L"Nested" / L"Additional.gscene"),
+        "Imported nested Scene could not be deserialized.");
+    const auto* importedModel = importedAdditionalScene.world.GetComponent<GPlatform::Scene::ModelComponent>(additionalEntity);
+    const auto* importedMaterial = importedAdditionalScene.world.GetComponent<GPlatform::Scene::MaterialComponent>(additionalEntity);
+    const auto* importedTexture = importedAdditionalScene.world.GetComponent<GPlatform::Scene::TextureComponent>(additionalEntity);
+    const auto* importedAudio = importedAdditionalScene.world.GetComponent<GPlatform::Scene::AudioSourceComponent>(additionalEntity);
+    Require(importedModel && importedModel->assetGuid == stableAssetId &&
+        importedMaterial && importedMaterial->assetGuid == stableAssetId &&
+        importedTexture && importedTexture->assetGuid == stableAssetId &&
+        importedAudio && importedAudio->sources.size() == 1 &&
+        importedAudio->sources.front().assetGuid == stableAssetId,
+        "Round-trip import did not preserve every Scene asset-reference component.");
+    GPlatform::Timeline::TimelineEngine importedAdditionalTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(importedAdditionalTimeline,
+        asyncExtractedPath / L"Timelines" / L"Nested" / L"Additional.gtimeline"),
+        "Imported nested Timeline could not be deserialized.");
+    const auto importedTimelineState = importedAdditionalTimeline.Snapshot();
+    Require(importedTimelineState.clips.size() == 2 &&
+        std::any_of(importedTimelineState.clips.begin(), importedTimelineState.clips.end(),
+            [&](const auto& clip) { return clip.enabled && clip.assetId == stableAssetId; }) &&
+        std::any_of(importedTimelineState.clips.begin(), importedTimelineState.clips.end(),
+            [&](const auto& clip) { return !clip.enabled && clip.assetId == stableAssetId; }),
+        "Round-trip import did not preserve enabled and disabled Timeline asset references.");
     Require(!std::filesystem::exists(asyncExtractedPath / L"Assets" / L"orphan.bin"),
         "Explicit dependency cooking included an unreferenced asset.");
     const auto verifiedTexture = asyncExtractedPath / L"Assets" / L"textures" / L"albedo.bin";
@@ -638,6 +708,88 @@ int main()
         "Could not persist missing-manifest-reference fixture.");
     Require(!ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
         "Player accepted a scene reference that was absent from the embedded dependency manifest.");
+
+    // The same reference audit must cover every non-startup Scene and Timeline,
+    // including references on disabled Timeline clips.
+    GPlatform::Scene::Scene invalidAdditionalScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(invalidAdditionalScene,
+        asyncExtractedPath / L"Scenes" / L"Nested" / L"Additional.gscene"),
+        "Could not load nested Scene for reference-integrity test.");
+    const auto invalidAdditionalEntity = invalidAdditionalScene.world.CreateEntity("Missing nested reference");
+    invalidAdditionalScene.world.AddComponent<GPlatform::Scene::TextureComponent>(invalidAdditionalEntity,
+        GPlatform::Scene::TextureComponent{"missing-nested-scene-asset"});
+    Require(GPlatform::Scene::SceneSerializer::Save(invalidAdditionalScene,
+        asyncExtractedPath / L"Scenes" / L"Nested" / L"Additional.gscene") &&
+        !ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
+        "Player accepted an unresolved asset reference in a non-startup Scene.");
+    Require(GPlatform::Scene::SceneSerializer::Save(importedAdditionalScene,
+        asyncExtractedPath / L"Scenes" / L"Nested" / L"Additional.gscene"),
+        "Could not restore nested Scene after reference-integrity test.");
+
+    GPlatform::Timeline::TimelineEngine invalidAdditionalTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(invalidAdditionalTimeline,
+        asyncExtractedPath / L"Timelines" / L"Nested" / L"Additional.gtimeline"),
+        "Could not load nested Timeline for reference-integrity test.");
+    const auto invalidTimelineTrack = invalidAdditionalTimeline.AddTrack(
+        GPlatform::Timeline::TrackType::Audio, "Missing asset");
+    Require(invalidTimelineTrack.has_value(), "Could not create invalid Timeline test track.");
+    const auto invalidTimelineClip = invalidAdditionalTimeline.AddClip(
+        *invalidTimelineTrack, "missing-nested-timeline-asset", 0, 100, 0);
+    Require(invalidTimelineClip.has_value(), "Could not create invalid Timeline asset reference.");
+    auto invalidTimelineState = invalidAdditionalTimeline.Snapshot();
+    invalidTimelineState.clips.back().enabled = false;
+    Require(invalidAdditionalTimeline.ReplaceState(invalidTimelineState) &&
+        GPlatform::Timeline::TimelineSerializer::Save(invalidAdditionalTimeline,
+            asyncExtractedPath / L"Timelines" / L"Nested" / L"Additional.gtimeline") &&
+        !ProjectExportService::VerifyEmbeddedManifest(asyncExtractedPath, &packageError),
+        "Player accepted an unresolved asset reference on a disabled non-startup Timeline clip.");
+
+    // Export must reject unresolved references in non-startup content before publishing.
+    GPlatform::Scene::Scene invalidSourceAdditionalScene;
+    Require(GPlatform::Scene::SceneSerializer::Load(invalidSourceAdditionalScene, additionalScenePath),
+        "Could not load source nested Scene for export validation.");
+    const auto invalidSourceEntity = invalidSourceAdditionalScene.world.CreateEntity("Missing source reference");
+    invalidSourceAdditionalScene.world.AddComponent<GPlatform::Scene::MaterialComponent>(invalidSourceEntity,
+        GPlatform::Scene::MaterialComponent{"missing-source-scene-asset"});
+    Require(GPlatform::Scene::SceneSerializer::Save(invalidSourceAdditionalScene, additionalScenePath),
+        "Could not persist invalid source nested Scene.");
+    const auto invalidNestedScenePackage = root / L"Exports" / L"InvalidNestedScene.gpack";
+    Require(exportService.StartExport(manifestPath, invalidNestedScenePackage),
+        "Could not queue invalid nested Scene export.");
+    exportService.Wait();
+    const auto invalidNestedSceneSnapshot = exportService.Snapshot();
+    Require(invalidNestedSceneSnapshot.status == ExportJobStatus::Failed &&
+        invalidNestedSceneSnapshot.error.find("missing-source-scene-asset") != std::string::npos &&
+        !std::filesystem::exists(invalidNestedScenePackage),
+        "Exporter published a package with an unresolved reference in a non-startup Scene.");
+    Require(GPlatform::Scene::SceneSerializer::Save(additionalScene, additionalScenePath),
+        "Could not restore nested Scene after export validation test.");
+
+    GPlatform::Timeline::TimelineEngine invalidSourceAdditionalTimeline;
+    Require(GPlatform::Timeline::TimelineSerializer::Load(invalidSourceAdditionalTimeline, additionalTimelinePath),
+        "Could not load source nested Timeline for export validation.");
+    const auto invalidSourceTrack = invalidSourceAdditionalTimeline.AddTrack(
+        GPlatform::Timeline::TrackType::Audio, "Missing source media");
+    Require(invalidSourceTrack.has_value(), "Could not create invalid source Timeline track.");
+    Require(invalidSourceAdditionalTimeline.AddClip(*invalidSourceTrack,
+        "missing-source-timeline-asset", 0, 100, 0).has_value(),
+        "Could not create invalid source Timeline asset reference.");
+    auto invalidSourceTimelineState = invalidSourceAdditionalTimeline.Snapshot();
+    invalidSourceTimelineState.clips.back().enabled = false;
+    Require(invalidSourceAdditionalTimeline.ReplaceState(invalidSourceTimelineState) &&
+        GPlatform::Timeline::TimelineSerializer::Save(invalidSourceAdditionalTimeline, additionalTimelinePath),
+        "Could not persist disabled unresolved source Timeline reference.");
+    const auto invalidNestedTimelinePackage = root / L"Exports" / L"InvalidNestedTimeline.gpack";
+    Require(exportService.StartExport(manifestPath, invalidNestedTimelinePackage),
+        "Could not queue invalid nested Timeline export.");
+    exportService.Wait();
+    const auto invalidNestedTimelineSnapshot = exportService.Snapshot();
+    Require(invalidNestedTimelineSnapshot.status == ExportJobStatus::Failed &&
+        invalidNestedTimelineSnapshot.error.find("missing-source-timeline-asset") != std::string::npos &&
+        !std::filesystem::exists(invalidNestedTimelinePackage),
+        "Exporter published a package with an unresolved disabled non-startup Timeline reference.");
+    Require(GPlatform::Timeline::TimelineSerializer::Save(additionalTimeline, additionalTimelinePath),
+        "Could not restore nested Timeline after export validation test.");
 
     // A cyclic glTF-to-glTF reference chain must fail before the cooker publishes a package.
     const auto cycleAPath = root / L"Assets" / L"cycle-a.gltf";

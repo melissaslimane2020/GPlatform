@@ -124,6 +124,21 @@ namespace GPlatform::Project
             return MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
         }
 
+        class TemporaryDirectoryCleanup final
+        {
+        public:
+            explicit TemporaryDirectoryCleanup(std::filesystem::path path) : m_path(std::move(path)) {}
+            ~TemporaryDirectoryCleanup()
+            {
+                std::error_code error;
+                std::filesystem::remove_all(m_path, error);
+            }
+            TemporaryDirectoryCleanup(const TemporaryDirectoryCleanup&) = delete;
+            TemporaryDirectoryCleanup& operator=(const TemporaryDirectoryCleanup&) = delete;
+        private:
+            std::filesystem::path m_path;
+        };
+
         bool WriteReport(const std::filesystem::path& path, const ProjectExportSnapshot& snapshot)
         {
             const auto temporary = std::filesystem::path(path.wstring() + L".tmp");
@@ -318,7 +333,7 @@ namespace GPlatform::Project
                     return fail("Player could not validate a packaged Timeline: " + Utf8Path(entry.path()));
                 const auto state = packagedTimeline.Snapshot();
                 for (const auto& clip : state.clips)
-                    if (clip.enabled && !requirePackagedAsset(clip.assetId))
+                    if (!requirePackagedAsset(clip.assetId))
                         return fail("A packaged Timeline references an asset absent from the verified export manifest");
             }
             return true;
@@ -385,8 +400,15 @@ namespace GPlatform::Project
             if (!ProjectManifest::Load(manifestPath, manifest)) throw std::runtime_error("Project manifest is invalid");
             const auto root = std::filesystem::weakly_canonical(std::filesystem::absolute(manifestPath)).parent_path();
             const std::filesystem::path sceneRelative(manifest.startScene), timelineRelative(manifest.startTimeline);
-            if (sceneRelative.empty() || sceneRelative.is_absolute() || sceneRelative.has_root_name() ||
-                timelineRelative.empty() || timelineRelative.is_absolute() || timelineRelative.has_root_name())
+            const auto isSafeProjectPath = [](const std::filesystem::path& path)
+            {
+                if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
+                    return false;
+                for (const auto& part : path)
+                    if (part == L".." || part == L".") return false;
+                return true;
+            };
+            if (!isSafeProjectPath(sceneRelative) || !isSafeProjectPath(timelineRelative))
                 throw std::runtime_error("Manifest contains an unsafe startup path");
             Scene::Scene scene;
             if (!Scene::SceneSerializer::Load(scene, root / sceneRelative))
@@ -396,7 +418,41 @@ namespace GPlatform::Project
                 throw std::runtime_error("Startup Timeline could not be deserialized");
             if (cancelled()) throw std::runtime_error("Export cancelled");
 
-            update(ExportJobStatus::ResolvingDependencies, 0.20, "Building scene and Timeline dependency graph");
+            // The package must reproduce the complete project, not only its startup
+            // documents. Collect every nested Scene and Timeline and reject links
+            // whose resolved targets escape the project root.
+            std::set<std::filesystem::path> sceneDocuments{sceneRelative};
+            std::set<std::filesystem::path> timelineDocuments{timelineRelative};
+            const auto collectDocuments = [&](const std::filesystem::path& directory,
+                const std::filesystem::path& extension, std::set<std::filesystem::path>& documents)
+            {
+                const auto contentRoot = root / directory;
+                if (!std::filesystem::is_directory(contentRoot))
+                    throw std::runtime_error("Project is missing its " + Utf8Path(directory) + " directory");
+                for (const auto& entry : std::filesystem::recursive_directory_iterator(contentRoot))
+                {
+                    if (!entry.is_regular_file() || entry.path().extension() != extension) continue;
+                    const auto canonical = std::filesystem::weakly_canonical(entry.path());
+                    const auto relative = canonical.lexically_relative(root);
+                    if (relative.empty() || relative.is_absolute() ||
+                        std::any_of(relative.begin(), relative.end(), [](const auto& part) { return part == L".."; }) ||
+                        !std::filesystem::is_regular_file(canonical))
+                        throw std::runtime_error("Project content document escapes the project root: " + Utf8Path(entry.path()));
+                    documents.insert(relative.lexically_normal());
+                }
+            };
+            collectDocuments(L"Scenes", L".gscene", sceneDocuments);
+            collectDocuments(L"Timelines", L".gtimeline", timelineDocuments);
+            std::map<std::filesystem::path, std::string> contentDocumentHashes;
+            for (const auto& relative : sceneDocuments)
+                contentDocumentHashes.emplace(relative, Sha256(root / relative));
+            for (const auto& relative : timelineDocuments)
+                contentDocumentHashes.emplace(relative, Sha256(root / relative));
+            for (const auto& [relative, digest] : contentDocumentHashes)
+                if (digest.empty())
+                    throw std::runtime_error("Could not fingerprint project content document: " + Utf8Path(relative));
+
+            update(ExportJobStatus::ResolvingDependencies, 0.20, "Building complete project Scene and Timeline dependency graph");
             AssetRegistry registry;
             if (!registry.Scan(root, manifest.assetDirectory))
                 throw std::runtime_error("Asset registry scan failed; dependency graph cannot be trusted");
@@ -433,15 +489,27 @@ namespace GPlatform::Project
                         for (const auto& source : c.sources) addReference(owner, source.assetGuid);
                     });
             };
-            collectSceneReferences(scene);
+            for (const auto& relative : sceneDocuments)
+            {
+                Scene::Scene candidate;
+                if (!Scene::SceneSerializer::Load(candidate, root / relative))
+                    throw std::runtime_error("Project Scene could not be deserialized: " + Utf8Path(relative));
+                collectSceneReferences(candidate);
+            }
             const auto collectTimelineReferences = [&](Timeline::TimelineEngine& candidate)
             {
                 const auto state = candidate.Snapshot();
                 const std::string owner = "timeline:" + state.id;
                 for (const auto& clip : state.clips)
-                    if (clip.enabled) addReference(owner, clip.assetId);
+                    addReference(owner, clip.assetId);
             };
-            collectTimelineReferences(timeline);
+            for (const auto& relative : timelineDocuments)
+            {
+                Timeline::TimelineEngine candidate;
+                if (!Timeline::TimelineSerializer::Load(candidate, root / relative))
+                    throw std::runtime_error("Project Timeline could not be deserialized: " + Utf8Path(relative));
+                collectTimelineReferences(candidate);
+            }
 
             std::vector<std::string> dependencyRoots;
             for (const auto& [owner, dependencies] : graph)
@@ -529,6 +597,12 @@ namespace GPlatform::Project
             if (!AssetCooker::CookProject(manifestPath, packagePath, cookOptions, &error))
                 throw std::runtime_error(error.empty() ? "AssetCooker failed" : error);
             if (cancelled()) throw std::runtime_error("Export cancelled after package publication; completed package retained");
+            for (const auto& [relative, digest] : contentDocumentHashes)
+            {
+                if (cancelled()) throw std::runtime_error("Export cancelled during project-content verification");
+                if (Sha256(root / relative) != digest)
+                    throw std::runtime_error("Project content changed during export: " + Utf8Path(relative));
+            }
             if (options.verifyHashesAfterCook)
             {
                 for (const auto& item : local.dependencies)
@@ -542,6 +616,18 @@ namespace GPlatform::Project
                 std::lock_guard lock(m_mutex);
                 local = m_snapshot;
             }
+            const auto verificationRoot = std::filesystem::path(
+                packagePath.wstring() + L".verify-" + std::to_wstring(GetTickCount64()));
+            if (std::filesystem::exists(verificationRoot))
+                throw std::runtime_error("Project export verification directory already exists");
+            TemporaryDirectoryCleanup verificationCleanup(verificationRoot);
+            std::string verificationError;
+            if (!AssetCooker::ExtractPackage(packagePath, verificationRoot, &verificationError))
+                throw std::runtime_error("Cooked package could not be imported for round-trip verification: " +
+                    (verificationError.empty() ? std::string("unknown extraction error") : verificationError));
+            if (!ProjectExportService::VerifyEmbeddedManifest(verificationRoot, &verificationError))
+                throw std::runtime_error("Cooked package failed project reconstruction verification: " +
+                    (verificationError.empty() ? std::string("unknown manifest verification error") : verificationError));
             if (!WriteReport(local.reportPath, local))
                 throw std::runtime_error("Could not atomically write export report");
             std::lock_guard lock(m_mutex);
