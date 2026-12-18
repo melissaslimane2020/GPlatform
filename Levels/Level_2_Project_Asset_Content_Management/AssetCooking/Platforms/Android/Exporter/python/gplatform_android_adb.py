@@ -239,6 +239,7 @@ def verify_apk_metadata(apk: Path, aapt2: Path, expected_package: str,
     text = result.stdout
     package = re.search(r"^package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", text, re.M)
     sdk = re.search(r"^sdkVersion:'(\d+)'", text, re.M)
+    target_sdk = re.search(r"^targetSdkVersion:'(\d+)'", text, re.M)
     launchable = re.search(r"^launchable-activity: name='([^']+)'", text, re.M)
     if not package:
         raise AdbError("ApkMetadataUnreadable", "aapt2 could not read APK package metadata.", stage="ValidatingArtifact")
