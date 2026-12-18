@@ -16,10 +16,11 @@
 10. [09 - دليل Android NDK: بناء C/C++ وABI والتكامل الإنتاجي مع مستويات GPlatform](09_Android_NDK_Integration_and_Production_Guide.md)
 11. [10 - دليل CMake: إعداد وبناء مكونات Android الأصلية والتكامل الإنتاجي مع مستويات GPlatform](10_CMake_Android_Native_Build_Integration_and_Production_Guide.md)
 12. [11 - دليل Gradle: إدارة مشروع Android واعتمادياته وبنائه والتكامل الإنتاجي مع مستويات GPlatform](11_Gradle_Android_Project_Build_and_Production_Integration_Guide.md)
+13. [12 - دليل Android Gradle Plugin: ربط Gradle بأدوات Android والتكامل الإنتاجي مع مستويات GPlatform](12_Android_Gradle_Plugin_Integration_and_Production_Guide.md)
 
 ## مبدأ أساسي
 
-Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle هو منسق البناء العام، وAndroid Gradle Plugin (AGP) يضيف قواعد Android والـ variants والتعبئة والتوقيع. CMake/NDK يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
+Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle هو منسق البناء العام، وAndroid Gradle Plugin (AGP) يضيف قواعد Android والـ variants ومعالجة Manifest والموارد والتعبئة والتوقيع. CMake/NDK يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
 
 Android SDK مجموعة حزم مستقلة لواجهات Android وأدوات البناء والأجهزة. Android NDK مجموعة أدوات ومكتبات لبناء كود C/C++ الأصلي لكل ABI. يجب اكتشاف الأدوات والتحقق من توافقها عبر Level 2 Toolchain، مع إبقاء تثبيتها خارج المستودع وفصلها عن Android Studio.
 
