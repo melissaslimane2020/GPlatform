@@ -108,7 +108,7 @@ int main() {
     std::uint32_t shaderDiagnosticBytes = 0;
     const char vertexSource[] = "#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n";
     const char fragmentSource[] = "#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(1.0); }\n";
-    std::uint32_t glesProgram = 99;
+    std::uint64_t glesProgram = 99;
     if (gplatform_android_renderer_create_gles_program(handle, vertexSource,
             static_cast<std::uint32_t>(sizeof(vertexSource) - 1), fragmentSource,
             static_cast<std::uint32_t>(sizeof(fragmentSource) - 1),
