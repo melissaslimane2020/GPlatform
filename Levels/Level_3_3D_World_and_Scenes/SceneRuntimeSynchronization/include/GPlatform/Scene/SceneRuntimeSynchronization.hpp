@@ -23,14 +23,20 @@ namespace GPlatform::Scene
         using SnapshotProvider = SceneRuntimeSyncDispatcher::SnapshotProvider;
         using RetentionPolicy = SceneRuntimeSyncRetentionPolicy;
         using DeliveryContext = SceneRuntimeSyncContext;
+        using Cancellation = SceneRuntimeSyncCancellation;
+        using CancellationSource = SceneRuntimeSyncCancellationSource;
+        using Deadline = SceneRuntimeSyncDeadline;
+        using ConsumerOptions = SceneRuntimeSyncConsumerOptions;
+        using FailureKind = SceneRuntimeSyncFailureKind;
 
         SceneRuntimeSynchronization() = default;
         SceneRuntimeSynchronization(const SceneRuntimeSynchronization&) = delete;
         SceneRuntimeSynchronization& operator=(const SceneRuntimeSynchronization&) = delete;
 
-        [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback)
+        [[nodiscard]] std::uint64_t RegisterConsumer(std::string name, Consumer callback,
+            const ConsumerOptions& options = {})
         {
-            return m_dispatcher.RegisterConsumer(std::move(name), std::move(callback));
+            return m_dispatcher.RegisterConsumer(std::move(name), std::move(callback), options);
         }
 
         [[nodiscard]] bool UnregisterConsumer(std::uint64_t id)
