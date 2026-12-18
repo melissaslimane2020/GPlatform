@@ -1025,6 +1025,8 @@ python gplatform_android_studio_profiler.py --project-dir <generated-project> co
 
 Preparation binds the session to the verified APK hash, build/export IDs, full source revision, selected device and scenario ID. The capture itself remains in Android Studio Profiler. Import records the trace and optional metrics hashes; it does not claim that importing a file is equivalent to analyzing it or passing a benchmark.
 
+The versioned scenario catalog currently defines `cold-start`, `main-menu`, `steady-gameplay`, `asset-streaming` and `pause-resume`. Each definition records warm-up duration, capture duration, repeat count and operator-guided steps; unknown scenario IDs are rejected instead of silently producing an unrepeatable session.
+
 ### Capability and attribution rules
 
 - CPU sampling is the default recommended capture mode; use short method traces only for a focused question and avoid treating tracing overhead as representative performance.
