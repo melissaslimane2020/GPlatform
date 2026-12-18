@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for Android artifact inspection primitives."""
 from __future__ import annotations
+import json
 import struct
 import tempfile
 import zipfile
@@ -123,6 +124,69 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                 with self.assertRaises(build.BuildError):
                     build._verify_native_archive_entries(
                         archive, archive.namelist(), project=Path(temporary))
+
+    def test_agp_output_metadata_resolves_apk_without_filename_guessing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            output = project / "app/build/outputs/apk/debug"
+            output.mkdir(parents=True)
+            (output / "app-debug.apk").write_bytes(b"apk")
+            (output / "output-metadata.json").write_text(json.dumps({
+                "artifactType": {"type": "APK", "kind": "Directory"},
+                "variantName": "debug",
+                "elements": [{"type": "SINGLE", "filters": [], "outputFile": "app-debug.apk"}]
+            }), encoding="utf-8")
+            self.assertEqual(build._discover_gradle_artifact(
+                project, kind="apk", variant="debug", abi=None), (output / "app-debug.apk").resolve())
+
+    def test_agp_output_metadata_selects_requested_abi(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            output = project / "app/build/outputs/apk/release"
+            output.mkdir(parents=True)
+            (output / "arm64.apk").write_bytes(b"arm")
+            (output / "x64.apk").write_bytes(b"x64")
+            (output / "output-metadata.json").write_text(json.dumps({
+                "artifactType": {"type": "APK", "kind": "Directory"},
+                "variantName": "release",
+                "elements": [
+                    {"filters": [{"filterType": "ABI", "value": "arm64-v8a"}], "outputFile": "arm64.apk"},
+                    {"filters": [{"filterType": "ABI", "value": "x86_64"}], "outputFile": "x64.apk"}
+                ]
+            }), encoding="utf-8")
+            self.assertEqual(build._discover_gradle_artifact(
+                project, kind="apk", variant="release", abi="x86_64"), (output / "x64.apk").resolve())
+
+    def test_agp_output_metadata_rejects_ambiguous_outputs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            output = project / "app/build/outputs/apk/debug"
+            output.mkdir(parents=True)
+            for name in ("one.apk", "two.apk"):
+                (output / name).write_bytes(b"apk")
+            (output / "output-metadata.json").write_text(json.dumps({
+                "artifactType": {"type": "APK", "kind": "Directory"},
+                "variantName": "debug",
+                "elements": [{"filters": [], "outputFile": "one.apk"},
+                             {"filters": [], "outputFile": "two.apk"}]
+            }), encoding="utf-8")
+            with self.assertRaises(build.BuildError):
+                build._discover_gradle_artifact(project, kind="apk", variant="debug", abi=None)
+
+    def test_agp_output_metadata_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            output = project / "app/build/outputs/bundle/release"
+            output.mkdir(parents=True)
+            outside = project / "escape.aab"
+            outside.write_bytes(b"bundle")
+            (output / "output-metadata.json").write_text(json.dumps({
+                "artifactType": {"type": "AAB", "kind": "Directory"},
+                "variantName": "release",
+                "elements": [{"filters": [], "outputFile": "../../../escape.aab"}]
+            }), encoding="utf-8")
+            with self.assertRaises(build.BuildError):
+                build._discover_gradle_artifact(project, kind="aab", variant="release", abi=None)
 
     def test_subprocess_is_invoked_without_shell(self):
         with tempfile.TemporaryDirectory() as temporary:
