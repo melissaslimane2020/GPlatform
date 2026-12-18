@@ -63,7 +63,7 @@ def safe_path(root: Path, value: str, label: str, must_exist: bool = True, expec
     resolved = candidate.resolve(strict=must_exist)
     if not resolved.is_relative_to(root.resolve()):
         raise GlesShaderPipelineError(f"{label} escapes projectRoot: {value}")
-    if must_exist and (resolved.is_dir() if expect_directory else not resolved.is_file()):
+    if must_exist and (not resolved.is_dir() if expect_directory else not resolved.is_file()):
         raise GlesShaderPipelineError(f"{label} has the wrong filesystem type: {value}")
     return resolved
 
