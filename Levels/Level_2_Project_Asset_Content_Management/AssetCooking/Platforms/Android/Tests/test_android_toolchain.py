@@ -47,8 +47,9 @@ class AndroidToolchainTests(unittest.TestCase):
         (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
         prebuilt = ndk / "toolchains/llvm/prebuilt" / resolver._ndk_host_tags(resolver._host())[0]
         (prebuilt / "bin").mkdir(parents=True)
-        for tool in ("clang", "clang++", "ld.lld"):
+        for tool in ("clang", "clang++", "ld.lld", "lldb"):
             (prebuilt / "bin" / (tool + (".exe" if resolver._host()["os"] == "windows" else ""))).write_text("test NDK tool")
+        (ndk / ("ndk-stack.cmd" if resolver._host()["os"] == "windows" else "ndk-stack")).write_text("test ndk-stack")
         (prebuilt / "sysroot/usr/include").mkdir(parents=True)
         (ndk / "build/cmake").mkdir(parents=True)
         (ndk / "build/cmake/android.toolchain.cmake").write_text("# NDK toolchain fixture\n")
@@ -122,6 +123,8 @@ class AndroidToolchainTests(unittest.TestCase):
             return "1.0.41"
         if command == "cmake":
             return "3.31.6"
+        if command == "lldb":
+            return "lldb version 19.1.0"
         if command == "javac":
             return "17.0.13"
         if "java.vendor" in patterns[0]:
@@ -449,6 +452,27 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(component["packageRevision"], "36.0.0")
         self.assertEqual(set(component["executablePaths"]), {"aapt2", "zipalign", "apksigner"})
         self.assertEqual(component["missingExecutables"], [])
+
+    def test_resolver_reports_ndk_lldb_and_ndk_stack(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["android-lldb"]["status"], "compatible")
+        self.assertEqual(components["android-ndk-stack"]["status"], "compatible")
+        self.assertTrue(components["android-lldb"]["verification"].startswith("The selected NDK"))
+
+    def test_resolver_reports_missing_lldb_without_claiming_debugger_ready(self):
+        lldb = (self.sdk / "ndk/28.2.13676358/toolchains/llvm/prebuilt" /
+                resolver._ndk_host_tags(resolver._host())[0] / "bin" /
+                ("lldb.exe" if resolver._host()["os"] == "windows" else "lldb"))
+        lldb.unlink()
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \\
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(lock_path=self.lock_path, project_dir=self.project, env=self.env)
+        component = next(item for item in report["components"] if item["name"] == "android-lldb")
+        self.assertEqual(component["status"], "missing")
+        self.assertEqual(component["diagnosticCode"], "DebuggerUnavailable")
 
     def test_build_tools_resolver_rejects_revision_mismatch(self):
         properties = self.sdk / "build-tools/36.0.0/source.properties"
