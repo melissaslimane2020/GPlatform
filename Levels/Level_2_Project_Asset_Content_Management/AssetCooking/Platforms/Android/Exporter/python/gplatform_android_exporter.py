@@ -257,6 +257,11 @@ public final class GPlatformGameActivity extends GameActivity {{
 namespace {
 constexpr char kLogTag[] = "GPlatformAndroidHost";
 using RendererVersion = uint32_t (*)();
+using AudioVersion = uint32_t (*)();
+using AudioCreate = void* (*)();
+using AudioDestroy = void (*)(void*);
+using AudioAction = int32_t (*)(void*);
+using AudioFocus = int32_t (*)(void*, int32_t);
 using RendererCreate = void* (*)();
 using RendererDestroy = void (*)(void*);
 using RendererAttach = int32_t (*)(void*, ANativeWindow*, int32_t);
@@ -268,6 +273,14 @@ struct HostState final {
  AChoreographer* choreographer{};
  void* rendererLibrary{};
  void* renderer{};
+ void* audioLibrary{};
+ void* audio{};
+ AudioDestroy destroyAudio{};
+ AudioAction startAudio{};
+ AudioAction pauseAudio{};
+ AudioAction resumeAudio{};
+ AudioAction stopAudio{};
+ AudioFocus setAudioFocus{};
  RendererDestroy destroyRenderer{};
  RendererAttach attachWindow{};
  RendererDetach detachWindow{};
@@ -304,11 +317,14 @@ void on_app_command(android_app* app, std::int32_t command) {
  switch (command) {
  case APP_CMD_RESUME:
   state->resumed = true;
+  if (state->audio && state->startAudio && state->startAudio(state->audio) && state->resumeAudio)
+   (void)state->resumeAudio(state->audio);
   post_frame(state);
   break;
  case APP_CMD_PAUSE:
  case APP_CMD_STOP:
   state->resumed = false;
+  if (state->audio && state->pauseAudio) (void)state->pauseAudio(state->audio);
   break;
  case APP_CMD_INIT_WINDOW:
   if (state->surfaceAvailable) break;
@@ -325,6 +341,12 @@ void on_app_command(android_app* app, std::int32_t command) {
   state->surfaceAvailable = false;
   if (state->renderer && state->detachWindow) state->detachWindow(state->renderer);
   break;
+ case APP_CMD_GAINED_FOCUS:
+  if (state->audio && state->setAudioFocus) (void)state->setAudioFocus(state->audio, 1);
+  break;
+ case APP_CMD_LOST_FOCUS:
+  if (state->audio && state->setAudioFocus) (void)state->setAudioFocus(state->audio, 0);
+  break;
  default:
   break;
  }
@@ -338,6 +360,7 @@ extern "C" void android_main(android_app* app) {
  state.app = app;
  state.choreographer = AChoreographer_getInstance();
  state.rendererLibrary = dlopen("libgplatform_renderer.so", RTLD_NOW | RTLD_LOCAL);
+ state.audioLibrary = dlopen("libgplatform_audio.so", RTLD_NOW | RTLD_LOCAL);
  if (state.rendererLibrary) {
   auto version = reinterpret_cast<RendererVersion>(dlsym(state.rendererLibrary, "gplatform_android_renderer_abi_version"));
   auto create = reinterpret_cast<RendererCreate>(dlsym(state.rendererLibrary, "gplatform_android_renderer_create"));
@@ -348,6 +371,18 @@ extern "C" void android_main(android_app* app) {
   state.lastError = reinterpret_cast<RendererError>(dlsym(state.rendererLibrary, "gplatform_android_renderer_last_error"));
   if (version && version() == 1 && create && state.destroyRenderer && state.attachWindow && state.detachWindow && state.presentClear)
    state.renderer = create();
+ }
+ if (state.audioLibrary) {
+  auto version = reinterpret_cast<AudioVersion>(dlsym(state.audioLibrary, "gplatform_android_audio_abi_version"));
+  auto create = reinterpret_cast<AudioCreate>(dlsym(state.audioLibrary, "gplatform_android_audio_create"));
+  state.destroyAudio = reinterpret_cast<AudioDestroy>(dlsym(state.audioLibrary, "gplatform_android_audio_destroy"));
+  state.startAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_start"));
+  state.pauseAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_pause"));
+  state.resumeAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_resume"));
+  state.stopAudio = reinterpret_cast<AudioAction>(dlsym(state.audioLibrary, "gplatform_android_audio_stop"));
+  state.setAudioFocus = reinterpret_cast<AudioFocus>(dlsym(state.audioLibrary, "gplatform_android_audio_set_focus"));
+  if (version && version() == 1 && create && state.destroyAudio && state.startAudio && state.pauseAudio && state.resumeAudio && state.stopAudio && state.setAudioFocus)
+   state.audio = create();
  }
  app->userData = &state;
  app->onAppCmd = on_app_command;
@@ -365,6 +400,9 @@ extern "C" void android_main(android_app* app) {
  state.surfaceAvailable = false;
  if (state.renderer && state.destroyRenderer) state.destroyRenderer(state.renderer);
  if (state.rendererLibrary) dlclose(state.rendererLibrary);
+ if (state.audio && state.stopAudio) (void)state.stopAudio(state.audio);
+ if (state.audio && state.destroyAudio) state.destroyAudio(state.audio);
+ if (state.audioLibrary) dlclose(state.audioLibrary);
  app->onAppCmd = nullptr;
  app->userData = nullptr;
 }
