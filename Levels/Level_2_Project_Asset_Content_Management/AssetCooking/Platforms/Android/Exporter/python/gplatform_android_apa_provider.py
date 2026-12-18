@@ -334,6 +334,7 @@ def complete_session(session_path: Path, serial: str, trace_path: Path,
 
 
 METRIC_FIELDS = ("frameTimeP50Ms", "frameTimeP95Ms", "fpsP50", "memoryPssKb", "thermalMaxC", "batteryTempC")
+OPTIONAL_METRIC_FIELDS = ("gpuFrameTimeP95Ms", "gpuBusyPercent", "cpuBusyPercent", "batteryPowerMw")
 
 
 def validate_metrics(value: dict[str, Any]) -> dict[str, Any]:
@@ -357,12 +358,22 @@ def validate_metrics(value: dict[str, Any]) -> dict[str, Any]:
             raise ApaError("MetricInvalid", f"Metric {name} must be positive.")
         if name in ("thermalMaxC", "batteryTempC") and not -20 <= number <= 150:
             raise ApaError("MetricInvalid", f"Metric {name} is outside the plausible Celsius range.")
+    for name in OPTIONAL_METRIC_FIELDS:
+        if name not in metrics:
+            continue
+        number = metrics[name]
+        if not isinstance(number, (int, float)) or isinstance(number, bool) or not math.isfinite(number):
+            raise ApaError("MetricInvalid", f"Optional metric {name} must be finite and numeric.")
+        if name.endswith("Percent") and not 0 <= number <= 100:
+            raise ApaError("MetricInvalid", f"Metric {name} must be within 0..100 percent.")
+        if name in ("gpuFrameTimeP95Ms", "batteryPowerMw") and number < 0:
+            raise ApaError("MetricInvalid", f"Metric {name} cannot be negative.")
     return value
 
 
 def compare_metrics(baseline_path: Path, candidate_path: Path,
                     frame_regression: float = 0.05, memory_regression: float = 0.10,
-                    thermal_delta_c: float = 2.0) -> dict[str, Any]:
+                    thermal_delta_c: float = 2.0, power_regression: float = 0.10) -> dict[str, Any]:
     baseline, candidate = validate_metrics(read_json(baseline_path)), validate_metrics(read_json(candidate_path))
     baseline_environment = baseline["environment"]
     candidate_environment = candidate["environment"]
@@ -382,6 +393,15 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         "thermalMaxDeltaC": c["thermalMaxC"] - b["thermalMaxC"],
         "batteryTempDeltaC": c["batteryTempC"] - b["batteryTempC"],
     }
+    optional_changes = {}
+    for metric in OPTIONAL_METRIC_FIELDS:
+        if metric in b and metric in c:
+            if metric.endswith("Percent"):
+                optional_changes[metric + "DeltaPercentPoints"] = c[metric] - b[metric]
+            elif b[metric] > 0:
+                optional_changes[metric + "Ratio"] = c[metric] / b[metric] - 1.0
+            else:
+                optional_changes[metric + "Delta"] = c[metric] - b[metric]
     reasons = []
     if changes["frameTimeP50Ratio"] > frame_regression or changes["frameTimeP95Ratio"] > frame_regression:
         reasons.append("median or p95 frame time regressed beyond threshold")
@@ -391,15 +411,19 @@ def compare_metrics(baseline_path: Path, candidate_path: Path,
         reasons.append("PSS memory regressed beyond threshold")
     if changes["thermalMaxDeltaC"] > thermal_delta_c or changes["batteryTempDeltaC"] > thermal_delta_c:
         reasons.append("thermal/battery temperature regressed beyond threshold")
+    if optional_changes.get("gpuFrameTimeP95MsRatio", 0.0) > frame_regression:
+        reasons.append("GPU frame time regressed beyond threshold")
+    if optional_changes.get("batteryPowerMwRatio", 0.0) > power_regression:
+        reasons.append("battery power regressed beyond threshold")
     return {
         "schema": "gplatform.android-apa-comparison.v1",
         "status": "regression" if reasons else "no-regression-detected",
         "baselineSamples": baseline["sampleCount"], "candidateSamples": candidate["sampleCount"],
         "environment": {key: baseline_environment[key] for key in comparable_fields},
         "baselineBuildId": baseline_environment["buildId"], "candidateBuildId": candidate_environment["buildId"],
-        "changes": changes, "reasons": reasons,
+        "changes": changes, "optionalChanges": optional_changes, "reasons": reasons,
         "thresholds": {"frameRegressionRatio": frame_regression, "memoryRegressionRatio": memory_regression,
-                       "thermalDeltaC": thermal_delta_c},
+                       "thermalDeltaC": thermal_delta_c, "powerRegressionRatio": power_regression},
         "limitations": ["No-regression applies only to supplied normalized APA metrics; visual correctness requires a separate image/golden comparison.",
                         "Thermal results are valid only when both runs use the same ambient conditions, battery state and sustained workload."],
     }
