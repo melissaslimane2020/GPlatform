@@ -53,7 +53,10 @@ The window provides:
   deployment report, selected device, GPU/driver, workload, graphics API and
   resolution. Before/after thermal, battery, memory, CPU and frame-stat
   snapshots are retained with hashes.
-- Baseline/candidate APA metrics comparison and a separate visual workflow:
+- Baseline/candidate APA metrics comparison requires each metrics file to be
+  paired with exactly one completed APA session sidecar and unchanged Perfetto
+  trace; the A/B gate also verifies the same physical device serial and distinct
+  build IDs. A separate visual workflow:
   capture an approved baseline PNG, capture a candidate PNG from the explicitly
   selected device, and generate a machine-readable pixel-difference report.
   Each capture has a sidecar binding its PNG hash/dimensions to the selected
