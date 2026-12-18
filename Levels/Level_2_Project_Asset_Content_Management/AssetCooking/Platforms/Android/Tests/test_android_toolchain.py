@@ -20,8 +20,13 @@ class AndroidToolchainTests(unittest.TestCase):
         self.sdk = self.root / "sdk"
         self.project = self.root / "generated"
         self.project.mkdir()
-        (self.sdk / "platforms/android-36").mkdir(parents=True)
-        (self.sdk / "build-tools/36.0.0").mkdir(parents=True)
+        platform_dir = self.sdk / "platforms/android-36"
+        platform_dir.mkdir(parents=True)
+        (platform_dir / "android.jar").write_bytes(b"android platform stub")
+        build_tools = self.sdk / "build-tools/36.0.0"
+        build_tools.mkdir(parents=True)
+        for tool in ("aapt2", "zipalign", "apksigner", "aapt2.exe", "zipalign.exe", "apksigner.bat"):
+            (build_tools / tool).write_text("test tool")
         (self.sdk / "platform-tools").mkdir()
         (self.sdk / "platform-tools/adb").write_text("test executable")
         (self.sdk / "platform-tools/adb.exe").write_text("test executable")
