@@ -12,7 +12,7 @@
     "entrySceneId":{"type":"string","minLength":1},
     "runtime":{"type":"object","required":["apiVersion"],"properties":{"apiVersion":{"type":"string"}},"additionalProperties":false},
     "renderer":{"type":"object","required":["backend","requiredCapabilities"],"properties":{"backend":{"enum":["vulkan","opengles"]},"requiredCapabilities":{"type":"array","items":{"type":"string"}}},"additionalProperties":false},
-    "android":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/$defs/android"},
+    "android":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/android"},
     "build":{"$ref":"gplatform-android-export-manifest.v1.schema.json#/properties/build"},
     "nativeArtifactsRoot":{"type":"string","minLength":1},
     "shaderArtifactsRoot":{"type":"string","minLength":1},
