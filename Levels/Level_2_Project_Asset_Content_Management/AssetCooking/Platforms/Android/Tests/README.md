@@ -17,3 +17,22 @@ The AGP governance tests also verify the exact plugin/dependency repository allo
 The Android host tests also cover Build Tools package revision and executable resolution, AGP `output-metadata.json` artifact discovery, DEX presence, bundletool APK-set gating, and hash verification of packaged game assets, project documents, shaders and native libraries. These are host-side contract tests; they do not replace an SDK-backed Gradle build or device validation.
 
 For Release AAB verification, configure `GPLATFORM_ANDROID_BUNDLETOOL` with the approved bundletool JAR or executable and set `GPLATFORM_ANDROID_BUNDLETOOL_VERSION` to its exact version. The build verifier will fail closed when the tool is not configured rather than silently skipping APK-set generation.
+
+
+## LLDB and native symbol tests
+
+Run the ABI/build-ID/DWARF symbol-manifest tests with:
+
+```sh
+python -m unittest discover -s Tests -p "test_android_symbols.py" -v
+python -m unittest discover -s Tests -p "test_android_toolchain.py" -v
+python -m unittest discover -s Tests -p "test_android_build.py" -v
+```
+
+The symbol tests synthesize ELF64 files and verify ABI machine identity, GNU
+build-ID equality, DWARF debug-info presence, SHA-256 binding and stale-symbol
+rejection. Toolchain tests verify LLDB/ndk-stack discovery and fail-closed
+diagnostics when LLDB is absent. These are deterministic host-side tests.
+They do not prove Android Studio attach, device-side lldb-server operation,
+source stepping in a live process, or symbolication of a production tombstone.
+Those remain explicit device/integration acceptance gates.
