@@ -105,6 +105,20 @@ class EmulatorReadinessTests(unittest.TestCase):
             with self.subTest(port=port), self.assertRaises(emu.EmulatorError):
                 emu._choose_port(port)
 
+    def test_avd_lock_prevents_parallel_sessions_and_releases_only_its_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(emu, "_avd_home", return_value=root):
+                lock = emu._acquire_avd_lock("GPlatform_Test", "session-one")
+                with self.assertRaises(emu.EmulatorError) as caught:
+                    emu._acquire_avd_lock("GPlatform_Test", "session-two")
+                self.assertEqual(caught.exception.code, "AvdSessionBusy")
+                with self.assertRaises(emu.EmulatorError) as mismatch:
+                    emu._release_avd_lock(lock, "session-two")
+                self.assertEqual(mismatch.exception.code, "AvdLockOwnershipMismatch")
+                self.assertEqual(emu._release_avd_lock(lock, "session-one"), "released")
+                self.assertFalse(lock.exists())
+
     def test_stop_refuses_unowned_or_mismatched_process(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "session.json"
