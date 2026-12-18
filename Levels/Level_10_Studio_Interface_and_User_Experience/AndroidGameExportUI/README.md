@@ -56,7 +56,8 @@ The window provides:
 - Baseline/candidate APA metrics comparison requires each metrics file to be
   paired with exactly one completed APA session sidecar and unchanged Perfetto
   trace; the A/B gate also verifies the same physical device serial and distinct
-  build IDs. A separate visual workflow:
+  build IDs; it writes apa-comparison.json with metrics/session/trace hashes,
+  regression deltas, thresholds and coverage status. A separate visual workflow:
   capture an approved baseline PNG, capture a candidate PNG from the explicitly
   selected device, and generate a machine-readable pixel-difference report.
   Each capture has a sidecar binding its PNG hash/dimensions to the selected
