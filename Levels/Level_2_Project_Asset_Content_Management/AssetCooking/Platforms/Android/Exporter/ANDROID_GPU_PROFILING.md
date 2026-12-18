@@ -69,8 +69,8 @@ density. The sidecar follows schema/gplatform-android-screenshot.v1.schema.json.
 not clear Logcat or change device settings.
 
 ```powershell
-python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/baseline.png
-python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --output <workspace>/candidate.png
+python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --scenario-id <stable-workload-id> --output <workspace>/baseline.png
+python gplatform_android_adb.py --project-dir <generated-android-project> screenshot --serial <adb-serial> --scenario-id <stable-workload-id> --output <workspace>/candidate.png
 python compare_android_visual_baseline.py --baseline <workspace>/baseline.png --candidate <workspace>/candidate.png --output <workspace>/visual-comparison.json --channel-threshold 8 --max-changed-percent 0.5 --require-capture-provenance
 ```
 
