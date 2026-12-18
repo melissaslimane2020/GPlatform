@@ -191,6 +191,9 @@
           },
           "distributionIntegrity": {
             "type": "string"
+          },
+          "vendorPolicy": {
+            "type": "string"
           }
         },
         "additionalProperties": false
