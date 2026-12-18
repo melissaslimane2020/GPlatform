@@ -4,7 +4,7 @@
   "title": "Device-bound Android screenshot provenance",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "image", "device", "serialRef", "capturedAtUtc"],
+  "required": ["schema", "image", "device", "serialRef", "scenarioId", "display", "capturedAtUtc"],
   "properties": {
     "schema": {"const": "gplatform.android-screenshot.v1"},
     "image": {
@@ -33,6 +33,17 @@
       }
     },
     "serialRef": {"type": "string", "pattern": "^[a-f0-9]{16}$"},
+    "scenarioId": {"type": "string", "minLength": 1, "maxLength": 160},
+    "display": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rotation", "accelerometerRotation", "wmSize", "wmDensity"],
+      "properties": {
+        "rotation": {"type": "integer", "minimum": 0, "maximum": 3},
+        "accelerometerRotation": {"enum": ["0", "1"]},
+        "wmSize": {"type": "string", "minLength": 1},
+        "wmDensity": {"type": "string", "minLength": 1}
+      }
+    },
     "capturedAtUtc": {"type": "string", "format": "date-time"}
   }
 }
