@@ -143,6 +143,10 @@ identity/hash.
 
 ## Instrumentation currently emitted by GPlatform
 
+These ATrace and Vulkan debug-utils markers are compiled only when the dedicated
+Profile variant defines `GPLATFORM_GPU_PROFILING`; Debug and Release do not pay
+for the profiling instrumentation or enable the optional Vulkan extension.
+
 The Android GameActivity host adds bounded ATrace sections for
 `GPlatform.FrameCallback`, `GPlatform.Runtime.AdvanceFrame`,
 `GPlatform.Renderer.Present`, `GPlatform.InputDispatch` and
