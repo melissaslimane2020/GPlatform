@@ -63,7 +63,7 @@ class AndroidExporterTests(unittest.TestCase):
             ],
             "assets": {"dependencies": [{"assetId": "asset-scene", "path": "scene.bin", "sizeBytes": len(self.payloads["assets/scene.bin"]), "sha256": asset_hash, "dependencies": []}]},
             "nativeLibraries": {"arm64-v8a": [{"artifactId": "runtime-core", "name": "libgplatform_runtime.so", "path": "arm64-v8a/libgplatform_runtime.so", "sha256": hashlib.sha256(self.payloads["native/arm64-v8a/libgplatform_runtime.so"]).hexdigest(), "role": "runtime", "ownerLevel": 6}]},
-            "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest()}],
+            "shaderArtifacts": [{"id": "shader-basic", "backend": "vulkan", "target": "vulkan1.1", "sourceHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "compiler": "glslc", "compilerVersion": "1.3", "path": "basic.spv", "sha256": hashlib.sha256(self.payloads["shaders/basic.spv"]).hexdigest(), "interfaceHash": "f" * 64, "interfaceContractSchema": "gplatform.shader-interface-contract.v1", "engineShaderAbiVersion": "renderer-abi-v1", "interfaceContractSha256": "e" * 64}],
             "integration": {
                 "level2": {"exporterVersion": "1.0.0"},
                 "level5": {"rendererBackend": "vulkan", "rendererArtifactIds": []},
@@ -149,7 +149,9 @@ class AndroidExporterTests(unittest.TestCase):
             "requiredCapabilities": ["shaderInt16"], "defines": {"QUALITY_TIER": 2},
             "dependencyHashes": {"Shaders/Common.glsl": "e" * 64},
             "reflection": {"entryPoints": [{"name": "main", "mode": "vert"}]},
-            "interfaceHash": "f" * 64, "buildKey": "1" * 64,
+            "interfaceHash": "f" * 64, "interfaceContractSchema": "gplatform.shader-interface-contract.v1",
+            "engineShaderAbiVersion": "renderer-abi-v1", "interfaceContractSha256": "e" * 64,
+            "buildKey": "1" * 64,
             "cacheHit": False, "optimization": "none"
         }
         shader_report = {
