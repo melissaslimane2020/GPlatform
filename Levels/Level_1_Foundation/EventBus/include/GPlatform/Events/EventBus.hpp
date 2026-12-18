@@ -355,6 +355,9 @@ private:
                     continue;
                 }
 
+                // RAII releases the in-flight count even if failure reporting
+                // itself throws (for example, while allocating an error string).
+                InFlightGuard inFlightScope(slot);
                 // User code must run outside both registry and admission locks.
                 {
                     CallbackDepthGuard callbackScope;
@@ -369,13 +372,6 @@ private:
                         failed = true;
                         result.message = "Unknown listener exception";
                         state->metrics.Failed();
-                    }
-                }
-                {
-                    std::scoped_lock admissionLock(*slot->admissionGate);
-                    --slot->inFlight;
-                    if (slot->inFlight == 0) {
-                        slot->idle.notify_all();
                     }
                 }
             }
@@ -419,6 +415,21 @@ private:
                 "Middleware threw an unknown exception");
         }
     }
+
+    struct InFlightGuard {
+        explicit InFlightGuard(const std::shared_ptr<Slot>& value)
+            : slot(value) {}
+
+        ~InFlightGuard() {
+            std::scoped_lock admissionLock(*slot->admissionGate);
+            --slot->inFlight;
+            if (slot->inFlight == 0) {
+                slot->idle.notify_all();
+            }
+        }
+
+        std::shared_ptr<Slot> slot;
+    };
 
     struct CallbackDepthGuard {
         CallbackDepthGuard() { ++callbackDepth_; }
