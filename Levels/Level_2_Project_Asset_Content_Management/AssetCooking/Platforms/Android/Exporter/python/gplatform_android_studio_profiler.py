@@ -226,18 +226,66 @@ def prepare_session(*, project_dir: Path, build_report: Path, serial: str,
             "buildId": build["buildId"], "device": device["model"], "scenarioId": scenario_id}
 
 
+def validate_prepared_session(session: dict) -> None:
+    if session.get("schema") != SCHEMA or session.get("status") != "prepared":
+        raise ProfilerError("ProfilerSessionStateInvalid",
+            "Only a prepared GPlatform Android Studio Profiler session can be completed.")
+    build = session.get("build")
+    device = session.get("device")
+    scenario = session.get("scenario")
+    capabilities = session.get("capabilities")
+    privacy = session.get("privacy")
+    artifacts = session.get("artifacts")
+    if not all(isinstance(value, dict) for value in
+               (build, device, scenario, capabilities, privacy, artifacts)):
+        raise ProfilerError("ProfilerSessionStateInvalid",
+            "Prepared session is missing a required evidence object.")
+    if (build.get("variant") != "profile"
+            or not all(isinstance(build.get(key), str) and build[key]
+                       for key in ("buildId", "exportId", "sourceRevision", "applicationId"))
+            or not isinstance(build.get("apk"), dict)
+            or not isinstance(build.get("manifestPolicy"), dict)
+            or build["manifestPolicy"].get("debuggable") is not False
+            or build["manifestPolicy"].get("profileable") is not True
+            or not isinstance(build.get("nativeSymbols"), dict)):
+        raise ProfilerError("ProfilerSessionBuildInvalid",
+            "Prepared session must retain a verified non-debuggable, shell-profileable Profile build and native symbols.")
+    if (not isinstance(device.get("serialSha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", device["serialSha256"])
+            or "serial" in device or device.get("state") != "device"
+            or not isinstance(device.get("apiLevel"), int) or device["apiLevel"] < 29
+            or not isinstance(device.get("abis"), list) or not device["abis"]):
+        raise ProfilerError("ProfilerSessionDeviceInvalid",
+            "Prepared session must identify an authorized supported device without storing its raw serial.")
+    if (not isinstance(scenario.get("id"), str) or not scenario["id"]
+            or type(scenario.get("warmupSeconds")) is not int or scenario["warmupSeconds"] < 0
+            or type(scenario.get("captureSeconds")) is not int or scenario["captureSeconds"] < 1
+            or type(scenario.get("repeatCount")) is not int or scenario["repeatCount"] < 1
+            or not isinstance(scenario.get("measurementFocus"), list)
+            or not isinstance(scenario.get("steps"), list) or not scenario["steps"]):
+        raise ProfilerError("ProfilerSessionScenarioInvalid",
+            "Prepared session must contain a complete repeatable scenario definition.")
+    if (not all(key in capabilities for key in ("cpu", "memory", "systemTrace", "powerRails"))
+            or not isinstance(capabilities.get("powerRails"), dict)
+            or capabilities["powerRails"].get("appExclusivePowerClaim") is not False):
+        raise ProfilerError("ProfilerSessionCapabilitiesInvalid",
+            "Prepared session must retain CPU, memory, system-trace and honest power capability records.")
+    if (privacy.get("automaticUpload") is not False
+            or privacy.get("heapDumpExport") != "not-included"
+            or privacy.get("externalTraceSharingRequiresConsent") is not True
+            or privacy.get("sensitiveDevicePathsStored") is not False):
+        raise ProfilerError("ProfilerSessionPrivacyInvalid",
+            "Prepared session does not satisfy the required trace and device privacy policy.")
+    if artifacts.get("trace") is not None or artifacts.get("metrics") is not None:
+        raise ProfilerError("ProfilerSessionArtifactsInvalid",
+            "A prepared session must not already contain imported trace or metrics artifacts.")
+
+
 def complete_session(*, session_path: Path, trace_path: Path, output: Path,
                      metrics_path: Path | None = None, odpm_status: str = "not-verified",
                      odpm_scope: str = "unknown") -> dict:
     session = read_json(session_path.resolve(strict=True), "Profiler session")
-    if (session.get("schema") != SCHEMA or session.get("status") != "prepared"
-            or not isinstance(session.get("build"), dict)
-            or not isinstance(session.get("device"), dict)
-            or not isinstance(session.get("scenario"), dict)
-            or not isinstance(session.get("capabilities"), dict)
-            or not isinstance(session.get("capabilities", {}).get("powerRails"), dict)):
-        raise ProfilerError("ProfilerSessionStateInvalid",
-            "Only a structurally valid prepared GPlatform Profiler session can be completed.")
+    validate_prepared_session(session)
     trace = trace_path.resolve(strict=True)
     if trace.suffix.lower() not in TRACE_SUFFIXES or trace.suffix.lower() in (".hprof", ".heapdump"):
         raise ProfilerError("ProfilerTraceTypeInvalid",
