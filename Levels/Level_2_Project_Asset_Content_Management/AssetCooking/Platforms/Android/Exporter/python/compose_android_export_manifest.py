@@ -111,6 +111,7 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path, help="Output manifest path inside the workspace.")
     args = parser.parse_args(argv)
     try:
+        require(__import__("sys").version_info >= (3, 10), "Python 3.10 or newer is required")
         manifest = compose(args.project_export_manifest, args.android_profile, args.asset_root, args.output)
         print(json.dumps({"status": "composed", "schema": manifest["schema"], "exportId": manifest["exportId"], "dependencyCount": len(manifest["assets"]["dependencies"]), "manifest": str(args.output.resolve())}, indent=2))
         return 0
