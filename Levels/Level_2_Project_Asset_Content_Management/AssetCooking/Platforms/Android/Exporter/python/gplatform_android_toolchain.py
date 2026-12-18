@@ -29,18 +29,12 @@ def load_lock(path=LOCK_PATH):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
         if _version_tuple(data["gradle"]["version"]) < _version_tuple(data["gradle"]["minimumForAgp"]):
             raise ToolchainError("Locked Gradle version is below the minimum required by the locked AGP")
-        agp = _version_tuple(data["agp"]["version"])
-        agp_min = _version_tuple(data["androidStudio"]["agpCompatibility"]["minimum"])
-        agp_max = _version_tuple(data["androidStudio"]["agpCompatibility"]["maximum"].replace("x", "0"))
-        if not agp_min <= agp <= agp_max:
+        if not _within_version_range(data["agp"]["version"], data["androidStudio"]["agpCompatibility"]["minimum"], data["androidStudio"]["agpCompatibility"]["maximum"]):
             raise ToolchainError("Locked AGP is outside the declared Android Studio compatibility range")
         sdk = data["sdk"]
         if not sdk["minSdk"] <= sdk["targetSdk"] <= sdk["compileSdk"]:
             raise ToolchainError("Locked Android SDK policy must satisfy minSdk <= targetSdk <= compileSdk")
-        studio_min = _version_tuple(data["androidStudio"]["minimumVersion"])
-        studio_max = _version_tuple(data["androidStudio"]["maximumVersion"])
-        studio_recommended = _version_tuple(data["androidStudio"]["recommendedVersion"])
-        if not studio_min <= studio_recommended <= studio_max:
+        if not _within_version_range(data["androidStudio"]["recommendedVersion"], data["androidStudio"]["minimumVersion"], data["androidStudio"]["maximumVersion"]):
             raise ToolchainError("Recommended Android Studio version is outside the reviewed support range")
     except (KeyError, TypeError) as exc:
         raise ToolchainError(f"Malformed Android toolchain lock: {exc}") from exc
@@ -68,6 +62,18 @@ def _version_tuple(value):
     match = re.search(r"(\d+(?:\.\d+){1,3})", value)
     return tuple(int(part) for part in match.group(1).split(".")) if match else ()
 
+
+
+def _within_version_range(value, minimum, maximum):
+    actual = _version_tuple(value)
+    lower = _version_tuple(minimum)
+    if not actual or not lower or actual[:len(lower)] < lower:
+        return False
+    if maximum.endswith(".x"):
+        upper_prefix = _version_tuple(maximum[:-2])
+        return bool(upper_prefix and actual[:len(upper_prefix)] <= upper_prefix)
+    upper = _version_tuple(maximum)
+    return bool(upper and actual[:len(upper)] <= upper)
 
 def _status(required, compatible):
     if compatible:
@@ -307,12 +313,8 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     studio_version = studio_build = None
     if studio:
         studio_version, studio_build = _studio_metadata(studio)
-    agp_for_studio = _version_tuple(lock["agp"]["version"])
-    agp_min = _version_tuple(lock["androidStudio"]["agpCompatibility"]["minimum"])
-    agp_max = _version_tuple(lock["androidStudio"]["agpCompatibility"]["maximum"].replace("x", "0"))
-    agp_studio_ok = bool(agp_for_studio and agp_min and agp_max and agp_min <= agp_for_studio <= agp_max)
-    studio_version_tuple = _version_tuple(studio_version)
-    studio_ok = bool(studio and studio_version and _version_tuple(lock["androidStudio"]["minimumVersion"]) <= studio_version_tuple <= _version_tuple(lock["androidStudio"]["maximumVersion"]) and agp_studio_ok)
+    agp_studio_ok = _within_version_range(lock["agp"]["version"], lock["androidStudio"]["agpCompatibility"]["minimum"], lock["androidStudio"]["agpCompatibility"]["maximum"])
+    studio_ok = bool(studio and studio_version and _within_version_range(studio_version, lock["androidStudio"]["minimumVersion"], lock["androidStudio"]["maximumVersion"]) and agp_studio_ok)
     records.append(_record("android-studio", False, f'{lock["androidStudio"]["minimumVersion"]}..{lock["androidStudio"]["maximumVersion"]} with AGP {lock["agp"]["version"]}', studio_version, studio, "ANDROID_STUDIO/PATH/standard-install-location", studio_ok,
         "Install a stable Android Studio version meeting the lock's minimum and AGP compatibility range, or set ANDROID_STUDIO. Android Studio is optional for CLI builds."))
     if studio_build:
