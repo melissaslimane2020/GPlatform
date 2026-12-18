@@ -65,7 +65,7 @@ def _filter_logcat(data: bytes, package: str) -> bytes:
         if continuation:
             is_stack_line = (package.lower() in lower
                              or any(marker in lower for marker in system_markers)
-                             or line.startswith((" ", "\\t")))
+                             or line.startswith((" ", "\t")))
             if is_stack_line:
                 selected.append(line)
                 continuation -= 1
