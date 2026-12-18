@@ -24,6 +24,23 @@ def digest(path):
             h.update(block)
     return h.hexdigest()
 
+def tool_identity(path, timeout=12):
+    """Return a stable, content-bound identity for an external shader tool."""
+    executable_path = Path(path).expanduser().resolve(strict=True)
+    if not executable_path.is_file() or (os.name != "nt" and not os.access(executable_path, os.X_OK)):
+        raise ShaderPipelineError(f"Shader tool is not an executable file: {executable_path}")
+    try:
+        result = subprocess.run([str(executable_path), "--version"], capture_output=True,
+                                text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ShaderPipelineError(f"Cannot inspect shader tool version: {executable_path}: {error}") from error
+    output = (result.stdout + "\\n" + result.stderr).strip()
+    if result.returncode != 0 or not output:
+        raise ShaderPipelineError(f"Shader tool did not provide a successful --version response: {executable_path}")
+    return {"path": str(executable_path), "version": output.splitlines()[0].strip(),
+            "sha256": digest(executable_path)}
+
+
 def atomic_write(path, data):
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix="." + path.name + ".", suffix=".tmp", dir=path.parent)
