@@ -474,7 +474,7 @@ class AndroidArtifactInspectionTests(unittest.TestCase):
                 with zipfile.ZipFile(output, "w") as archive:
                     archive.writestr("universal.apk", b"apk-payload")
                 return subprocess.CompletedProcess(command, 0, "", "")
-            with mock.patch.object(build, "_run", side_effect=run), \\
+            with mock.patch.object(build, "_run", side_effect=run), \
                  mock.patch.object(build, "inspect_artifact", return_value={"kind": "apk", "sha256": "a" * 64}) as inspect:
                 report = build._build_and_verify_aab_apk_set(
                     bundle, project=project, manifest={"android": {}},
