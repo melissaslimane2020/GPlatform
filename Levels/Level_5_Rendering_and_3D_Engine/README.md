@@ -8,8 +8,8 @@ representations and GPU resources through frame submission, composition, and
 presentation.
 
 **Level 5 is not a single renderer module.** The current implementation is
-distributed across five separately owned modules: **Direct3D11RenderCore**,
-**ModelRendering**, **RuntimeRenderer**, and **Viewport3D**. They have distinct
+distributed across five separately owned modules: **Direct3D11RenderCore**, **Direct3D12Backend**, **ModelRendering**,
+**RuntimeRenderer**, and **Viewport3D**. They have distinct
 responsibilities and integration contracts. ModelRendering is the model/mesh
 submission subsystem, not the sole implementation or owner of all Level 5
 rendering.
@@ -124,8 +124,24 @@ changes, update the owning module documentation as well as this level map.
 - Consumers must not create a competing device, swap chain, or frame-target
   owner for the same rendering surface.
 
-The public API currently uses D3D11/Win32 types. It is a Windows Direct3D 11
-backend contract, not a backend-neutral or cross-platform graphics API.
+The D3D11 core API remains D3D11/Win32-specific. The new `IRenderBackend`
+contract in `Direct3D12Backend` provides a shared minimum lifecycle, buffer,
+resource-handle, submission, and wait interface. `D3D11BackendAdapter` maps that
+contract to the existing core; `D3D12Backend` implements it with an independent
+D3D12 device and direct queue. This shared low-level contract does not imply
+that scene, viewport, runtime, or presentation consumers have migrated.
+
+### Direct3D 12 backend contract
+
+`D3D12Backend` owns its D3D12 device, direct queue, fence/event, upload buffers,
+and generation-tagged resource registry. Command lists are submitted through
+`Execute`, which places a fence signal after the submitted lists. Retired
+resources are released only after the corresponding fence value completes;
+`WaitIdle` adds a final fence and supports a bounded wait. The implementation
+is render-thread-affine. The current contract intentionally exposes upload
+buffers only. Swap-chain presentation, descriptor heaps, textures, default-heap
+staging, pipeline construction, and higher-level consumer migration remain
+unimplemented and must not be inferred from the existence of this backend.
 
 ### Model submission contract
 
