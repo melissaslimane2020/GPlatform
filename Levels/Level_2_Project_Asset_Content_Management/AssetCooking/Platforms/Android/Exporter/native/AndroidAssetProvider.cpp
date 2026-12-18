@@ -2,6 +2,7 @@
 #include <android/asset_manager.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdio>
 #include <new>
 #include <string>
 #include <string_view>
