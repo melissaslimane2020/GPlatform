@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Deterministic tests for the Android toolchain lock and read-only resolver."""
+from __future__ import annotations
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+EXPORTER = Path(__file__).resolve().parents[1] / "Exporter" / "python"
+sys.path.insert(0, str(EXPORTER))
+import gplatform_android_toolchain as resolver
+
+
+class AndroidToolchainTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.sdk = self.root / "sdk"
+        self.project = self.root / "generated"
+        self.project.mkdir()
+        (self.sdk / "platforms/android-36").mkdir(parents=True)
+        (self.sdk / "build-tools/36.0.0").mkdir(parents=True)
+        (self.sdk / "platform-tools").mkdir()
+        (self.sdk / "platform-tools/adb").write_text("test executable")
+        (self.sdk / "cmdline-tools/latest/bin").mkdir(parents=True)
+        (self.sdk / "cmdline-tools/latest/bin/sdkmanager").write_text("test executable")
+        ndk = self.sdk / "ndk/28.2.13676358"
+        ndk.mkdir(parents=True)
+        (ndk / "source.properties").write_text("Pkg.Revision = 28.2.13676358\n")
+        cmake = self.sdk / "cmake/3.31.6/bin"
+        cmake.mkdir(parents=True)
+        (cmake / "cmake").write_text("test executable")
+        java = self.root / "jdk/bin"
+        java.mkdir(parents=True)
+        (java / "java").write_text("test executable")
+        (self.project / "local.properties").write_text("sdk.dir=" + str(self.sdk).replace("\\", "\\\\") + "\n")
+        wrapper = self.project / "gradle/wrapper"
+        wrapper.mkdir(parents=True)
+        (wrapper / "gradle-wrapper.jar").write_bytes(b"test-only placeholder")
+        (wrapper / "gradle-wrapper.properties").write_text(
+            "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip\n"
+        )
+        (self.project / "gradlew").write_text("test wrapper")
+        (self.project / "build.gradle.kts").write_text(
+            'plugins { id("com.android.application") version "9.4.0" apply false }\n'
+        )
+        studio_root = self.root / "AndroidStudio"
+        (studio_root / "bin").mkdir(parents=True)
+        self.studio = studio_root / "bin/studio"
+        self.studio.write_text("test IDE executable")
+        (studio_root / "product-info.json").write_text(json.dumps({
+            "version": "2026.1.4", "buildNumber": "AI-261.0000"
+        }))
+        self.env = {
+            "ANDROID_STUDIO": str(studio_root),
+            "JAVA_HOME": str(self.root / "jdk"),
+            "ANDROID_SDK_ROOT": str(self.root / "sdk"),
+        }
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def fake_run_version(self, command, patterns, timeout=12):
+        command = str(command[0])
+        if command.endswith("adb"):
+            return "1.0.41"
+        if command.endswith("cmake"):
+            return "3.31.6"
+        return None
+
+    def test_locked_stack_is_coherent(self):
+        lock = resolver.load_lock()
+        self.assertEqual(lock["agp"]["version"], "9.4.0")
+        self.assertEqual(lock["gradle"]["version"], "9.6.0")
+        self.assertEqual(lock["gradle"]["minimumForAgp"], "9.6.0")
+        self.assertEqual(lock["jdk"]["version"], "17")
+        self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
+        self.assertEqual(lock["cmake"]["version"], "3.31.6")
+        self.assertEqual(lock["sdk"]["buildTools"], "36.0.0")
+        self.assertGreaterEqual(
+            resolver._version_tuple(lock["androidStudio"]["minimumVersion"]),
+            (2026, 1, 4),
+        )
+
+    def test_local_properties_and_exact_toolchain_are_resolved(self):
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+        self.assertTrue(report["ready"], report)
+        self.assertEqual(report["androidSdk"]["resolutionSource"], f"local.properties:{self.project / 'local.properties'}")
+        components = {item["name"]: item for item in report["components"]}
+        for name in ("host-platform", "android-studio", "android-sdk-platform",
+                     "android-sdk-build-tools", "android-platform-tools",
+                     "android-command-line-tools", "android-ndk", "cmake",
+                     "gradle-jdk", "gradle-wrapper", "android-gradle-plugin"):
+            self.assertEqual(components[name]["status"], "compatible", components[name])
+        self.assertEqual(components["android-studio"]["detectedVersion"], "2026.1.4")
+        self.assertEqual(components["gradle-jdk"]["resolutionSource"], "environment:JAVA_HOME")
+        self.assertEqual(components["gradle-wrapper"]["detectedVersion"], "9.6.0")
+        self.assertEqual(components["android-gradle-plugin"]["detectedVersion"], "9.4.0")
+
+    def test_wrong_wrapper_version_is_incompatible(self):
+        props = self.project / "gradle/wrapper/gradle-wrapper.properties"
+        props.write_text("distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n")
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+        wrapper = next(x for x in report["components"] if x["name"] == "gradle-wrapper")
+        self.assertEqual(wrapper["status"], "incompatible")
+        self.assertFalse(report["ready"])
+
+    def test_android_studio_and_emulator_are_optional_for_cli(self):
+        env = {"JAVA_HOME": str(self.root / "jdk"), "ANDROID_SDK_ROOT": str(self.sdk)}
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=env)
+        components = {item["name"]: item for item in report["components"]}
+        self.assertEqual(components["android-studio"]["status"], "missing")
+        self.assertFalse(components["android-studio"]["required"])
+        self.assertFalse(components["android-emulator"]["required"])
+        self.assertTrue(report["ready"])
+
+    def test_environment_ndk_path_is_validated_not_trusted(self):
+        wrong = self.root / "wrong-ndk"
+        wrong.mkdir()
+        (wrong / "source.properties").write_text("Pkg.Revision = 27.0.0\n")
+        env = dict(self.env, ANDROID_NDK_HOME=str(wrong))
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=env)
+        ndk = next(x for x in report["components"] if x["name"] == "android-ndk")
+        self.assertEqual(ndk["status"], "incompatible")
+        self.assertEqual(ndk["detectedVersion"], "27.0.0")
+        self.assertIn("ANDROID_NDK_HOME", ndk["resolutionSource"])
+        self.assertFalse(report["ready"])
+
+    def test_report_never_mutates_environment_or_downloads(self):
+        before = dict(self.env)
+        with mock.patch.object(resolver, "_run_version", side_effect=self.fake_run_version), \
+             mock.patch.object(resolver, "_java_version", return_value="17.0.13"):
+            report = resolver.resolve_toolchain(project_dir=self.project, env=self.env)
+        self.assertEqual(self.env, before)
+        self.assertFalse(report["diagnostics"]["downloadsPerformed"])
+        self.assertFalse(report["diagnostics"]["sdkOrPathMutated"])
+        self.assertFalse(report["diagnostics"]["signingSecretsRead"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
