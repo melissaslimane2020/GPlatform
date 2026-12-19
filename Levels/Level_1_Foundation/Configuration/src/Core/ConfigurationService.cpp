@@ -325,8 +325,10 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
 ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value,
     const ConfigurationPrincipal& principal) {
     if (path.Empty()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");
-    if (!Authorize(principal, ConfigurationPermission::Write, path.ToString()))
+    if (!Authorize(principal, ConfigurationPermission::Write, path.ToString())) {
+        RecordAudit(&principal,"write",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Configuration write denied by policy",path.ToString());
+    }
     {
         std::lock_guard lock(mutex_);
         if (IsSensitive(path)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
@@ -382,8 +384,10 @@ void ConfigurationService::SetSecretAuthorizer(ConfigurationSecretAuthorizer aut
 
 ConfigurationResult<ConfigurationValue> ConfigurationService::GetAuthorized(const ConfigurationPath& path,
     const ConfigurationPrincipal& principal) const {
-    if (!Authorize(principal,ConfigurationPermission::Read,path.ToString()))
+    if (!Authorize(principal,ConfigurationPermission::Read,path.ToString())) {
+        RecordAudit(&principal,"read",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<ConfigurationValue>::Failure(ConfigurationErrorCode::Security,"Configuration read denied by policy",path.ToString());
+    }
     std::lock_guard lock(mutex_);
     const auto found=state_.values.find(Key(path));
     if(found==state_.values.end())return ConfigurationResult<ConfigurationValue>::Failure(
@@ -404,6 +408,8 @@ std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationP
 
 ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
     const ConfigurationPath& path, const std::string& principal) const {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<ConfigurationSecretValue>::Failure(ConfigurationErrorCode::Security,"Secret access requires a principal-aware policy API"); }
+
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
@@ -431,6 +437,8 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
 
 ConfigurationResult<void> ConfigurationService::SetSecret(
     const ConfigurationPath& path, ConfigurationValue value, const std::string& principal) {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret access requires a principal-aware policy API"); }
+
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
@@ -461,8 +469,10 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
 ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& path,
     const ConfigurationPrincipal& principal) {
     if (path.Empty()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");
-    if (!Authorize(principal, ConfigurationPermission::Erase, path.ToString()))
+    if (!Authorize(principal, ConfigurationPermission::Erase, path.ToString())) {
+        RecordAudit(&principal,"erase",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Configuration erase denied by policy",path.ToString());
+    }
     {
         std::lock_guard lock(mutex_);
         if (IsSensitive(path)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
@@ -493,6 +503,8 @@ ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& p
 
 ConfigurationResult<void> ConfigurationService::EraseSecret(
     const ConfigurationPath& path, const std::string& principal) {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret access requires a principal-aware policy API"); }
+
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
@@ -855,6 +867,8 @@ ConfigurationResult<void> ConfigurationService::AttachProfileStore(
 
 ConfigurationResult<void> ConfigurationService::ImportProfileFile(
     const std::filesystem::path& path, std::string name, ConfigurationScope scope) {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Profile import requires principal-aware policy authorization"); }
+
     std::shared_ptr<ConfigurationProfileStore> store;
     ConfigurationSchema schema;
     ConfigurationContext context;
@@ -889,6 +903,8 @@ ConfigurationResult<void> ConfigurationService::ImportProfileFile(
 }
 
 ConfigurationResult<std::string> ConfigurationService::ExportProfile(const std::string& name) const {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Security,"Profile export requires principal-aware policy authorization"); }
+
     std::shared_ptr<ConfigurationProfileStore> store;
     ConfigurationContext context;
     ConfigurationProfileAuthorizer authorizer;
@@ -920,6 +936,8 @@ ConfigurationResult<std::string> ConfigurationService::ExportProfile(const std::
 
 ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>
 ConfigurationService::CompareProfiles(const std::string& left, const std::string& right) const {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>::Failure(ConfigurationErrorCode::Security,"Profile comparison requires principal-aware policy authorization"); }
+
     std::shared_ptr<ConfigurationProfileStore> store;
     ConfigurationSchema schema;
     ConfigurationContext context;
@@ -954,6 +972,8 @@ ConfigurationService::CompareProfiles(const std::string& left, const std::string
 }
 
 ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationProfile profile) {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Profile management requires principal-aware policy authorization"); }
+
     std::shared_ptr<ConfigurationProfileStore> store;
     ConfigurationSchema schema;
     ConfigurationContext context;
@@ -986,6 +1006,8 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
 }
 
 ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
+    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Profile activation requires principal-aware policy authorization"); }
+
     std::unique_lock activationLock(profile_activation_mutex_);
     ConfigurationProfile selected;
     std::shared_ptr<ConfigurationProfileStore> persistentStore;
