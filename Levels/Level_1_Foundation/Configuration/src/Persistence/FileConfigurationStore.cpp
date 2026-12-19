@@ -20,6 +20,14 @@
 #include <cerrno>
 #include <utility>
 #include <variant>
+#include <vector>
+
+#if defined(_WIN32)
+#include <aclapi.h>
+#include <sddl.h>
+#else
+#include <sys/stat.h>
+#endif
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -55,6 +63,245 @@ std::string UniqueSiblingPath(const std::string& target, std::string_view role) 
 #endif
     return target + "." + std::string(role) + "." + std::to_string(process) + "." +
            std::to_string(tick) + "." + std::to_string(thread) + "." + std::to_string(sequence);
+}
+
+
+
+bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::string& error) {
+    const auto target = directory.empty() ? std::filesystem::path(".") : directory;
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES attributes{};
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
+        error = "Cannot construct owner-only storage directory ACL";
+        return false;
+    }
+    attributes.nLength = sizeof(attributes);
+    attributes.lpSecurityDescriptor = descriptor;
+    attributes.bInheritHandle = FALSE;
+    if (!::CreateDirectoryW(target.c_str(), &attributes) && ::GetLastError() != ERROR_ALREADY_EXISTS) {
+        const auto code = ::GetLastError();
+        ::LocalFree(descriptor);
+        error = "Cannot create private configuration directory; Win32 error " + std::to_string(code);
+        return false;
+    }
+    ::LocalFree(descriptor);
+    const DWORD attributesOnDisk = ::GetFileAttributesW(target.c_str());
+    if (attributesOnDisk == INVALID_FILE_ATTRIBUTES ||
+        (attributesOnDisk & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (attributesOnDisk & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        error = "Configuration directory is missing, not a directory, or is a reparse point";
+        return false;
+    }
+    PACL acl = nullptr;
+    PSID owner = nullptr;
+    const DWORD securityResult = ::GetNamedSecurityInfoW(
+        const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+        &owner, nullptr, &acl, nullptr, nullptr);
+    if (securityResult != ERROR_SUCCESS || !owner || !acl) {
+        error = "Cannot inspect configuration directory ownership or ACL";
+        return false;
+    }
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        error = "Cannot inspect current Windows user for configuration directory";
+        return false;
+    }
+    DWORD needed = 0;
+    ::GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
+    std::vector<unsigned char> tokenBuffer(needed);
+    const bool tokenRead = needed != 0 &&
+        ::GetTokenInformation(token, TokenUser, tokenBuffer.data(), needed, &needed) != FALSE;
+    ::CloseHandle(token);
+    if (!tokenRead || !::EqualSid(owner, reinterpret_cast<TOKEN_USER*>(tokenBuffer.data())->User.Sid)) {
+        error = "Configuration directory is not owned by the current Windows user";
+        return false;
+    }
+    if (::SetNamedSecurityInfoW(const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            nullptr, nullptr, acl, nullptr) != ERROR_SUCCESS) {
+        // Reapply an owner-rights-only protected DACL; never continue on ACL failure.
+        PSECURITY_DESCRIPTOR privateDescriptor = nullptr;
+        if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &privateDescriptor, nullptr)) {
+            error = "Cannot construct private configuration directory ACL";
+            return false;
+        }
+        BOOL present = FALSE, defaulted = FALSE;
+        PACL privateAcl = nullptr;
+        const BOOL extracted = ::GetSecurityDescriptorDacl(privateDescriptor, &present, &privateAcl, &defaulted);
+        const DWORD applied = extracted && present
+            ? ::SetNamedSecurityInfoW(const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                nullptr, nullptr, privateAcl, nullptr)
+            : ERROR_INVALID_ACL;
+        ::LocalFree(privateDescriptor);
+        if (applied != ERROR_SUCCESS) {
+            error = "Cannot apply owner-only configuration directory ACL; Win32 error " + std::to_string(applied);
+            return false;
+        }
+    }
+    return true;
+#else
+    std::error_code createError;
+    if (!std::filesystem::exists(target, createError)) {
+        if (createError) {
+            error = "Cannot inspect configuration directory: " + createError.message();
+            return false;
+        }
+        std::filesystem::create_directories(target, createError);
+        if (createError) {
+            error = "Cannot create configuration directory: " + createError.message();
+            return false;
+        }
+    }
+    struct stat info{};
+    if (::lstat(target.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || S_ISLNK(info.st_mode)) {
+        error = "Configuration storage path is not a real directory";
+        return false;
+    }
+    if (info.st_uid != ::geteuid()) {
+        error = "Configuration directory is not owned by the current user";
+        return false;
+    }
+    if (::chmod(target.c_str(), S_IRWXU) != 0) {
+        error = "Cannot restrict configuration directory to owner-only permissions";
+        return false;
+    }
+    if (::lstat(target.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
+        info.st_uid != ::geteuid() || (info.st_mode & 0777) != 0700) {
+        error = "Configuration directory owner-only permission verification failed";
+        return false;
+    }
+    return true;
+#endif
+}
+
+bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::string& error) {
+#if defined(_WIN32)
+    const DWORD attributes = ::GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES ||
+        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
+        error = "Configuration file is missing, not regular, or is a reparse point";
+        return false;
+    }
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
+        error = "Cannot construct owner-only configuration file ACL";
+        return false;
+    }
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL acl = nullptr;
+    const BOOL extracted = ::GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
+    const DWORD applied = extracted && present
+        ? ::SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+            nullptr, nullptr, acl, nullptr)
+        : ERROR_INVALID_ACL;
+    ::LocalFree(descriptor);
+    if (applied != ERROR_SUCCESS) {
+        error = "Cannot apply owner-only configuration file ACL; Win32 error " + std::to_string(applied);
+        return false;
+    }
+    return true;
+#else
+    struct stat info{};
+    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || S_ISLNK(info.st_mode)) {
+        error = "Configuration file is missing, not regular, or is a symbolic link";
+        return false;
+    }
+    if (info.st_uid != ::geteuid() || info.st_nlink != 1) {
+        error = "Configuration file owner or hard-link count is unsafe";
+        return false;
+    }
+    if (::chmod(path.c_str(), S_IRUSR | S_IWUSR) != 0) {
+        error = "Cannot restrict configuration file to owner-only permissions";
+        return false;
+    }
+    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
+        info.st_uid != ::geteuid() || info.st_nlink != 1 ||
+        (info.st_mode & 0777) != 0600) {
+        error = "Configuration file owner-only permission verification failed";
+        return false;
+    }
+    return true;
+#endif
+}
+
+bool WritePrivateConfigurationFile(const std::filesystem::path& path,
+                                   const std::string& bytes, std::string& error) {
+#if defined(_WIN32)
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
+        error = "Cannot construct temporary configuration file ACL";
+        return false;
+    }
+    SECURITY_ATTRIBUTES attributes{};
+    attributes.nLength = sizeof(attributes);
+    attributes.lpSecurityDescriptor = descriptor;
+    attributes.bInheritHandle = FALSE;
+    HANDLE file = ::CreateFileW(path.c_str(), GENERIC_WRITE | WRITE_DAC | READ_CONTROL,
+        0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ::LocalFree(descriptor);
+    if (file == INVALID_HANDLE_VALUE) {
+        error = "Cannot create private temporary configuration file; Win32 error " + std::to_string(::GetLastError());
+        return false;
+    }
+    std::size_t offset = 0;
+    bool ok = true;
+    while (offset < bytes.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(
+            bytes.size() - offset, static_cast<std::size_t>(MAXDWORD)));
+        DWORD written = 0;
+        if (!::WriteFile(file, bytes.data() + offset, chunk, &written, nullptr) || written == 0) {
+            ok = false;
+            break;
+        }
+        offset += written;
+    }
+    const DWORD closeError = ::GetLastError();
+    ::CloseHandle(file);
+    if (!ok) {
+        error = "Failed writing private temporary configuration file; Win32 error " + std::to_string(closeError);
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        return false;
+    }
+    return ValidatePrivateConfigurationFile(path, error);
+#else
+    const int descriptor = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                                   | O_CLOEXEC
+#endif
+                                   , S_IRUSR | S_IWUSR);
+    if (descriptor < 0) {
+        error = "Cannot create private temporary configuration file (errno " + std::to_string(errno) + ")";
+        return false;
+    }
+    struct stat info{};
+    bool ok = ::fstat(descriptor, &info) == 0 && S_ISREG(info.st_mode) &&
+              info.st_uid == ::geteuid() && info.st_nlink == 1 &&
+              (info.st_mode & 0777) == 0600;
+    std::size_t offset = 0;
+    while (ok && offset < bytes.size()) {
+        const auto written = ::write(descriptor, bytes.data() + offset, bytes.size() - offset);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) { ok = false; break; }
+        offset += static_cast<std::size_t>(written);
+    }
+    const int closeResult = ::close(descriptor);
+    if (!ok || closeResult != 0 || !ValidatePrivateConfigurationFile(path, error)) {
+        if (error.empty()) error = "Failed writing or verifying private temporary configuration file";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        return false;
+    }
+    return true;
+#endif
 }
 
 class CrossProcessFileLock {
@@ -275,6 +522,12 @@ class FileStore final : public ConfigurationStore {
     }
 
     ConfigurationResult<ConfigurationSnapshot> ReadOne(const std::string& filePath) {
+        std::string permissionError;
+        if (!EnsurePrivateStorageDirectory(std::filesystem::path(filePath).parent_path(), permissionError) ||
+            !ValidatePrivateConfigurationFile(filePath, permissionError)) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Security, permissionError, filePath);
+        }
         std::error_code sizeError;
         const auto size = std::filesystem::file_size(filePath, sizeError);
         if (sizeError) {
@@ -410,6 +663,10 @@ public:
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
+        std::string permissionError;
+        if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError)) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security, permissionError, path_);
+        }
         CrossProcessFileLock processLock(path_ + ".lock");
         if (!processLock.Acquired()) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Cannot acquire cross-process configuration lock", path_ + ".lock");
@@ -513,23 +770,15 @@ public:
 
         const auto temporaryPath = UniqueSiblingPath(path_, "tmp");
         const auto backupTemporaryPath = UniqueSiblingPath(path_, "bak.tmp");
-        {
-            std::ofstream file(temporaryPath, std::ios::binary | std::ios::out);
-            if (!file) {
-                return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Cannot create unique temporary configuration file", temporaryPath);
-            }
-            auto injected = Checkpoint(ConfigurationSaveStage::TemporaryCreated);
-            if (!injected) return injected;
-            file.write(data.data(), static_cast<std::streamsize>(data.size()));
-            file.flush();
-            if (!file) {
-                file.close();
-                std::error_code ignored;
-                std::filesystem::remove(temporaryPath, ignored);
-                return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Failed writing temporary configuration file", temporaryPath);
-            }
+        if (!WritePrivateConfigurationFile(temporaryPath, data, permissionError)) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, permissionError, temporaryPath);
+        }
+        auto temporaryCreated = Checkpoint(ConfigurationSaveStage::TemporaryCreated);
+        if (!temporaryCreated) {
+            std::error_code ignored;
+            std::filesystem::remove(temporaryPath, ignored);
+            return temporaryCreated;
         }
 
         auto injected = Checkpoint(ConfigurationSaveStage::TemporaryWritten);
@@ -553,14 +802,20 @@ public:
                 ConfigurationErrorCode::Io, "Cannot inspect existing configuration: " + existsError.message(), path_);
         }
         if (primaryExists && ReadOne(path_)) {
-            std::error_code copyError;
-            std::filesystem::copy_file(path_, backupTemporaryPath,
-                                       std::filesystem::copy_options::overwrite_existing, copyError);
-            if (copyError) {
+            std::ifstream previousFile(path_, std::ios::binary);
+            std::string previousBytes((std::istreambuf_iterator<char>(previousFile)),
+                                      std::istreambuf_iterator<char>());
+            if (!previousFile.eof() && previousFile.fail()) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Cannot stage previous configuration backup: " + copyError.message(), path_);
+                    ConfigurationErrorCode::Io, "Cannot read previous configuration for backup", path_);
+            }
+            if (!WritePrivateConfigurationFile(backupTemporaryPath, previousBytes, permissionError)) {
+                std::error_code ignored;
+                std::filesystem::remove(temporaryPath, ignored);
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security, "Cannot stage private configuration backup: " + permissionError, backupTemporaryPath);
             }
             injected = Checkpoint(ConfigurationSaveStage::BackupCopied);
             if (!injected) return injected;
