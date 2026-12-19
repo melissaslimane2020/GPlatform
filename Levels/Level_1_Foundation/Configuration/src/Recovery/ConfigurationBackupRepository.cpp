@@ -2,6 +2,7 @@
 #include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
+#include "GPlatform/Configuration/ConfigurationPath.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -61,6 +62,7 @@ ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>> Conf
         std::uint64_t created{};if(second!=std::string::npos){try{created=std::stoull(name.substr(first+1,second-first-1));}catch(...){created=0;}}
         result.push_back({name,loaded.Value().revision,created});
     }
+    if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Backup repository enumeration failed");
     std::sort(result.begin(),result.end(),[](const auto&a,const auto&b){if(a.revision!=b.revision)return a.revision>b.revision;return a.created_unix_ms>b.created_unix_ms;});
     return result;
 }
@@ -70,8 +72,10 @@ ConfigurationResult<ConfigurationBackupRepository::RestorePreview> Configuration
     auto store=CreateFileConfigurationStore(PathFor(backupId),{},secret_protector_,authenticator_);
     auto loaded=store->Load();if(!loaded)return loaded.Error();
     std::set<std::string,std::less<>> selected(selectedKeys.begin(),selectedKeys.end());
-    if(!selectedKeys.empty())for(const auto& key:selectedKeys)
-        if(key.empty())return ConfigurationResult<RestorePreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Selective restore contains an empty key");
+    if(!selectedKeys.empty())for(const auto& key:selectedKeys) {
+        if(key.empty()||!ConfigurationPath::Parse(key))
+            return ConfigurationResult<RestorePreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Selective restore contains an invalid configuration key",key);
+    }
     RestorePreview preview;preview.backup_id=backupId;preview.base_revision=current.revision;
     std::set<std::string,std::less<>> keys;
     if(selectedKeys.empty()){
