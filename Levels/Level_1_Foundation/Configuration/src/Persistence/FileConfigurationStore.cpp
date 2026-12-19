@@ -153,7 +153,11 @@ bool ApplyOwnerOnlyAcl(const std::filesystem::path& path, SE_OBJECT_TYPE objectT
 #endif
 
 bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::string& error) {
-    const auto target = directory.empty() ? std::filesystem::path(".") : directory;
+    if (directory.empty()) {
+        error = "Configuration storage requires an explicit dedicated directory";
+        return false;
+    }
+    const auto target = directory;
 #if defined(_WIN32)
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
