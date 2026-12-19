@@ -39,6 +39,8 @@
 
 32. [31 - دليل Templates/NativeGameTemplate: معمارية قالب اللعبة الأصلية والتنفيذ والتكامل الإنتاجي مع Android](31_Native_Game_Template_Architecture_Implementation_and_Production_Guide.md)
 
+33. [32 - دليل Android Runtime Platform Adapters: AndroidApplication وAndroidInput وAndroidLifecycle وAndroidServices وAndroidStorage وAndroidWindow](32_Android_Runtime_Platform_Adapters_Application_Input_Lifecycle_Services_Storage_Window_Production_Guide.md)
+
 ## مبدأ أساسي
 
 Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle هو منسق البناء العام، وAndroid Gradle Plugin (AGP) يضيف قواعد Android والـ variants ومعالجة Manifest والموارد والتعبئة والتوقيع. CMake/NDK يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
