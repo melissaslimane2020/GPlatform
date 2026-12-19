@@ -605,14 +605,53 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
 ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
     std::unique_lock activationLock(profile_activation_mutex_);
     ConfigurationProfile selected;
+    std::shared_ptr<ConfigurationProfileStore> persistentStore;
+    ConfigurationSchema schema;
+    ConfigurationContext context;
+    ConfigurationProfileAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        schema = schema_;
+        context = context_;
+        authorizer = profile_authorizer_;
+    }
     {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
-        const auto* registered = profiles_.Find(name);
-        if (!registered) {
-            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,
-                "Configuration profile was not found: " + name);
+        persistentStore = profile_store_;
+        if (!persistentStore) {
+            const auto* registered = profiles_.Find(name);
+            if (!registered) return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::NotFound, "Configuration profile was not found: " + name);
+            selected = *registered;
         }
-        selected = *registered;
+    }
+
+    if (persistentStore) {
+        auto storedProfile = persistentStore->Find(name);
+        if (!storedProfile) return storedProfile.Error();
+        selected = std::move(storedProfile.Value());
+        const std::string expectedScope = selected.scope == ConfigurationScope::Project ? context.project :
+            selected.scope == ConfigurationScope::User ? context.user :
+            selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+        if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
+            (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
+            (!selected.owner.empty() && selected.owner != context.user) ||
+            (authorizer && !authorizer(selected, ConfigurationProfileOperation::Activate, context)))
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Profile activation is not authorized in the active context", name);
+        auto resolved = persistentStore->Resolve(name, schema, context);
+        if (!resolved) return resolved.Error();
+        selected.values = std::move(resolved.Value());
+    } else {
+        const std::string expectedScope = selected.scope == ConfigurationScope::Project ? context.project :
+            selected.scope == ConfigurationScope::User ? context.user :
+            selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+        if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
+            (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
+            (!selected.owner.empty() && selected.owner != context.user) ||
+            (authorizer && !authorizer(selected, ConfigurationProfileOperation::Activate, context)))
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Profile activation is not authorized in the active context", name);
     }
 
     std::vector<std::string> previousKeys;
@@ -637,8 +676,6 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     auto committed = CommitInternal(transaction, &deferredEvents, false, &name, &newKeys);
     if (!committed) return committed;
 
-    // This private cache is not the published state; the authoritative profile
-    // name, sources, values and revision were committed together above.
     {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
         active_profile_ = name;
