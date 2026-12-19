@@ -95,9 +95,6 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
     const jsize length = env->GetArrayLength(result);
     if (length <= 0) {
         WipeByteArray(env, source, static_cast<jsize>(input.size()));
-        WipeByteArray(env, result, length);
-        WipeByteArray(env, source, static_cast<jsize>(input.size()));
-        WipeByteArray(env, result, length);
         env->DeleteLocalRef(source);
         env->DeleteLocalRef(result);
         return false;
@@ -107,6 +104,8 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
         env->GetByteArrayRegion(result, 0, length, reinterpret_cast<jbyte*>(output.data()));
     } catch (...) {
         output.clear();
+        WipeByteArray(env, source, static_cast<jsize>(input.size()));
+        WipeByteArray(env, result, length);
         env->DeleteLocalRef(source);
         env->DeleteLocalRef(result);
         return false;
