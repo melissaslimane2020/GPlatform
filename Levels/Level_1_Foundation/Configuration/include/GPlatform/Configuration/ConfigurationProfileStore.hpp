@@ -346,6 +346,10 @@ public:
             ConfigurationErrorCode::Unsupported, "Profile store has no durable ConfigurationStore");
         auto loaded = store_->Load();
         if (!loaded) return loaded.Error();
+        struct LoadedSnapshotWiper {
+            ConfigurationSnapshot& snapshot;
+            ~LoadedSnapshotWiper(){for(auto& item:snapshot.values)ConfigurationSecretValue::SecureErase(item.second);}
+        } loadedWiper{loaded.Value()};
         std::lock_guard lock(mutex_);
         if (loaded.Value().revision < revision_)
             return ConfigurationResult<void>::Failure(
