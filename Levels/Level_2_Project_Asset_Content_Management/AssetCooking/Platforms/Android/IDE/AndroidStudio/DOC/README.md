@@ -35,6 +35,8 @@
 29. [28 - دليل Renderer ثلاثي الأبعاد مكتمل على Android: Vulkan/GLES وGPU Resources وRender Graph والتكامل الإنتاجي](28_Android_Complete_3D_Renderer_Architecture_Implementation_and_Production_Guide.md)
 30. [29 - معمارية واجهة تصدير Android مستقلة في Level 10: التنفيذ والتكامل ومعايير الإنتاج](29_Level_10_Android_Game_Export_UI_Architecture_and_Production_Guide.md)
 
+31. [30 - دليل AndroidHost: معمارية مضيف Android Runtime والتنفيذ والتكامل الإنتاجي مع GPlatform](30_AndroidHost_Runtime_Architecture_Implementation_and_Production_Guide.md)
+
 ## مبدأ أساسي
 
 Android Studio هو IDE لتطوير وفحص وبناء وتصحيح تطبيق Android. ليس محرك ألعاب، ولا يستبدل GPlatform Runtime أو Renderer أو Asset Cooker أو Exporter. Gradle هو منسق البناء العام، وAndroid Gradle Plugin (AGP) يضيف قواعد Android والـ variants ومعالجة Manifest والموارد والتعبئة والتوقيع. CMake/NDK يبنيان المكونات native، بينما Android Studio يوفر واجهة احترافية لهذه الأنظمة.
