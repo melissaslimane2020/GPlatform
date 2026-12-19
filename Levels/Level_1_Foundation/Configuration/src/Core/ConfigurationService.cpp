@@ -158,20 +158,23 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
                 key, std::move(previous), *defaultValue, nextRevision,
                 ConfigurationChangeOperation::Set});
 
-            changeSet.before = state_;
-            changeSet.proposed = candidateState;
-            auto redactSnapshot = [&](ConfigurationSnapshot& snapshot) {
-                snapshot.secret_keys.clear();
-                snapshot.secret_rotation_required = false;
-                for (auto& [snapshotKey, value] : snapshot.values) {
+            auto makePublicSnapshot = [&](const ConfigurationSnapshot& source) {
+                ConfigurationSnapshot visible;
+                visible.revision = source.revision;
+                visible.format_version = source.format_version;
+                visible.active_profile = source.active_profile;
+                visible.value_sources = source.value_sources;
+                for (const auto& [snapshotKey, value] : source.values) {
                     const auto parsed = ConfigurationPath::Parse(snapshotKey);
                     const auto* snapshotRule = parsed ? candidateSchema.Find(parsed.Value()) : nullptr;
-                    if (snapshotRule && IsProtectedSensitivity(snapshotRule->sensitivity))
-                        value = Redacted(value);
+                    visible.values.emplace(snapshotKey,
+                        snapshotRule && IsProtectedSensitivity(snapshotRule->sensitivity)
+                            ? Redacted(value) : value);
                 }
+                return visible;
             };
-            redactSnapshot(changeSet.before);
-            redactSnapshot(changeSet.proposed);
+            changeSet.before = makePublicSnapshot(state_);
+            changeSet.proposed = makePublicSnapshot(candidateState);
             changeSet.before_revision = state_.revision;
             changeSet.target_revision = candidateState.revision;
             changeSet.changed_keys.push_back(key);
