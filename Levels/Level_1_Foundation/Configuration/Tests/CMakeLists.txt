@@ -23,3 +23,15 @@ endif()
 add_executable(GPlatformConfigurationSchemaContractTests Unit/ConfigurationSchemaContractTests.cpp)
 target_link_libraries(GPlatformConfigurationSchemaContractTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformConfigurationSchemaContractTests COMMAND GPlatformConfigurationSchemaContractTests)
+
+add_test(NAME GPlatformConfigurationInstalledPackageConsumer
+    COMMAND ${CMAKE_COMMAND}
+        "-DGPLATFORM_BINARY_DIR=${PROJECT_BINARY_DIR}"
+        "-DGPLATFORM_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DGPLATFORM_TEST_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/installed-package-consumer"
+        "-DGPLATFORM_GENERATOR=${CMAKE_GENERATOR}"
+        "-DGPLATFORM_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+        "-DGPLATFORM_ANDROID_ABI=${ANDROID_ABI}"
+        "-DGPLATFORM_ANDROID_PLATFORM=${ANDROID_PLATFORM}"
+        "-DGPLATFORM_CONFIG=$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/PackageConsumer/RunInstalledPackageConsumer.cmake")
