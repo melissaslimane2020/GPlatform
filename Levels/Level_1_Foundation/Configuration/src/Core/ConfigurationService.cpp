@@ -453,6 +453,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
         }
         state_ = std::move(next);
+        dirty_ = true;
         if (profileName && profileKeys)
             active_profile_keys_ = std::move(nextActiveProfileKeys);
         transaction.MarkCommitted();
@@ -994,6 +995,8 @@ ConfigurationResult<void> ConfigurationService::Load() {
         }
         state_ = std::move(candidate);
         active_profile_keys_ = std::move(loadedProfileKeys);
+        persisted_revision_ = state_.revision;
+        dirty_ = false;
         diagnostics_.key_count = state_.values.size();
     }
     // Restored values become observable only after the complete snapshot has
@@ -1024,7 +1027,28 @@ ConfigurationResult<void> ConfigurationService::Save() {
     }
     std::sort(persisted.secret_keys.begin(), persisted.secret_keys.end());
     SensitiveSnapshotWiper persistedWiper(persisted, schemaSnapshot);
-    return store_->Save(persisted);
+    const auto savedRevision = persisted.revision;
+    auto saved = store_->Save(persisted);
+    if (!saved) return saved;
+    {
+        std::lock_guard lock(mutex_);
+        if (!persisted_revision_ || savedRevision > *persisted_revision_)
+            persisted_revision_ = savedRevision;
+        dirty_ = state_.revision != *persisted_revision_;
+    }
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::Flush() { return Save(); }
+
+bool ConfigurationService::IsDirty() const {
+    std::lock_guard lock(mutex_);
+    return dirty_;
+}
+
+std::optional<std::uint64_t> ConfigurationService::PersistedRevision() const {
+    std::lock_guard lock(mutex_);
+    return persisted_revision_;
 }
 
 ConfigurationSnapshot ConfigurationService::Snapshot() const {
