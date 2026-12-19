@@ -269,7 +269,10 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
     if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) {
-        if (IsSensitive(path.Value())) resolved->value = Redacted(resolved->value);
+        if (IsSensitive(path.Value())) {
+            ConfigurationSecretValue::SecureErase(resolved->value);
+            resolved->value = Redacted(ConfigurationValue{});
+        }
         return resolved;
     }
     std::lock_guard lock(mutex_);
@@ -401,15 +404,23 @@ ConfigurationResult<void> ConfigurationService::Save() {
 
 ConfigurationSnapshot ConfigurationService::Snapshot() const {
     std::lock_guard lock(mutex_);
-    ConfigurationSnapshot visible = state_;
-    for (const auto& rule : schema_.Rules()) {
-        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
-        const auto key = Key(rule.path);
-        const auto found = visible.values.find(key);
-        if (found != visible.values.end()) found->second = Redacted(found->second);
-    }
+    ConfigurationSnapshot visible;
+    visible.revision = state_.revision;
+    visible.format_version = state_.format_version;
+    visible.active_profile = state_.active_profile;
+    visible.value_sources = state_.value_sources;
     visible.secret_keys.clear();
     visible.secret_rotation_required = false;
+
+    // Build the public view value-by-value. Copying the complete snapshot and
+    // replacing secret values afterwards would create transient plaintext copies.
+    for (const auto& [key, value] : state_.values) {
+        const auto path = ConfigurationPath::Parse(key);
+        if (path && IsSensitive(path.Value()))
+            visible.values.emplace(key, Redacted(value));
+        else
+            visible.values.emplace(key, value);
+    }
     return visible;
 }
 
