@@ -19,5 +19,6 @@ int main(){try{
  values["renderer.mode"]="unsafe";R(!v.Validate(values,s),"enum violation accepted");values["renderer.mode"]="safe";values["service.endpoint"]="http://bad";R(!v.Validate(values,s),"pattern violation accepted");
  values["service.endpoint"]="https://api.example";ConfigurationContext c;c.platform="windows";R(static_cast<bool>(v.Validate(values,s,c)),"valid context rejected");c.platform="other";R(static_cast<bool>(v.Validate(values,s,c)),"non-applicable platform rule rejected");
  R(static_cast<bool>(s.SetContractVersion(3,2)),"version rejected");R(static_cast<bool>(s.AddMigration({1,3,"upgrade-1-3","upgrade"})),"migration rejected");R(!s.SetContractVersion(2,3),"bad reader version accepted");
+ const auto generated=s.ToJsonSchema();R(!generated.empty(),"JSON Schema generation failed");R(generated.find("\\\"renderer.mode\\\"")!=std::string::npos,"generated schema omitted rule path");R(generated.find("\\\"enum\\\"")!=std::string::npos,"generated schema omitted enum");
  std::cout<<"Configuration schema contract tests passed.\n";return 0;
 }catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
