@@ -2199,6 +2199,40 @@ void TestProfileActivationPublishesOneConsistentSnapshot() {
     assert(durable.Value().value_sources == persisted.value_sources);
 }
 
+
+void TestNoOpCommitsDoNotAdvanceRevisionOrNotify() {
+    ConfigurationService service;
+    std::size_t notifications = 0;
+    const auto subscription = service.Watcher().Subscribe([&](const ConfigurationChangedEvent&) {
+        ++notifications;
+    });
+    const auto path = ConfigurationPath::Parse("runtime.enabled").Value();
+    auto initial = service.Set(path, ConfigurationValue(true));
+    assert(initial);
+    const auto committed = service.Snapshot();
+    assert(committed.revision == 1);
+    assert(notifications == 1);
+
+    auto empty = service.BeginTransaction();
+    auto emptyCommit = service.Commit(empty);
+    assert(emptyCommit);
+    assert(empty.Committed());
+    assert(service.Snapshot().revision == committed.revision);
+    assert(notifications == 1);
+
+    auto sameValue = service.Set(path, ConfigurationValue(true));
+    assert(sameValue);
+    assert(service.Snapshot().revision == committed.revision);
+    assert(notifications == 1);
+
+    auto absentErase = service.Erase(ConfigurationPath::Parse("runtime.not_present").Value());
+    assert(absentErase);
+    assert(service.Snapshot().revision == committed.revision);
+    assert(notifications == 1);
+
+    service.Watcher().Unsubscribe(subscription);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2216,6 +2250,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestNoOpCommitsDoNotAdvanceRevisionOrNotify();
     TestStandardLayerPrecedenceEnforcementAndExtendedContext();
     TestProfileActivationPublishesOneConsistentSnapshot();
     TestDurableTypedProfileStoreCompositionAndRoundTrip();
