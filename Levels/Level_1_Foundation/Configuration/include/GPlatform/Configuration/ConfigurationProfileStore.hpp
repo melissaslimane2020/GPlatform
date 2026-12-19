@@ -325,6 +325,13 @@ public:
         std::lock_guard lock(mutex_);
         if (profile.name.empty()) return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::InvalidArgument, "Profile name is empty");
+        // Put creates a current-version document. Older documents enter through
+        // Import(), where their declared versions and migration chain are honored.
+        if (profile.format_version == 1) profile.format_version = current_format_version_;
+        if (profile.minimum_reader_version == 1)
+            profile.minimum_reader_version = current_format_version_;
+        if (profile.schema_contract_version == 1)
+            profile.schema_contract_version = schema.ContractVersion();
         if (profile.format_version != current_format_version_)
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Unsupported, "Profile must use the current format version", profile.name);
