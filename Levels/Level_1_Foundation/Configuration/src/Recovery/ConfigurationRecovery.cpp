@@ -15,6 +15,19 @@ ConfigurationResult<ConfigurationRecoveryReport> ConfigurationRecovery::RecoverD
     return store->LoadWithReport();
 }
 
+ConfigurationResult<ConfigurationRecoveryReport> ConfigurationRecovery::RecoverAndRepair(
+    const std::string& primary, const std::string& backup) const {
+    auto report = RecoverDetailed(primary, backup);
+    if (!report) return report.Error();
+    if (report.Value().selected_candidate == "backup") {
+        auto store = CreateFileConfigurationStore(primary);
+        auto repaired = store->Save(report.Value().snapshot);
+        if (!repaired) return repaired.Error();
+        report.Value().selection_reason += "; primary_repaired_from_backup";
+    }
+    return report;
+}
+
 ConfigurationResult<ConfigurationSnapshot> ConfigurationRecovery::Recover(
     const std::string& primary, const std::string& backup) const {
     auto report = RecoverDetailed(primary, backup);
