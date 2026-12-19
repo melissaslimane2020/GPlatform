@@ -866,14 +866,16 @@ public:
                 backup.Error().code, backup.Error().message});
 
         if (primary && backup) {
-            if (backup.Value().revision > primary.Value().revision) {
+            const bool backupIsNewer = backup.Value().revision > primary.Value().revision;
+            const bool revisionsEqual = backup.Value().revision == primary.Value().revision;
+            if (backupIsNewer) {
                 report.snapshot = std::move(backup.Value());
                 report.selected_candidate = "backup";
                 report.selection_reason = "backup_has_highest_valid_revision";
             } else {
                 report.snapshot = std::move(primary.Value());
                 report.selected_candidate = "primary";
-                report.selection_reason = backup.Value().revision == primary.Value().revision
+                report.selection_reason = revisionsEqual
                     ? "equal_revision_primary_preferred" : "primary_has_highest_valid_revision";
             }
             return report;
