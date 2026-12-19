@@ -31,7 +31,7 @@ if(WIN32)
         src/Platform/Windows/DPAPISecretProtector.cpp
         src/Platform/Windows/WindowsConfigurationPaths.cpp
     )
-    target_link_libraries(GPlatformConfiguration PRIVATE Crypt32 Ole32 Shell32 Advapi32)
+    target_link_libraries(GPlatformConfiguration PRIVATE Crypt32 Ole32 Shell32 Advapi32 Bcrypt)
 elseif(ANDROID)
     target_sources(GPlatformConfiguration PRIVATE
         src/Platform/Android/AndroidSecretProtector.cpp
