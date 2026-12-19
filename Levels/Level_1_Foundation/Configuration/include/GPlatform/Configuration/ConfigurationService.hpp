@@ -50,7 +50,8 @@ class ConfigurationService {
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
-        bool authorizedSecretWrite = false);
+        bool authorizedSecretWrite = false, const std::string* profileName = nullptr,
+        const std::vector<std::string>* profileKeys = nullptr);
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
     bool IsSensitive(const ConfigurationPath&) const noexcept;
