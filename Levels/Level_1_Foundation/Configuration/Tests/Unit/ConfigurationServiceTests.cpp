@@ -2791,6 +2791,66 @@ void TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics() {
     assert(diagnostics.rejected_updates == 0);
 }
 
+class DefaultApplyConsumer final : public ConfigurationApplyConsumer {
+    std::shared_ptr<std::vector<std::string>> trace_;
+    ConfigurationApplyState outcome_;
+public:
+    DefaultApplyConsumer(std::shared_ptr<std::vector<std::string>> trace,
+        ConfigurationApplyState outcome = ConfigurationApplyState::Applied)
+        : trace_(std::move(trace)), outcome_(outcome) {}
+    std::string Id() const override { return "default.apply.consumer"; }
+    ConfigurationApplyConsumerResult Prepare(
+        const ConfigurationApplyChangeSet& change, Clock::time_point) override {
+        trace_->push_back("prepare");
+        assert(change.changed_keys.size() == 1);
+        assert(change.changed_keys.front() == "schema.default_value");
+        return {Id(), ConfigurationApplyState::Applied, {}};
+    }
+    ConfigurationApplyConsumerResult Apply(
+        const ConfigurationApplyChangeSet&, Clock::time_point) override {
+        trace_->push_back("stage");
+        return {Id(), outcome_, {}};
+    }
+    void Commit(const ConfigurationApplyChangeSet&) noexcept override { trace_->push_back("commit"); }
+    void Rollback(const ConfigurationApplyChangeSet&) noexcept override { trace_->push_back("rollback"); }
+};
+
+void TestDefineRoutesDefaultsThroughApplyConsumers() {
+    ConfigurationService service;
+    auto trace = std::make_shared<std::vector<std::string>>();
+    assert(service.RegisterApplyConsumer(std::make_shared<DefaultApplyConsumer>(trace)));
+    std::vector<ConfigurationChangedEvent> events;
+    service.Watcher().Subscribe([&](const ConfigurationChangedEvent& event) { events.push_back(event); });
+
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("schema.default_value").Value();
+    rule.expected_type = "integer";
+    rule.default_value = ConfigurationValue(std::int64_t{7});
+    assert(service.Define(rule));
+    assert((*trace == std::vector<std::string>{"prepare", "stage", "commit"}));
+    assert(service.Snapshot().revision == 1);
+    assert(std::get<std::int64_t>(service.Get(rule.path)->Data()) == 7);
+    assert(events.size() == 1);
+    assert(events.front().application_state == ConfigurationApplyState::Applied);
+    assert(events.front().application_results.size() == 1);
+
+    ConfigurationService rejecting;
+    auto rejectedTrace = std::make_shared<std::vector<std::string>>();
+    assert(rejecting.RegisterApplyConsumer(std::make_shared<DefaultApplyConsumer>(
+        rejectedTrace, ConfigurationApplyState::Rejected)));
+    ConfigurationRule rejectedRule;
+    rejectedRule.path = ConfigurationPath::Parse("schema.default_value").Value();
+    rejectedRule.expected_type = "integer";
+    rejectedRule.default_value = ConfigurationValue(std::int64_t{9});
+    const auto rejected = rejecting.Define(rejectedRule);
+    assert(!rejected);
+    assert(rejecting.Snapshot().revision == 0);
+    assert(!rejecting.Get(rejectedRule.path));
+    assert((*rejectedTrace == std::vector<std::string>{"prepare", "stage", "rollback"}));
+    assert(rejecting.LastApplyResult().consumers.front().state == ConfigurationApplyState::Rejected);
+    assert(rejecting.Set(rejectedRule.path, ConfigurationValue(std::string("schema-not-published"))));
+}
+
 void TestServiceAccountsWatcherDispatchFailures() {
     ConfigurationService service;
     const auto subscription = service.Watcher().Subscribe(
@@ -2824,6 +2884,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestDefineRoutesDefaultsThroughApplyConsumers();
     TestServiceAccountsWatcherDispatchFailures();
     TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics();
     TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema();
