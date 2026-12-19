@@ -408,6 +408,12 @@ ConfigurationResult<void> ConfigurationService::Load() {
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
         }
+        for (const auto& rule : schema_.Rules()) {
+            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            const auto oldSecret = state_.values.find(rule.path.ToString());
+            if (oldSecret != state_.values.end())
+                ConfigurationSecretValue::SecureErase(oldSecret->second);
+        }
         state_ = std::move(candidate);
         diagnostics_.key_count = state_.values.size();
         {
