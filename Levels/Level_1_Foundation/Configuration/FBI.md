@@ -1066,3 +1066,12 @@ Configuration يمتلك نواة تنفيذ فعلية، لكنه لا يحقق
 ### E.4 حدود التحقق والحالة
 
 أضيفت تغييرات المصدر والاختبار والتوثيق إلى المستودع. لا يُعد الفحص النصي أو مراجعة التغييرات بديلاً عن CMake/CTest؛ يجب تشغيل بناء واختبارات الوحدة على Windows وAndroid قبل إعلان الإغلاق التشغيلي. لم يتم تشغيل GitHub Actions أو Workflows.
+
+
+## Appendix F — F-09: Enterprise configuration contracts
+
+Root cause: the schema was limited to path/type/default/required/numeric bounds. AddRule accepted unknown expected_type values and unchecked defaults; validation lacked enum, string, context, cross-field, lifecycle, ownership, scope, and version semantics.
+
+Implementation: expanded ConfigurationRule metadata, contextual dimensions, cross-field constraint kinds, contract/reader versions, and migration descriptors. AddRule now validates type names, finite ordered bounds, constraint/type compatibility, regex syntax, enum value types, owner presence, and defaults before publishing. Validator applies context-specific rules and cross-field constraints. Added contract-shape JSON Schema and focused unit tests.
+
+Verification boundary: repository source checks only; native CMake/CTest on supported Windows and Android targets is not claimed. No workflow was dispatched.
