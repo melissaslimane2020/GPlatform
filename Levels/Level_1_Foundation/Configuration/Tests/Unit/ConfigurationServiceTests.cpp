@@ -43,6 +43,127 @@ std::filesystem::path PrivateTestDirectory() {
     return directory;
 }
 
+void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
+    ConfigurationSchema schema;
+    ConfigurationRule enabled;
+    enabled.path = ConfigurationPath::Parse("renderer.vsync").Value();
+    enabled.expected_type = "boolean";
+    assert(schema.AddRule(enabled));
+    ConfigurationRule workers;
+    workers.path = ConfigurationPath::Parse("jobs.worker_count").Value();
+    workers.expected_type = "integer";
+    workers.minimum = 0.0;
+    workers.maximum = 256.0;
+    assert(schema.AddRule(workers));
+    assert(schema.SetRejectUnknownKeys(true));
+
+    auto backing = CreateMemoryConfigurationStore();
+    auto profiles = std::make_shared<ConfigurationProfileStore>(backing);
+    assert(profiles->Load(schema));
+
+    ConfigurationProfile base;
+    base.name = "base";
+    base.values.emplace("renderer.vsync", ConfigurationValue(true));
+    base.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{4}));
+    assert(profiles->Put(base, schema));
+
+    ConfigurationProfile child;
+    child.name = "child";
+    child.parents.push_back("base");
+    child.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{8}));
+    assert(profiles->Put(child, schema));
+
+    const auto resolved = profiles->Resolve("child", schema);
+    assert(resolved);
+    assert(std::get<bool>(resolved.Value().at("renderer.vsync").Data()));
+    assert(std::get<std::int64_t>(resolved.Value().at("jobs.worker_count").Data()) == 8);
+
+    const auto difference = profiles->Compare("base", "child", schema);
+    assert(difference && difference.Value().size() == 1);
+    assert(difference.Value().front().key == "jobs.worker_count");
+    assert(std::get<std::int64_t>(difference.Value().front().before.Data()) == 4);
+    assert(std::get<std::int64_t>(difference.Value().front().after.Data()) == 8);
+
+    const auto exported = profiles->Export("child");
+    assert(exported);
+    auto importedBacking = CreateMemoryConfigurationStore();
+    auto importedProfiles = std::make_shared<ConfigurationProfileStore>(importedBacking);
+    assert(importedProfiles->Load(schema));
+    assert(importedProfiles->Import(exported.Value(), schema));
+    const auto imported = importedProfiles->Resolve("child", schema);
+    assert(imported && imported.Value() == resolved.Value());
+
+    const auto revisionBeforeInvalid = profiles->Revision();
+    ConfigurationProfile invalid;
+    invalid.name = "invalid";
+    invalid.values.emplace("renderer.vsync", ConfigurationValue(std::string("not-bool")));
+    assert(!profiles->Put(invalid, schema));
+    assert(profiles->Revision() == revisionBeforeInvalid);
+    assert(!profiles->Find("invalid"));
+
+    ConfigurationProfile conflictingA;
+    conflictingA.name = "parent-a";
+    conflictingA.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{2}));
+    assert(profiles->Put(conflictingA, schema));
+    ConfigurationProfile conflictingB;
+    conflictingB.name = "parent-b";
+    conflictingB.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{3}));
+    assert(profiles->Put(conflictingB, schema));
+    ConfigurationProfile conflictChild;
+    conflictChild.name = "conflict-child";
+    conflictChild.parents = {"parent-a", "parent-b"};
+    const auto conflict = profiles->Put(conflictChild, schema);
+    assert(!conflict && conflict.Error().code == ConfigurationErrorCode::Conflict);
+
+    ConfigurationProfile cycle;
+    cycle.name = "base";
+    cycle.parents = {"child"};
+    cycle.values = base.values;
+    const auto cycleRejected = profiles->Put(cycle, schema);
+    assert(!cycleRejected && cycleRejected.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(profiles->Revision() == revisionBeforeInvalid + 3);
+}
+
+void TestLegacyProfileFilesAreConvertedThroughTypedSchema() {
+    ConfigurationSchema schema;
+    ConfigurationRule vsync;
+    vsync.path = ConfigurationPath::Parse("renderer.vsync").Value();
+    vsync.expected_type = "boolean";
+    assert(schema.AddRule(vsync));
+    ConfigurationRule workers;
+    workers.path = ConfigurationPath::Parse("jobs.worker_count").Value();
+    workers.expected_type = "integer";
+    workers.minimum = 0.0;
+    workers.maximum = 256.0;
+    assert(schema.AddRule(workers));
+
+    const auto file = PrivateTestDirectory() / "typed_profile_import.cfg";
+    {
+        std::ofstream output(file, std::ios::binary | std::ios::trunc);
+        output << "# legacy profile\nrenderer.vsync = false\njobs.worker_count = 12\n";
+    }
+    auto profiles = std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());
+    assert(profiles->Load(schema));
+    assert(profiles->ImportLegacyFile(file, "legacy", schema));
+    const auto resolved = profiles->Resolve("legacy", schema);
+    assert(resolved);
+    assert(!std::get<bool>(resolved.Value().at("renderer.vsync").Data()));
+    assert(std::get<std::int64_t>(resolved.Value().at("jobs.worker_count").Data()) == 12);
+
+    const auto invalidFile = PrivateTestDirectory() / "typed_profile_import_invalid.cfg";
+    {
+        std::ofstream output(invalidFile, std::ios::binary | std::ios::trunc);
+        output << "renderer.vsync = maybe\n";
+    }
+    const auto before = profiles->Revision();
+    const auto invalid = profiles->ImportLegacyFile(invalidFile, "invalid-legacy", schema);
+    assert(!invalid && invalid.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(profiles->Revision() == before);
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(invalidFile, ignored);
+}
+
 void TestPathAndValidation() {
     auto path = ConfigurationPath::Parse("graphics.vsync");
     assert(path);
@@ -1833,6 +1954,8 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestDurableTypedProfileStoreCompositionAndRoundTrip();
+    TestLegacyProfileFilesAreConvertedThroughTypedSchema();
     TestPathAndValidation();
     TestTransactionAndSnapshot();
     TestRevisionOverflowRejectsCommitWithoutPublishing();
