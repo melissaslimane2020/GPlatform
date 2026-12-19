@@ -116,10 +116,12 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
             "Sensitive configuration values cannot have plaintext schema defaults", path.ToString());
     }
 
+    ConfigurationSchema candidateSchema;
+    ConfigurationSnapshot candidateState;
+    std::unique_ptr<SensitiveSnapshotWiper> candidateWiper;
     std::optional<ConfigurationChangedEvent> defaultEvent;
+    ConfigurationApplyChangeSet changeSet;
     {
-        // Schema and values form one logical state. Keep the service lock from
-        // taking both candidates through validation until both are published.
         std::lock_guard lock(mutex_);
         std::uint64_t nextRevision = state_.revision;
         if (defaultValue && !TryAdvanceRevision(state_.revision, nextRevision)) {
@@ -128,12 +130,12 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
                 "Configuration revision overflow while defining a default", path.ToString());
         }
 
-        ConfigurationSchema candidateSchema = schema_;
+        candidateSchema = schema_;
         auto added = candidateSchema.AddRule(std::move(rule));
         if (!added) return added;
 
-        ConfigurationSnapshot candidateState = state_;
-        SensitiveSnapshotWiper candidateWiper(candidateState, schema_);
+        candidateState = state_;
+        candidateWiper = std::make_unique<SensitiveSnapshotWiper>(candidateState, candidateSchema);
         const auto key = Key(path);
         const auto existing = candidateState.values.find(key);
         if (existing != candidateState.values.end()) {
@@ -151,31 +153,76 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
                 ? ConfigurationValue{} : existing->second;
             candidateState.values.insert_or_assign(key, *defaultValue);
             candidateState.value_sources.insert_or_assign(key, "runtime");
+            candidateState.revision = nextRevision;
             defaultEvent.emplace(ConfigurationChangedEvent{
                 key, std::move(previous), *defaultValue, nextRevision,
                 ConfigurationChangeOperation::Set});
-            candidateState.revision = nextRevision;
+
+            changeSet.before = state_;
+            changeSet.proposed = candidateState;
+            auto redactSnapshot = [&](ConfigurationSnapshot& snapshot) {
+                snapshot.secret_keys.clear();
+                snapshot.secret_rotation_required = false;
+                for (auto& [snapshotKey, value] : snapshot.values) {
+                    const auto parsed = ConfigurationPath::Parse(snapshotKey);
+                    const auto* snapshotRule = parsed ? candidateSchema.Find(parsed.Value()) : nullptr;
+                    if (snapshotRule && IsProtectedSensitivity(snapshotRule->sensitivity))
+                        value = Redacted(value);
+                }
+            };
+            redactSnapshot(changeSet.before);
+            redactSnapshot(changeSet.proposed);
+            changeSet.before_revision = state_.revision;
+            changeSet.target_revision = candidateState.revision;
+            changeSet.changed_keys.push_back(key);
         }
 
-        // Validate the complete candidate, including required rules, before
-        // either schema or values become observable.
         auto valid = validator_.Validate(candidateState.values, candidateSchema, context_);
         if (!valid) return valid;
+    }
 
-        // Preserve the existing secret-erasure guarantee when replacing state.
+    std::optional<ConfigurationApplyTicket> applyTicket;
+    if (defaultEvent) {
+        const auto applyStarted = std::chrono::steady_clock::now();
+        auto staged = apply_coordinator_.Stage(changeSet);
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - applyStarted).count();
+        {
+            std::lock_guard lock(mutex_);
+            diagnostics_.last_apply_duration_microseconds =
+                static_cast<std::uint64_t>(std::max<std::int64_t>(0, elapsed));
+            if (!staged) {
+                ++diagnostics_.apply_failures;
+                diagnostics_.last_error = "configuration_define_apply_failed";
+            }
+        }
+        if (!staged) return staged.Error();
+        applyTicket.emplace(std::move(staged.Value()));
+    }
+
+    {
+        std::lock_guard lock(mutex_);
+        // commit_serialization_mutex_ has prevented every competing state/schema
+        // writer since the candidate was captured above.
         for (const auto& existingRule : schema_.Rules()) {
             if (!IsProtectedSensitivity(existingRule.sensitivity)) continue;
             const auto oldSecret = state_.values.find(existingRule.path.ToString());
             if (oldSecret != state_.values.end())
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
         }
-
         schema_ = std::move(candidateSchema);
         state_ = std::move(candidateState);
+        if (defaultEvent) dirty_ = true;
         diagnostics_.key_count = state_.values.size();
     }
 
-    // Watchers are user code: never invoke them while holding the service lock.
+    if (applyTicket) {
+        applyTicket->Commit();
+        const auto result = apply_coordinator_.LastResult();
+        defaultEvent->application_state = ConfigurationApplyState::Applied;
+        defaultEvent->application_results = result.consumers;
+    }
+    candidateWiper.reset();
     serialLock.unlock();
     if (defaultEvent) DispatchEvent(*defaultEvent);
     return {};
