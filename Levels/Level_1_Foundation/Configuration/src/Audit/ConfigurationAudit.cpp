@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationAudit.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -57,6 +58,8 @@ public:
  explicit FileAuditStore(std::string path):path_(std::move(path)){}
  bool Append(const ConfigurationAuditEvent& event,std::string& error) override {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    auto privateDirectory=Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
+    if(!privateDirectory){error="audit_directory_not_private";return false;}
     const auto line=Encode(event);
 #if defined(_WIN32)
     const int fd=_open(path_.c_str(),_O_APPEND|_O_CREAT|_O_WRONLY|_O_BINARY,_S_IREAD|_S_IWRITE);
@@ -64,14 +67,20 @@ public:
     std::size_t offset=0;while(offset<line.size()){const auto n=_write(fd,line.data()+offset,static_cast<unsigned>(line.size()-offset));if(n<=0){error="audit_write_failed";_close(fd);return false;}offset+=static_cast<std::size_t>(n);}
     const bool ok=_commit(fd)==0;_close(fd);if(!ok)error="audit_flush_failed";return ok;
 #else
-    const int fd=::open(path_.c_str(),O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC,0600);
+    const int fd=::open(path_.c_str(),O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0){error="audit_open_failed";return false;}
+    struct stat info{};
+    if(::fstat(fd,&info)!=0||!S_ISREG(info.st_mode)||info.st_uid!=::geteuid()||::fchmod(fd,0600)!=0){
+        error="audit_file_permissions_invalid";::close(fd);return false;
+    }
     std::size_t offset=0;while(offset<line.size()){const auto n=::write(fd,line.data()+offset,line.size()-offset);if(n<=0){error="audit_write_failed";::close(fd);return false;}offset+=static_cast<std::size_t>(n);}
     const bool ok=::fsync(fd)==0;::close(fd);if(!ok)error="audit_flush_failed";return ok;
 #endif
  }
  std::vector<ConfigurationAuditEvent> Query(std::uint64_t from,std::uint64_t to,std::size_t limit,std::string& error) const override {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    auto privateDirectory=Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
+    if(!privateDirectory){error="audit_directory_not_private";return {};}
     std::vector<ConfigurationAuditEvent> events;std::ifstream input(path_,std::ios::binary);
     if(!input){if(!std::filesystem::exists(path_))return events;error="audit_read_failed";return events;}
     std::string line;while(std::getline(input,line)){ConfigurationAuditEvent event;if(!Decode(line,event)){error="audit_record_corrupt";return {};}
@@ -79,7 +88,9 @@ public:
     return events;
  }
  bool PruneBefore(std::uint64_t cutoff,std::string& error) override {
-    std::lock_guard<std::recursive_mutex> lock(mutex_);std::string readError;auto events=Query(0,0,0,readError);if(!readError.empty()){error=readError;return false;}
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    auto privateDirectory=Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
+    if(!privateDirectory){error="audit_directory_not_private";return false;}std::string readError;auto events=Query(0,0,0,readError);if(!readError.empty()){error=readError;return false;}
     const auto temp=path_+".retention.tmp";{std::ofstream out(temp,std::ios::binary|std::ios::trunc);if(!out){error="audit_retention_open_failed";return false;}
       for(const auto&e:events)if(e.timestamp_unix_ms>=cutoff)out<<Encode(e);out.flush();if(!out){error="audit_retention_write_failed";return false;}}
     std::error_code ec;std::filesystem::rename(temp,path_,ec);if(ec){std::filesystem::remove(path_,ec);ec.clear();std::filesystem::rename(temp,path_,ec);}
