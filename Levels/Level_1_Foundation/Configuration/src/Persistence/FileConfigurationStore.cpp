@@ -2,6 +2,7 @@
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
+#include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
@@ -541,7 +542,7 @@ std::string LegacyChecksum(std::string_view bytes) {
 }
 
 ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& data,
-                                                               const std::string& path) {
+    const std::string& path,const std::shared_ptr<ConfigurationAuthenticator>& authenticator) {
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
     constexpr std::string_view legacyAtomicHeader = "# GPLATFORM_ATOMIC_V1 checksum=";
@@ -559,6 +560,20 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
         payload = legacyPayload;
         legacyAtomicEnvelope = true;
         snapshot.format_version = 0;
+    }
+    constexpr std::string_view authenticationMarker = "\nGPCS3-AUTH-HMAC-SHA256-V1=";
+    const auto authenticationTrailer = payload.rfind(authenticationMarker);
+    if(authenticationTrailer!=std::string_view::npos) {
+        if(!authenticator)return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::Security,"Authenticated configuration requires its protected-key authenticator",path);
+        const auto tag=payload.substr(authenticationTrailer+authenticationMarker.size());
+        auto verified=authenticator->Verify(3,path,payload.substr(0,authenticationTrailer),tag);
+        if(!verified)return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::Security,"Configuration HMAC authentication failed",path);
+        payload=payload.substr(0,authenticationTrailer);
+        snapshot.authentication_upgrade_required=false;
+    } else if(authenticator) {
+        snapshot.authentication_upgrade_required=true;
     }
     const bool hasVersionThreeHeader = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
     constexpr std::string_view integrityMarker = "\nGPCS3-INTEGRITY-SHA256-V1=";
@@ -650,6 +665,7 @@ class FileStore final : public ConfigurationStore {
     std::string path_;
     ConfigurationSaveFaultInjector faultInjector_;
     std::shared_ptr<ConfigurationSecretProtector> secretProtector_;
+    std::shared_ptr<ConfigurationAuthenticator> authenticator_;
     ConfigurationResult<void> Checkpoint(ConfigurationSaveStage stage) {
         if (faultInjector_ && faultInjector_(stage)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Configuration save interrupted by injected fault", path_);
         return ConfigurationResult<void>::Success();
@@ -743,7 +759,7 @@ class FileStore final : public ConfigurationStore {
                 ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", filePath);
         }
 #endif
-        auto parsed = ParseSnapshotFile(data, filePath);
+        auto parsed = ParseSnapshotFile(data, filePath, authenticator_);
         if (!parsed) return parsed.Error();
         // Detect the previous explicit DPAPI envelope by its authenticated
         // format marker, not by guessing from a configuration key name.
@@ -830,9 +846,11 @@ class FileStore final : public ConfigurationStore {
 
 public:
     explicit FileStore(std::string path, ConfigurationSaveFaultInjector faultInjector,
-                       std::shared_ptr<ConfigurationSecretProtector> secretProtector)
+        std::shared_ptr<ConfigurationSecretProtector> secretProtector,
+        std::shared_ptr<ConfigurationAuthenticator> authenticator)
         : path_(std::move(path)), faultInjector_(std::move(faultInjector)),
-          secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()) {}
+          secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()),
+          authenticator_(std::move(authenticator)) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
         auto report = LoadWithReport();
@@ -1027,6 +1045,11 @@ public:
         data += encodedMetadata.Value();
         data += encoded.Value();
         data += "\nGPCS3-INTEGRITY-SHA256-V1=" + Integrity::Sha256Hex(data);
+        if(authenticator_) {
+            auto tag=authenticator_->Sign(3,path_,data);
+            if(!tag)return tag.Error();
+            data += "\nGPCS3-AUTH-HMAC-SHA256-V1=" + tag.Value();
+        }
         if (data.size() > kMaximumConfigurationFileBytes) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument, "Serialized snapshot exceeds the 16 MiB limit", path_);
@@ -1167,8 +1190,9 @@ public:
 
 std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path, ConfigurationSaveFaultInjector faultInjector,
-    std::shared_ptr<ConfigurationSecretProtector> secretProtector) {
+    std::shared_ptr<ConfigurationSecretProtector> secretProtector,
+    std::shared_ptr<ConfigurationAuthenticator> authenticator) {
     return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
-                                       std::move(secretProtector));
+        std::move(secretProtector), std::move(authenticator));
 }
 } // namespace GPlatform::Configuration
