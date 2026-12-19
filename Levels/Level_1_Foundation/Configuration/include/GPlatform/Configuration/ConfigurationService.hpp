@@ -26,7 +26,6 @@
 
 namespace GPlatform::Configuration {
 
-class ConfigurationBackupRepository;
 
 enum class ConfigurationSecretOperation { Read, Write, Erase };
 enum class ConfigurationProfileOperation { Activate, Import, Export, Compare, Modify };
@@ -127,6 +126,13 @@ public:
     void SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer);
     ConfigurationResult<void> AttachProfileStore(std::shared_ptr<ConfigurationProfileStore> store);
     ConfigurationResult<void> SetBackupRepository(std::shared_ptr<ConfigurationBackupRepository> repository);
+    ConfigurationResult<ConfigurationBackupRepository::BackupInfo> CreateBackupSnapshot(
+        const ConfigurationPrincipal& principal,std::string reason = "manual_snapshot");
+    ConfigurationResult<ConfigurationBackupRepository::RestorePreview> PreviewBackupRestore(
+        const std::string& backupId,const ConfigurationPrincipal& principal,
+        const std::vector<std::string>& selectedKeys = {});
+    ConfigurationResult<void> CommitBackupRestore(
+        const std::string& previewId,const ConfigurationPrincipal& principal);
     ConfigurationResult<ConfigurationProfileStore::ImportPreview> PreviewProfileImport(
         const std::filesystem::path& path, std::string name, const ConfigurationPrincipal& principal,
         ConfigurationScope scope = ConfigurationScope::Global);
