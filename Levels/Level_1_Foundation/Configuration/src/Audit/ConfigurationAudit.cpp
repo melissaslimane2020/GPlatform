@@ -39,7 +39,7 @@ bool ParseResult(const std::string& s,ConfigurationAuditResult& r) {
     else if(s=="succeeded")r=ConfigurationAuditResult::Succeeded;else if(s=="failed")r=ConfigurationAuditResult::Failed;else return false;return true;
 }
 std::string Encode(const ConfigurationAuditEvent& e) {
-    std::ostringstream out;out<<e.timestamp_unix_ms<<'\t'<<Hex(e.principal)<<'\t'<<Hex(e.action)<<'\t'
+    std::ostringstream out;out<<e.timestamp_unix_ms<<'\t'<<Hex(e.principal)<<'\t'<<Hex(e.organization)<<'\t'<<Hex(e.tenant)<<'\t'<<Hex(e.action)<<'\t'
       <<Hex(e.resource)<<'\t'<<ResultName(e.result)<<'\t'<<Hex(e.reason)<<'\t'
       <<Hex(e.correlation_id)<<'\t'<<e.revision<<'\n';return out.str();
 }
