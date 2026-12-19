@@ -153,6 +153,7 @@ bool ConfigurationService::Authorize(const ConfigurationPrincipal& principal,
     request.permission = permission;
     request.context = std::move(context);
     request.resource = resource;
+    request.correlation_id = principal.correlation_id;
     return policy->Authorize(request);
 }
 
@@ -618,6 +619,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 request.permission = permission;
                 request.context = context_;
                 request.resource = key;
+                request.correlation_id = principal->correlation_id;
                 if (!policy_provider_->Authorize(request)) {
                     RecordAudit(principal,operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase ? "erase" : "write",
                         key,ConfigurationAuditResult::Denied,"policy_denied",state_.revision,true);
