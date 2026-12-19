@@ -67,46 +67,24 @@ std::string UniqueSiblingPath(const std::string& target, std::string_view role) 
 
 
 
-bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::string& error) {
-    const auto target = directory.empty() ? std::filesystem::path(".") : directory;
+
 #if defined(_WIN32)
-    SECURITY_ATTRIBUTES attributes{};
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
-        error = "Cannot construct owner-only storage directory ACL";
-        return false;
-    }
-    attributes.nLength = sizeof(attributes);
-    attributes.lpSecurityDescriptor = descriptor;
-    attributes.bInheritHandle = FALSE;
-    if (!::CreateDirectoryW(target.c_str(), &attributes) && ::GetLastError() != ERROR_ALREADY_EXISTS) {
-        const auto code = ::GetLastError();
-        ::LocalFree(descriptor);
-        error = "Cannot create private configuration directory; Win32 error " + std::to_string(code);
-        return false;
-    }
-    ::LocalFree(descriptor);
-    const DWORD attributesOnDisk = ::GetFileAttributesW(target.c_str());
-    if (attributesOnDisk == INVALID_FILE_ATTRIBUTES ||
-        (attributesOnDisk & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
-        (attributesOnDisk & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        error = "Configuration directory is missing, not a directory, or is a reparse point";
-        return false;
-    }
-    PACL acl = nullptr;
+bool ApplyOwnerOnlyAcl(const std::filesystem::path& path, SE_OBJECT_TYPE objectType,
+                       std::string& error) {
+    PSECURITY_DESCRIPTOR existingDescriptor = nullptr;
     PSID owner = nullptr;
-    const DWORD securityResult = ::GetNamedSecurityInfoW(
-        const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
-        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-        &owner, nullptr, &acl, nullptr, nullptr);
-    if (securityResult != ERROR_SUCCESS || !owner || !acl) {
-        error = "Cannot inspect configuration directory ownership or ACL";
+    const DWORD readResult = ::GetNamedSecurityInfoW(
+        const_cast<LPWSTR>(path.c_str()), objectType,
+        OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &existingDescriptor);
+    if (readResult != ERROR_SUCCESS || !owner) {
+        if (existingDescriptor) ::LocalFree(existingDescriptor);
+        error = "Cannot inspect configuration path owner; Win32 error " + std::to_string(readResult);
         return false;
     }
     HANDLE token = nullptr;
     if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) {
-        error = "Cannot inspect current Windows user for configuration directory";
+        ::LocalFree(existingDescriptor);
+        error = "Cannot inspect current Windows user";
         return false;
     }
     DWORD needed = 0;
@@ -115,42 +93,88 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
     const bool tokenRead = needed != 0 &&
         ::GetTokenInformation(token, TokenUser, tokenBuffer.data(), needed, &needed) != FALSE;
     ::CloseHandle(token);
-    if (!tokenRead || !::EqualSid(owner, reinterpret_cast<TOKEN_USER*>(tokenBuffer.data())->User.Sid)) {
-        error = "Configuration directory is not owned by the current Windows user";
+    const bool ownerMatches = tokenRead &&
+        ::EqualSid(owner, reinterpret_cast<TOKEN_USER*>(tokenBuffer.data())->User.Sid);
+    ::LocalFree(existingDescriptor);
+    if (!ownerMatches) {
+        error = "Configuration path is not owned by the current Windows user";
         return false;
     }
-    if (::SetNamedSecurityInfoW(const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
+
+    PSECURITY_DESCRIPTOR privateDescriptor = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &privateDescriptor, nullptr)) {
+        error = "Cannot construct owner-only Windows ACL";
+        return false;
+    }
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL privateAcl = nullptr;
+    const BOOL extracted = ::GetSecurityDescriptorDacl(
+        privateDescriptor, &present, &privateAcl, &defaulted);
+    const DWORD applied = extracted && present
+        ? ::SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), objectType,
             DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            nullptr, nullptr, acl, nullptr) != ERROR_SUCCESS) {
-        // Reapply an owner-rights-only protected DACL; never continue on ACL failure.
-        PSECURITY_DESCRIPTOR privateDescriptor = nullptr;
-        if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &privateDescriptor, nullptr)) {
-            error = "Cannot construct private configuration directory ACL";
-            return false;
-        }
-        BOOL present = FALSE, defaulted = FALSE;
-        PACL privateAcl = nullptr;
-        const BOOL extracted = ::GetSecurityDescriptorDacl(privateDescriptor, &present, &privateAcl, &defaulted);
-        const DWORD applied = extracted && present
-            ? ::SetNamedSecurityInfoW(const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
-                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-                nullptr, nullptr, privateAcl, nullptr)
-            : ERROR_INVALID_ACL;
-        ::LocalFree(privateDescriptor);
-        if (applied != ERROR_SUCCESS) {
-            error = "Cannot apply owner-only configuration directory ACL; Win32 error " + std::to_string(applied);
-            return false;
-        }
+            nullptr, nullptr, privateAcl, nullptr)
+        : ERROR_INVALID_ACL;
+    ::LocalFree(privateDescriptor);
+    if (applied != ERROR_SUCCESS) {
+        error = "Cannot apply owner-only Windows ACL; Win32 error " + std::to_string(applied);
+        return false;
+    }
+
+    PSECURITY_DESCRIPTOR verifiedDescriptor = nullptr;
+    PACL verifiedAcl = nullptr;
+    const DWORD verifyResult = ::GetNamedSecurityInfoW(
+        const_cast<LPWSTR>(path.c_str()), objectType,
+        DACL_SECURITY_INFORMATION, nullptr, nullptr, &verifiedAcl, nullptr, &verifiedDescriptor);
+    ACL_SIZE_INFORMATION aclInfo{};
+    const bool verified = verifyResult == ERROR_SUCCESS && verifiedAcl &&
+        ::GetAclInformation(verifiedAcl, &aclInfo, sizeof(aclInfo), AclSizeInformation) &&
+        aclInfo.AceCount == 1;
+    if (verifiedDescriptor) ::LocalFree(verifiedDescriptor);
+    if (!verified) {
+        error = "Owner-only Windows ACL verification failed";
+        return false;
     }
     return true;
+}
+#endif
+
+bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::string& error) {
+    const auto target = directory.empty() ? std::filesystem::path(".") : directory;
+#if defined(_WIN32)
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
+        error = "Cannot construct owner-only storage directory ACL";
+        return false;
+    }
+    SECURITY_ATTRIBUTES attributes{};
+    attributes.nLength = sizeof(attributes);
+    attributes.lpSecurityDescriptor = descriptor;
+    attributes.bInheritHandle = FALSE;
+    const BOOL created = ::CreateDirectoryW(target.c_str(), &attributes);
+    const DWORD createError = created ? ERROR_SUCCESS : ::GetLastError();
+    ::LocalFree(descriptor);
+    if (!created && createError != ERROR_ALREADY_EXISTS) {
+        error = "Cannot create private configuration directory; Win32 error " + std::to_string(createError);
+        return false;
+    }
+    const DWORD onDisk = ::GetFileAttributesW(target.c_str());
+    if (onDisk == INVALID_FILE_ATTRIBUTES || (onDisk & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (onDisk & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        error = "Configuration storage path is not a real directory";
+        return false;
+    }
+    return ApplyOwnerOnlyAcl(target, SE_FILE_OBJECT, error);
 #else
     std::error_code createError;
-    if (!std::filesystem::exists(target, createError)) {
-        if (createError) {
-            error = "Cannot inspect configuration directory: " + createError.message();
-            return false;
-        }
+    const auto status = std::filesystem::symlink_status(target, createError);
+    if (createError && createError != std::errc::no_such_file_or_directory) {
+        error = "Cannot inspect configuration directory: " + createError.message();
+        return false;
+    }
+    if (!std::filesystem::exists(status)) {
         std::filesystem::create_directories(target, createError);
         if (createError) {
             error = "Cannot create configuration directory: " + createError.message();
@@ -187,26 +211,7 @@ bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::st
         error = "Configuration file is missing, not regular, or is a reparse point";
         return false;
     }
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
-        error = "Cannot construct owner-only configuration file ACL";
-        return false;
-    }
-    BOOL present = FALSE, defaulted = FALSE;
-    PACL acl = nullptr;
-    const BOOL extracted = ::GetSecurityDescriptorDacl(descriptor, &present, &acl, &defaulted);
-    const DWORD applied = extracted && present
-        ? ::SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
-            nullptr, nullptr, acl, nullptr)
-        : ERROR_INVALID_ACL;
-    ::LocalFree(descriptor);
-    if (applied != ERROR_SUCCESS) {
-        error = "Cannot apply owner-only configuration file ACL; Win32 error " + std::to_string(applied);
-        return false;
-    }
-    return true;
+    return ApplyOwnerOnlyAcl(path, SE_FILE_OBJECT, error);
 #else
     struct stat info{};
     if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || S_ISLNK(info.st_mode)) {
