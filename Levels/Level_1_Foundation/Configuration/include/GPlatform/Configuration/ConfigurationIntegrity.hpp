@@ -6,7 +6,8 @@
 #include <string>
 #include <string_view>
 
-namespace GPlatform::Configuration::Integrity {\n// SHA-256 is an unkeyed corruption-detection digest only. It does not authenticate\n// the producer or resist an attacker who can rewrite both payload and digest.\n// Do not use this function as a tamper-authentication or signature primitive.
+namespace GPlatform::Configuration::Integrity {
+// SHA-256 is an unkeyed corruption-detection digest only. It does not authenticate\n// the producer or resist an attacker who can rewrite both payload and digest.\n// Do not use this function as a tamper-authentication or signature primitive.
 namespace Detail {
 inline constexpr std::array<std::uint32_t, 64> kRoundConstants{
     0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -21,6 +22,37 @@ inline constexpr std::array<std::uint32_t, 64> kRoundConstants{
 inline std::uint32_t RotateRight(std::uint32_t value, unsigned count) noexcept {
     return (value >> count) | (value << (32 - count));
 }
+}
+
+inline std::string HmacSha256Hex(std::string_view key,std::string_view message) {
+    constexpr std::size_t blockSize=64;
+    std::string normalized(key);
+    if(normalized.size()>blockSize) {
+        const auto digest=Sha256Hex(normalized);
+        normalized.clear();normalized.reserve(32);
+        for(std::size_t i=0;i<digest.size();i+=2)
+            normalized.push_back(static_cast<char>(std::stoul(digest.substr(i,2),nullptr,16)));
+    }
+    normalized.resize(blockSize,'\\0');
+    std::string innerPad(blockSize,'\\0'),outerPad(blockSize,'\\0');
+    for(std::size_t i=0;i<blockSize;++i) {
+        const auto byte=static_cast<unsigned char>(normalized[i]);
+        innerPad[i]=static_cast<char>(byte^0x36u);
+        outerPad[i]=static_cast<char>(byte^0x5cu);
+    }
+    const auto innerDigest=Sha256Hex(innerPad+std::string(message));
+    std::string rawDigest;rawDigest.reserve(32);
+    for(std::size_t i=0;i<innerDigest.size();i+=2)
+        rawDigest.push_back(static_cast<char>(std::stoul(innerDigest.substr(i,2),nullptr,16)));
+    return Sha256Hex(outerPad+rawDigest);
+}
+
+inline bool ConstantTimeHexEqual(std::string_view left,std::string_view right) noexcept {
+    if(left.size()!=right.size())return false;
+    unsigned char difference=0;
+    for(std::size_t i=0;i<left.size();++i)
+        difference|=static_cast<unsigned char>(left[i]^right[i]);
+    return difference==0;
 }
 
 inline std::string Sha256Hex(std::string_view input) {
