@@ -771,6 +771,112 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     for item in records:
         item["hostOS"] = host["os"]
         item["hostArchitecture"] = host["architecture"]
+
+    # Execute selected toolchain binaries; do not infer usability from file presence.
+    # Probes are bounded, read-only, and never download or mutate SDK state.
+    def _probe_tool(name, executable, args, required, expected_pattern, remediation):
+        detected = None
+        detail = None
+        if executable and Path(executable).is_file() and (host["os"] == "windows" or os.access(executable, os.X_OK)):
+            try:
+                completed = subprocess.run([str(executable), *args], capture_output=True,
+                    text=True, timeout=20, check=False,
+                    env={**env, "ANDROID_HOME": str(sdk), "ANDROID_SDK_ROOT": str(sdk)})
+                output = (completed.stdout or "") + "\n" + (completed.stderr or "")
+                match = re.search(expected_pattern, output, re.IGNORECASE | re.MULTILINE)
+                detected = match.group(1).strip() if match and match.lastindex else (match.group(0).strip() if match else None)
+                detail = {"exitCode": completed.returncode, "outputExcerpt": output.strip()[:1200]}
+                ok = (completed.returncode == 0 or (name == "zipalign-execution" and detected is not None)) and detected is not None
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                ok = False
+                detail = {"error": str(exc)}
+        else:
+            ok = False
+            detail = {"error": "selected executable is absent or not executable"}
+        record = _record(name, required, "successful bounded executable probe", detected,
+            executable, "resolved-installed-tool", ok, remediation)
+        record["probe"] = detail
+        record["diagnosticCode"] = "compatible" if ok else (
+            "ToolMissing" if not executable or not Path(executable).is_file() else "ToolExecutionFailed")
+        records.append(record)
+
+    if sdkmanager:
+        _probe_tool("android-sdkmanager-execution", sdkmanager, ["--version"], True,
+            r"([0-9]+(?:\.[0-9]+){1,3})",
+            "Repair Android SDK Command-line Tools; sdkmanager --version must complete successfully.")
+    else:
+        records.append(_record("android-sdkmanager-execution", True, "successful sdkmanager --version",
+            None, None, sdk_source, False, "Install Android SDK Command-line Tools and verify sdkmanager --version."))
+
+    for tool_name, tool_path, arguments, pattern in (
+        ("aapt2-execution", tool_paths["aapt2"], ["version"], r"([0-9]+(?:\.[0-9]+){1,3})"),
+        ("zipalign-execution", tool_paths["zipalign"], ["-h"], r"(zipalign|usage)"),
+        ("apksigner-execution", tool_paths["apksigner"], ["version"], r"([0-9]+(?:\.[0-9]+){1,3})"),
+    ):
+        if tool_path.is_file():
+            probe_executable, probe_arguments = tool_path, arguments
+            if tool_name == "apksigner-execution" and tool_path.suffix.lower() == ".jar":
+                probe_executable, probe_arguments = java, ["-jar", str(tool_path), *arguments]
+            _probe_tool(tool_name, probe_executable, probe_arguments, True, pattern,
+                f"Repair Android Build-Tools {lock['sdk']['buildTools']} and verify {tool_name} runs successfully.")
+        else:
+            records.append(_record(tool_name, True, "successful executable probe", None,
+                tool_path, sdk_source, False, f"Install Android Build-Tools {lock['sdk']['buildTools']}."))
+
+    # Compile a real translation unit for both Android ABIs without creating artifacts.
+    compiler = ndk_bin / ("clang++" + executable_suffix)
+    compiler_smoke = {}
+    if compiler.is_file() and ndk_toolchain_ready:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="gplatform-ndk-probe-") as temporary:
+            source_file = Path(temporary) / "probe.cpp"
+            source_file.write_text("#include <cstdint>\nint main() { std::uint32_t value = 7; return value == 7 ? 0 : 1; }\n", encoding="utf-8")
+            for abi, target in (("arm64-v8a", "aarch64-linux-android29"), ("x86_64", "x86_64-linux-android29")):
+                try:
+                    result = subprocess.run([str(compiler), f"--target={target}",
+                        "--sysroot=" + str(ndk_prebuilt / "sysroot"), "-fsyntax-only", str(source_file)],
+                        capture_output=True, text=True, timeout=30, check=False)
+                    compiler_smoke[abi] = {"passed": result.returncode == 0, "exitCode": result.returncode,
+                        "outputExcerpt": ((result.stdout or "") + "\n" + (result.stderr or "")).strip()[:1200]}
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    compiler_smoke[abi] = {"passed": False, "error": str(exc)}
+    else:
+        compiler_smoke = {abi: {"passed": False, "error": "NDK clang++ unavailable"}
+            for abi in ("arm64-v8a", "x86_64")}
+    compiler_smoke_ok = all(item.get("passed") for item in compiler_smoke.values())
+    records.append(_record("android-ndk-abi-compiler-smoke", True,
+        "NDK clang++ initializes Android API 29 sysroot for arm64-v8a and x86_64",
+        "both ABI probes passed" if compiler_smoke_ok else "one or more ABI probes failed",
+        compiler, ndk_source, compiler_smoke_ok,
+        "Repair the locked NDK host compiler/sysroot; both arm64-v8a and x86_64 target syntax probes must pass."))
+    records[-1]["abiProbes"] = compiler_smoke
+    records[-1]["diagnosticCode"] = "compatible" if compiler_smoke_ok else "NdkTargetProbeFailed"
+
+    # Verify that locked CMake and the selected NDK can configure an Android project.
+    cmake_probe = {"passed": False, "error": "CMake or NDK toolchain file unavailable"}
+    if cmake_path and ndk_cmake_toolchain.is_file() and cmake_version == lock["cmake"]["version"]:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="gplatform-cmake-android-probe-") as temporary:
+            root = Path(temporary)
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.22)\nproject(GPlatformToolchainProbe LANGUAGES C CXX)\n", encoding="utf-8")
+            try:
+                result = subprocess.run([str(cmake_path), "-S", str(root), "-B", str(root / "build"),
+                    "-DCMAKE_TOOLCHAIN_FILE=" + str(ndk_cmake_toolchain),
+                    "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-29"],
+                    capture_output=True, text=True, timeout=90, check=False)
+                cmake_probe = {"passed": result.returncode == 0, "exitCode": result.returncode,
+                    "outputExcerpt": ((result.stdout or "") + "\n" + (result.stderr or "")).strip()[-3000:]}
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                cmake_probe = {"passed": False, "error": str(exc)}
+    records.append(_record("android-cmake-ndk-configure-smoke", True,
+        "locked CMake configures Android arm64-v8a with selected NDK",
+        "configure passed" if cmake_probe.get("passed") else "configure failed",
+        cmake_path, ndk_source, bool(cmake_probe.get("passed")),
+        "Repair the locked CMake/NDK pair; a minimal Android CMake configure using the NDK toolchain must succeed."))
+    records[-1]["probe"] = cmake_probe
+    records[-1]["diagnosticCode"] = "compatible" if cmake_probe.get("passed") else "CMakeNdkConfigureFailed"
+
     required_records = [item for item in records if item["required"]]
     return {
         "schema": "gplatform.android-toolchain-report.v1",
