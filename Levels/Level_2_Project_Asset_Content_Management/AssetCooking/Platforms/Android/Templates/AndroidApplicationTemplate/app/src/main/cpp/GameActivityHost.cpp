@@ -1,4 +1,5 @@
 #include <game-activity/native_app_glue/android_native_app_glue.h>
+#include <GPlatform/Configuration/ConfigurationAndroidSecretProtector.hpp>
 #include <GPlatform/Android/AndroidAssetProvider.h>
 #include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
 #include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
@@ -152,6 +153,24 @@ struct State {
     long lastFrameTime{};
 };
 void postFrame(State* s);
+
+bool initializeConfigurationSecretBridge(android_app* app) noexcept {
+    if (!app || !app->activity || !app->activity->vm || !app->activity->clazz) return false;
+    JavaVM* vm = app->activity->vm;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    const jint status = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    if (status == JNI_EDETACHED) {
+        if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return false;
+        attached = true;
+    } else if (status != JNI_OK) {
+        return false;
+    }
+    const bool initialized =
+        GPlatform::Configuration::Platform::InitializeAndroidSecretProtector(env, app->activity->clazz);
+    if (attached) vm->DetachCurrentThread();
+    return initialized;
+}
 
 void publishMetrics(State* s) {
     if (!s || !s->runtimeApi || !s->runtime || !s->app) return;
@@ -369,6 +388,10 @@ extern "C" void android_main(android_app* app) {
     (void)pthread_setname_np(pthread_self(), "GPlatform.Main");
     State s{};
     s.app = app;
+    if (!initializeConfigurationSecretBridge(app)) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+            "Android Keystore bridge initialization failed; secret configuration operations will fail closed.");
+    }
     s.choreographer = AChoreographer_getInstance();
     s.assets = gplatform_android_asset_store_create(app->activity ? app->activity->assetManager : nullptr);
     if (s.assets) {
@@ -466,4 +489,5 @@ extern "C" void android_main(android_app* app) {
     if (s.runtimeLibrary) dlclose(s.runtimeLibrary);
     if (s.rendererLibrary) dlclose(s.rendererLibrary);
     if (s.audioLibrary) dlclose(s.audioLibrary);
+    GPlatform::Configuration::Platform::ShutdownAndroidSecretProtector();
 }
