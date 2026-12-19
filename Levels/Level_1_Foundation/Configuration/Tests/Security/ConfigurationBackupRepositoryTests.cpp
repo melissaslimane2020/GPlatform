@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationBackupRepository.hpp"
+#include "GPlatform/Configuration/ConfigurationService.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
 #include <filesystem>
@@ -22,5 +23,15 @@ int main(){
  assert(restored.Value().values.at("editor.theme")==ConfigurationValue("dark"));
  auto stalePreview=backups.PreviewRestore(b2.Value().id,current);assert(stalePreview);
  auto advanced=current;advanced.revision=5;assert(!backups.CommitRestore(stalePreview.Value().preview_id,advanced));
+ const auto primaryDirectory=directory/"service-primary";assert(Platform::PreparePrivateDirectory(primaryDirectory));
+ auto serviceBackups=std::make_shared<ConfigurationBackupRepository>((directory/"service-backups").string(),3);
+ ConfigurationService service(CreateFileConfigurationStore((primaryDirectory/"config.gpc").string()));
+ assert(service.SetBackupRepository(serviceBackups));
+ assert(service.Set(ConfigurationPath::Parse("renderer.backend").Value(),"vulkan"));assert(service.Save());
+ assert(service.Set(ConfigurationPath::Parse("renderer.backend").Value(),"software"));assert(service.Save());
+ auto serviceHistory=serviceBackups->ListSnapshots();assert(serviceHistory&&serviceHistory.Value().size()==2);
+ auto serviceRestore=serviceBackups->PreviewRestore(serviceHistory.Value()[1].id,service.Snapshot(),{"renderer.backend"});assert(serviceRestore);
+ auto serviceCandidate=serviceBackups->CommitRestore(serviceRestore.Value().preview_id,service.Snapshot());assert(serviceCandidate);
+ assert(serviceCandidate.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
  std::error_code ec;std::filesystem::remove_all(directory,ec);return 0;
 }
