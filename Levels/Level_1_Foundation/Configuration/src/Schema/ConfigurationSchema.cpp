@@ -67,6 +67,7 @@ bool AppendJsonValue(std::ostringstream& out,const ConfigurationValue& value) {
  return false;
 }
 std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
+std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
 const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "boolean";if(t=="int"||t=="int64")return "integer";if(t=="double"||t=="float")return "number";return t.c_str();}
 }
 std::string ConfigurationSchema::ToJsonSchema() const {
