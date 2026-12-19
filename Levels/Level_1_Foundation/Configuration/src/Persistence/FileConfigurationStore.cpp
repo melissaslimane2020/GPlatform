@@ -204,6 +204,8 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
 }
 
 
+bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::string& error);
+
 bool RejectUnsafeExistingConfigurationFile(const std::filesystem::path& path, std::string& error) {
 #if defined(_WIN32)
     const DWORD attributes = ::GetFileAttributesW(path.c_str());
@@ -349,11 +351,23 @@ class CrossProcessFileLock {
 public:
     explicit CrossProcessFileLock(const std::string& lockPath) {
 #if defined(_WIN32)
-        handle_ = ::CreateFileW(std::filesystem::path(lockPath).c_str(), GENERIC_READ | GENERIC_WRITE,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, nullptr);
+        PSECURITY_DESCRIPTOR lockDescriptor = nullptr;
+        if (::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &lockDescriptor, nullptr)) {
+            SECURITY_ATTRIBUTES lockAttributes{};
+            lockAttributes.nLength = sizeof(lockAttributes);
+            lockAttributes.lpSecurityDescriptor = lockDescriptor;
+            lockAttributes.bInheritHandle = FALSE;
+            handle_ = ::CreateFileW(std::filesystem::path(lockPath).c_str(),
+                GENERIC_READ | GENERIC_WRITE | READ_CONTROL | WRITE_DAC,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, &lockAttributes, OPEN_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            ::LocalFree(lockDescriptor);
+        }
+        std::string lockAclError;
         if (handle_ != INVALID_HANDLE_VALUE &&
-            !::LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped_)) {
+            (!ApplyOwnerOnlyAcl(std::filesystem::path(lockPath), SE_FILE_OBJECT, lockAclError) ||
+             !::LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped_))) {
             ::CloseHandle(handle_);
             handle_ = INVALID_HANDLE_VALUE;
         }
