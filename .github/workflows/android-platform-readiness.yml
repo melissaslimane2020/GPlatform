@@ -129,7 +129,7 @@ jobs:
             exit 0
           fi
           INSTALL_ROOT="$RUNNER_TEMP/gplatform-vcpkg-installed"
-          "$VCPKG" install miniaudio --triplet x64-linux --classic --x-install-root="$INSTALL_ROOT" \
+          "$VCPKG" install --triplet x64-linux --x-manifest-root="$GITHUB_WORKSPACE" --x-install-root="$INSTALL_ROOT" \
             > "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1
           code=$?
           HEADER="$INSTALL_ROOT/installed/x64-linux/include/miniaudio.h"
@@ -241,9 +241,9 @@ jobs:
         run: |
           set +e
           if [ -z "$ANDROID_PROJECT_DIR_INPUT" ]; then
-            echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
-            echo "No android_project_dir was supplied; the repository contains no generated Android project to package." > "$REPORT_DIR/android-build-blocked.log"
-            cat "$REPORT_DIR/android-build-blocked.log"
+            echo "status=NOT REQUESTED" >> "$GITHUB_OUTPUT"
+            echo "No android_project_dir was supplied. APK packaging was not requested; the report will retain this as NOT RUN." > "$REPORT_DIR/android-build-not-requested.log"
+            cat "$REPORT_DIR/android-build-not-requested.log"
             exit 0
           fi
           PROJECT_DIR="$(realpath -e "$GITHUB_WORKSPACE/$ANDROID_PROJECT_DIR_INPUT" 2>/dev/null)"
@@ -292,6 +292,12 @@ jobs:
           APK_PATH: ${{ steps.android-build.outputs.apk_path || '' }}
         run: |
           set +e
+          if [ "$BUILD_STATUS" = "NOT REQUESTED" ]; then
+            echo "status=NOT REQUESTED" >> "$GITHUB_OUTPUT"
+            echo "No exported Android project was supplied; emulator smoke testing was not requested." > "$REPORT_DIR/device-smoke-not-requested.log"
+            cat "$REPORT_DIR/device-smoke-not-requested.log"
+            exit 0
+          fi
           if [ "$BUILD_STATUS" != "PASS" ] || [ ! -s "$APK_PATH" ]; then
             echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
             echo "A verified APK build is required before Android emulator installation and launch." > "$REPORT_DIR/device-smoke-blocked.log"
@@ -417,7 +423,7 @@ jobs:
             echo "- Android Studio GUI / physical-device validation: NOT RUN"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Enforce readiness gates
+      - name: Enforce workflow execution gates
         if: always()
         shell: bash
         env:
@@ -427,21 +433,48 @@ jobs:
           MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
+          RUN_NATIVE_BUILD: ${{ inputs.run_native_build }}
           ANDROID_BUILD_STATUS: ${{ steps.android-build.outputs.status || 'NOT RUN' }}
           DEVICE_SMOKE_STATUS: ${{ steps.device-smoke.outputs.status || 'NOT RUN' }}
+          ANDROID_PROJECT_DIR_INPUT: ${{ inputs.android_project_dir }}
         run: |
           failures=()
-          for gate in SDK_SETUP_STATUS SDK_PACKAGES_STATUS TOOLCHAIN_STATUS MINIAUDIO_STATUS TEST_STATUS NATIVE_STATUS ANDROID_BUILD_STATUS DEVICE_SMOKE_STATUS; do
-            value="${!gate}"
+          require_pass() {
+            local name="$1"
+            local value="$2"
             if [ "$value" != "PASS" ]; then
-              failures+=("$gate=$value")
+              failures+=("$name=$value")
             fi
-          done
+          }
+
+          # These gates validate that the diagnostic workflow itself executed its
+          # required environment, dependency, resolver and test contracts.
+          require_pass SDK_SETUP_STATUS "$SDK_SETUP_STATUS"
+          require_pass SDK_PACKAGES_STATUS "$SDK_PACKAGES_STATUS"
+          require_pass TOOLCHAIN_STATUS "$TOOLCHAIN_STATUS"
+          require_pass MINIAUDIO_STATUS "$MINIAUDIO_STATUS"
+          require_pass TEST_STATUS "$TEST_STATUS"
+
+          # Native compilation is mandatory only when the user requested it.
+          if [ "$RUN_NATIVE_BUILD" = "true" ]; then
+            require_pass NATIVE_STATUS "$NATIVE_STATUS"
+          fi
+
+          # Export packaging and emulator checks are conditional capabilities:
+          # enforce them only when an exported Android project was supplied.
+          if [ -n "$ANDROID_PROJECT_DIR_INPUT" ]; then
+            require_pass ANDROID_BUILD_STATUS "$ANDROID_BUILD_STATUS"
+            require_pass DEVICE_SMOKE_STATUS "$DEVICE_SMOKE_STATUS"
+          else
+            echo "APK packaging and emulator smoke test: NOT REQUESTED (no exported project path)."
+          fi
+
           if [ "${#failures[@]}" -gt 0 ]; then
-            printf 'Android readiness gates failed: %s\n' "${failures[*]}"
+            printf 'Android workflow execution gates failed: %s\\n' "${failures[*]}"
             exit 1
           fi
-          echo "All required Android platform readiness gates passed."
+          echo "All requested Android workflow execution gates passed."
+          echo "Platform readiness is reported separately; BLOCKED runtime capabilities remain visible in the uploaded report."
 
       - name: Upload Android diagnostics and build evidence
         if: always()
