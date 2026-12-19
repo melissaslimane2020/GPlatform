@@ -5,6 +5,7 @@
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 #include "GPlatform/Configuration/ConfigurationRecovery.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
+#include "GPlatform/Configuration/ConfigurationDefaults.hpp"
 
 #include <cassert>
 #include <algorithm>
@@ -2733,6 +2734,38 @@ void TestRecoveryReportsBothRejectedCandidates() {
     assert(failed.Error().message.find("backup:") != std::string::npos);
 }
 
+
+void TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema() {
+    ConfigurationSchema schema;
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("renderer.vsync").Value();
+    rule.expected_type = "boolean";
+    rule.default_value = ConfigurationValue(true);
+    rule.owner = "Rendering";
+    rule.documentation = "Keep frame pacing stable by default.";
+    assert(schema.AddRule(rule));
+
+    ConfigurationValidator validator;
+    auto defaults = MakeDefaultConfiguration(schema, validator);
+    assert(defaults);
+    assert(defaults.Value().size() == 1);
+    assert(std::get<bool>(defaults.Value().at("renderer.vsync").Data()));
+
+    auto registry = ConfigurationDefaultsRegistry::FromSchema(schema, validator);
+    assert(registry);
+    assert(registry.Value().Entries().size() == 1);
+    assert(registry.Value().Entries().front().owner == "Rendering");
+    assert(registry.Value().Entries().front().contract_version == schema.ContractVersion());
+    assert(registry.Value().Entries().front().rationale == "Keep frame pacing stable by default.");
+
+    ConfigurationSchema undocumented;
+    rule.owner.clear();
+    rule.documentation.clear();
+    rule.description.clear();
+    assert(undocumented.AddRule(rule));
+    assert(!MakeDefaultConfiguration(undocumented, validator));
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2750,6 +2783,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema();
     TestRecoveryReportsBothRejectedCandidates();
     TestLoadRequiresSuccessfulConsumerApplyBeforePublishingSnapshot();
     TestPlatformPathsPreparePrivateProjectDirectoriesAndRejectTraversal();
