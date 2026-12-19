@@ -77,13 +77,13 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
         authorizer = secret_authorizer_;
     }
     if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Read)) {
-        return ConfigurationResult<ConfigurationValue>::Failure(
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
             ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
     }
     std::lock_guard lock(mutex_);
     const auto found = state_.values.find(Key(path));
     if (found == state_.values.end())
-        return ConfigurationResult<ConfigurationValue>::Failure(
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
             ConfigurationErrorCode::NotFound, "Configuration value was not found", path.ToString());
     return ConfigurationSecretValue(found->second);
 }
