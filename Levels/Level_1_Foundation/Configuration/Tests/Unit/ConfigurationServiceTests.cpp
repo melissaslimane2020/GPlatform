@@ -160,7 +160,7 @@ void TestLegacyV1ConfigurationRemainsReadable() {
 }
 
 void TestFileStoreCanReplaceExistingConfiguration() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_roundtrip_test.gpc";
     std::error_code cleanupError;
     std::filesystem::remove(filePath, cleanupError);
@@ -213,7 +213,7 @@ void TestFileStoreCanReplaceExistingConfiguration() {
 }
 
 void TestGpcs2SnapshotsRemainReadableAfterGpcs3Upgrade() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_gpcs2_compatibility_test.gpc";
     ConfigurationValue::Object values;
     values.emplace("legacy", ConfigurationValue(std::string("kept")));
@@ -241,7 +241,7 @@ void TestGpcs2SnapshotsRemainReadableAfterGpcs3Upgrade() {
 }
 
 void TestFileStoreRejectsOversizedInputBeforeParsing() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_oversized_test.gpc";
     {
         std::ofstream file(filePath, std::ios::binary | std::ios::trunc);
@@ -260,7 +260,7 @@ void TestFileStoreRejectsOversizedInputBeforeParsing() {
 
 
 void TestConcurrentSavesUseIndependentTemporaryFiles() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_concurrent_test.gpc";
     std::error_code cleanupError;
     std::filesystem::remove(filePath, cleanupError);
@@ -295,7 +295,7 @@ void TestConcurrentSavesUseIndependentTemporaryFiles() {
 
 #if !defined(_WIN32)
 void TestConcurrentProcessSavesRemainReadable() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_process_concurrent_test.gpc";
     std::error_code cleanupError;
     std::filesystem::remove(filePath, cleanupError);
@@ -352,7 +352,7 @@ void TestConcurrentProcessSavesRemainReadable() {
 
 
 void TestPrimaryReplacementFailureFallsBackToPreviousBackup() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_replace_failure_test.gpc";
     const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
     std::error_code cleanupError;
@@ -385,7 +385,7 @@ void TestPrimaryReplacementFailureFallsBackToPreviousBackup() {
 }
 
 void TestBackupPublicationFailurePreservesPrimarySnapshot() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_backup_failure_test.gpc";
     const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
     std::error_code cleanupError;
@@ -417,7 +417,7 @@ void TestBackupPublicationFailurePreservesPrimarySnapshot() {
 
 
 void TestFileStoreRejectsStaleAndConflictingWriters() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_stale_writer_test.gpc";
     std::error_code cleanupError;
     std::filesystem::remove(filePath, cleanupError);
@@ -468,7 +468,7 @@ void TestAbruptProcessTerminationAtEverySaveBoundaryRecoversCommittedSnapshot() 
     };
     std::size_t index = 0;
     for (const auto stage : stages) {
-        const auto filePath = std::filesystem::temp_directory_path() /
+        const auto filePath = PrivateTestDirectory() /
             ("gplatform_configuration_crash_recovery_" + std::to_string(index++) + ".gpc");
         std::error_code cleanupError;
         std::filesystem::remove(filePath, cleanupError);
@@ -536,7 +536,7 @@ void TestWindowsAbruptProcessTerminationAtEverySaveBoundary(const std::string& e
     };
     std::size_t index = 0;
     for (const auto stage : stages) {
-        const auto filePath = std::filesystem::temp_directory_path() /
+        const auto filePath = PrivateTestDirectory() /
             ("gplatform_configuration_windows_crash_" + std::to_string(index++) + ".gpc");
         std::error_code cleanupError;
         std::filesystem::remove(filePath, cleanupError);
@@ -600,7 +600,7 @@ void TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary() {
     };
     std::size_t index = 0;
     for (const auto stage : stages) {
-        const auto filePath = std::filesystem::temp_directory_path() /
+        const auto filePath = PrivateTestDirectory() /
             ("gplatform_configuration_injected_failure_" + std::to_string(index++) + ".gpc");
         std::error_code cleanupError;
         std::filesystem::remove(filePath, cleanupError);
@@ -645,7 +645,7 @@ void TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary() {
 }
 
 void TestSameRevisionSaveRepairsCorruptPrimaryFromBackup() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_same_revision_repair_test.gpc";
     const auto backupPath = std::filesystem::path(filePath.string() + ".bak");
     std::error_code cleanupError;
@@ -690,7 +690,7 @@ void TestSameRevisionSaveRepairsCorruptPrimaryFromBackup() {
 }
 
 void TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup() {
-    const auto filePath = std::filesystem::temp_directory_path() /
+    const auto filePath = PrivateTestDirectory() /
                           "gplatform_configuration_corrupt_primary_gpcs3_test.gpc";
     std::error_code cleanupError;
     std::filesystem::remove(filePath, cleanupError);
