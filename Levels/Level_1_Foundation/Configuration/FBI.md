@@ -41,7 +41,7 @@
 - FileConfigurationStore وMemoryConfigurationStore.
 - AtomicFileWriter وConfigurationRecovery.
 - SecretProtector وتنفيذات حماية الأسرار الخاصة بالمنصات.
-- ملفات Profiles وJSON Schema وأداة validate_config.py.
+- ملفات Profiles وJSON Schema وأداة check_legacy_key_value.py.
 - ملفات الاختبارات الحديثة والقديمة والتكاملية والأمنية.
 
 ### 2.2 درجات الثقة المستخدمة
@@ -279,7 +279,7 @@ ConfigurationRule يدعم مساراً ونوعاً نصياً وقيمة اف�
 
 في المقابل، التحقق الفعلي يتم عبر ConfigurationSchema في C++. لا يوجد عقد واضح يضمن أن المخططين متطابقان أو أن تحديث أحدهما يحدث الآخر.
 
-هناك أيضاً أداة validate_config.py، لكنها لا تقرأ JSON Schema ولا تتحقق من أنواع القيم أو حدودها أو علاقاتها؛ بل تفحص ملف key=value للتأكد من وجود علامة = وعدم تكرار المفتاح وعدم فراغه. اسمها قد يوحي بتحقق أوسع مما تنفذه فعلياً.
+هناك أيضاً أداة check_legacy_key_value.py، لكنها لا تقرأ JSON Schema ولا تتحقق من أنواع القيم أو حدودها أو علاقاتها؛ بل تفحص ملف key=value للتأكد من وجود علامة = وعدم تكرار المفتاح وعدم فراغه. اسمها قد يوحي بتحقق أوسع مما تنفذه فعلياً.
 
 **المطلوب:**
 
@@ -289,7 +289,7 @@ ConfigurationRule يدعم مساراً ونوعاً نصياً وقيمة اف�
 - منع قبول مفاتيح مجهولة في النطاقات التي تتطلب مخططاً مغلقاً.
 - إضافة اختبارات تثبت أن C++ وJSON وملفات الاستيراد تنتج قرارات تحقق متطابقة.
 
-**الأدلة:** [configuration.schema.json](Schemas/configuration.schema.json#L1-L11)، [validate_config.py](cmake/tools/validate_config.py)، [ConfigurationValidator.cpp](src/Validation/ConfigurationValidator.cpp#L4-L17).
+**الأدلة:** [configuration.schema.json](Schemas/configuration.schema.json#L1-L11)، [check_legacy_key_value.py](cmake/tools/check_legacy_key_value.py)، [ConfigurationValidator.cpp](src/Validation/ConfigurationValidator.cpp#L4-L17).
 
 ### F-11 — Profiles ليست منظومة ملفات تعريف إنتاجية
 
@@ -628,7 +628,7 @@ GPlatformConfigurationVersion.cmake يقرر التوافق أساساً بمق�
 
 **الأدلة:** [LegacyConfiguration.cpp](src/Core/LegacyConfiguration.cpp)، [LegacyAtomicConfigurationStore.cpp](src/Persistence/LegacyAtomicConfigurationStore.cpp)، [LegacyConfigurationProfiles.cpp](src/Profiles/LegacyConfigurationProfiles.cpp)، [LegacyConfigurationSecurity.cpp](src/Security/LegacyConfigurationSecurity.cpp)، [CMakeLists.txt](CMakeLists.txt#L7-L25).
 
-### F-37 — أداة validate_config.py لا تنفذ تحققاً مطابقاً للمخطط
+### F-37 — أداة check_legacy_key_value.py لا تنفذ تحققاً مطابقاً للمخطط
 
 **الخطورة: متوسطة**
 
@@ -638,7 +638,7 @@ GPlatformConfigurationVersion.cmake يقرر التوافق أساساً بمق�
 
 **المطلوب:** إما تحويلها إلى validator حقيقي متصل بالمخطط، أو تسميتها KeyValueSyntaxCheck وتوثيق حدودها ومنع استخدامها كاختبار قبول للمخطط.
 
-**الدليل:** [validate_config.py](cmake/tools/validate_config.py).
+**الدليل:** [check_legacy_key_value.py](cmake/tools/check_legacy_key_value.py).
 
 ### F-38 — سياسة حفظ الأخطاء والتشخيص لا تكشف فشل النسخة الاحتياطية بصورة كاملة
 
@@ -844,7 +844,7 @@ Configuration يمتلك نواة تنفيذ فعلية، لكنه لا يحقق
 - [Platform Secret Protectors](src/Platform/)
 - [ConfigurationServiceTests.cpp](Tests/Unit/ConfigurationServiceTests.cpp)
 - [configuration.schema.json](Schemas/configuration.schema.json)
-- [validate_config.py](cmake/tools/validate_config.py)
+- [check_legacy_key_value.py](cmake/tools/check_legacy_key_value.py)
 
 **نهاية التقرير.**
 
@@ -1082,6 +1082,10 @@ Verification boundary: repository source checks only; native CMake/CTest on supp
 The runtime C++ schema is the single source of truth for concrete configuration keys and constraints. ConfigurationSchema::ToJsonSchema() generates a JSON Schema 2020-12 document from the in-memory rules, cross-field constraints, contract version, and migration descriptors. The checked-in Schemas/configuration.schema.json is the meta-schema for the exchanged contract-description envelope, not a manually duplicated application-key schema. Contextual requiredness is represented as GPlatform metadata rather than incorrectly emitted as unconditional JSON Schema requiredness. Immutable and startup-only write policies are enforced by ConfigurationService; confidential and sensitive classifications use the protected secret path.
 
 ---
+
+
+
+**F-10 follow-up:** the former `validate_config.py` helper has been renamed to `check_legacy_key_value.py`; the historical finding is retained, while the current tool path and its structural-only responsibility are documented in Appendix G. F-10 also adds opt-in closed-world validation and generated JSON Schema parity checks.
 
 ## Appendix G — F-10: Single-source schema validation and import parity
 
