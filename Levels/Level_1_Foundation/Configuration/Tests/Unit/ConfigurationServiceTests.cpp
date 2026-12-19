@@ -2791,6 +2791,22 @@ void TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics() {
     assert(diagnostics.rejected_updates == 0);
 }
 
+void TestServiceAccountsWatcherDispatchFailures() {
+    ConfigurationService service;
+    const auto subscription = service.Watcher().Subscribe(
+        [](const ConfigurationChangedEvent&) { throw std::runtime_error("sensitive callback detail"); });
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("watcher.audit_default").Value();
+    rule.expected_type = "integer";
+    rule.default_value = ConfigurationValue(std::int64_t{1});
+    assert(service.Define(rule));
+    const auto diagnostics = service.Diagnostics();
+    assert(diagnostics.watcher_failures == 1);
+    assert(diagnostics.last_error == "configuration_watcher_dispatch_failed");
+    assert(service.Watcher().IsOutOfSync(subscription));
+    service.Watcher().Unsubscribe(subscription);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2808,6 +2824,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestServiceAccountsWatcherDispatchFailures();
     TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics();
     TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema();
     TestRecoveryReportsBothRejectedCandidates();
