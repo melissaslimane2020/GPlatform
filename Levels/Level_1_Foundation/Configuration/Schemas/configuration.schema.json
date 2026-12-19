@@ -3,7 +3,7 @@
   "$id": "https://gplatform.dev/schemas/configuration-contract.schema.json",
   "title": "GPlatform Versioned Configuration Contract",
   "type": "object",
-  "additionalProperties": true,
+  "additionalProperties": false,
   "$defs": {
     "rule": {
       "type": "object",
