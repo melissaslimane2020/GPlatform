@@ -128,13 +128,23 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     const auto conflict = profiles->Put(conflictChild, schema);
     assert(!conflict && conflict.Error().code == ConfigurationErrorCode::Conflict);
 
+    ConfigurationProfile explicitOverride;
+    explicitOverride.name = "explicit-override";
+    explicitOverride.parents = {"parent-a", "parent-b"};
+    explicitOverride.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{7}));
+    assert(profiles->Put(explicitOverride, schema));
+    const auto overriddenComposition = profiles->Resolve("explicit-override", schema);
+    assert(overriddenComposition);
+    assert(std::get<std::int64_t>(
+        overriddenComposition.Value().at("jobs.worker_count").Data()) == 7);
+
     ConfigurationProfile cycle;
     cycle.name = "base";
     cycle.parents = {"child"};
     cycle.values = base.values;
     const auto cycleRejected = profiles->Put(cycle, schema);
     assert(!cycleRejected && cycleRejected.Error().code == ConfigurationErrorCode::ValidationFailed);
-    assert(profiles->Revision() == revisionBeforeInvalid + 2);
+    assert(profiles->Revision() == revisionBeforeInvalid + 3);
     std::filesystem::remove(repositoryFile, repositoryCleanup);
     std::filesystem::remove(repositoryFile.string() + ".bak", repositoryCleanup);
 }
