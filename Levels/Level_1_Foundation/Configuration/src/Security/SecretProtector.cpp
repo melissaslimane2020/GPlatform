@@ -1,16 +1,101 @@
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
+#include <cctype>
+#include <memory>
+#include <string>
+#include <string_view>
 #include <utility>
+
 namespace GPlatform::Configuration::Platform {
-bool ProtectSecret(const std::string&,std::string&);
-bool UnprotectSecret(const std::string&,std::string&);
+bool ProtectSecret(const std::string&, std::string&);
+bool UnprotectSecret(const std::string&, std::string&);
+const char* SecretProtectorId() noexcept;
 }
+
 namespace GPlatform::Configuration {
 namespace {
-class NativeSecretProtector final:public ConfigurationSecretProtector {
+constexpr std::string_view kEnvelopePrefix = "gpcs-secret:v1:";
+constexpr char kHex[] = "0123456789abcdef";
+
+std::string HexEncode(std::string_view bytes) {
+    std::string result;
+    result.reserve(bytes.size() * 2);
+    for (const unsigned char byte : bytes) {
+        result.push_back(kHex[byte >> 4]);
+        result.push_back(kHex[byte & 0x0f]);
+    }
+    return result;
+}
+
+bool HexDecode(std::string_view encoded, std::string& bytes) {
+    if (encoded.empty() || encoded.size() % 2 != 0) return false;
+    auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    bytes.clear();
+    bytes.reserve(encoded.size() / 2);
+    for (std::size_t i = 0; i < encoded.size(); i += 2) {
+        const int high = digit(encoded[i]);
+        const int low = digit(encoded[i + 1]);
+        if (high < 0 || low < 0) {
+            bytes.clear();
+            return false;
+        }
+        bytes.push_back(static_cast<char>((high << 4) | low));
+    }
+    return true;
+}
+
+class NativeSecretProtector final : public ConfigurationSecretProtector {
 public:
- ConfigurationResult<std::string> Protect(const std::string& input)override{std::string output;if(!Platform::ProtectSecret(input,output))return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Security,"Native secure-storage protection is unavailable or failed");return output;}
- ConfigurationResult<std::string> Unprotect(const std::string& input)override{std::string output;if(!Platform::UnprotectSecret(input,output))return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Security,"Native secure-storage decryption is unavailable or failed");return output;}
+    ConfigurationResult<std::string> Protect(const std::string& plaintext) override {
+        if (plaintext.empty()) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Empty secret values are not protectable");
+        }
+        std::string protectedBytes;
+        if (!Platform::ProtectSecret(plaintext, protectedBytes) || protectedBytes.empty()) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Security, "Native secure-storage protection failed");
+        }
+        return std::string(kEnvelopePrefix) + Platform::SecretProtectorId() + ":" +
+               HexEncode(protectedBytes);
+    }
+
+    ConfigurationResult<std::string> Unprotect(const std::string& envelope) override {
+        if (envelope.rfind(kEnvelopePrefix, 0) != 0) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Security, "Secret envelope version or format is unsupported");
+        }
+        const auto providerEnd = envelope.find(':', kEnvelopePrefix.size());
+        if (providerEnd == std::string::npos) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Corrupt, "Secret envelope provider metadata is malformed");
+        }
+        const std::string_view provider(envelope.data() + kEnvelopePrefix.size(),
+                                        providerEnd - kEnvelopePrefix.size());
+        if (provider != Platform::SecretProtectorId()) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Security, "Secret envelope belongs to a different platform protector");
+        }
+        std::string protectedBytes;
+        if (!HexDecode(std::string_view(envelope).substr(providerEnd + 1), protectedBytes)) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Corrupt, "Secret envelope payload is malformed");
+        }
+        std::string plaintext;
+        if (!Platform::UnprotectSecret(protectedBytes, plaintext)) {
+            return ConfigurationResult<std::string>::Failure(
+                ConfigurationErrorCode::Security, "Native secure-storage decryption failed");
+        }
+        return plaintext;
+    }
 };
 }
-std::shared_ptr<ConfigurationSecretProtector> CreatePlatformSecretProtector(){return std::make_shared<NativeSecretProtector>();}
+
+std::shared_ptr<ConfigurationSecretProtector> CreatePlatformSecretProtector() {
+    return std::make_shared<NativeSecretProtector>();
+}
 }
