@@ -1005,6 +1005,58 @@ ConfigurationResult<void> ConfigurationService::Load() {
             if (source == expectedSource) loadedProfileKeys.push_back(key);
     }
 
+    ConfigurationApplyChangeSet loadChangeSet;
+    {
+        std::lock_guard lock(mutex_);
+        loadChangeSet.before.revision = state_.revision;
+        loadChangeSet.before.format_version = state_.format_version;
+        loadChangeSet.before.active_profile = state_.active_profile;
+        loadChangeSet.before.value_sources = state_.value_sources;
+        loadChangeSet.proposed.revision = candidate.revision;
+        loadChangeSet.proposed.format_version = candidate.format_version;
+        loadChangeSet.proposed.active_profile = candidate.active_profile;
+        loadChangeSet.proposed.value_sources = candidate.value_sources;
+        auto copyPublicValues = [&](const ConfigurationSnapshot& source, ConfigurationSnapshot& target) {
+            for (const auto& [key, value] : source.values) {
+                const auto parsed = ConfigurationPath::Parse(key);
+                const auto* rule = parsed ? schemaSnapshot.Find(parsed.Value()) : nullptr;
+                target.values.emplace(key, rule && IsProtectedSensitivity(rule->sensitivity)
+                    ? Redacted(value) : value);
+            }
+        };
+        copyPublicValues(state_, loadChangeSet.before);
+        copyPublicValues(candidate, loadChangeSet.proposed);
+        loadChangeSet.before_revision = state_.revision;
+        loadChangeSet.target_revision = candidate.revision;
+        std::set<std::string, std::less<>> changed;
+        for (const auto& [key, value] : loadChangeSet.before.values) {
+            const auto after = loadChangeSet.proposed.values.find(key);
+            if (after == loadChangeSet.proposed.values.end() || !(after->second == value))
+                changed.insert(key);
+        }
+        for (const auto& [key, value] : loadChangeSet.proposed.values) {
+            const auto before = loadChangeSet.before.values.find(key);
+            if (before == loadChangeSet.before.values.end() || !(before->second == value))
+                changed.insert(key);
+        }
+        for (const auto& [key, source] : loadChangeSet.proposed.value_sources) {
+            const auto before = loadChangeSet.before.value_sources.find(key);
+            if (before == loadChangeSet.before.value_sources.end() || before->second != source)
+                changed.insert(key);
+        }
+        for (const auto& [key, source] : loadChangeSet.before.value_sources) {
+            (void)source;
+            if (loadChangeSet.proposed.value_sources.find(key) == loadChangeSet.proposed.value_sources.end())
+                changed.insert(key);
+        }
+        if (loadChangeSet.before.active_profile != loadChangeSet.proposed.active_profile)
+            changed.insert("$active_profile");
+        loadChangeSet.changed_keys.assign(changed.begin(), changed.end());
+    }
+    auto loadApplyResult = apply_coordinator_.Stage(loadChangeSet);
+    if (!loadApplyResult) return loadApplyResult.Error();
+    auto loadApplyTicket = std::move(loadApplyResult.Value());
+
     std::vector<ConfigurationChangedEvent> restoredEvents;
     {
         std::lock_guard lock(mutex_);
@@ -1066,8 +1118,15 @@ ConfigurationResult<void> ConfigurationService::Load() {
         dirty_ = false;
         diagnostics_.key_count = state_.values.size();
     }
-    // Restored values become observable only after the complete snapshot has
-    // been published. Watcher callbacks execute outside both service locks.
+    // A restored snapshot becomes visible to consumers only after every
+    // registered component has staged successfully.
+    loadApplyTicket.Commit();
+    const auto completedLoadApply = apply_coordinator_.LastResult();
+    for (auto& event : restoredEvents) {
+        event.application_state = ConfigurationApplyState::Applied;
+        event.application_results = completedLoadApply.consumers;
+    }
+    // Watcher callbacks execute outside both service locks.
     serialLock.unlock();
     for (const auto& event : restoredEvents) watcher_.Notify(event);
     return {};
