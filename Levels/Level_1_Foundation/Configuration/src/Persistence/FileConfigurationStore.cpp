@@ -2,6 +2,7 @@
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
 
@@ -834,6 +835,8 @@ public:
           secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
+        auto preparedDirectory = Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
+        if (!preparedDirectory) return preparedDirectory.Error();
         std::string permissionError;
         if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
             !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
@@ -860,6 +863,8 @@ public:
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
+        auto preparedDirectory = Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
+        if (!preparedDirectory) return preparedDirectory;
         std::string permissionError;
         const auto backupPath = path_ + ".bak";
         if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
