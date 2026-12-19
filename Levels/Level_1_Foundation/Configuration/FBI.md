@@ -1105,3 +1105,27 @@ Verification boundary: source-level review and repository read-back only. Native
 
 The generator now preserves floating-point bounds with `max_digits10`, anchors configured regular expressions to match C++ full-string matching, and uses Unicode code-point counts for C++ string length checks (rejecting malformed UTF-8 when length constraints apply). JSON output for `Equals` and `NotEquals` explicitly requires the target property, matching the C++ validator's rejection of a missing target. Email/URI checks are represented through GPlatform extensions and equivalent patterns rather than relying on implementation-dependent JSON Schema `format` assertion behavior. A duplicate `StringArray` definition discovered during review was also removed.
 
+
+
+## F-11 — Production profile repository, composition and atomic activation
+
+### Root cause
+The former modern profile value was only a name plus a typed map, while `ConfigurationProfileManager` retained profiles in memory. The old `ActivateProfile` path committed values first and then changed active-profile metadata and provenance in separate critical sections. The profile model had no durable repository contract, parent resolution, typed legacy import, comparison/export, schema compatibility or scope identity.
+
+### Changes committed
+- Expanded `ConfigurationProfile` with parents, profile format version, schema contract version, minimum reader version, scope, scope identity, source, owner and description.
+- Added `ConfigurationProfileStore` as a dedicated repository over `ConfigurationStore`. It persists the complete profile set as typed values, advances its repository revision only after a successful save, and uses the platform file store's atomic persistence and backup behavior.
+- Added recursive parent composition, missing-parent and cycle detection, shared-ancestor support, explicit conflict detection for independently inherited values, and child override semantics.
+- Added schema/context validation for every resolved profile, rejection of unknown keys in closed schemas, compatibility checks, profile format migration callbacks, typed export/import and before/after comparison.
+- Added legacy `.cfg` import through schema-directed conversion. Unknown/duplicate keys, malformed values, unsupported legacy types and invalid typed values are rejected before persistence.
+- Added Global/Project/User/Organization scope metadata, scope identity checks, optional owner checks and the `ConfigurationProfileAuthorizer` policy callback.
+- Prevented sensitive/confidential values from being persisted in exportable profile documents.
+- Integrated repository attachment, legacy file import, export, comparison and persistent profile activation into `ConfigurationService`.
+- Changed activation so values, value sources, active profile name and configuration revision are prepared and published in the same validated snapshot. The previous profile's contribution key set survives runtime provenance overrides. Failed activation does not publish partial state.
+- Added tests for typed round-trip, inheritance, conflict and cycle rejection, legacy conversion, comparison/export/import, persistent service integration and failed atomic activation.
+
+### Verification status
+- The changes were committed to `main`; no branch other than `main` was used.
+- Static review of the modified source and test registration was performed through the repository contents API.
+- The C++ test executable and CMake build have **not** been run in this environment. Windows and Android platform builds/runtime tests remain unverified. No GitHub Actions or workflows were started.
+- F-11 must not be marked fully closed until the repository's Windows and Android build/test runs pass and any resulting compiler or runtime findings are resolved.
