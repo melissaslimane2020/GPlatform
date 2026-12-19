@@ -16,7 +16,14 @@
 #include <string>
 #include <functional>
 #include <vector>
+
 namespace GPlatform::Configuration {
+
+enum class ConfigurationSecretOperation { Read, Write };
+using ConfigurationSecretAuthorizer = std::function<bool(
+    const std::string& principal, const ConfigurationPath& path,
+    ConfigurationSecretOperation operation)>;
+
 class ConfigurationService {
     mutable std::mutex mutex_;
     ConfigurationSnapshot state_;
@@ -28,6 +35,7 @@ class ConfigurationService {
     ConfigurationMigration migrations_;
     ConfigurationProfileManager profiles_;
     ConfigurationResolver resolver_;
+    ConfigurationSecretAuthorizer secret_authorizer_;
     mutable std::mutex lifecycle_mutex_;
     std::mutex profile_activation_mutex_;
     std::mutex profile_event_mutex_;
@@ -37,15 +45,23 @@ class ConfigurationService {
     std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
-        ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents);
+        ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
+        bool authorizedSecretWrite = false);
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
+    bool IsSensitive(const ConfigurationPath&) const noexcept;
+    ConfigurationValue Redacted(const ConfigurationValue&) const;
 
 public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
     ConfigurationResult<void> Define(ConfigurationRule rule);
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
+    ConfigurationResult<void> SetSecret(
+        const ConfigurationPath&, ConfigurationValue, const std::string& principal);
     std::optional<ConfigurationValue> Get(const ConfigurationPath&) const;
+    ConfigurationResult<ConfigurationValue> GetSecret(
+        const ConfigurationPath&, const std::string& principal) const;
+    void SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer);
     ConfigurationTransaction BeginTransaction() const;
     ConfigurationResult<void> Commit(ConfigurationTransaction&);
     ConfigurationResult<void> Load();
@@ -62,4 +78,5 @@ public:
     ConfigurationWatcher& Watcher() noexcept { return watcher_; }
     ConfigurationDiagnostics Diagnostics() const;
 };
+
 }
