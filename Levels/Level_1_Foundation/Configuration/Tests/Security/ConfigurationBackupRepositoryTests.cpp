@@ -43,6 +43,11 @@ int main(){
  assert(restored.Value().values.at("renderer.mode")==ConfigurationValue("fast"));
  assert(restored.Value().values.at("jobs.workers")==ConfigurationValue(99));
  assert(restored.Value().values.at("editor.theme")==ConfigurationValue("dark"));
+ auto fullPreview=backups.PreviewRestore(b2.Value().id,current);assert(fullPreview);
+ auto fullRestore=backups.CommitRestore(fullPreview.Value().preview_id,current);assert(fullRestore);
+ assert(fullRestore.Value().values.at("renderer.mode")==ConfigurationValue("fast"));
+ assert(fullRestore.Value().values.at("jobs.workers")==ConfigurationValue(1));
+ assert(fullRestore.Value().values.at("service.token")==ConfigurationValue("intermediate-secret"));
  auto stalePreview=backups.PreviewRestore(b2.Value().id,current);assert(stalePreview);
  auto advanced=current;advanced.revision=5;assert(!backups.CommitRestore(stalePreview.Value().preview_id,advanced));
  const auto primaryDirectory=directory/"service-primary";assert(Platform::PreparePrivateDirectory(primaryDirectory));
