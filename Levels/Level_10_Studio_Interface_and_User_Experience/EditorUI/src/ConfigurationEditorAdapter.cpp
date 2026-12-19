@@ -30,7 +30,7 @@ GPlatform::Configuration::ConfigurationResult<void> ConfigurationEditorAdapter::
     const auto found=std::find_if(rules.Value().begin(),rules.Value().end(),[&](const auto& rule){return rule.path==path;});
     if(found==rules.Value().end())return GPlatform::Configuration::ConfigurationResult<void>::Failure(
         GPlatform::Configuration::ConfigurationErrorCode::NotFound,"Configuration entry is not visible to this principal",path.ToString());
-    if(found->sensitivity==GPlatform::Configuration::ConfigurationSensitivity::Sensitive)
+    if(found->sensitivity==GPlatform::Configuration::ConfigurationSensitivity::Sensitive||found->sensitivity==GPlatform::Configuration::ConfigurationSensitivity::Confidential)
         return service_.SetSecret(path,std::move(value),principal_);
     return service_.Set(path,std::move(value),principal_);
 }
