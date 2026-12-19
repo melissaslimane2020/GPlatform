@@ -648,6 +648,7 @@ public:
         if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())
             return ConfigurationResult<ImportPreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Import preview identifier overflow");
         preview.preview_id="legacy-import-"+std::to_string(next_preview_id_++);
+        while(pending_imports_.size()>=128)pending_imports_.erase(pending_imports_.begin());
         pending_imports_.insert_or_assign(preview.preview_id,preview);
         return preview;
     }
@@ -658,9 +659,11 @@ public:
         const auto pending=pending_imports_.find(previewId);
         if(pending==pending_imports_.end())return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::NotFound,"Import preview is unknown or already consumed",previewId);
-        if(pending->second.base_revision!=revision_||expectedRevision!=revision_)
+        if(pending->second.base_revision!=revision_||expectedRevision!=revision_) {
+            pending_imports_.erase(pending);
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                 "Profile repository changed after import preview; generate a new preview",previewId);
+        }
         auto candidate=profiles_;
         candidate.insert_or_assign(pending->second.profile.name,pending->second.profile);
         auto valid=ValidateCandidate(candidate,schema,context);
