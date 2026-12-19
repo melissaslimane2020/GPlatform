@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationValue.hpp"
+#include "ConfigurationApply.hpp"
 #include <cstdint>
 #include <string>
 
@@ -16,6 +17,8 @@ struct ConfigurationChangedEvent {
     ConfigurationValue new_value;
     std::uint64_t revision{};
     ConfigurationChangeOperation operation{ConfigurationChangeOperation::Set};
+    ConfigurationApplyState application_state{ConfigurationApplyState::Applied};
+    std::vector<ConfigurationApplyConsumerResult> application_results;
 };
 
 }
