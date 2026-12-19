@@ -573,3 +573,58 @@ Linux وmacOS خارج نطاق الإتاحة في المرحلة الأولى.
 
 تُصدر صيغ `email` و`uri` كامتداد GPlatform مع أنماط تحقق مكافئة للفحوص التي تنفذها الخدمة، بدلاً من الاعتماد على اختلاف تطبيقات `format` الاختيارية بين مدققات JSON Schema.
 
+
+
+## 23. Production profile repository
+
+The modern profile workflow uses `ConfigurationProfileStore`, not the legacy in-memory map as its persistence boundary. Construct it with a dedicated `ConfigurationStore` (normally `CreateFileConfigurationStore` at a profile-repository path) and attach it to `ConfigurationService` with `AttachProfileStore`. The dedicated store inherits the configuration file store's atomic replacement, backup, access-control and platform-specific persistence behavior. Keep profile storage separate from the active runtime configuration snapshot.
+
+A profile is a versioned typed document. It contains a stable name, a typed `ConfigurationValue::Object`, ordered parent names, profile format version, schema contract version, minimum reader version, scope, scope identity, source, owner and description. The serializer preserves null, booleans, integers, finite floating-point values, strings, arrays and nested objects. A profile repository revision advances only after a complete candidate has passed validation and durable persistence succeeds.
+
+### Register, import and export
+
+- Attach a dedicated repository before using persistent profile APIs.
+- `RegisterProfile` validates and persists a typed profile when a repository is attached; without one it retains the compatibility in-memory behavior.
+- `ImportProfileFile(path, name, scope)` imports a historical `.cfg` key/value file. Every key must exist in the active `ConfigurationSchema`; values are converted using that rule's declared type and the complete candidate is validated before persistence.
+- The legacy importer accepts string, boolean, integer and finite number values (and explicit `null` for null rules). It rejects unknown keys, duplicate keys, malformed values, unsupported structured values and invalid UTF-8/type constraints instead of silently coercing them.
+- `ExportProfile(name)` returns a lossless GPC2 serialized profile document. `ConfigurationProfileStore::Import` validates, migrates and persists that document.
+- `CompareProfiles(left, right)` resolves both profiles and returns the per-key before/after differences without changing active configuration.
+
+Example:
+
+```cpp
+using namespace GPlatform::Configuration;
+
+auto repository = std::make_shared<ConfigurationProfileStore>(
+    CreateFileConfigurationStore(profileRepositoryPath));
+auto attached = service.AttachProfileStore(repository);
+if (!attached) return attached;
+
+auto imported = service.ImportProfileFile(
+    profilesDirectory / "Development.cfg", "Development");
+if (!imported) return imported;
+
+auto preview = service.CompareProfiles("Development", "Production");
+if (!preview) return preview;
+// Present preview.Value() to the operator before activation.
+```
+
+The schema must define every imported key with an accurate type. For example, `runtime.profile` should be a string rule with `allowed_values` for the supported profile names; it should not be represented as an untyped string outside the schema.
+
+### Inheritance and composition
+
+Parents are resolved recursively. Missing parents and cycles are rejected. Multiple parents may share an ancestor (diamond composition); identical inherited values coalesce. If independent parents contribute different values for the same key, resolution fails with a conflict rather than relying on an accidental ordering. Values explicitly supplied by the child override inherited values. The fully composed result is validated against the active schema and context before it can be previewed or activated.
+
+### Scope, ownership and permissions
+
+The profile scope is one of Global, Project, User or Organization. Non-global profiles carry a `scope_id` that must match the corresponding active `ConfigurationContext` identity. Optional owner metadata is checked against the active user. Applications can install a `ConfigurationProfileAuthorizer` with `SetProfileAuthorizer` to apply their own policy to activation, import, export and modification. A profile whose scope or owner does not match the current context is denied. Sensitive and confidential schema values are rejected from profile documents so exportable profile storage cannot become a plaintext secret channel.
+
+### Atomic activation
+
+Profile activation resolves and validates the complete composition before starting the transaction. The previous profile's complete key set is retained even when runtime writes temporarily override the provenance of individual keys. The transaction then replaces the old profile contribution and publishes the new values, `value_sources`, active profile name and configuration revision as one candidate snapshot under the service mutex. Validation, immutability, authorization, revision-overflow or commit failure leaves the prior snapshot and active profile metadata unchanged. Watcher notifications are dispatched only after publication and outside the service state lock.
+
+The active profile's contribution key set is reconstructed from the persistent profile repository on load when that repository is attached. Runtime overrides do not remove keys from the contribution set, so a later profile switch still removes settings contributed by the previous profile.
+
+### Profile migrations and compatibility
+
+Profile format migrations are registered by source version through `ConfigurationProfileStore::RegisterMigration`. Loading and importing apply each required migration in sequence; missing migration steps and documents requiring a newer reader are rejected. The stored schema contract version is checked against the active schema contract, and all migrated values are revalidated before publication. The existing `ConfigurationProfileManager` remains as an in-memory compatibility API for callers that have not attached a persistent repository; production callers should attach `ConfigurationProfileStore`.
