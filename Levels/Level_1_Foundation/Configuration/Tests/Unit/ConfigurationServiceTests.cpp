@@ -184,6 +184,10 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
     immutable.mutability = ConfigurationMutability::Immutable;
     immutable.default_value = ConfigurationValue(true);
     assert(service.Define(immutable));
+    ConfigurationRule overlay;
+    overlay.path = ConfigurationPath::Parse("display.overlay").Value();
+    overlay.expected_type = "boolean";
+    assert(service.Define(overlay));
 
     auto store = std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());
     assert(service.AttachProfileStore(store));
@@ -191,12 +195,21 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
     ConfigurationProfile stable;
     stable.name = "stable";
     stable.values.emplace("display.enabled", ConfigurationValue(true));
+    stable.values.emplace("display.overlay", ConfigurationValue(true));
     assert(service.RegisterProfile(stable));
     assert(service.ActivateProfile("stable"));
+    assert(service.Set(ConfigurationPath::Parse("display.overlay").Value(), ConfigurationValue(false)));
+
+    ConfigurationProfile next;
+    next.name = "next";
+    next.values.emplace("display.enabled", ConfigurationValue(true));
+    assert(service.RegisterProfile(next));
+    assert(service.ActivateProfile("next"));
+    assert(!service.Snapshot().values.contains("display.overlay"));
 
     const auto beforeFailure = service.Snapshot();
-    assert(beforeFailure.active_profile == "stable");
-    assert(beforeFailure.value_sources.at("display.enabled") == "profile:stable");
+    assert(beforeFailure.active_profile == "next");
+    assert(beforeFailure.value_sources.at("display.enabled") == "profile:next");
 
     ConfigurationProfile rejected;
     rejected.name = "rejected";
