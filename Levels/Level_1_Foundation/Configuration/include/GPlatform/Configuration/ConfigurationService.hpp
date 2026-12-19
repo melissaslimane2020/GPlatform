@@ -2,6 +2,7 @@
 #include "ConfigurationContext.hpp"
 #include "ConfigurationMigration.hpp"
 #include "ConfigurationProfileManager.hpp"
+#include "ConfigurationProfileStore.hpp"
 #include "ConfigurationResolver.hpp"
 #include "ConfigurationDiagnostics.hpp"
 #include "ConfigurationSchema.hpp"
@@ -18,10 +19,14 @@
 #include <cstdint>
 #include <functional>
 #include <vector>
+#include <filesystem>
 
 namespace GPlatform::Configuration {
 
 enum class ConfigurationSecretOperation { Read, Write, Erase };
+enum class ConfigurationProfileOperation { Activate, Import, Export, Modify };
+using ConfigurationProfileAuthorizer = std::function<bool(
+    const ConfigurationProfile&, ConfigurationProfileOperation, const ConfigurationContext&)>;
 using ConfigurationSecretAuthorizer = std::function<bool(
     const std::string& principal, const ConfigurationPath& path,
     ConfigurationSecretOperation operation)>;
@@ -38,6 +43,8 @@ class ConfigurationService {
     ConfigurationDiagnostics diagnostics_;
     ConfigurationMigration migrations_;
     ConfigurationProfileManager profiles_;
+    std::shared_ptr<ConfigurationProfileStore> profile_store_;
+    ConfigurationProfileAuthorizer profile_authorizer_;
     ConfigurationResolver resolver_;
     ConfigurationSecretAuthorizer secret_authorizer_;
     mutable std::mutex lifecycle_mutex_;
@@ -79,6 +86,13 @@ public:
     ConfigurationResult<void> RegisterMigration(unsigned from_version,
         std::function<ConfigurationResult<void>(ConfigurationSnapshot&)> migration);
     ConfigurationResult<void> SetCurrentFormatVersion(unsigned version);
+    void SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer);
+    ConfigurationResult<void> AttachProfileStore(std::shared_ptr<ConfigurationProfileStore> store);
+    ConfigurationResult<void> ImportProfileFile(const std::filesystem::path& path,
+        std::string name, ConfigurationScope scope = ConfigurationScope::Global);
+    ConfigurationResult<std::string> ExportProfile(const std::string& name) const;
+    ConfigurationResult<std::vector<ConfigurationProfileStore::Change>> CompareProfiles(
+        const std::string& left, const std::string& right) const;
     ConfigurationResult<void> RegisterProfile(ConfigurationProfile profile);
     ConfigurationResult<void> ActivateProfile(const std::string& name);
     ConfigurationResult<void> AddProviderLayer(
