@@ -609,7 +609,7 @@ if (!preview) return preview;
 // Present preview.Value() to the operator before activation.
 ```
 
-The schema must define every imported key with an accurate type. For example, `runtime.profile` should be a string rule with `allowed_values` for the supported profile names; it should not be represented as an untyped string outside the schema.
+The schema must be closed (`SetRejectUnknownKeys(true)`) and define every profile key with an accurate type. The persistent repository refuses to attach to an open schema, preventing unknown or unregistered keys from entering durable profiles. For example, `runtime.profile` should be a string rule with `allowed_values` for the supported profile names; it should not be represented as an untyped string outside the schema.
 
 ### Inheritance and composition
 
