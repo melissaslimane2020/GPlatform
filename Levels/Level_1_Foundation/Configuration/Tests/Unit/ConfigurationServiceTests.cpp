@@ -4,6 +4,7 @@
 #include "GPlatform/Configuration/Configuration.hpp"
 
 #include <cassert>
+#include <chrono>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -2420,6 +2421,114 @@ void TestExplicitPersistenceDirtyStateAndFlushRevision() {
     assert(std::get<std::string>(restored.Get(key)->Data()) == "newer-memory-state");
 }
 
+
+class TestConfigurationApplyConsumer final : public ConfigurationApplyConsumer {
+    std::string id_;
+    std::vector<std::string> dependencies_;
+    std::shared_ptr<std::vector<std::string>> trace_;
+    ConfigurationApplyState outcome_;
+    std::chrono::milliseconds timeout_;
+public:
+    TestConfigurationApplyConsumer(std::string id, std::vector<std::string> dependencies,
+        std::shared_ptr<std::vector<std::string>> trace,
+        ConfigurationApplyState outcome = ConfigurationApplyState::Applied,
+        std::chrono::milliseconds timeout = std::chrono::seconds(5))
+        : id_(std::move(id)), dependencies_(std::move(dependencies)), trace_(std::move(trace)),
+          outcome_(outcome), timeout_(timeout) {}
+    std::string Id() const override { return id_; }
+    std::vector<std::string> Dependencies() const override { return dependencies_; }
+    std::chrono::milliseconds Timeout() const override { return timeout_; }
+    ConfigurationApplyConsumerResult Prepare(
+        const ConfigurationApplyChangeSet& change, Clock::time_point) override {
+        trace_->push_back(id_ + ".prepare");
+        assert(change.target_revision == change.proposed.revision);
+        return {id_, ConfigurationApplyState::Applied, {}};
+    }
+    ConfigurationApplyConsumerResult Apply(
+        const ConfigurationApplyChangeSet& change, Clock::time_point) override {
+        trace_->push_back(id_ + ".stage");
+        assert(std::find(change.changed_keys.begin(), change.changed_keys.end(), "runtime.apply_value")
+            != change.changed_keys.end());
+        return {id_, outcome_, outcome_ == ConfigurationApplyState::Applied ? "" : "test rejection"};
+    }
+    void Commit(const ConfigurationApplyChangeSet&) noexcept override {
+        trace_->push_back(id_ + ".commit");
+    }
+    void Rollback(const ConfigurationApplyChangeSet&) noexcept override {
+        trace_->push_back(id_ + ".rollback");
+    }
+};
+
+void TestApplyPlanOrdersConsumersAndRollsBackBeforePublication() {
+    ConfigurationService service;
+    auto trace = std::make_shared<std::vector<std::string>>();
+    // Register in reverse dependency order: the graph, not registration order,
+    // determines the prepare/apply/commit order.
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "consumer.a", std::vector<std::string>{"consumer.z"}, trace)));
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "consumer.z", std::vector<std::string>{}, trace)));
+
+    std::vector<ConfigurationChangedEvent> observed;
+    const auto subscription = service.Watcher().Subscribe(
+        [&](const ConfigurationChangedEvent& event) { observed.push_back(event); });
+    const auto path = ConfigurationPath::Parse("runtime.apply_value").Value();
+    auto first = service.Set(path, ConfigurationValue(std::int64_t{1}));
+    assert(first);
+    assert(((*trace) == std::vector<std::string>{
+        "consumer.z.prepare", "consumer.z.stage",
+        "consumer.a.prepare", "consumer.a.stage",
+        "consumer.z.commit", "consumer.a.commit"}));
+    assert(observed.size() == 1);
+    assert(observed.back().application_state == ConfigurationApplyState::Applied);
+    assert(observed.back().application_results.size() == 2);
+    const auto publishedRevision = service.Snapshot().revision;
+
+    trace->clear();
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "consumer.reject", std::vector<std::string>{"consumer.a"}, trace,
+        ConfigurationApplyState::Rejected)));
+    auto rejected = service.Set(path, ConfigurationValue(std::int64_t{2}));
+    assert(!rejected);
+    assert(service.Snapshot().revision == publishedRevision);
+    assert(std::get<std::int64_t>(service.Get(path)->Data()) == 1);
+    assert(observed.size() == 1);
+    assert(((*trace) == std::vector<std::string>{
+        "consumer.z.prepare", "consumer.z.stage",
+        "consumer.a.prepare", "consumer.a.stage",
+        "consumer.reject.prepare", "consumer.reject.stage",
+        "consumer.reject.rollback", "consumer.a.rollback", "consumer.z.rollback"}));
+    const auto failure = service.LastApplyResult();
+    assert(!failure.Complete());
+    assert(failure.consumers.back().state == ConfigurationApplyState::Rejected);
+    service.Watcher().Unsubscribe(subscription);
+}
+
+void TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement() {
+    ConfigurationService service;
+    auto trace = std::make_shared<std::vector<std::string>>();
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "cycle.a", std::vector<std::string>{"cycle.b"}, trace)));
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "cycle.b", std::vector<std::string>{"cycle.a"}, trace)));
+    const auto path = ConfigurationPath::Parse("runtime.apply_value").Value();
+    auto cycle = service.Set(path, ConfigurationValue(std::int64_t{3}));
+    assert(!cycle);
+    assert(service.Snapshot().revision == 0);
+    assert(trace->empty());
+
+    ConfigurationService restartService;
+    auto restartTrace = std::make_shared<std::vector<std::string>>();
+    assert(restartService.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "consumer.restart", std::vector<std::string>{}, restartTrace,
+        ConfigurationApplyState::RequiresRestart)));
+    auto restart = restartService.Set(path, ConfigurationValue(std::int64_t{4}));
+    assert(!restart);
+    assert(restartService.Snapshot().revision == 0);
+    assert(restartService.LastApplyResult().consumers.front().state ==
+        ConfigurationApplyState::RequiresRestart);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2437,6 +2546,8 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement();
+    TestApplyPlanOrdersConsumersAndRollsBackBeforePublication();
     TestExplicitPersistenceDirtyStateAndFlushRevision();
     TestConfigurationPathFactoriesRejectInvalidSegments();
     TestWatcherReportsFailuresWithoutLeakingCallbackExceptions();
