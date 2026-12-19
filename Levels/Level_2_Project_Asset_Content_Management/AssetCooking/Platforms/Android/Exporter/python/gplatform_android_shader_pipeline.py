@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse, hashlib, json, os, platform, re, subprocess, sys, tempfile, time
 from pathlib import Path, PurePosixPath
+from gplatform_android_schema import validate_instance
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_LOCK = HERE.parent / "toolchain" / "android-shader-toolchain.lock.json"
@@ -66,6 +67,7 @@ def safe_file(root, value, label):
 def load_lock(path):
     try: lock = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e: raise ShaderPipelineError(f"Cannot read shader lock: {e}") from e
+    validate_instance(lock, "gplatform-android-shader-toolchain-lock.v1.schema.json", "Android shader toolchain lock")
     required = ("ndkRevision", "glslcRelativePath", "validatorRelativePath", "reflectionRelativePath",
                 "targetEnvironment", "spirvVersion", "timeoutSeconds")
     if lock.get("schema") != "gplatform.android-shader-toolchain-lock.v1" or any(k not in lock for k in required):
@@ -158,6 +160,7 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
     lock = load_lock(lock_path)
     manifest_path = Path(manifest_path).resolve(strict=True)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    validate_instance(manifest, "gplatform-android-shader-build.v1.schema.json", "Android shader build manifest")
     if manifest.get("schema") != BUILD_SCHEMA: raise ShaderPipelineError(f"Manifest schema must be {BUILD_SCHEMA}")
     source_revision = manifest.get("sourceRevision")
     if source_revision is not None and (not isinstance(source_revision, str) or
@@ -340,6 +343,7 @@ def compile_manifest(manifest_path, output_dir, lock_path=DEFAULT_LOCK, ndk_root
               "totalDurationMs": round((time.perf_counter() - pipeline_started) * 1000.0, 3)}
     if source_revision is not None:
         result["sourceRevision"] = source_revision
+    validate_instance(result, "gplatform-android-shader-artifacts.v1.schema.json", "Android shader artifacts report")
     return result
 
 def main(argv=None):

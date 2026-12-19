@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 import hashlib
 import zipfile
 from pathlib import Path
+from gplatform_android_schema import validate_instance
 
 LOCK_PATH = Path(__file__).resolve().parents[1] / "toolchain" / "android-toolchain.lock.json"
 
@@ -23,6 +24,7 @@ class ToolchainError(RuntimeError):
 
 def load_lock(path=LOCK_PATH):
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    validate_instance(data, "gplatform-android-toolchain-lock.v1.schema.json", "Android toolchain lock")
     if not isinstance(data, dict) or data.get("schema") != "gplatform.android-toolchain-lock.v1":
         raise ToolchainError("Unsupported Android toolchain lock schema")
     try:
@@ -878,7 +880,7 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
     records[-1]["diagnosticCode"] = "compatible" if cmake_probe.get("passed") else "CMakeNdkConfigureFailed"
 
     required_records = [item for item in records if item["required"]]
-    return {
+    report = {
         "schema": "gplatform.android-toolchain-report.v1",
         "lockSchema": lock["schema"],
         "lockVersion": lock["lockVersion"],
@@ -899,6 +901,8 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             "signingSecretsRead": False
         }
     }
+    validate_instance(report, "gplatform-android-toolchain-report.v1.schema.json", "Android toolchain report")
+    return report
 
 
 def main(argv=None):

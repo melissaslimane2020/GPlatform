@@ -228,6 +228,30 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "probe": {
+            "type": ["object", "null"],
+            "properties": {
+              "exitCode": {"type": "integer"},
+              "outputExcerpt": {"type": "string"},
+              "error": {"type": "string"}
+            },
+            "additionalProperties": false
+          },
+          "abiProbes": {
+            "type": "object",
+            "propertyNames": {"enum": ["arm64-v8a", "x86_64"]},
+            "additionalProperties": {
+              "type": "object",
+              "required": ["passed"],
+              "properties": {
+                "passed": {"type": "boolean"},
+                "exitCode": {"type": "integer"},
+                "outputExcerpt": {"type": "string"},
+                "error": {"type": "string"}
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false

@@ -711,6 +711,7 @@
         "name",
         "path",
         "sha256",
+        "sizeBytes",
         "role",
         "ownerLevel"
       ],
@@ -728,6 +729,10 @@
         },
         "sha256": {
           "$ref": "#/$defs/sha256"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
         },
         "role": {
           "enum": [

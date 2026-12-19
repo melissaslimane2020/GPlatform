@@ -12,6 +12,7 @@ import sys
 import time
 import tempfile
 from pathlib import Path, PurePosixPath
+from gplatform_android_schema import validate_instance
 
 BUILD_SCHEMA = "gplatform.android-gles-shader-build.v1"
 OUTPUT_SCHEMA = "gplatform.android-gles-shader-artifacts.v1"
@@ -160,6 +161,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise GlesShaderPipelineError(f"Cannot read GLES shader build manifest: {error}") from error
+    validate_instance(manifest, "gplatform-android-gles-shader-build.v1.schema.json", "Android GLES shader build manifest")
     if not isinstance(manifest, dict) or manifest.get("schema") != BUILD_SCHEMA:
         raise GlesShaderPipelineError(f"Manifest schema must be {BUILD_SCHEMA}")
     revision = manifest.get("sourceRevision")
@@ -299,6 +301,7 @@ def prepare_manifest(manifest_path: Path, output_dir: Path, cache_dir: Path | No
     }
     if revision is not None:
         result["sourceRevision"] = revision
+    validate_instance(result, "gplatform-android-gles-shader-artifacts.v1.schema.json", "Android GLES shader artifacts report")
     return result
 
 

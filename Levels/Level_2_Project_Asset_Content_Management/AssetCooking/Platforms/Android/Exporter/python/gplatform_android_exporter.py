@@ -237,6 +237,7 @@ def validate(m, path):
     return assets, native, shaders
 
 def validate_runtime_manifest(manifest):
+    validate_instance(manifest, "gplatform-android-runtime-manifest.v1.schema.json", "Android runtime manifest")
     require(isinstance(manifest, dict) and manifest.get("schema") == "gplatform.android-runtime-manifest.v1",
             "runtime manifest schema must be gplatform.android-runtime-manifest.v1")
     required = ("exportId", "project", "entrySceneId", "runtimeApiVersion", "renderer",

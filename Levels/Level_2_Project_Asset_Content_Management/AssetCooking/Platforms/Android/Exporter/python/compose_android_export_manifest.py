@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 from pathlib import Path, PurePosixPath
+from gplatform_android_schema import validate_instance
 
 SCHEMA = "gplatform.android-export.v1"
 PROJECT_SCHEMA = "gplatform.export-manifest.v1"
@@ -35,6 +36,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     profile_path = profile_path.resolve(strict=True)
     project = json.loads(project_manifest_path.read_text(encoding="utf-8"))
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    validate_instance(profile, "gplatform-android-profile.v1.schema.json", "Android export profile")
     require(profile.get("schema") == "gplatform.android-profile.v1", "Android profile schema must be gplatform.android-profile.v1")
     require(project.get("schema") == PROJECT_SCHEMA, f"Level 2 project manifest must use {PROJECT_SCHEMA}")
     require(isinstance(project.get("dependencies"), list), "Level 2 manifest dependencies array is missing")
@@ -290,6 +292,7 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     }
     if profile.get("sourceRevision") is not None:
         manifest["sourceRevision"] = profile["sourceRevision"]
+    validate_instance(manifest, "gplatform-android-export-manifest.v1.schema.json", "composed Android export manifest")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temp = output_path.with_suffix(output_path.suffix + ".tmp")
     temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

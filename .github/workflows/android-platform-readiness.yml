@@ -58,6 +58,11 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Install pinned Android schema validator
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check -r "$ANDROID_ROOT/Exporter/requirements-schema-validation.txt"
+
       - name: Set up Android SDK command-line tools
         id: android-sdk
         uses: android-actions/setup-android@v4

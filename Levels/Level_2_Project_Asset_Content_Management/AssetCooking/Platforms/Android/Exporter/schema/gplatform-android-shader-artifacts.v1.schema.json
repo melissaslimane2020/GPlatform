@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/android-shader-artifacts.v1.schema.json",
+  "title": "GPlatform Android Vulkan Shader Artifacts Report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "buildManifest",
+    "toolchainLock",
+    "ndkRevision",
+    "targetEnvironment",
+    "spirvVersion",
+    "tools",
+    "artifactRoot",
+    "artifacts",
+    "status",
+    "totalDurationMs"
+  ],
+  "properties": {
+    "schema": {
+      "const": "gplatform.android-shader-artifacts.v1"
+    },
+    "buildManifest": {
+      "type": "string",
+      "minLength": 1
+    },
+    "toolchainLock": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ndkRevision": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "targetEnvironment": {
+      "enum": [
+        "vulkan1.0",
+        "vulkan1.1",
+        "vulkan1.2",
+        "vulkan1.3"
+      ]
+    },
+    "spirvVersion": {
+      "enum": [
+        "spv1.0",
+        "spv1.3",
+        "spv1.4",
+        "spv1.5",
+        "spv1.6"
+      ]
+    },
+    "tools": {
+      "type": "object",
+      "required": [
+        "glslc",
+        "spirv-val",
+        "spirv-cross"
+      ],
+      "properties": {
+        "glslc": {
+          "$ref": "#/$defs/tool"
+        },
+        "spirv-val": {
+          "$ref": "#/$defs/tool"
+        },
+        "spirv-cross": {
+          "$ref": "#/$defs/tool"
+        },
+        "spirv-opt": {
+          "$ref": "#/$defs/tool"
+        }
+      },
+      "additionalProperties": false
+    },
+    "artifactRoot": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/artifact"
+      }
+    },
+    "status": {
+      "const": "validated"
+    },
+    "totalDurationMs": {
+      "type": "number",
+      "minimum": 0
+    },
+    "sourceRevision": {
+      "type": "string",
+      "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "version",
+        "sha256"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "additionalProperties": false
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "backend",
+        "target",
+        "targetEnvironment",
+        "spirvVersion",
+        "stage",
+        "entryPoint",
+        "sourceHash",
+        "compiler",
+        "compilerVersion",
+        "compilerBinarySha256",
+        "validator",
+        "validatorVersion",
+        "validatorBinarySha256",
+        "reflector",
+        "reflectorVersion",
+        "reflectorBinarySha256",
+        "requiredCapabilities",
+        "defines",
+        "dependencyHashes",
+        "reflection",
+        "interfaceHash",
+        "interfaceContractSchema",
+        "engineShaderAbiVersion",
+        "interfaceContractSha256",
+        "path",
+        "sha256",
+        "sizeBytes",
+        "buildKey",
+        "cacheHit",
+        "compileDurationMs",
+        "validationDurationMs",
+        "reflectionDurationMs",
+        "optimizationDurationMs",
+        "durationMs",
+        "optimization"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+$"
+        },
+        "backend": {
+          "const": "vulkan"
+        },
+        "target": {
+          "type": "string"
+        },
+        "targetEnvironment": {
+          "type": "string"
+        },
+        "spirvVersion": {
+          "type": "string"
+        },
+        "stage": {
+          "enum": [
+            "vert",
+            "frag",
+            "comp",
+            "geom",
+            "tesc",
+            "tese",
+            "mesh",
+            "task"
+          ]
+        },
+        "entryPoint": {
+          "type": "string"
+        },
+        "sourceHash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "compiler": {
+          "type": "string"
+        },
+        "compilerVersion": {
+          "type": "string"
+        },
+        "compilerBinarySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "validator": {
+          "type": "string"
+        },
+        "validatorVersion": {
+          "type": "string"
+        },
+        "validatorBinarySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "reflector": {
+          "type": "string"
+        },
+        "reflectorVersion": {
+          "type": "string"
+        },
+        "reflectorBinarySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "requiredCapabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        "defines": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer",
+              "boolean"
+            ]
+          }
+        },
+        "dependencyHashes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/sha256"
+          }
+        },
+        "reflection": {
+          "type": "object"
+        },
+        "interfaceHash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "interfaceContractSchema": {
+          "const": "gplatform.shader-interface-contract.v1"
+        },
+        "engineShaderAbiVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "interfaceContractSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "buildKey": {
+          "$ref": "#/$defs/sha256"
+        },
+        "cacheHit": {
+          "type": "boolean"
+        },
+        "compileDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "validationDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reflectionDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "optimizationDurationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "optimization": {
+          "type": "string"
+        },
+        "optimizer": {
+          "type": "string"
+        },
+        "optimizerVersion": {
+          "type": "string"
+        },
+        "optimizerBinarySha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}
