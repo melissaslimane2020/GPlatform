@@ -142,6 +142,10 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         candidateSchema = schema_;
         auto added = candidateSchema.AddRule(std::move(rule));
         if (!added) return added;
+        if (production_mode_) {
+            auto productionContract = candidateSchema.ValidateProductionContract();
+            if (!productionContract) return productionContract;
+        }
 
         candidateState = state_;
         candidateWiper = std::make_unique<SensitiveSnapshotWiper>(candidateState, candidateSchema);
