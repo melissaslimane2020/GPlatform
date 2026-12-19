@@ -62,11 +62,17 @@ public final class ConfigurationSecretBridge {
         byte[] iv = cipher.getIV();
         if (iv == null || iv.length != IV_BYTES)
             throw new GeneralSecurityException("Unexpected Android Keystore GCM IV length");
-        byte[] encrypted = cipher.doFinal(plaintext);
+        byte[] encrypted;
+        try {
+            encrypted = cipher.doFinal(plaintext);
+        } finally {
+            Arrays.fill(plaintext, (byte) 0);
+        }
         byte[] result = new byte[iv.length + encrypted.length];
         System.arraycopy(iv, 0, result, 0, iv.length);
         System.arraycopy(encrypted, 0, result, iv.length, encrypted.length);
         Arrays.fill(encrypted, (byte) 0);
+        Arrays.fill(iv, (byte) 0);
         return result;
     }
 
