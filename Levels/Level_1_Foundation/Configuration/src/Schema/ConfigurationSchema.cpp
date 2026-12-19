@@ -7,6 +7,24 @@
 #include <sstream>
 #include <limits>
 namespace GPlatform::Configuration { namespace {
+bool Utf8CodePointCount(const std::string& text,std::size_t& count) {
+ count=0;
+ for(std::size_t i=0;i<text.size();){
+  const auto lead=static_cast<unsigned char>(text[i]);
+  std::size_t width=0;
+  if(lead<=0x7f)width=1;
+  else if(lead>=0xc2&&lead<=0xdf)width=2;
+  else if(lead>=0xe0&&lead<=0xef)width=3;
+  else if(lead>=0xf0&&lead<=0xf4)width=4;
+  else return false;
+  if(i+width>text.size())return false;
+  for(std::size_t j=1;j<width;++j){const auto ch=static_cast<unsigned char>(text[i+j]);if((ch&0xc0)!=0x80)return false;}
+  if(width==3){const auto second=static_cast<unsigned char>(text[i+1]);if((lead==0xe0&&second<0xa0)||(lead==0xed&&second>0x9f))return false;}
+  if(width==4){const auto second=static_cast<unsigned char>(text[i+1]);if((lead==0xf0&&second<0x90)||(lead==0xf4&&second>0x8f))return false;}
+  i+=width;++count;
+ }
+ return true;
+}
 bool Known(const std::string&t){return t=="null"||t=="bool"||t=="boolean"||t=="integer"||t=="int"||t=="int64"||t=="number"||t=="double"||t=="float"||t=="string"||t=="array"||t=="object";}
 bool Matches(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer"||t=="int"||t=="int64")return std::holds_alternative<std::int64_t>(d);if(t=="number"||t=="double"||t=="float")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
 ConfigurationResult<void> Check(const ConfigurationRule&r){const auto k=r.path.ToString();
@@ -24,7 +42,7 @@ if(!r.allowed_values.empty()&&std::find(r.allowed_values.begin(),r.allowed_value
 double n=0;bool num=false;if(auto p=std::get_if<std::int64_t>(&v.Data())){n=static_cast<double>(*p);num=true;}if(auto p=std::get_if<double>(&v.Data())){n=*p;num=true;}
 if((r.minimum||r.maximum)&&!num)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Numeric bounds require numeric default",k);
 if(num&&(!std::isfinite(n)||(r.minimum&&n<*r.minimum)||(r.maximum&&n>*r.maximum)))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value violates numeric bounds",k);
-if(auto s=std::get_if<std::string>(&v.Data())){if((r.minimum_length&&s->size()<*r.minimum_length)||(r.maximum_length&&s->size()>*r.maximum_length)||(r.string_pattern&&!std::regex_match(*s,std::regex(*r.string_pattern)))||(r.format=="email"&&(s->find('@')==std::string::npos||s->find('.')==std::string::npos))||(r.format=="uri"&&s->find("://")==std::string::npos))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value violates string constraints or format",k);}}
+if(auto s=std::get_if<std::string>(&v.Data())){std::size_t length{};if(((r.minimum_length||r.maximum_length)&&!Utf8CodePointCount(*s,length))||(r.minimum_length&&length<*r.minimum_length)||(r.maximum_length&&length>*r.maximum_length)||(r.string_pattern&&!std::regex_match(*s,std::regex(*r.string_pattern)))||(r.format=="email"&&(s->find('@')==std::string::npos||s->find('.')==std::string::npos))||(r.format=="uri"&&s->find("://")==std::string::npos))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value violates string constraints or format",k);}}
 return{};}
 }
 ConfigurationResult<void> ConfigurationSchema::AddRule(ConfigurationRule r){if(r.path.Empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Schema rule path is empty");if(Find(r.path))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Duplicate schema rule",r.path.ToString());auto v=Check(r);if(!v)return v;rules_.push_back(std::move(r));++revision_;return{};}
