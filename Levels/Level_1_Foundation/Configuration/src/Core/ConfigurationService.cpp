@@ -508,7 +508,7 @@ ConfigurationResult<void> ConfigurationService::ImportProfileFile(
     if (authorizer && !authorizer(requested, ConfigurationProfileOperation::Import, context))
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::Security, "Profile import is not authorized", name);
-    return store->ImportLegacyFile(path, std::move(name), schema, context, scope);
+    return store->ImportLegacyFile(path, std::move(name), schema, context, scope, context.user);
 }
 
 ConfigurationResult<std::string> ConfigurationService::ExportProfile(const std::string& name) const {
