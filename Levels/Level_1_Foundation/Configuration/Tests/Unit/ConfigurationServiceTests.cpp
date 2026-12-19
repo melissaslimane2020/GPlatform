@@ -1654,7 +1654,7 @@ void TestDefinePublishesSchemaAndDefaultAtomically() {
     missingRequired.required = true;
     missingRequired.default_value = ConfigurationValue{};
     const auto rejectedRequired = service.Define(missingRequired);
-    assert(!rejectedRequired && rejectedRequired.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(!rejectedRequired && rejectedRequired.Error().code == ConfigurationErrorCode::TypeMismatch);
     assert(service.Set(missingRequired.path, ConfigurationValue(std::string("required-rule-was-not-published"))));
 
     ConfigurationService successful;
