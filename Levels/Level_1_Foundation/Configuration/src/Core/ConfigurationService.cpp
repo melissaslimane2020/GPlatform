@@ -445,6 +445,45 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
     return ConfigurationSecretValue(found->second);
 }
 
+ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
+    const ConfigurationPath& path,const ConfigurationPrincipal& principal) const {
+    if(!Authorize(principal,ConfigurationPermission::RevealSecret,path.ToString())) {
+        RecordAudit(&principal,"reveal_secret",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(ConfigurationErrorCode::Security,"Secret reveal denied by policy",path.ToString());
+    }
+    std::lock_guard lock(mutex_);
+    if(!IsSensitive(path))return ConfigurationResult<ConfigurationSecretValue>::Failure(
+        ConfigurationErrorCode::Security,"Requested key is not classified as a secret",path.ToString());
+    const auto found=state_.values.find(Key(path));
+    if(found==state_.values.end())return ConfigurationResult<ConfigurationSecretValue>::Failure(
+        ConfigurationErrorCode::NotFound,"Secret configuration value was not found",path.ToString());
+    return ConfigurationSecretValue(found->second);
+}
+
+ConfigurationResult<void> ConfigurationService::SetSecret(
+    const ConfigurationPath& path,ConfigurationValue value,const ConfigurationPrincipal& principal) {
+    if(!Authorize(principal,ConfigurationPermission::Write,path.ToString())) {
+        RecordAudit(&principal,"write_secret",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret write denied by policy",path.ToString());
+    }
+    {std::lock_guard lock(mutex_);if(!IsSensitive(path))return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::Security,"Requested key is not classified as a secret",path.ToString());}
+    auto transaction=BeginTransaction();transaction.Set(Key(path),std::move(value));
+    return CommitInternal(transaction,nullptr,true,nullptr,nullptr,&principal);
+}
+
+ConfigurationResult<void> ConfigurationService::EraseSecret(
+    const ConfigurationPath& path,const ConfigurationPrincipal& principal) {
+    if(!Authorize(principal,ConfigurationPermission::Erase,path.ToString())) {
+        RecordAudit(&principal,"erase_secret",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret erase denied by policy",path.ToString());
+    }
+    {std::lock_guard lock(mutex_);if(!IsSensitive(path))return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::Security,"Requested key is not classified as a secret",path.ToString());}
+    auto transaction=BeginTransaction();transaction.Erase(Key(path));
+    return CommitInternal(transaction,nullptr,true,nullptr,nullptr,&principal);
+}
+
 ConfigurationResult<void> ConfigurationService::SetSecret(
     const ConfigurationPath& path, ConfigurationValue value, const std::string& principal) {
     { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret access requires a principal-aware policy API"); }
