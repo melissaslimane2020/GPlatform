@@ -84,7 +84,7 @@ private:
         };
 
         ConfigurationProfile profile;
-        if (!stringField("name", profile.name, true) || profile.name != key ||
+        if (!stringField("name", profile.name, true) || (key != "import" && profile.name != key) ||
             !integerField("format_version", profile.format_version) ||
             !integerField("schema_contract_version", profile.schema_contract_version) ||
             !integerField("minimum_reader_version", profile.minimum_reader_version) ||
