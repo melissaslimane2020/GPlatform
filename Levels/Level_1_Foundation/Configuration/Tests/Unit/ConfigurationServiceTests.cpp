@@ -900,6 +900,51 @@ void TestExternalProviderValuesAreValidatedAgainstCurrentSchema() {
     assert(existingSnapshot.Resolve("window.width"));
 }
 
+class ContextAwareConfigurationProvider final : public ConfigurationProvider {
+public:
+    std::optional<ConfigurationValue> Get(const std::string& key) const override {
+        (void)key;
+        return std::nullopt;
+    }
+    std::optional<ConfigurationValue> Get(
+        const std::string& key, const ConfigurationContext& context) const override {
+        if (key != "context.value") return std::nullopt;
+        if (context.environment == "production")
+            return ConfigurationValue(std::string("invalid-for-production"));
+        return ConfigurationValue(std::int64_t{7});
+    }
+    std::string SourceName() const override { return "context-aware-provider"; }
+};
+
+void TestResolutionTracksAndRevalidatesApplicationContext() {
+    ConfigurationService service;
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("context.value").Value();
+    rule.expected_type = "integer";
+    assert(service.Define(rule));
+    assert(service.SetContext(ConfigurationContext{"gplatform", "development", "default"}));
+    assert(service.ContextRevision() == 1);
+
+    auto provider = std::make_shared<ContextAwareConfigurationProvider>();
+    assert(service.AddProviderLayer(provider));
+    const auto development = service.ResolveWithProvenance("context.value");
+    assert(development);
+    assert(std::get<std::int64_t>(development->value.Data()) == 7);
+    assert(development->context_revision == 1);
+
+    assert(service.SetContext(ConfigurationContext{"gplatform", "production", "default"}));
+    const auto rejectedProduction = service.ResolveWithProvenance("context.value");
+    assert(!rejectedProduction);
+    assert(service.Diagnostics().rejected_updates == 1);
+
+    assert(service.SetContext(ConfigurationContext{"gplatform", "staging", "default"}));
+    const auto staging = service.ResolveWithProvenance("context.value");
+    assert(staging);
+    assert(std::get<std::int64_t>(staging->value.Data()) == 7);
+    assert(staging->context_revision == 3);
+    assert(staging->schema_revision == 1);
+}
+
 void TestRemovingProviderDuringResolveKeepsInFlightProviderAlive() {
     ConfigurationService service;
     auto provider = std::make_shared<BlockingConfigurationProvider>();
@@ -1566,6 +1611,7 @@ int main(int argc, char** argv) {
     TestProfileActivationAndResolverLifecycle();
     TestProviderOwnershipRemovalPriorityScopeAndIdentity();
     TestExternalProviderValuesAreValidatedAgainstCurrentSchema();
+    TestResolutionTracksAndRevalidatesApplicationContext();
     TestRemovingProviderDuringResolveKeepsInFlightProviderAlive();
     TestConfigurationLayerPublishesThreadSafeSnapshots();
     TestProfileActivationWatcherCanReenterWithoutDeadlock();
