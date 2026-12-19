@@ -66,7 +66,13 @@ std::uint64_t ConfigurationService::ContextRevision() const {
 
 ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject) {
     std::lock_guard lock(mutex_);
-    return schema_.SetRejectUnknownKeys(reject);
+    ConfigurationSchema candidate = schema_;
+    auto policy = candidate.SetRejectUnknownKeys(reject);
+    if (!policy) return policy;
+    auto valid = validator_.Validate(state_.values, candidate, context_);
+    if (!valid) return valid;
+    schema_ = std::move(candidate);
+    return {};
 }
 
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
