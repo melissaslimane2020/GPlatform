@@ -160,17 +160,23 @@ private:
             ConfigurationErrorCode::ValidationFailed, "Profile inheritance cycle detected", name);
         visiting.insert(name);
         ConfigurationValue::Object merged;
+        std::set<std::string, std::less<>> inheritedConflicts;
         for (const auto& parent : found->second.parents) {
             auto inherited = ResolveRecursive(parent, profiles, visiting, completed);
             if (!inherited) return inherited.Error();
             for (const auto& [key, value] : inherited.Value()) {
                 const auto existing = merged.find(key);
                 if (existing != merged.end() && !(existing->second == value))
-                    return ConfigurationResult<ConfigurationValue::Object>::Failure(
-                        ConfigurationErrorCode::Conflict,
-                        "Conflicting inherited values require an explicit override in the child profile", key);
-                merged.insert_or_assign(key, value);
+                    inheritedConflicts.insert(key);
+                else
+                    merged.insert_or_assign(key, value);
             }
+        }
+        for (const auto& key : inheritedConflicts) {
+            if (!found->second.values.contains(key))
+                return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                    ConfigurationErrorCode::Conflict,
+                    "Conflicting inherited values require an explicit override in the child profile", key);
         }
         for (const auto& [key, value] : found->second.values)
             merged.insert_or_assign(key, value);
