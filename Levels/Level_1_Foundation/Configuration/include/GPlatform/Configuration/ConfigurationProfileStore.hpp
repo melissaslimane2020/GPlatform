@@ -182,6 +182,9 @@ private:
             if (profile.minimum_reader_version > current_format_version_)
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Unsupported, "Profile requires a newer reader", name);
+            if (profile.schema_contract_version > schema.ContractVersion())
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Unsupported, "Profile requires a newer configuration schema contract", name);
             std::set<std::string, std::less<>> visiting, completed;
             auto resolved = ResolveRecursive(name, candidate, visiting, completed);
             if (!resolved) return resolved.Error();
@@ -424,7 +427,7 @@ public:
         profile.scope = scope;
         profile.source = "legacy-file:" + path.generic_string();
         profile.owner = std::move(owner);
-        { std::lock_guard lock(mutex_); profile.format_version = current_format_version_; }
+        { std::lock_guard lock(mutex_); profile.format_version = current_format_version_; profile.minimum_reader_version = current_format_version_; }
         if (scope == ConfigurationScope::Project) profile.scope_id = context.project;
         else if (scope == ConfigurationScope::User) profile.scope_id = context.user;
         else if (scope == ConfigurationScope::Organization) profile.scope_id = context.organization;
