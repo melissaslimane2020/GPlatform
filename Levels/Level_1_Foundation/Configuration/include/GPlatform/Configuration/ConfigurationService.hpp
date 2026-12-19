@@ -52,8 +52,8 @@ class ConfigurationService {
     std::mutex profile_event_mutex_;
     std::vector<ConfigurationChangedEvent> pending_profile_events_;
     bool dispatching_profile_events_{false};
-    std::string active_profile_;
-    // Guarded by mutex_; published atomically with state_.\n    std::vector<std::string> active_profile_keys_;
+    // Guarded by mutex_; published atomically with state_.\n    // Guarded by mutex_; published atomically with state_.
+    std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
@@ -95,6 +95,11 @@ public:
         const std::string& left, const std::string& right) const;
     ConfigurationResult<void> RegisterProfile(ConfigurationProfile profile);
     ConfigurationResult<void> ActivateProfile(const std::string& name);
+    ConfigurationResult<void> AddProviderLayer(
+        std::shared_ptr<const ConfigurationProvider> provider,
+        ConfigurationLayerKind kind, std::string scope = "global",
+        ConfigurationOverridePolicy overridePolicy = ConfigurationOverridePolicy::Overrideable);
+    // Compatibility overload for explicit caller-managed priorities.
     ConfigurationResult<void> AddProviderLayer(
         std::shared_ptr<const ConfigurationProvider> provider,
         int priority = 0, std::string scope = "global");
