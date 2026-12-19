@@ -861,9 +861,10 @@ public:
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
         std::string permissionError;
+        const auto backupPath = backupPath;
         if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
             !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
-            !RejectUnsafeExistingConfigurationFile(path_ + ".bak", permissionError)) {
+            !RejectUnsafeExistingConfigurationFile(backupPath, permissionError)) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security, permissionError, path_);
         }
         CrossProcessFileLock processLock(path_ + ".lock");
@@ -871,9 +872,28 @@ public:
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Cannot acquire cross-process configuration lock", path_ + ".lock");
         }
 
-        auto current = ReadOne(path_);
-        const bool primaryIsValid = static_cast<bool>(current);
-        if (!current) current = ReadOne(path_ + ".bak");
+        auto primary = ReadOne(path_);
+        auto backup = ReadOne(backupPath);
+        const bool primaryIsValid = static_cast<bool>(primary);
+        std::string currentPath;
+        ConfigurationResult<ConfigurationSnapshot> current =
+            ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::NotFound, "No valid persisted snapshot", path_);
+        if (primary && backup) {
+            if (backup.Value().revision > primary.Value().revision) {
+                current = backup;
+                currentPath = backupPath;
+            } else {
+                current = primary;
+                currentPath = path_;
+            }
+        } else if (primary) {
+            current = primary;
+            currentPath = path_;
+        } else if (backup) {
+            current = backup;
+            currentPath = backupPath;
+        }
         if (snapshot.format_version == 0) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument, "Snapshot format version must be positive", path_);
@@ -895,7 +915,8 @@ public:
                 // A matching backup is not enough to declare success: when the primary
                 // was missing or corrupt, continue through the atomic replacement below
                 // to heal it from the already validated snapshot.
-                if (primaryIsValid) return ConfigurationResult<void>::Success();
+                if (primaryIsValid && primary.Value().revision == snapshot.revision)
+                    return ConfigurationResult<void>::Success();
             }
         }
 
@@ -997,23 +1018,15 @@ public:
         injected = Checkpoint(ConfigurationSaveStage::TemporaryFlushed);
         if (!injected) return injected;
         // Preserve the last committed primary as a recoverable backup before replacement.
-        std::error_code existsError;
-        const bool primaryExists = std::filesystem::exists(path_, existsError);
-        if (existsError) {
-            std::error_code ignored;
-            std::filesystem::remove(temporaryPath, ignored);
-            return ConfigurationResult<void>::Failure(
-                ConfigurationErrorCode::Io, "Cannot inspect existing configuration: " + existsError.message(), path_);
-        }
-        if (primaryExists && ReadOne(path_)) {
-            std::ifstream previousFile(path_, std::ios::binary);
+        if (current && !currentPath.empty()) {
+            std::ifstream previousFile(currentPath, std::ios::binary);
             std::string previousBytes((std::istreambuf_iterator<char>(previousFile)),
                                       std::istreambuf_iterator<char>());
             if (previousFile.bad()) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Cannot read previous configuration for backup", path_);
+                    ConfigurationErrorCode::Io, "Cannot read highest-revision configuration candidate for backup", currentPath);
             }
             if (!WritePrivateConfigurationFile(backupTemporaryPath, previousBytes, permissionError)) {
                 std::error_code ignored;
@@ -1033,7 +1046,7 @@ public:
             if (!injected) return injected;
 #if defined(_WIN32)
             if (!::MoveFileExW(std::filesystem::path(backupTemporaryPath).c_str(),
-                               std::filesystem::path(path_ + ".bak").c_str(),
+                               std::filesystem::path(backupPath).c_str(),
                                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
                 const auto error = ::GetLastError();
                 std::error_code ignored;
@@ -1041,23 +1054,23 @@ public:
                 std::filesystem::remove(backupTemporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io,
-                    "Cannot publish configuration backup; Win32 error " + std::to_string(error), path_ + ".bak");
+                    "Cannot publish configuration backup; Win32 error " + std::to_string(error), backupPath);
             }
 #else
             std::error_code backupRenameError;
-            std::filesystem::rename(backupTemporaryPath, path_ + ".bak", backupRenameError);
+            std::filesystem::rename(backupTemporaryPath, backupPath, backupRenameError);
             if (backupRenameError) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 std::filesystem::remove(backupTemporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
+                    ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), backupPath);
             }
 #endif
-            if (!ValidatePrivateConfigurationFile(path_ + ".bak", permissionError)) {
+            if (!ValidatePrivateConfigurationFile(backupPath, permissionError)) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Security, "Published backup failed permission verification: " + permissionError,
-                    path_ + ".bak");
+                    backupPath);
             }
             injected = Checkpoint(ConfigurationSaveStage::BackupPublished);
             if (!injected) return injected;
