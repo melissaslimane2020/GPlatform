@@ -1616,6 +1616,20 @@ std::optional<std::uint64_t> ConfigurationService::PersistedRevision() const {
     return persisted_revision_;
 }
 
+ConfigurationResult<std::vector<ConfigurationRule>> ConfigurationService::ListAuthorizedRules(
+    const ConfigurationPrincipal& principal) const {
+    ConfigurationSchema schema;
+    {std::lock_guard lock(mutex_);schema=schema_;}
+    std::vector<ConfigurationRule> rules;
+    for(auto rule:schema.Rules()) {
+        if(!Authorize(principal,ConfigurationPermission::Read,rule.path.ToString()))continue;
+        if(rule.sensitivity==ConfigurationSensitivity::Confidential||rule.sensitivity==ConfigurationSensitivity::Sensitive)
+            rule.default_value.reset();
+        rules.push_back(std::move(rule));
+    }
+    return rules;
+}
+
 ConfigurationSchema ConfigurationService::SchemaSnapshot() const {
     std::lock_guard lock(mutex_);
     return schema_;
