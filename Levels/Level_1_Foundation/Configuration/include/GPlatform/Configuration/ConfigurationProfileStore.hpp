@@ -464,19 +464,19 @@ public:
             const auto& type = *rule->expected_type;
             if (type == "string") {
                 value = ConfigurationValue(std::string(raw));
-            } else if (type == "boolean") {
+            } else if (type == "boolean" || type == "bool") {
                 if (raw == "true" || raw == "1") value = ConfigurationValue(true);
                 else if (raw == "false" || raw == "0") value = ConfigurationValue(false);
                 else return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::TypeMismatch, "Invalid boolean in legacy profile", std::string(key));
-            } else if (type == "integer") {
+            } else if (type == "integer" || type == "int" || type == "int64") {
                 std::int64_t number{};
                 const auto parsed = std::from_chars(raw.data(), raw.data() + raw.size(), number);
                 if (raw.empty() || parsed.ec != std::errc{} || parsed.ptr != raw.data() + raw.size())
                     return ConfigurationResult<void>::Failure(
                         ConfigurationErrorCode::TypeMismatch, "Invalid integer in legacy profile", std::string(key));
                 value = ConfigurationValue(number);
-            } else if (type == "number") {
+            } else if (type == "number" || type == "double" || type == "float") {
                 double number{};
                 const auto parsed = std::from_chars(raw.data(), raw.data() + raw.size(), number,
                     std::chars_format::general);
