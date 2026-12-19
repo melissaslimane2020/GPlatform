@@ -7,6 +7,7 @@ This matrix is the authoritative classification of every checked-in test source 
 | `Unit/ConfigurationServiceTests.cpp` | Modern Active | `GPlatformConfigurationTests`; current service, resolver, profile, persistence and lifecycle behavior |
 | `Unit/ConfigurationSchemaContractTests.cpp` | Modern Active | `GPlatformConfigurationSchemaContractTests`; current schema contract |
 | `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector and file-store boundary |
+| `Security/ConfigurationPlatformPathTests.cpp` | Modern Active | `GPlatformConfigurationPlatformPathTests`; safe private-directory creation and symlink traversal rejection |
 | `Compatibility/ConfigurationFormatMigrationTests.cpp` | Legacy Compatibility Active | `GPlatformCompatibilityFormatMigrationTests`; verifies supported old on-disk formats are read by the modern store |
 | `PackageConsumer/CMakeLists.txt`, `PackageConsumer/main.cpp`, `PackageConsumer/RunInstalledPackageConsumer.cmake` | Modern Active Integration | `GPlatformConfigurationInstalledPackageConsumer`; installs the module and builds a clean external consumer without manually finding Threads |
 | `Legacy/Archive/LegacyAtomicConfigurationPersistenceTests.cpp` | Archived | Historical `GPlatform/Core` API; excluded from modern build |
@@ -19,7 +20,7 @@ This matrix is the authoritative classification of every checked-in test source 
 
 ## Enforcement
 
-- The four compiled Active source rows above must correspond one-to-one with executable targets and `add_test` registrations in `Tests/CMakeLists.txt`. The package-consumer integration test is an additional script-driven CTest entry and builds its own external executable.
+- The five compiled Active source rows above must correspond one-to-one with executable targets and `add_test` registrations in `Tests/CMakeLists.txt`. The package-consumer integration test is an additional script-driven CTest entry and builds its own external executable.
 - Files under `Legacy/Archive` are not part of the product's test inventory, cannot be used as evidence of modern behavior, and must not be added to active targets without migration to current public APIs and a matrix update.
 - The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
 - A new test source must be classified here in the same change that adds or removes its CMake target.
