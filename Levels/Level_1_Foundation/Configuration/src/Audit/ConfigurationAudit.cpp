@@ -57,6 +57,7 @@ bool Decode(const std::string& line,ConfigurationAuditEvent& e) {
 class FileAuditStore final:public ConfigurationAuditStore {
 public:
  explicit FileAuditStore(std::string path):path_(std::move(path)){}
+ bool IsDurable() const noexcept override { return true; }
  bool Append(const ConfigurationAuditEvent& event,std::string& error) override {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto privateDirectory=Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
