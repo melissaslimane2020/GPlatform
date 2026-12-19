@@ -43,5 +43,6 @@ public:
  std::uint32_t ContractVersion()const noexcept{return contract_version_;}
  std::uint32_t MinimumReaderVersion()const noexcept{return minimum_reader_version_;}
  const ConfigurationRule* Find(const ConfigurationPath&)const noexcept;
+ std::string ToJsonSchema() const;
 };
 }
