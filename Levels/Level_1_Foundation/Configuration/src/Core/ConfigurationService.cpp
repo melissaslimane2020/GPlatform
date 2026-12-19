@@ -749,6 +749,106 @@ ConfigurationResult<void> ConfigurationService::SetBackupRepository(
     backup_repository_=std::move(repository);backup_revision_.reset();return {};
 }
 
+ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>>
+ConfigurationService::ListBackupSnapshots(const ConfigurationPrincipal& principal) {
+    if(!Authorize(principal,ConfigurationPermission::Read,"$backup")) {
+        (void)RecordAudit(&principal,"backup_list","$backup",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>>::Failure(
+            ConfigurationErrorCode::Security,"Backup history read denied by policy");
+    }
+    std::shared_ptr<ConfigurationBackupRepository> repository;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;}
+    if(!repository)return ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>>::Failure(
+        ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
+    auto result=repository->ListSnapshots();
+    (void)RecordAudit(&principal,"backup_list","$backup",
+        result?ConfigurationAuditResult::Succeeded:ConfigurationAuditResult::Failed,
+        result?"history_read":"history_read_failed",Snapshot().revision);
+    return result;
+}
+
+ConfigurationResult<ConfigurationBackupRepository::BackupInfo>
+ConfigurationService::CreateBackupSnapshot(const ConfigurationPrincipal& principal,std::string reason) {
+    if(!Authorize(principal,ConfigurationPermission::Manage,"$backup")) {
+        (void)RecordAudit(&principal,"backup_create","$backup",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
+            ConfigurationErrorCode::Security,"Backup creation denied by policy");
+    }
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    if(!repository)return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
+        ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
+    if(reason.empty())reason="manual_snapshot";
+    auto result=repository->CreateSnapshot(current);
+    if(result){std::lock_guard lock(mutex_);if(backup_repository_==repository)backup_revision_=current.revision;}
+    (void)RecordAudit(&principal,"backup_create","$backup",
+        result?ConfigurationAuditResult::Succeeded:ConfigurationAuditResult::Failed,
+        result?reason:"backup_create_failed",current.revision);
+    return result;
+}
+
+ConfigurationResult<ConfigurationBackupRepository::RestorePreview>
+ConfigurationService::PreviewBackupRestore(const std::string& backupId,const ConfigurationPrincipal& principal,
+    const std::vector<std::string>& selectedKeys) {
+    if(!Authorize(principal,ConfigurationPermission::Manage,"$backup")) {
+        (void)RecordAudit(&principal,"backup_restore_preview",backupId,ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<ConfigurationBackupRepository::RestorePreview>::Failure(
+            ConfigurationErrorCode::Security,"Backup restore preview denied by policy");
+    }
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    if(!repository)return ConfigurationResult<ConfigurationBackupRepository::RestorePreview>::Failure(
+        ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
+    auto result=repository->PreviewRestore(backupId,current,selectedKeys);
+    (void)RecordAudit(&principal,"backup_restore_preview",backupId,
+        result?ConfigurationAuditResult::Succeeded:ConfigurationAuditResult::Failed,
+        result?"preview_created":"preview_failed",current.revision);
+    return result;
+}
+
+ConfigurationResult<void> ConfigurationService::CommitBackupRestore(
+    const std::string& previewId,const ConfigurationPrincipal& principal) {
+    if(!Authorize(principal,ConfigurationPermission::Manage,"$backup")) {
+        (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Backup restore denied by policy");
+    }
+    auto transaction=BeginTransaction();
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    if(!repository)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
+        "No versioned backup repository is attached");
+    auto safetySnapshot=repository->CreateSnapshot(current);
+    if(!safetySnapshot) {
+        (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Failed,"safety_snapshot_failed",current.revision);
+        return safetySnapshot.Error();
+    }
+    auto restored=repository->CommitRestore(previewId,current);
+    if(!restored) {
+        (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Failed,"restore_preview_stale_or_invalid",current.revision);
+        return restored.Error();
+    }
+    for(const auto& [key,value]:current.values)
+        if(!restored.Value().values.contains(key))transaction.Erase(key);
+    for(const auto& [key,value]:restored.Value().values) {
+        const auto existing=current.values.find(key);
+        if(existing==current.values.end()||existing->second!=value)transaction.Set(key,value);
+    }
+    std::vector<std::string> activeProfileKeys;
+    if(!restored.Value().active_profile.empty()) {
+        const auto expectedSource="profile:"+restored.Value().active_profile;
+        for(const auto& [key,source]:restored.Value().value_sources)
+            if(source==expectedSource)activeProfileKeys.push_back(key);
+    }
+    auto committed=CommitInternal(transaction,nullptr,true,&restored.Value().active_profile,&activeProfileKeys,&principal);
+    if(!committed) {
+        (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Failed,"restore_apply_failed",current.revision);
+        return committed;
+    }
+    {std::lock_guard lock(mutex_);if(backup_repository_==repository)backup_revision_=current.revision;}
+    (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Succeeded,"restore_applied_dirty",Snapshot().revision);
+    return {};
+}
+
 ConfigurationResult<void> ConfigurationService::AttachProfileStore(
     std::shared_ptr<ConfigurationProfileStore> store) {
     if (!store) return ConfigurationResult<void>::Failure(
