@@ -1,10 +1,13 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
 #include <filesystem>
 #include <fstream>
 using namespace GPlatform::Configuration;
 int main(){
- const auto path=std::filesystem::temp_directory_path()/"gplatform_authorization_audit_service.log";
+ const auto auditDirectory=std::filesystem::temp_directory_path()/"gplatform-authorization-audit-service";
+ assert(Platform::PreparePrivateDirectory(auditDirectory));
+ const auto path=auditDirectory/"gplatform_authorization_audit_service.log";
  std::error_code ec;std::filesystem::remove(path,ec);
  ConfigurationService service;
  auto policy=std::make_shared<RoleBasedConfigurationPolicy>(std::vector<RoleBasedConfigurationPolicy::Rule>{
