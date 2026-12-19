@@ -1101,8 +1101,23 @@ ConfigurationResult<void> ConfigurationService::Load() {
             changed.insert("$active_profile");
         loadChangeSet.changed_keys.assign(changed.begin(), changed.end());
     }
+    const auto loadApplyStarted = std::chrono::steady_clock::now();
     auto loadApplyResult = apply_coordinator_.Stage(loadChangeSet);
-    if (!loadApplyResult) return loadApplyResult.Error();
+    const auto loadApplyElapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - loadApplyStarted).count();
+    if (!loadApplyResult) {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.apply_failures;
+        diagnostics_.last_apply_duration_microseconds =
+            static_cast<std::uint64_t>(std::max<std::int64_t>(0, loadApplyElapsed));
+        diagnostics_.last_error = "configuration_load_apply_failed";
+        return loadApplyResult.Error();
+    }
+    {
+        std::lock_guard lock(mutex_);
+        diagnostics_.last_apply_duration_microseconds =
+            static_cast<std::uint64_t>(std::max<std::int64_t>(0, loadApplyElapsed));
+    }
     auto loadApplyTicket = std::move(loadApplyResult.Value());
 
     std::vector<ConfigurationChangedEvent> restoredEvents;
@@ -1118,8 +1133,19 @@ ConfigurationResult<void> ConfigurationService::Load() {
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
         if (candidateNeedsPersist) {
+            {
+                std::lock_guard diagnosticsLock(mutex_);
+                ++diagnostics_.save_attempts;
+            }
             auto persisted = store_->Save(candidate);
-            if (!persisted) return persisted;
+            if (!persisted) {
+                std::lock_guard diagnosticsLock(mutex_);
+                ++diagnostics_.save_failures;
+                diagnostics_.last_error = "configuration_migration_save_failed";
+                return persisted;
+            }
+            std::lock_guard diagnosticsLock(mutex_);
+            diagnostics_.last_saved_revision = candidate.revision;
         }
         for (const auto& rule : schema_.Rules()) {
             if (!IsProtectedSensitivity(rule.sensitivity)) continue;
