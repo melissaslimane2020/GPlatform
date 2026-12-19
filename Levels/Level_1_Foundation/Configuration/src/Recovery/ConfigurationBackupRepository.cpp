@@ -7,6 +7,7 @@
 #include <chrono>
 #include <filesystem>
 #include <limits>
+#include <cctype>
 #include <set>
 
 namespace GPlatform::Configuration {
@@ -14,7 +15,18 @@ namespace {
 std::atomic<std::uint64_t> sequence{1};
 std::uint64_t NowMs(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
     std::chrono::system_clock::now().time_since_epoch()).count());}
-bool IsBackupName(const std::string& name){return name.rfind("snapshot-",0)==0&&name.size()>12&&name.ends_with(".gpc");}
+bool IsBackupName(const std::string& name){
+    if(name.rfind("snapshot-",0)!=0||name.size()<=13||name.substr(name.size()-4)!=".gpc")return false;
+    const auto core=name.substr(9,name.size()-13);
+    std::size_t fields=0,start=0;
+    while(start<=core.size()){
+        const auto end=core.find('-',start);
+        const auto field=core.substr(start,end==std::string::npos?std::string::npos:end-start);
+        if(field.empty()||!std::all_of(field.begin(),field.end(),[](unsigned char c){return c>='0'&&c<='9';}))return false;
+        ++fields;if(end==std::string::npos)break;start=end+1;
+    }
+    return fields==3;
+}
 }
 ConfigurationBackupRepository::ConfigurationBackupRepository(std::string directory,std::size_t retention,
     std::shared_ptr<ConfigurationSecretProtector> protector,std::shared_ptr<ConfigurationAuthenticator> authenticator)
