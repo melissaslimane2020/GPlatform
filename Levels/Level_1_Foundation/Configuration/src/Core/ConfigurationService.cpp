@@ -1444,8 +1444,10 @@ ConfigurationResult<std::vector<ConfigurationRule>> ConfigurationService::ListAu
     std::vector<ConfigurationRule> rules;
     for(auto rule:schema.Rules()) {
         if(!Authorize(principal,ConfigurationPermission::Read,rule.path.ToString()))continue;
-        if(rule.sensitivity==ConfigurationSensitivity::Confidential||rule.sensitivity==ConfigurationSensitivity::Sensitive)
+        if(rule.sensitivity==ConfigurationSensitivity::Confidential||rule.sensitivity==ConfigurationSensitivity::Sensitive) {
             rule.default_value.reset();
+            rule.allowed_values.clear();
+        }
         // Nested schema nodes are shared internally; never expose mutable aliases to consumers.
         rule.nested.reset();
         rules.push_back(std::move(rule));
