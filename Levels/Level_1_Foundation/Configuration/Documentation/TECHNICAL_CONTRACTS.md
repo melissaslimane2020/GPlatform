@@ -6,7 +6,7 @@
 
 | المعرّف | الحالة | العقد أو الحد المثبت |
 |---|---|---|
-| FBI-01 | Partially Implemented | أضيف Principal وRoleBasedConfigurationPolicy بسياسة deny-by-default وفصل Read/Write/Erase/RevealSecret، وربطت عمليات القيمة العامة وعمليات الأسرار ذات Principal. يتطلب ProductionMode وجود Policy وAuditStore، وتُرفض واجهات Profile/Secret القديمة عند تفعيل السياسة. لم تُربط بعد صلاحيات Apply/Import/Export/Manage بكل مساراتها، ولا توجد بعد واجهات Principal-aware لعمليات Profile. |
+| FBI-01 | Partially Implemented | أضيف Principal وRoleBasedConfigurationPolicy بسياسة deny-by-default وفصل Read/Write/Erase/Apply/Import/Export/Manage/RevealSecret/ReadAudit/ExportAudit. ترتبط عمليات القيم والأسرار بـWrite/Erase وApply، وعمليات Profile الجديدة بـImport. يتطلب ProductionMode وجود Policy وAuditStore، وتُرفض الواجهات القديمة التي لا تحمل Principal. لا تزال واجهات Profile export/manage/compare وعمليات Apply المستقلة بحاجة إلى overloads وسياسات موحدة. |
 | FBI-02 | Partially Implemented | أضيف FileConfigurationAuditStore بكتابة append-only وfsync/_commit، واستعلام وتصدير واحتفاظ، مع principal/org/tenant/action/path/timestamp/result/reason/correlation/revision دون قيم إعدادات. تُسجل محاولات التعديل المرفوضة وعمليات القراءة/كشف السر والتعديلات الناجحة. لا تزال تغطية كل مسارات Profile وقرارات Apply غير مكتملة، كما أن فشل كتابة سجل النجاح اللاحق للنشر يبقى بعد سجل Allowed السابق. |
 | FBI-03 | Partially Implemented | تحسن الإنشاء ضد symlink على Android/POSIX؛ إنشاء Windows لا يزال path-based ولا يثبت handle-relative atomicity أو إغلاق TOCTOU. |
 | FBI-04 | Partially Implemented | واجهة cancellation تعاونية مضافة؛ callbacks القديمة غير قابلة للقطع القسري. |
@@ -17,7 +17,7 @@
 | FBI-09 | Partially Implemented | `EnableProductionMode()` يفرض owner وcategory وdescription/documentation أو استثناءً معللاً؛ لا يفرض تلقائياً قبل تفعيل وضع الإنتاج. |
 | FBI-10 | Deferred by Design | نطاق Profile محصور في Global/Project/User/Organization؛ طبقات Resolver الأوسع لا تعني أن Profile يغطيها. |
 | FBI-11 | Not in Scope | الوحدة توفر Memory/File stores محلية؛ التخزين المركزي والمزامنة متعددة الأجهزة مسؤولية provider خارجي غير منفذ هنا. |
-| FBI-12 | Partially Implemented | توجد واجهات تحرير ومكونات إعدادات في مستويات أخرى، لكن لا يوجد حتى الآن إثبات كافٍ على adapters تربطها جميعاً بالخدمة الحديثة وعقودها. |
+| FBI-12 | Partially Implemented | أضيف EngineRuntime GPlatformConfigurationAdapter لربط ConfigStore القديم بخدمة Foundation عبر Principal-aware Read/Write/Apply، وأضيف EditorUI ConfigurationEditorAdapter للبحث والتصفية والقراءة والتعديل وكشف الأسرار ومعاينة Profiles وسجل التدقيق، وربط بـEditorPanels واختبارات تكامل. لا تزال واجهة Win32 المرئية نفسها تحتاج لوحة إعدادات فعلية، كما لم تُنفذ بعد adapters مستقلة لمستهلكي Project وRendering وDependencyGraph وAndroid lifecycle. |
 | FBI-13 | Not Implemented | لا يوجد Android instrumentation test مثبت للجسر الحقيقي وKeystore ضمن الاختبارات النشطة. |
 | FBI-14 | Deferred | Windows وAndroid فقط؛ Linux/macOS مرفوضتان صراحةً من CMake حتى تكتمل backends واختباراتها. |
 | FBI-15 | Legacy Fixtures | ملفات `.cfg` الأربع fixtures ترحيل key=value وليست Typed Profiles إنتاجية. |
@@ -60,4 +60,42 @@
 
 `CommitRestore` يعيد `ConfigurationSnapshot` مرشحاً جديداً ولا يكتبه مباشرة إلى `ConfigurationService` أو المخزن الأساسي؛ يجب على المضيف التحقق منه ثم حفظه عبر مسار التطبيق المصرح به. لا تزال metadata الخاصة بالمنفذ وسبب النسخ، وسياسة retention الزمنية، والدمج الانتقائي للـsecret metadata بحاجة إلى استكمال.
 
+## FBI-08 — Schema المركب والصيغ
 
+ConfigurationNestedRule يصف خصائص object المتداخلة وrequired، ورفض الحقول غير المعروفة، وarray items، وuniqueItems، والحد الأدنى/الأقصى لعدد العناصر، وحد العمق. ينفذ ConfigurationValidator التحقق recursive قبل قبول القيمة، ويصدر serializer حقول properties وrequired وitems وuniqueItems في JSON Schema. لا تزال فحوص email وuri heuristic وليست تحققاً معيارياً، كما أن القيود المتداخلة لا تشمل بعد كل حدود النص/الأرقام الموجودة في ConfigurationRule.
+
+## FBI-09 — عقد Metadata الإنتاجي
+
+على bootstrap الإنتاجي استدعاء EnableProductionMode() بعد تسجيل schema وMetadata وقبل قبول عمليات runtime. يفحص العقد owner وcategory وdescription/documentation، ويسمح باستثناء فقط عند وجود production_exception معلل. بعد التفعيل تصبح schema definitions وunknown-key policy وموفرا policy/audit غير قابلة للاستبدال عبر واجهات الإدارة القديمة. لا يزال فرض owner قبل التفعيل غير تلقائي؛ تقع مسؤولية استدعاء فحص الإنتاج على bootstrap.
+
+## FBI-10 — نطاق Profiles
+
+ConfigurationScope يقتصر على Global وProject وUser وOrganization. طبقات Tenant/Workspace/Device/Session/Task في Resolver ليست نطاقات Profile. أي توسيع مستقبلي يجب أن يضيف scope identity ويختبر عزل tenant والتفويض والوراثة والتحميل.
+
+## FBI-11 — التخزين المؤسسي والموزع
+
+MemoryConfigurationStore وFileConfigurationStore هما موفرا الوحدة. لا توجد هنا مزامنة أو تعارضات موزعة أو مخزن مركزي متعدد المستأجرين. على المضيف ربط provider خارجي موثق عند الحاجة، وعدم استنتاج التخزين المركزي من حقول tenant أو organization في السياق.
+
+## FBI-12 — تكاملات المستهلكين وطبقة التحرير
+
+أضيف Engine::GPlatformConfigurationAdapter في Level 6 لربط Engine::ConfigStore القديم بالخدمة الحديثة. التحميل يستخدم GetAuthorized، والكتابة تجمع التغييرات في Transaction واحدة ثم تستدعي Commit بهوية Principal؛ التحويلات typed ومحددة في Binding، وتُرفض القيم غير الصالحة قبل أي Commit.
+
+أضيف GPlatform::Editor::ConfigurationEditorAdapter في Level 10. يوفر Search/Filter لبيانات schema المصرح بها، وقراءة وتعديل القيم، وكشف الأسرار بصلاحية منفصلة، ومعاينة واعتماد استيراد Profile، والاستعلام عن Audit. يرتبط بـEditorPanels عبر AttachConfigurationService، ويُبنى ويرتبط مباشرة بهدف GPlatform::Configuration؛ لا يصل إلى ملفات التخزين مباشرة. توجد اختبارات عقد مستقلة في EngineRuntime وEditorUI.
+
+هذا لا يعني اكتمال تجربة المستخدم: لم تُنشأ بعد لوحة Win32 مرئية كاملة لإدارة الإعدادات (قائمة/محرر/فلاتر/مقارنة/إمكانية وصول)، ولم تُربط كل وحدات Project وRendering وDependencyGraph وAndroid بجسور مستقلة. يجب اعتبار FBI-12 جزئياً حتى تضاف تلك التكاملات وتُختبر على دورة حياة التطبيق الفعلية.
+
+## FBI-13 — Android Keystore
+
+اختبارات TestSecretProtector واختبارات Windows لا تثبت صحة JNI أو AndroidKeyStore. لا يُعلن اكتمال التحقق على Android قبل إضافة host حقيقي واختبارات instrumentation على API levels محددة تشمل initialize/shutdown، التشفير وفك التشفير، tampering، alias/key failures، والترقية وسياسة النسخ الاحتياطي.
+
+## FBI-14 — المنصات
+
+CMake يرفض غير Windows وAndroid عمداً. لا تُعد فروع POSIX الجزئية دعماً لـLinux/macOS. إضافة منصة جديدة تتطلب backend لمسارات الخصوصية والحماية والتخزين واختبارات بناء وتشغيل ومصفوفة منصات محدثة.
+
+## FBI-15 — ملفات Profiles النموذجية
+
+الملفات في Profiles/*.cfg هي fixtures بصيغة key=value لاختبار التوافق والترحيل. لا تفعّلها كتكوين إنتاجي. يجب على التطبيق المضيف تسجيل schema مغلق يعرّف كل مفتاح ونوعه وحدوده ومالكيه قبل تحويلها إلى Typed Profile.
+
+## FBI-16 — حوكمة الوثائق
+
+README.md يحدد رؤية المنتج ومبادئه. هذه الوثيقة تحدد العقود الفنية وحدودها وحالتها. DECISIONS.md يسجل قرارات النطاق والتوافق. لا تُستخدم هذه الوثائق كسجل زمني لكل commit؛ سجل Git هو تاريخ التغييرات، ويضاف changelog فقط عند إصدار منتج.
