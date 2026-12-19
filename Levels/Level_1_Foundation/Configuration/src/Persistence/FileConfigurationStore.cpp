@@ -415,6 +415,8 @@ public:
             metadataValues.emplace("secret:" + key, ConfigurationValue("1"));
         auto encodedMetadata = serializer.Serialize(metadataValues);
         if (!encodedMetadata) return encodedMetadata.Error();
+        auto encoded = serializer.Serialize(persistedValues);
+        if (!encoded) return encoded.Error();
         std::string data(kSnapshotHeaderV3);
         data += std::to_string(snapshot.revision);
         data.push_back('\n');
