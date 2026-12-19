@@ -31,6 +31,8 @@
 25. [24 - دليل Shader Compiler على Android: ترجمة وتجهيز Shader لكل واجهة رسومية والتحقق والتكامل الإنتاجي مع GPlatform](24_Android_Shader_Compiler_Production_Integration_Guide.md)
 26. [25 - دليل Google Play Asset Delivery: توزيع أصول الألعاب عبر install-time وfast-follow وon-demand والتكامل الإنتاجي مع GPlatform](25_Google_Play_Asset_Delivery_Android_Production_Integration_Guide.md)
 27. [26 - تقرير جرد فجوات تكامل Android Studio ومعايير القبول والأدلة الفعلية](26_Android_Studio_Integration_Gap_Report.md)
+28. [27 - دليل Runtime لعبة Android المكتمل: المعمارية والتنفيذ والتكامل الإنتاجي](27_Android_Game_Runtime_Architecture_Implementation_and_Production_Guide.md)
+29. [28 - دليل Renderer ثلاثي الأبعاد مكتمل على Android: Vulkan/GLES وGPU Resources وRender Graph والتكامل الإنتاجي](28_Android_Complete_3D_Renderer_Architecture_Implementation_and_Production_Guide.md)
 
 ## مبدأ أساسي
 
