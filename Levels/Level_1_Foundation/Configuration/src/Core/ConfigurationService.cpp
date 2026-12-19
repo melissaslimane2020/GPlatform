@@ -304,7 +304,6 @@ ConfigurationResult<void> ConfigurationService::AddProviderLayer(
             ConfigurationErrorCode::InvalidArgument,
             "Provider registration requires an owned provider, stable identity and non-empty scope");
     }
-    std::lock_guard lock(lifecycle_mutex_);
     if (!resolver_.AddLayer(std::move(provider), priority, std::move(scope))) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::Conflict,
@@ -314,7 +313,6 @@ ConfigurationResult<void> ConfigurationService::AddProviderLayer(
 }
 
 bool ConfigurationService::RemoveProviderLayer(const std::string& identity) {
-    std::lock_guard lock(lifecycle_mutex_);
     return resolver_.RemoveLayer(identity);
 }
 
