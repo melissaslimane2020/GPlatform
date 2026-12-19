@@ -560,7 +560,7 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
         snapshot.format_version = 0;
     }
     const bool hasVersionThreeHeader = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
-    constexpr std::string_view integrityMarker = "\\nGPCS3-INTEGRITY-SHA256-V1=";
+    constexpr std::string_view integrityMarker = "\nGPCS3-INTEGRITY-SHA256-V1=";
     if (hasVersionThreeHeader) {
         const auto trailer = payload.rfind(integrityMarker);
         if (trailer == std::string_view::npos) {
@@ -954,7 +954,7 @@ public:
         data.push_back('\n');
         data += encodedMetadata.Value();
         data += encoded.Value();
-        data += "\\nGPCS3-INTEGRITY-SHA256-V1=" + Integrity::Sha256Hex(data);
+        data += "\nGPCS3-INTEGRITY-SHA256-V1=" + Integrity::Sha256Hex(data);
         if (data.size() > kMaximumConfigurationFileBytes) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument, "Serialized snapshot exceeds the 16 MiB limit", path_);
