@@ -128,10 +128,22 @@ bool ApplyOwnerOnlyAcl(const std::filesystem::path& path, SE_OBJECT_TYPE objectT
         const_cast<LPWSTR>(path.c_str()), objectType,
         DACL_SECURITY_INFORMATION, nullptr, nullptr, &verifiedAcl, nullptr, &verifiedDescriptor);
     ACL_SIZE_INFORMATION aclInfo{};
-    const bool verified = verifyResult == ERROR_SUCCESS && verifiedAcl &&
+    void* acePointer = nullptr;
+    const bool hasSingleAce = verifyResult == ERROR_SUCCESS && verifiedAcl &&
         ::GetAclInformation(verifiedAcl, &aclInfo, sizeof(aclInfo), AclSizeInformation) &&
-        aclInfo.AceCount == 1;
+        aclInfo.AceCount == 1 && ::GetAce(verifiedAcl, 0, &acePointer);
+    PSID ownerRightsSid = nullptr;
+    const bool ownerRightsSidReady =
+        ::ConvertStringSidToSidW(L"S-1-3-4", &ownerRightsSid) != FALSE;
+    const auto* allowedAce = hasSingleAce
+        ? static_cast<ACCESS_ALLOWED_ACE*>(acePointer) : nullptr;
+    const bool exactOwnerAce = ownerRightsSidReady && allowedAce &&
+        allowedAce->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+        (allowedAce->Mask & FILE_ALL_ACCESS) == FILE_ALL_ACCESS &&
+        ::EqualSid(reinterpret_cast<PSID>(&allowedAce->SidStart), ownerRightsSid);
+    if (ownerRightsSid) ::LocalFree(ownerRightsSid);
     if (verifiedDescriptor) ::LocalFree(verifiedDescriptor);
+    const bool verified = hasSingleAce && exactOwnerAce;
     if (!verified) {
         error = "Owner-only Windows ACL verification failed";
         return false;
@@ -372,8 +384,12 @@ public:
             ::LocalFree(lockDescriptor);
         }
         std::string lockAclError;
+        const DWORD lockAttributesOnDisk = handle_ != INVALID_HANDLE_VALUE
+            ? ::GetFileAttributesW(std::filesystem::path(lockPath).c_str()) : INVALID_FILE_ATTRIBUTES;
         if (handle_ != INVALID_HANDLE_VALUE &&
-            (!ApplyOwnerOnlyAcl(std::filesystem::path(lockPath), SE_FILE_OBJECT, lockAclError) ||
+            (lockAttributesOnDisk == INVALID_FILE_ATTRIBUTES ||
+             (lockAttributesOnDisk & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+             !ApplyOwnerOnlyAcl(std::filesystem::path(lockPath), SE_FILE_OBJECT, lockAclError) ||
              !::LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &overlapped_))) {
             ::CloseHandle(handle_);
             handle_ = INVALID_HANDLE_VALUE;
