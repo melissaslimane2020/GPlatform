@@ -65,10 +65,10 @@ std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationP
                              : std::optional<ConfigurationValue>(found->second);
 }
 
-ConfigurationResult<ConfigurationValue> ConfigurationService::GetSecret(
+ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
     const ConfigurationPath& path, const std::string& principal) const {
     if (!IsSensitive(path) || principal.empty()) {
-        return ConfigurationResult<ConfigurationValue>::Failure(
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
             ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
     }
     ConfigurationSecretAuthorizer authorizer;
@@ -85,7 +85,7 @@ ConfigurationResult<ConfigurationValue> ConfigurationService::GetSecret(
     if (found == state_.values.end())
         return ConfigurationResult<ConfigurationValue>::Failure(
             ConfigurationErrorCode::NotFound, "Configuration value was not found", path.ToString());
-    return found->second;
+    return ConfigurationSecretValue(found->second);
 }
 
 ConfigurationResult<void> ConfigurationService::SetSecret(
