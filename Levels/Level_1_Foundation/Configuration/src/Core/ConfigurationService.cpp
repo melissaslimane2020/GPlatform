@@ -1387,7 +1387,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
 
     const bool candidateNeedsPersist = candidate.format_version != loadedFormatVersion ||
         secretMetadataNeedsUpgrade || candidate.secret_rotation_required ||
-        candidate.integrity_upgrade_required;
+        candidate.integrity_upgrade_required || candidate.authentication_upgrade_required;
     if (candidateNeedsPersist) {
         std::uint64_t nextRevision{};
         if (!TryAdvanceRevision(candidate.revision, nextRevision))
@@ -1397,6 +1397,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
         candidate.revision = nextRevision;
         candidate.secret_rotation_required = false;
         candidate.integrity_upgrade_required = false;
+        candidate.authentication_upgrade_required = false;
     }
 
     ConfigurationApplyChangeSet loadChangeSet;
