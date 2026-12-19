@@ -8,6 +8,7 @@
 #include <iomanip>
 
 #if defined(_WIN32)
+#include <windows.h>
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
@@ -62,10 +63,24 @@ public:
     if(!privateDirectory){error="audit_directory_not_private";return false;}
     const auto line=Encode(event);
 #if defined(_WIN32)
-    const int fd=_open(path_.c_str(),_O_APPEND|_O_CREAT|_O_WRONLY|_O_BINARY,_S_IREAD|_S_IWRITE);
-    if(fd<0){error="audit_open_failed";return false;}
-    std::size_t offset=0;while(offset<line.size()){const auto n=_write(fd,line.data()+offset,static_cast<unsigned>(line.size()-offset));if(n<=0){error="audit_write_failed";_close(fd);return false;}offset+=static_cast<std::size_t>(n);}
-    const bool ok=_commit(fd)==0;_close(fd);if(!ok)error="audit_flush_failed";return ok;
+    HANDLE file=::CreateFileW(std::filesystem::path(path_).c_str(),FILE_APPEND_DATA|FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file==INVALID_HANDLE_VALUE){error="audit_open_failed";return false;}
+    FILE_ATTRIBUTE_TAG_INFO info{};
+    const bool safe=::GetFileInformationByHandleEx(file,FileAttributeTagInfo,&info,sizeof(info))&&
+        (info.FileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))==0;
+    if(!safe){error="audit_file_reparse_or_directory";::CloseHandle(file);return false;}
+    std::size_t offset=0;
+    while(offset<line.size()){
+        const auto chunk=static_cast<DWORD>(std::min<std::size_t>(line.size()-offset,MAXDWORD));
+        DWORD written=0;
+        if(!::WriteFile(file,line.data()+offset,chunk,&written,nullptr)||written==0){
+            error="audit_write_failed";::CloseHandle(file);return false;
+        }
+        offset+=written;
+    }
+    const bool ok=::FlushFileBuffers(file)!=FALSE;::CloseHandle(file);
+    if(!ok)error="audit_flush_failed";return ok;
 #else
     const int fd=::open(path_.c_str(),O_WRONLY|O_CREAT|O_APPEND|O_CLOEXEC|O_NOFOLLOW,0600);
     if(fd<0){error="audit_open_failed";return false;}
