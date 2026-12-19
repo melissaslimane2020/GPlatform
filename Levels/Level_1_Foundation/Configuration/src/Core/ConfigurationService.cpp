@@ -47,6 +47,13 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         if (!added) return added;
         const auto existing = state_.values.find(Key(path));
         if (existing != state_.values.end()) {
+            const auto* addedRule = candidate.Find(path);
+            if (addedRule && addedRule->sensitivity == ConfigurationSensitivity::Sensitive) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,
+                    "A populated public value cannot be reclassified as sensitive; migrate it through the secret API first",
+                    path.ToString());
+            }
             auto valid = validator_.ValidateValue(path, existing->second, candidate);
             if (!valid) return valid;
         }
