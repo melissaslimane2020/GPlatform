@@ -587,7 +587,7 @@ A profile is a versioned typed document. It contains a stable name, a typed `Con
 - `RegisterProfile` validates and persists a typed profile when a repository is attached; without one it retains the compatibility in-memory behavior.
 - `ImportProfileFile(path, name, scope)` imports a historical `.cfg` key/value file. Every key must exist in the active `ConfigurationSchema`; values are converted using that rule's declared type and the complete candidate is validated before persistence.
 - The legacy importer accepts string, boolean, integer and finite number values (and explicit `null` for null rules). It rejects unknown keys, duplicate keys, malformed values, unsupported structured values and invalid UTF-8/type constraints instead of silently coercing them.
-- `ExportProfile(name)` returns a lossless GPC2 serialized profile document. `ConfigurationProfileStore::Import` validates, migrates and persists that document.
+- `ExportProfile(name)` returns a lossless GPC2 serialized profile document. `ConfigurationProfileStore::Import` validates, migrates and persists that document. A profile export retains its parent references; import the parent profile documents first (or transfer the full parent chain) so every dependency can be resolved.
 - `CompareProfiles(left, right)` resolves both profiles and returns the per-key before/after differences without changing active configuration.
 
 Example:
