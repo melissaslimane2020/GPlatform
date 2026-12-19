@@ -30,7 +30,7 @@ int main(){
  assert(service.SetRejectUnknownKeys(true));
  auto profileStore=std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());assert(service.AttachProfileStore(profileStore));
  assert(service.EnableProductionMode());
- ConfigurationPrincipal operatorPrincipal;operatorPrincipal.subject="operator-1";operatorPrincipal.organization="org-a";operatorPrincipal.tenant="tenant-a";operatorPrincipal.roles={"operator"};
+ ConfigurationPrincipal operatorPrincipal;operatorPrincipal.subject="operator-1";operatorPrincipal.organization="org-a";operatorPrincipal.tenant="tenant-a";operatorPrincipal.roles={"operator"};operatorPrincipal.correlation_id="request-123";
  ConfigurationPrincipal deniedPrincipal;deniedPrincipal.subject="viewer-1";deniedPrincipal.organization="org-a";deniedPrincipal.tenant="tenant-a";deniedPrincipal.roles={"viewer"};
  ConfigurationPrincipal writerPrincipal;writerPrincipal.subject="writer-1";writerPrincipal.organization="org-a";writerPrincipal.tenant="tenant-a";writerPrincipal.roles={"writer"};
  auto key=ConfigurationPath::Parse("renderer.backend").Value();
@@ -38,14 +38,19 @@ int main(){
  const auto importFile=std::filesystem::temp_directory_path()/"gplatform_profile_preview.cfg";
  {std::ofstream out(importFile);out<<"renderer.mode = fast\n";}
  auto preview=service.PreviewProfileImport(importFile,"preview-profile",operatorPrincipal);assert(preview);assert(!preview.Value().changes.empty());assert(!profileStore->Find("preview-profile"));
- assert(service.CommitProfileImport(preview.Value().preview_id,preview.Value().base_revision,operatorPrincipal));assert(profileStore->Find("preview-profile"));
+ ConfigurationSchema concurrentSchema;ConfigurationRule concurrentRule;concurrentRule.path=ConfigurationPath::Parse("renderer.mode").Value();concurrentRule.expected_type="string";concurrentRule.allowed_values={"safe","fast"};assert(concurrentSchema.AddRule(concurrentRule));assert(concurrentSchema.SetRejectUnknownKeys(true));
+ ConfigurationProfile intervening;intervening.name="intervening";intervening.source="concurrent-test";intervening.values.emplace("renderer.mode","safe");
+ assert(profileStore->Put(intervening,concurrentSchema,context));
+ assert(!service.CommitProfileImport(preview.Value().preview_id,preview.Value().base_revision,operatorPrincipal));
+ auto freshPreview=service.PreviewProfileImport(importFile,"preview-profile",operatorPrincipal);assert(freshPreview);
+ assert(service.CommitProfileImport(freshPreview.Value().preview_id,freshPreview.Value().base_revision,operatorPrincipal));assert(profileStore->Find("preview-profile"));
  auto secretPath=ConfigurationPath::Parse("service.token").Value();assert(service.SetSecret(secretPath,"do-not-log-this",operatorPrincipal));assert(service.GetSecret(secretPath,operatorPrincipal));
  assert(!service.Set(key,"unsafe",deniedPrincipal));assert(!service.Set(key,"blocked-by-apply",writerPrincipal));
- auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==9);
+ auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==11);
  assert(events.Value()[0].result==ConfigurationAuditResult::Allowed);
  assert(events.Value()[1].result==ConfigurationAuditResult::Succeeded);
- assert(events.Value()[2].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[3].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[4].result==ConfigurationAuditResult::Allowed);assert(events.Value()[5].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[6].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[7].result==ConfigurationAuditResult::Denied);assert(events.Value()[8].result==ConfigurationAuditResult::Denied);
- for(const auto& event:events.Value()){assert(!event.resource.empty());assert(event.principal!="");}
+ assert(events.Value()[2].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[3].result==ConfigurationAuditResult::Failed);assert(events.Value()[4].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[5].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[6].result==ConfigurationAuditResult::Allowed);assert(events.Value()[7].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[8].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[9].result==ConfigurationAuditResult::Denied);assert(events.Value()[10].result==ConfigurationAuditResult::Denied);
+ for(const auto& event:events.Value()){assert(!event.resource.empty());assert(event.principal=="operator-1"||event.principal=="viewer-1"||event.principal=="writer-1");if(event.principal=="operator-1")assert(event.correlation_id=="request-123");}
  auto exported=service.ExportAudit(operatorPrincipal);assert(exported);assert(exported.Value().find("vulkan")==std::string::npos);assert(exported.Value().find("do-not-log-this")==std::string::npos);
  assert(!service.QueryAudit(deniedPrincipal));
  std::filesystem::remove(path,ec);std::filesystem::remove(importFile,ec);return 0;
