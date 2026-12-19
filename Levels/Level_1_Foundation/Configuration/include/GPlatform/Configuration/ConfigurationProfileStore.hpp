@@ -1,0 +1,403 @@
+#pragma once
+
+#include "ConfigurationDeserializer.hpp"
+#include "ConfigurationProfile.hpp"
+#include "ConfigurationSchema.hpp"
+#include "ConfigurationSerializer.hpp"
+#include "ConfigurationSnapshot.hpp"
+#include "ConfigurationStore.hpp"
+#include "ConfigurationValidator.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Configuration {
+
+// Durable profile repository. The supplied ConfigurationStore is an isolated
+// store dedicated to profiles; it inherits the platform's atomic persistence,
+// backup, permissions and secret-at-rest guarantees.
+class ConfigurationProfileStore {
+public:
+    struct Change {
+        std::string key;
+        bool before_exists{false};
+        bool after_exists{false};
+        ConfigurationValue before;
+        ConfigurationValue after;
+    };
+    using Migration = std::function<ConfigurationResult<void>(ConfigurationProfile&)>;
+
+private:
+    mutable std::mutex mutex_;
+    std::shared_ptr<ConfigurationStore> store_;
+    std::map<std::string, ConfigurationProfile, std::less<>> profiles_;
+    std::uint64_t revision_{0};
+    std::uint32_t current_format_version_{1};
+    std::map<std::uint32_t, Migration> migrations_;
+
+    static ConfigurationValue::Object Encode(const ConfigurationProfile& profile) {
+        ConfigurationValue::Object record;
+        record.emplace("name", profile.name);
+        record.emplace("format_version", static_cast<std::int64_t>(profile.format_version));
+        record.emplace("schema_contract_version", static_cast<std::int64_t>(profile.schema_contract_version));
+        record.emplace("minimum_reader_version", static_cast<std::int64_t>(profile.minimum_reader_version));
+        record.emplace("scope", static_cast<std::int64_t>(profile.scope));
+        record.emplace("source", profile.source);
+        record.emplace("owner", profile.owner);
+        record.emplace("description", profile.description);
+        ConfigurationValue::Array parents;
+        for (const auto& parent : profile.parents) parents.emplace_back(parent);
+        record.emplace("parents", std::move(parents));
+        record.emplace("values", profile.values);
+        return record;
+    }
+
+    static ConfigurationResult<ConfigurationProfile> Decode(
+        const std::string& key, const ConfigurationValue& encoded) {
+        const auto* object = std::get_if<ConfigurationValue::Object>(&encoded.Data());
+        if (!object) return ConfigurationResult<ConfigurationProfile>::Failure(
+            ConfigurationErrorCode::Corrupt, "Profile record must be an object", key);
+        const auto stringField = [&](const char* name, std::string& output, bool required = false) -> bool {
+            const auto it = object->find(name);
+            if (it == object->end()) return !required;
+            const auto* value = std::get_if<std::string>(&it->second.Data());
+            if (!value) return false;
+            output = *value;
+            return true;
+        };
+        const auto integerField = [&](const char* name, std::uint32_t& output) -> bool {
+            const auto it = object->find(name);
+            if (it == object->end()) return false;
+            const auto* value = std::get_if<std::int64_t>(&it->second.Data());
+            if (!value || *value < 1 || static_cast<std::uint64_t>(*value) >
+                std::numeric_limits<std::uint32_t>::max()) return false;
+            output = static_cast<std::uint32_t>(*value);
+            return true;
+        };
+
+        ConfigurationProfile profile;
+        if (!stringField("name", profile.name, true) || profile.name != key ||
+            !integerField("format_version", profile.format_version) ||
+            !integerField("schema_contract_version", profile.schema_contract_version) ||
+            !integerField("minimum_reader_version", profile.minimum_reader_version) ||
+            !stringField("source", profile.source, true) ||
+            !stringField("owner", profile.owner) ||
+            !stringField("description", profile.description)) {
+            return ConfigurationResult<ConfigurationProfile>::Failure(
+                ConfigurationErrorCode::Corrupt, "Profile metadata is missing, mistyped or inconsistent", key);
+        }
+        const auto scope = object->find("scope");
+        const auto* scopeValue = scope == object->end() ? nullptr :
+            std::get_if<std::int64_t>(&scope->second.Data());
+        if (!scopeValue || *scopeValue < 0 ||
+            *scopeValue > static_cast<std::int64_t>(ConfigurationScope::Organization)) {
+            return ConfigurationResult<ConfigurationProfile>::Failure(
+                ConfigurationErrorCode::Corrupt, "Profile scope is invalid", key);
+        }
+        profile.scope = static_cast<ConfigurationScope>(*scopeValue);
+
+        const auto parents = object->find("parents");
+        const auto* parentArray = parents == object->end() ? nullptr :
+            std::get_if<ConfigurationValue::Array>(&parents->second.Data());
+        if (!parentArray) return ConfigurationResult<ConfigurationProfile>::Failure(
+            ConfigurationErrorCode::Corrupt, "Profile parent list is invalid", key);
+        std::set<std::string, std::less<>> uniqueParents;
+        for (const auto& item : *parentArray) {
+            const auto* parent = std::get_if<std::string>(&item.Data());
+            if (!parent || parent->empty() || *parent == key || !uniqueParents.insert(*parent).second)
+                return ConfigurationResult<ConfigurationProfile>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Profile parent list contains an invalid or duplicate entry", key);
+            profile.parents.push_back(*parent);
+        }
+        const auto values = object->find("values");
+        const auto* typedValues = values == object->end() ? nullptr :
+            std::get_if<ConfigurationValue::Object>(&values->second.Data());
+        if (!typedValues) return ConfigurationResult<ConfigurationProfile>::Failure(
+            ConfigurationErrorCode::Corrupt, "Profile values must be a typed object", key);
+        profile.values = *typedValues;
+        if (profile.name.empty() || profile.source.empty())
+            return ConfigurationResult<ConfigurationProfile>::Failure(
+                ConfigurationErrorCode::Corrupt, "Profile identity and source must not be empty", key);
+        return profile;
+    }
+
+    static ConfigurationResult<ConfigurationValue::Object> ResolveRecursive(
+        const std::string& name,
+        const std::map<std::string, ConfigurationProfile, std::less<>>& profiles,
+        std::set<std::string, std::less<>>& visiting,
+        std::set<std::string, std::less<>>& completed) {
+        const auto found = profiles.find(name);
+        if (found == profiles.end()) return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::NotFound, "Parent profile does not exist", name);
+        if (visiting.contains(name)) return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::ValidationFailed, "Profile inheritance cycle detected", name);
+        if (completed.contains(name)) return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::Conflict, "A profile is reached through multiple inheritance paths", name);
+
+        visiting.insert(name);
+        ConfigurationValue::Object merged;
+        for (const auto& parent : found->second.parents) {
+            auto inherited = ResolveRecursive(parent, profiles, visiting, completed);
+            if (!inherited) return inherited.Error();
+            for (const auto& [key, value] : inherited.Value()) {
+                const auto existing = merged.find(key);
+                if (existing != merged.end() && !(existing->second == value))
+                    return ConfigurationResult<ConfigurationValue::Object>::Failure(
+                        ConfigurationErrorCode::Conflict,
+                        "Conflicting inherited values require an explicit override in the child profile", key);
+                merged.insert_or_assign(key, value);
+            }
+        }
+        for (const auto& [key, value] : found->second.values)
+            merged.insert_or_assign(key, value);
+        visiting.erase(name);
+        completed.insert(name);
+        return merged;
+    }
+
+    ConfigurationResult<void> ValidateCandidate(
+        const std::map<std::string, ConfigurationProfile, std::less<>>& candidate,
+        const ConfigurationSchema& schema, const ConfigurationContext& context) const {
+        for (const auto& [name, profile] : candidate) {
+            if (name.empty() || profile.name != name || profile.format_version == 0 ||
+                profile.schema_contract_version == 0 || profile.minimum_reader_version == 0 ||
+                profile.source.empty()) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::InvalidArgument, "Profile metadata is incomplete or inconsistent", name);
+            }
+            if (profile.minimum_reader_version > current_format_version_)
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Unsupported, "Profile requires a newer reader", name);
+            std::set<std::string, std::less<>> visiting, completed;
+            auto resolved = ResolveRecursive(name, candidate, visiting, completed);
+            if (!resolved) return resolved.Error();
+            ConfigurationValidator validator;
+            auto valid = validator.Validate(resolved.Value(), schema, context);
+            if (!valid) return valid;
+        }
+        return {};
+    }
+
+    ConfigurationResult<void> Persist(
+        const std::map<std::string, ConfigurationProfile, std::less<>>& candidate,
+        std::uint64_t nextRevision) {
+        if (!store_) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Unsupported, "Profile store has no durable ConfigurationStore");
+        ConfigurationSnapshot snapshot;
+        snapshot.revision = nextRevision;
+        snapshot.format_version = current_format_version_;
+        for (const auto& [name, profile] : candidate)
+            snapshot.values.emplace(name, ConfigurationValue(Encode(profile)));
+        return store_->Save(snapshot);
+    }
+
+public:
+    explicit ConfigurationProfileStore(std::shared_ptr<ConfigurationStore> store)
+        : store_(std::move(store)) {}
+
+    ConfigurationResult<void> SetCurrentFormatVersion(std::uint32_t version) {
+        if (version == 0) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument, "Profile format version must be positive");
+        std::lock_guard lock(mutex_);
+        if (version < current_format_version_) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument, "Profile format version cannot move backwards");
+        current_format_version_ = version;
+        return {};
+    }
+
+    ConfigurationResult<void> RegisterMigration(std::uint32_t fromVersion, Migration migration) {
+        if (fromVersion == 0 || !migration) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument, "Profile migration requires a positive source version and callback");
+        std::lock_guard lock(mutex_);
+        if (!migrations_.emplace(fromVersion, std::move(migration)).second)
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Conflict, "A profile migration is already registered for this version");
+        return {};
+    }
+
+    ConfigurationResult<void> Load(
+        const ConfigurationSchema& schema, const ConfigurationContext& context = {}) {
+        if (!store_) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Unsupported, "Profile store has no durable ConfigurationStore");
+        auto loaded = store_->Load();
+        if (!loaded) return loaded.Error();
+        std::lock_guard lock(mutex_);
+        std::map<std::string, ConfigurationProfile, std::less<>> candidate;
+        for (const auto& [key, encoded] : loaded.Value().values) {
+            auto decoded = Decode(key, encoded);
+            if (!decoded) return decoded.Error();
+            auto profile = std::move(decoded.Value());
+            while (profile.format_version < current_format_version_) {
+                const auto migration = migrations_.find(profile.format_version);
+                if (migration == migrations_.end()) return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Unsupported, "No profile migration is registered for stored version", key);
+                auto migrated = migration->second(profile);
+                if (!migrated) return migrated;
+                ++profile.format_version;
+            }
+            if (profile.format_version > current_format_version_)
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Unsupported, "Stored profile was written by a newer version", key);
+            candidate.emplace(key, std::move(profile));
+        }
+        auto valid = ValidateCandidate(candidate, schema, context);
+        if (!valid) return valid;
+        profiles_ = std::move(candidate);
+        revision_ = loaded.Value().revision;
+        return {};
+    }
+
+    ConfigurationResult<void> Put(
+        ConfigurationProfile profile, const ConfigurationSchema& schema,
+        const ConfigurationContext& context = {}) {
+        std::lock_guard lock(mutex_);
+        if (profile.name.empty()) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument, "Profile name is empty");
+        if (profile.format_version != current_format_version_)
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Unsupported, "Profile must use the current format version", profile.name);
+        auto candidate = profiles_;
+        candidate.insert_or_assign(profile.name, std::move(profile));
+        auto valid = ValidateCandidate(candidate, schema, context);
+        if (!valid) return valid;
+        if (revision_ == std::numeric_limits<std::uint64_t>::max())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Profile repository revision overflow");
+        const auto nextRevision = revision_ + 1;
+        auto saved = Persist(candidate, nextRevision);
+        if (!saved) return saved;
+        profiles_ = std::move(candidate);
+        revision_ = nextRevision;
+        return {};
+    }
+
+    ConfigurationResult<void> Erase(
+        const std::string& name, const ConfigurationSchema& schema,
+        const ConfigurationContext& context = {}) {
+        std::lock_guard lock(mutex_);
+        if (!profiles_.contains(name)) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::NotFound, "Profile was not found", name);
+        auto candidate = profiles_;
+        candidate.erase(name);
+        auto valid = ValidateCandidate(candidate, schema, context);
+        if (!valid) return valid;
+        if (revision_ == std::numeric_limits<std::uint64_t>::max())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Profile repository revision overflow");
+        const auto nextRevision = revision_ + 1;
+        auto saved = Persist(candidate, nextRevision);
+        if (!saved) return saved;
+        profiles_ = std::move(candidate);
+        revision_ = nextRevision;
+        return {};
+    }
+
+    ConfigurationResult<ConfigurationValue::Object> Resolve(
+        const std::string& name, const ConfigurationSchema& schema,
+        const ConfigurationContext& context = {}) const {
+        std::lock_guard lock(mutex_);
+        std::set<std::string, std::less<>> visiting, completed;
+        auto resolved = ResolveRecursive(name, profiles_, visiting, completed);
+        if (!resolved) return resolved.Error();
+        ConfigurationValidator validator;
+        auto valid = validator.Validate(resolved.Value(), schema, context);
+        if (!valid) return valid.Error();
+        return resolved;
+    }
+
+    ConfigurationResult<std::vector<Change>> Compare(
+        const std::string& left, const std::string& right,
+        const ConfigurationSchema& schema, const ConfigurationContext& context = {}) const {
+        auto before = Resolve(left, schema, context);
+        if (!before) return before.Error();
+        auto after = Resolve(right, schema, context);
+        if (!after) return after.Error();
+        std::set<std::string, std::less<>> keys;
+        for (const auto& [key, value] : before.Value()) { (void)value; keys.insert(key); }
+        for (const auto& [key, value] : after.Value()) { (void)value; keys.insert(key); }
+        std::vector<Change> changes;
+        for (const auto& key : keys) {
+            const auto a = before.Value().find(key), b = after.Value().find(key);
+            const bool hasA = a != before.Value().end(), hasB = b != after.Value().end();
+            if (hasA && hasB && a->second == b->second) continue;
+            changes.push_back({key, hasA, hasB,
+                hasA ? a->second : ConfigurationValue{},
+                hasB ? b->second : ConfigurationValue{}});
+        }
+        return changes;
+    }
+
+    ConfigurationResult<std::string> Export(const std::string& name) const {
+        std::lock_guard lock(mutex_);
+        const auto found = profiles_.find(name);
+        if (found == profiles_.end()) return ConfigurationResult<std::string>::Failure(
+            ConfigurationErrorCode::NotFound, "Profile was not found", name);
+        ConfigurationValue::Object envelope;
+        envelope.emplace("profile", ConfigurationValue(Encode(found->second)));
+        ConfigurationSerializer serializer;
+        return serializer.Serialize(envelope);
+    }
+
+    ConfigurationResult<void> Import(
+        const std::string& document, const ConfigurationSchema& schema,
+        const ConfigurationContext& context = {}) {
+        ConfigurationDeserializer deserializer;
+        auto decoded = deserializer.Deserialize(document);
+        if (!decoded) return decoded.Error();
+        const auto item = decoded.Value().find("profile");
+        if (item == decoded.Value().end()) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Corrupt, "Import document has no profile record");
+        auto profileResult = Decode("import", item->second);
+        if (!profileResult) return profileResult.Error();
+        auto profile = std::move(profileResult.Value());
+        std::lock_guard lock(mutex_);
+        if (profile.format_version > current_format_version_ ||
+            profile.minimum_reader_version > current_format_version_)
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Unsupported, "Imported profile requires a newer reader", profile.name);
+        while (profile.format_version < current_format_version_) {
+            const auto migration = migrations_.find(profile.format_version);
+            if (migration == migrations_.end()) return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Unsupported, "No migration is registered for imported profile version", profile.name);
+            auto migrated = migration->second(profile);
+            if (!migrated) return migrated;
+            ++profile.format_version;
+        }
+        auto candidate = profiles_;
+        candidate.insert_or_assign(profile.name, std::move(profile));
+        auto valid = ValidateCandidate(candidate, schema, context);
+        if (!valid) return valid;
+        if (revision_ == std::numeric_limits<std::uint64_t>::max())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument, "Profile repository revision overflow");
+        const auto nextRevision = revision_ + 1;
+        auto saved = Persist(candidate, nextRevision);
+        if (!saved) return saved;
+        profiles_ = std::move(candidate);
+        revision_ = nextRevision;
+        return {};
+    }
+
+    std::uint64_t Revision() const {
+        std::lock_guard lock(mutex_);
+        return revision_;
+    }
+
+    std::vector<std::string> Names() const {
+        std::lock_guard lock(mutex_);
+        std::vector<std::string> names;
+        names.reserve(profiles_.size());
+        for (const auto& [name, profile] : profiles_) { (void)profile; names.push_back(name); }
+        return names;
+    }
+};
+
+} // namespace GPlatform::Configuration
