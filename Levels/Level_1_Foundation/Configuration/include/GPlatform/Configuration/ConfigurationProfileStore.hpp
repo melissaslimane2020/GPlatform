@@ -55,6 +55,7 @@ private:
         record.emplace("schema_contract_version", static_cast<std::int64_t>(profile.schema_contract_version));
         record.emplace("minimum_reader_version", static_cast<std::int64_t>(profile.minimum_reader_version));
         record.emplace("scope", static_cast<std::int64_t>(profile.scope));
+        record.emplace("scope_id", profile.scope_id);
         record.emplace("source", profile.source);
         record.emplace("owner", profile.owner);
         record.emplace("description", profile.description);
@@ -94,6 +95,7 @@ private:
             !integerField("schema_contract_version", profile.schema_contract_version) ||
             !integerField("minimum_reader_version", profile.minimum_reader_version) ||
             !stringField("source", profile.source, true) ||
+            !stringField("scope_id", profile.scope_id) ||
             !stringField("owner", profile.owner) ||
             !stringField("description", profile.description)) {
             return ConfigurationResult<ConfigurationProfile>::Failure(
@@ -171,7 +173,9 @@ private:
         for (const auto& [name, profile] : candidate) {
             if (name.empty() || profile.name != name || profile.format_version == 0 ||
                 profile.schema_contract_version == 0 || profile.minimum_reader_version == 0 ||
-                profile.source.empty()) {
+                profile.source.empty() ||
+                (profile.scope == ConfigurationScope::Global && !profile.scope_id.empty()) ||
+                (profile.scope != ConfigurationScope::Global && profile.scope_id.empty())) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::InvalidArgument, "Profile metadata is incomplete or inconsistent", name);
             }
@@ -403,7 +407,13 @@ public:
         profile.name = std::move(name);
         profile.scope = scope;
         profile.source = "legacy-file:" + path.generic_string();
-        profile.format_version = current_format_version_;
+        { std::lock_guard lock(mutex_); profile.format_version = current_format_version_; }
+        if (scope == ConfigurationScope::Project) profile.scope_id = context.project;
+        else if (scope == ConfigurationScope::User) profile.scope_id = context.user;
+        else if (scope == ConfigurationScope::Organization) profile.scope_id = context.organization;
+        if (scope != ConfigurationScope::Global && profile.scope_id.empty())
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+                "A scoped legacy profile requires a matching context identity", path.string());
         profile.schema_contract_version = schema.ContractVersion();
         profile.minimum_reader_version = schema.MinimumReaderVersion();
 
