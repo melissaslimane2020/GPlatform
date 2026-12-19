@@ -36,6 +36,7 @@ public:
         std::shared_ptr<ConfigurationSecretProtector> secret_protector = {},
         std::shared_ptr<ConfigurationAuthenticator> authenticator = {});
     ConfigurationResult<BackupInfo> CreateSnapshot(const ConfigurationSnapshot& snapshot);
+    [[nodiscard]] bool SupportsAuthenticatedIntegrity() const noexcept;
     ConfigurationResult<std::vector<BackupInfo>> ListSnapshots() const;
     ConfigurationResult<RestorePreview> PreviewRestore(const std::string& backup_id,
         const ConfigurationSnapshot& current,const std::vector<std::string>& selected_keys = {});
