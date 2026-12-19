@@ -339,10 +339,33 @@ class FileStore final : public ConfigurationStore {
                 parsed.Value().secret_rotation_required = true;
             auto plaintext = secretProtector_->Unprotect(*envelope);
             if (!plaintext) return plaintext.Error();
+            struct PlaintextWiper {
+                std::string& value;
+                ~PlaintextWiper() {
+                    volatile char* bytes = value.empty() ? nullptr : value.data();
+                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\\0';
+                }
+            } wipe{plaintext.Value()};
             auto decoded = secretDeserializer.Deserialize(plaintext.Value());
-            if (!decoded || decoded.Value().size() != 1 || decoded.Value().find("value") == decoded.Value().end()) {
+            if (!decoded || decoded.Value().find("value") == decoded.Value().end()) {
                 return ConfigurationResult<ConfigurationSnapshot>::Failure(
                     ConfigurationErrorCode::Corrupt, "Decrypted secret payload is malformed", key);
+            }
+            const auto binding = decoded.Value().find("key");
+            if (binding == decoded.Value().end()) {
+                // Older protected payloads did not bind ciphertext to its setting path.
+                // Accept them only for one-time migration and immediately rewrite them.
+                if (decoded.Value().size() != 1) {
+                    return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                        ConfigurationErrorCode::Corrupt, "Legacy protected secret payload is malformed", key);
+                }
+                parsed.Value().secret_rotation_required = true;
+            } else {
+                const auto* boundKey = std::get_if<std::string>(&binding->second.Data());
+                if (!boundKey || *boundKey != key || decoded.Value().size() != 2) {
+                    return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                        ConfigurationErrorCode::Security, "Protected secret is bound to a different configuration path", key);
+                }
             }
             parsed.Value().values.insert_or_assign(key, decoded.Value().at("value"));
         }
@@ -413,9 +436,17 @@ public:
                     ConfigurationErrorCode::InvalidArgument, "Secret metadata references a missing value", key);
             }
             ConfigurationValue::Object singleValue;
+            singleValue.emplace("key", ConfigurationValue(key));
             singleValue.emplace("value", found->second);
             auto plaintext = serializer.Serialize(singleValue);
             if (!plaintext) return plaintext.Error();
+            struct PlaintextWiper {
+                std::string& value;
+                ~PlaintextWiper() {
+                    volatile char* bytes = value.empty() ? nullptr : value.data();
+                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\\0';
+                }
+            } wipe{plaintext.Value()};
             auto protectedValue = secretProtector_->Protect(plaintext.Value());
             if (!protectedValue) return protectedValue.Error();
             persistedValues.insert_or_assign(key, ConfigurationValue(std::move(protectedValue.Value())));
