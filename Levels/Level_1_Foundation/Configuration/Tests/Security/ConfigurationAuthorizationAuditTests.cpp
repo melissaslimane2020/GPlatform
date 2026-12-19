@@ -31,8 +31,8 @@ int main(){
  auto profileStore=std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());assert(service.AttachProfileStore(profileStore));
  assert(service.EnableProductionMode());
  ConfigurationPrincipal operatorPrincipal;operatorPrincipal.subject="operator-1";operatorPrincipal.organization="org-a";operatorPrincipal.tenant="tenant-a";operatorPrincipal.roles={"operator"};operatorPrincipal.correlation_id="request-123";
- ConfigurationPrincipal deniedPrincipal;deniedPrincipal.subject="viewer-1";deniedPrincipal.organization="org-a";deniedPrincipal.tenant="tenant-a";deniedPrincipal.roles={"viewer"};
- ConfigurationPrincipal writerPrincipal;writerPrincipal.subject="writer-1";writerPrincipal.organization="org-a";writerPrincipal.tenant="tenant-a";writerPrincipal.roles={"writer"};
+ ConfigurationPrincipal deniedPrincipal;deniedPrincipal.subject="viewer-1";deniedPrincipal.organization="org-a";deniedPrincipal.tenant="tenant-a";deniedPrincipal.roles={"viewer"};deniedPrincipal.correlation_id="request-viewer";
+ ConfigurationPrincipal writerPrincipal;writerPrincipal.subject="writer-1";writerPrincipal.organization="org-a";writerPrincipal.tenant="tenant-a";writerPrincipal.roles={"writer"};writerPrincipal.correlation_id="request-writer";
  auto key=ConfigurationPath::Parse("renderer.backend").Value();
  assert(service.Set(key,"vulkan",operatorPrincipal));
  const auto importFile=std::filesystem::temp_directory_path()/"gplatform_profile_preview.cfg";
