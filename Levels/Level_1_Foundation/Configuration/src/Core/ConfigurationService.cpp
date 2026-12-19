@@ -98,7 +98,7 @@ bool ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,c
     std::shared_ptr<ConfigurationAuditStore> store;
     if(serviceLockHeld) store=audit_store_;
     else { std::lock_guard lock(mutex_); store=audit_store_; }
-    if(!store)return false;
+    if(!store) { if(serviceLockHeld) return !production_mode_; std::lock_guard lock(mutex_); return !production_mode_; }
     ConfigurationAuditEvent event;
     event.timestamp_unix_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count());
