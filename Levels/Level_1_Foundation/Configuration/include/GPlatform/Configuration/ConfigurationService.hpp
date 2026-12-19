@@ -1,6 +1,7 @@
 #pragma once
 #include "ConfigurationContext.hpp"
 #include "ConfigurationAuthorization.hpp"
+#include "ConfigurationAudit.hpp"
 #include "ConfigurationApply.hpp"
 #include "ConfigurationMigration.hpp"
 #include "ConfigurationProfileManager.hpp"
@@ -52,6 +53,7 @@ class ConfigurationService {
     ConfigurationResolver resolver_;
     ConfigurationSecretAuthorizer secret_authorizer_;
     std::shared_ptr<const ConfigurationPolicy> policy_provider_;
+    std::shared_ptr<ConfigurationAuditStore> audit_store_;
     mutable std::mutex lifecycle_mutex_;
     std::mutex profile_activation_mutex_;
     std::mutex profile_event_mutex_;
@@ -69,6 +71,8 @@ class ConfigurationService {
         const std::vector<std::string>* profileKeys = nullptr,
         const ConfigurationPrincipal* principal = nullptr);
     bool Authorize(const ConfigurationPrincipal&, ConfigurationPermission, const std::string& resource) const;
+    void RecordAudit(const ConfigurationPrincipal*, const std::string& action, const std::string& resource,
+        ConfigurationAuditResult result, const std::string& reason, std::uint64_t revision) const;
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
     void DispatchEvent(const ConfigurationChangedEvent& event);
@@ -82,6 +86,10 @@ public:
     ConfigurationResult<void> SetRejectUnknownKeys(bool reject);
     ConfigurationResult<void> EnableProductionMode();
     ConfigurationResult<void> SetPolicyProvider(std::shared_ptr<const ConfigurationPolicy> provider);
+    ConfigurationResult<void> SetAuditStore(std::shared_ptr<ConfigurationAuditStore> store);
+    ConfigurationResult<std::vector<ConfigurationAuditEvent>> QueryAudit(const ConfigurationPrincipal&, std::uint64_t from_unix_ms = 0, std::uint64_t to_unix_ms = 0, std::size_t limit = 1000) const;
+    ConfigurationResult<std::string> ExportAudit(const ConfigurationPrincipal&, std::uint64_t from_unix_ms = 0, std::uint64_t to_unix_ms = 0) const;
+    ConfigurationResult<void> PruneAuditBefore(const ConfigurationPrincipal&, std::uint64_t cutoff_unix_ms);
     std::uint64_t ContextRevision() const;
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue, const ConfigurationPrincipal&);
