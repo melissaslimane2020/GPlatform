@@ -830,6 +830,68 @@ public:
     }
 };
 
+void TestExternalProviderValuesAreValidatedAgainstCurrentSchema() {
+    ConfigurationService service;
+    ConfigurationRule bounded;
+    bounded.path = ConfigurationPath::Parse("audio.volume").Value();
+    bounded.expected_type = "double";
+    bounded.minimum = 0.0;
+    bounded.maximum = 1.0;
+    assert(service.Define(bounded));
+
+    auto invalidType = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"audio.volume", ConfigurationValue(std::string("loud"))}},
+        "invalid-type-provider");
+    assert(service.AddProviderLayer(invalidType, 50));
+    assert(!service.Resolve("audio.volume"));
+    assert(service.Diagnostics().rejected_updates == 1);
+    assert(service.RemoveProviderLayer("invalid-type-provider"));
+
+    auto outOfRange = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"audio.volume", ConfigurationValue(1.5)}},
+        "out-of-range-provider");
+    assert(service.AddProviderLayer(outOfRange, 50));
+    assert(!service.Resolve("audio.volume"));
+    assert(service.Diagnostics().rejected_updates == 2);
+    assert(service.RemoveProviderLayer("out-of-range-provider"));
+
+    auto valid = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"audio.volume", ConfigurationValue(0.75)}},
+        "valid-provider");
+    assert(service.AddProviderLayer(valid, 50));
+    const auto accepted = service.ResolveWithProvenance("audio.volume");
+    assert(accepted);
+    assert(std::get<double>(accepted->value.Data()) == 0.75);
+    assert(accepted->source == "provider:valid-provider");
+    assert(accepted->schema_revision == 1);
+    assert(accepted->policy_revision > 0);
+
+    ConfigurationService schemaChange;
+    auto initiallyUnconstrained = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"render.quality", ConfigurationValue(std::string("ultra"))}},
+        "schema-change-provider");
+    assert(schemaChange.AddProviderLayer(initiallyUnconstrained));
+    const auto beforeDefinition = schemaChange.ResolveWithProvenance("render.quality");
+    assert(beforeDefinition && beforeDefinition->schema_revision == 0);
+
+    ConfigurationRule newContract;
+    newContract.path = ConfigurationPath::Parse("render.quality").Value();
+    newContract.expected_type = "integer";
+    assert(schemaChange.Define(newContract));
+    assert(!schemaChange.Resolve("render.quality"));
+    assert(schemaChange.Diagnostics().rejected_updates == 1);
+
+    ConfigurationService existingSnapshot;
+    const auto existingPath = ConfigurationPath::Parse("window.width").Value();
+    assert(existingSnapshot.Set(existingPath, ConfigurationValue(std::string("wide"))));
+    ConfigurationRule incompatible;
+    incompatible.path = existingPath;
+    incompatible.expected_type = "integer";
+    const auto rejectedSchema = existingSnapshot.Define(incompatible);
+    assert(!rejectedSchema && rejectedSchema.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(existingSnapshot.Resolve("window.width"));
+}
+
 void TestRemovingProviderDuringResolveKeepsInFlightProviderAlive() {
     ConfigurationService service;
     auto provider = std::make_shared<BlockingConfigurationProvider>();
@@ -1495,6 +1557,7 @@ int main(int argc, char** argv) {
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
     TestProviderOwnershipRemovalPriorityScopeAndIdentity();
+    TestExternalProviderValuesAreValidatedAgainstCurrentSchema();
     TestRemovingProviderDuringResolveKeepsInFlightProviderAlive();
     TestConfigurationLayerPublishesThreadSafeSnapshots();
     TestProfileActivationWatcherCanReenterWithoutDeadlock();
