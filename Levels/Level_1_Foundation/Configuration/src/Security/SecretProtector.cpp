@@ -65,23 +65,32 @@ public:
     }
 
     ConfigurationResult<std::string> Unprotect(const std::string& envelope) override {
-        if (envelope.rfind(kEnvelopePrefix, 0) != 0) {
+        std::string_view provider;
+        std::string_view payload;
+        if (envelope.rfind(kEnvelopePrefix, 0) == 0) {
+            const auto providerEnd = envelope.find(':', kEnvelopePrefix.size());
+            if (providerEnd == std::string::npos) {
+                return ConfigurationResult<std::string>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Secret envelope provider metadata is malformed");
+            }
+            provider = std::string_view(envelope.data() + kEnvelopePrefix.size(),
+                                        providerEnd - kEnvelopePrefix.size());
+            payload = std::string_view(envelope).substr(providerEnd + 1);
+        } else if (envelope.rfind("dpapi:v1:", 0) == 0 &&
+                   std::string_view(Platform::SecretProtectorId()) == "windows-dpapi") {
+            // Read-only compatibility for the previous Windows DPAPI envelope.
+            provider = "windows-dpapi";
+            payload = std::string_view(envelope).substr(std::string_view("dpapi:v1:").size());
+        } else {
             return ConfigurationResult<std::string>::Failure(
                 ConfigurationErrorCode::Security, "Secret envelope version or format is unsupported");
         }
-        const auto providerEnd = envelope.find(':', kEnvelopePrefix.size());
-        if (providerEnd == std::string::npos) {
-            return ConfigurationResult<std::string>::Failure(
-                ConfigurationErrorCode::Corrupt, "Secret envelope provider metadata is malformed");
-        }
-        const std::string_view provider(envelope.data() + kEnvelopePrefix.size(),
-                                        providerEnd - kEnvelopePrefix.size());
         if (provider != Platform::SecretProtectorId()) {
             return ConfigurationResult<std::string>::Failure(
                 ConfigurationErrorCode::Security, "Secret envelope belongs to a different platform protector");
         }
         std::string protectedBytes;
-        if (!HexDecode(std::string_view(envelope).substr(providerEnd + 1), protectedBytes)) {
+        if (!HexDecode(payload, protectedBytes)) {
             return ConfigurationResult<std::string>::Failure(
                 ConfigurationErrorCode::Corrupt, "Secret envelope payload is malformed");
         }
