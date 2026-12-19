@@ -1,10 +1,30 @@
 #include "GPlatform/Configuration/ConfigurationSchema.hpp"
-namespace GPlatform::Configuration {
-ConfigurationResult<void> ConfigurationSchema::AddRule(ConfigurationRule rule){
- if(rule.path.Empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Schema rule path is empty");
- if(rule.minimum&&rule.maximum&&*rule.minimum>*rule.maximum)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Minimum exceeds maximum",rule.path.ToString());
- if(Find(rule.path))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Duplicate schema rule",rule.path.ToString());
- rules_.push_back(std::move(rule));++revision_;return{};
+#include <algorithm>
+#include <cmath>
+#include <regex>
+#include <utility>
+namespace GPlatform::Configuration { namespace {
+bool Known(const std::string&t){return t=="null"||t=="bool"||t=="boolean"||t=="integer"||t=="number"||t=="string"||t=="array"||t=="object";}
+bool Matches(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer")return std::holds_alternative<std::int64_t>(d);if(t=="number")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
+ConfigurationResult<void> Check(const ConfigurationRule&r){const auto k=r.path.ToString();
+if(r.expected_type&&!Known(*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Unknown expected_type",k);
+if((r.minimum&&!std::isfinite(*r.minimum))||(r.maximum&&!std::isfinite(*r.maximum))||(r.minimum&&r.maximum&&*r.minimum>*r.maximum))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Numeric bounds must be finite and ordered",k);
+if((r.minimum||r.maximum)&&r.expected_type&&*r.expected_type!="integer"&&*r.expected_type!="number")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Numeric bounds require integer or number type",k);
+if((r.minimum_length||r.maximum_length||r.string_pattern||!r.format.empty())&&r.expected_type&&*r.expected_type!="string")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"String constraints require string type",k);
+if(r.minimum_length&&r.maximum_length&&*r.minimum_length>*r.maximum_length)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"minimum_length exceeds maximum_length",k);
+if(r.string_pattern){try{(void)std::regex(*r.string_pattern);}catch(const std::regex_error&){return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid string_pattern",k);}}
+for(const auto&v:r.allowed_values)if(r.expected_type&&!Matches(v,*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"allowed_values type mismatch",k);
+if(r.default_value){const auto&v=*r.default_value;if(r.expected_type&&!Matches(v,*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"default_value type mismatch",k);
+if(!r.allowed_values.empty()&&std::find(r.allowed_values.begin(),r.allowed_values.end(),v)==r.allowed_values.end())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value is not allowed",k);
+double n=0;bool num=false;if(auto p=std::get_if<std::int64_t>(&v.Data())){n=static_cast<double>(*p);num=true;}if(auto p=std::get_if<double>(&v.Data())){n=*p;num=true;}
+if((r.minimum||r.maximum)&&!num)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Numeric bounds require numeric default",k);
+if(num&&(!std::isfinite(n)||(r.minimum&&n<*r.minimum)||(r.maximum&&n>*r.maximum)))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value violates numeric bounds",k);
+if(auto s=std::get_if<std::string>(&v.Data())){if((r.minimum_length&&s->size()<*r.minimum_length)||(r.maximum_length&&s->size()>*r.maximum_length)||(r.string_pattern&&!std::regex_match(*s,std::regex(*r.string_pattern))))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"default_value violates string constraints",k);}}
+if(r.owner.empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Schema rule owner is required",k);return{};}
 }
-const ConfigurationRule* ConfigurationSchema::Find(const ConfigurationPath& p)const noexcept{for(const auto& r:rules_)if(r.path==p)return &r;return nullptr;}
+ConfigurationResult<void> ConfigurationSchema::AddRule(ConfigurationRule r){if(r.path.Empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Schema rule path is empty");if(Find(r.path))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Duplicate schema rule",r.path.ToString());auto v=Check(r);if(!v)return v;rules_.push_back(std::move(r));++revision_;return{};}
+ConfigurationResult<void> ConfigurationSchema::AddConstraint(ConfigurationConstraint c){if(c.when_path.Empty()||c.target_path.Empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Constraint paths must not be empty");if(!Find(c.when_path)||!Find(c.target_path))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,"Constraint references undefined rule");if((c.kind==ConfigurationConstraintKind::Equals||c.kind==ConfigurationConstraintKind::NotEquals)&&!c.target_equals)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Equals/NotEquals requires target_equals");constraints_.push_back(std::move(c));++revision_;return{};}
+ConfigurationResult<void> ConfigurationSchema::AddMigration(ConfigurationSchemaMigration m){if(m.identifier.empty()||m.from_version==0||m.to_version<=m.from_version||m.to_version>contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid schema migration descriptor");if(std::any_of(migrations_.begin(),migrations_.end(),[&](const auto&x){return x.from_version==m.from_version;}))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Migration source version already registered");migrations_.push_back(std::move(m));++revision_;return{};}
+ConfigurationResult<void> ConfigurationSchema::SetContractVersion(std::uint32_t v,std::uint32_t min){if(!v||!min||min>v||v<contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid or backwards contract version");contract_version_=v;minimum_reader_version_=min;++revision_;return{};}
+const ConfigurationRule* ConfigurationSchema::Find(const ConfigurationPath&p)const noexcept{for(const auto&r:rules_)if(r.path==p)return&r;return nullptr;}
 }
