@@ -66,6 +66,7 @@ class ConfigurationService {
         const std::vector<std::string>* profileKeys = nullptr);
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
+    void DispatchEvent(const ConfigurationChangedEvent& event);
     bool IsSensitive(const ConfigurationPath&) const noexcept;
     ConfigurationValue Redacted(const ConfigurationValue&) const;
 
