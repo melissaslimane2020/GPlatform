@@ -29,6 +29,8 @@ class ConfigurationService {
     mutable std::mutex mutex_;
     ConfigurationSnapshot state_;
     ConfigurationSchema schema_;
+    ConfigurationContext context_;
+    std::uint64_t context_revision_{0};
     ConfigurationValidator validator_;
     std::shared_ptr<ConfigurationStore> store_;
     ConfigurationWatcher watcher_;
@@ -56,6 +58,8 @@ class ConfigurationService {
 public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
     ConfigurationResult<void> Define(ConfigurationRule rule);
+    ConfigurationResult<void> SetContext(ConfigurationContext context);
+    std::uint64_t ContextRevision() const;
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
     ConfigurationResult<void> SetSecret(
         const ConfigurationPath&, ConfigurationValue, const std::string& principal);
