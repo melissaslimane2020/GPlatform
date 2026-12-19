@@ -15,6 +15,10 @@ add_executable(GPlatformConfigurationSecretStorageTests Security/ConfigurationSe
 target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformConfigurationSecretStorageTests COMMAND GPlatformConfigurationSecretStorageTests)
 
+add_executable(GPlatformConfigurationPlatformPathTests Security/ConfigurationPlatformPathTests.cpp)
+target_link_libraries(GPlatformConfigurationPlatformPathTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformConfigurationPlatformPathTests COMMAND GPlatformConfigurationPlatformPathTests)
+
 if(WIN32)
     target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE Advapi32)
     target_link_libraries(GPlatformCompatibilityFormatMigrationTests PRIVATE Advapi32)
