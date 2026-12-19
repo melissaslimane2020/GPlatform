@@ -1,0 +1,23 @@
+#include "GPlatform/Configuration/ConfigurationSchema.hpp"
+#include "GPlatform/Configuration/ConfigurationValidator.hpp"
+#include <iostream>
+#include <stdexcept>
+using namespace GPlatform::Configuration;
+static void R(bool x,const char*m){if(!x)throw std::runtime_error(m);}
+int main(){try{
+ auto p=[](const char*s){auto x=ConfigurationPath::Parse(s);if(!x)throw std::runtime_error("bad path");return x.Value();};
+ ConfigurationSchema s;ConfigurationRule mode;mode.path=p("renderer.mode");mode.expected_type="string";mode.allowed_values={"safe","fast"};mode.default_value="safe";mode.owner="Rendering";R(s.AddRule(mode),"enum rule");
+ ConfigurationRule endpoint;endpoint.path=p("service.endpoint");endpoint.expected_type="string";endpoint.minimum_length=8;endpoint.maximum_length=128;endpoint.string_pattern="https://.*";endpoint.owner="Networking";endpoint.platforms={"windows","android"};R(s.AddRule(endpoint),"string rule");
+ ConfigurationRule backend;backend.path=p("renderer.backend");backend.expected_type="string";backend.allowed_values={"software","gpu"};backend.owner="Rendering";R(s.AddRule(backend),"backend");
+ ConfigurationRule device;device.path=p("renderer.device");device.expected_type="string";device.owner="Rendering";R(s.AddRule(device),"device");
+ ConfigurationRule bad;bad.path=p("bad.type");bad.expected_type="unknown";bad.owner="Tests";R(!s.AddRule(bad),"unknown type accepted");
+ bad.path=p("bad.default");bad.expected_type="integer";bad.default_value="oops";R(!s.AddRule(bad),"invalid default accepted");
+ bad.path=p("bad.range");bad.expected_type="integer";bad.default_value=9;bad.minimum=10;R(!s.AddRule(bad),"out-of-range default accepted");
+ ConfigurationConstraint dep;dep.when_path=p("renderer.backend");dep.when_equals="gpu";dep.target_path=p("renderer.device");dep.kind=ConfigurationConstraintKind::Requires;R(s.AddConstraint(dep),"constraint");
+ ConfigurationValidator v;ConfigurationValue::Object values{{"renderer.mode","safe"},{"service.endpoint","https://api.example"},{"renderer.backend","gpu"}};
+ R(!v.Validate(values,s),"missing dependency accepted");values.emplace("renderer.device","adapter0");R(v.Validate(values,s),"valid config rejected");
+ values["renderer.mode"]="unsafe";R(!v.Validate(values,s),"enum violation accepted");values["renderer.mode"]="safe";values["service.endpoint"]="http://bad";R(!v.Validate(values,s),"pattern violation accepted");
+ values["service.endpoint"]="https://api.example";ConfigurationContext c;c.platform="windows";R(v.Validate(values,s,c),"valid context rejected");c.platform="other";R(v.Validate(values,s,c),"non-applicable platform rule rejected");
+ R(s.SetContractVersion(3,2),"version rejected");R(s.AddMigration({1,3,"upgrade-1-3","upgrade"}),"migration rejected");R(!s.SetContractVersion(2,3),"bad reader version accepted");
+ std::cout<<"Configuration schema contract tests passed.\n";return 0;
+}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}
