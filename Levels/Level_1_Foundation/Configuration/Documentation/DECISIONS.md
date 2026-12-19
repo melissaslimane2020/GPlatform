@@ -30,3 +30,31 @@
 - **الحالة:** Accepted
 - **القرار:** لا يقطع المنسق callback متزامناً قسرياً. المستهلكون الجدد يراقبون cancellation token؛ المستهلكون القدامى يخضعون لفحص تجاوز المهلة بعد عودتهم.
 - **الأثر:** لا يوجد ضمان hard timeout ما لم ينفذ المستهلك في executor معزول قابل للإيقاف بأمان.
+
+## DEC-006 — عزل سياق المؤسسة والمستأجر
+
+- **الحالة:** Accepted
+- **القرار:** يُنشأ ConfigurationService وسياق تخزين منفصل لكل نطاق organization/tenant في وضع الإنتاج. بعد EnableProductionMode يصبح السياق ثابتاً ولا يمكن تبديله.
+- **السبب:** RBAC على سياق مشترك قابل للتبديل لا يعزل بيانات tenants إذا كانت القيم مخزنة في مساحة مفاتيح واحدة.
+- **الأثر:** Principal يجب أن يصدر من مصدر هوية موثوق ويحمل subject وroles وcorrelation ID. لا تُمرر claims العميل مباشرة إلى ConfigurationPrincipal.
+
+## DEC-007 — المصادقة المفتاحية لملفات الإعدادات
+
+- **الحالة:** Accepted
+- **القرار:** FileConfigurationStore يدعم HMAC-SHA256 اختيارياً عبر ConfigurationAuthenticator، ويجب أن يحمي المفتاح مزود ConfigurationSecretProtector باستخدام CSPRNG النظام.
+- **السبب:** SHA-256 وحده لا يمنع إعادة كتابة payload وdigest معاً.
+- **الأثر:** المضيف مسؤول عن تهيئة ConfigurationAuthenticator وتمريره إلى CreateFileConfigurationStore. الملف الذي يحمل HMAC لا يُقبل دون المصادق الصحيح. لا يجوز اعتبار التخزين غير الموقع مصادقاً بأثر رجعي.
+
+## DEC-008 — النسخ التاريخية عند الحفظ
+
+- **الحالة:** Accepted
+- **القرار:** عند ربط ConfigurationBackupRepository عبر SetBackupRepository، ينشئ ConfigurationService نسخة تاريخية قبل حفظ كل Revision جديد.
+- **السبب:** الاحتفاظ بنقاط استعادة قابلة للتحقق بدلاً من الاعتماد على ملف .bak واحد.
+- **الأثر:** سياسة retention بالعدد تنفذها الوحدة. اعتماد restore وإعادة حفظ المرشح يظل من مسؤولية المضيف عبر مسار مصرح به.
+
+## DEC-009 — Adapter التحرير لا يساوي لوحة UI مكتملة
+
+- **الحالة:** Accepted
+- **القرار:** ConfigurationEditorAdapter هو حد التكامل الرسمي لطبقة EditorUI، ويجب أن تستخدمه الواجهة بدلاً من قراءة ملفات التخزين.
+- **السبب:** إبقاء UI منفصلة عن persistence والـplatform backends.
+- **الأثر:** وجود adapter واختبار عقد لا يثبت اكتمال لوحة Win32 المرئية أو الوصولية؛ تبقى هذه تجربة UI مهمة مستقلة.
