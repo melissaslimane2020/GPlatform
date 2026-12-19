@@ -16,8 +16,11 @@ void Require(bool condition, const char* message) {
 class TestSecretProtector final : public ConfigurationSecretProtector {
 public:
     bool failUnprotect{false};
+    bool failProtect{false};
 
     ConfigurationResult<std::string> Protect(const std::string& plaintext) override {
+        if (failProtect) return ConfigurationResult<std::string>::Failure(
+            ConfigurationErrorCode::Security, "Test protector rejected the write");
         std::string encoded = "test-protector:v1:";
         static constexpr char digits[] = "0123456789abcdef";
         for (const unsigned char byte : plaintext) {
@@ -122,6 +125,25 @@ int main() {
         Require(persisted.find("test-protector:v1:") != std::string::npos,
                 "protected secret envelope was not persisted");
 
+        const std::string rotatedSecret = secret + "-rotated";
+        Require(static_cast<bool>(service.SetSecret(
+                    path.Value(), ConfigurationValue(rotatedSecret), "security-admin")),
+                "second authorized secret write failed");
+        Require(static_cast<bool>(service.Save()), "second secret snapshot save failed");
+        const auto readFile = [](const std::filesystem::path& filePath) {
+            std::ifstream stream(filePath, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(stream)),
+                               std::istreambuf_iterator<char>());
+        };
+        const std::string primaryAfterUpdate = readFile(file);
+        const std::string backupAfterUpdate = readFile(file.string() + ".bak");
+        Require(primaryAfterUpdate.find(secret) == std::string::npos &&
+                    primaryAfterUpdate.find(rotatedSecret) == std::string::npos,
+                "primary snapshot exposed a secret after replacement");
+        Require(backupAfterUpdate.find(secret) == std::string::npos &&
+                    backupAfterUpdate.find(rotatedSecret) == std::string::npos,
+                "backup snapshot exposed a secret after replacement");
+
         ConfigurationService restored(CreateFileConfigurationStore(file.string(), {}, protector));
         Require(static_cast<bool>(restored.Define(SecretRule(path.Value()))),
                 "restored schema rule could not be defined");
@@ -132,7 +154,7 @@ int main() {
         Require(static_cast<bool>(restored.Load()), "encrypted secret snapshot did not load");
         const auto restoredSecret = restored.GetSecret(path.Value(), "security-admin");
         Require(restoredSecret && restoredSecret.Value().ToString() == "[REDACTED]" &&
-                       restoredSecret.Value().Reveal().ToString() == secret,
+                       restoredSecret.Value().Reveal().ToString() == rotatedSecret,
                 "encrypted secret did not round-trip");
 
         auto rejectingProtector = std::make_shared<TestSecretProtector>();
@@ -141,9 +163,24 @@ int main() {
         Require(!rejectingStore->Load(),
                 "store exposed a secret after native unprotection failed");
 
+        auto failingWriter = std::make_shared<TestSecretProtector>();
+        failingWriter->failProtect = true;
+        const auto failedWriteFile = file.string() + ".failed-write";
+        auto failingStore = CreateFileConfigurationStore(failedWriteFile, {}, failingWriter);
+        ConfigurationSnapshot rejectedSnapshot;
+        rejectedSnapshot.revision = 1;
+        rejectedSnapshot.values.emplace(path.Value().ToString(), ConfigurationValue(secret));
+        rejectedSnapshot.secret_keys.push_back(path.Value().ToString());
+        Require(!failingStore->Save(rejectedSnapshot),
+                "store accepted a secret when protection failed");
+        Require(!std::filesystem::exists(failedWriteFile),
+                "failed protection created a plaintext persistence file");
+
         std::filesystem::remove(file, ignored);
         std::filesystem::remove(file.string() + ".bak", ignored);
         std::filesystem::remove(file.string() + ".lock", ignored);
+        std::filesystem::remove(file.string() + ".failed-write", ignored);
+        std::filesystem::remove(file.string() + ".failed-write.lock", ignored);
         return 0;
     } catch (const std::exception&) {
         return 1;
