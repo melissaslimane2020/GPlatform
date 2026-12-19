@@ -313,8 +313,10 @@ class FileStore final : public ConfigurationStore {
         // format marker, not by guessing from a configuration key name.
         for (const auto& [key, value] : parsed.Value().values) {
             const auto* textValue = std::get_if<std::string>(&value.Data());
-            if (textValue && textValue->rfind("dpapi:v1:", 0) == 0)
+            if (textValue && textValue->rfind("dpapi:v1:", 0) == 0) {
                 parsed.Value().secret_keys.push_back(key);
+                parsed.Value().secret_rotation_required = true;
+            }
         }
         std::sort(parsed.Value().secret_keys.begin(), parsed.Value().secret_keys.end());
         parsed.Value().secret_keys.erase(
