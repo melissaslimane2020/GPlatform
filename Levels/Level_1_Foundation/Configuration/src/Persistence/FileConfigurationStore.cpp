@@ -897,7 +897,7 @@ public:
             std::ifstream previousFile(path_, std::ios::binary);
             std::string previousBytes((std::istreambuf_iterator<char>(previousFile)),
                                       std::istreambuf_iterator<char>());
-            if (!previousFile.eof() && previousFile.fail()) {
+            if (previousFile.bad()) {
                 std::error_code ignored;
                 std::filesystem::remove(temporaryPath, ignored);
                 return ConfigurationResult<void>::Failure(
