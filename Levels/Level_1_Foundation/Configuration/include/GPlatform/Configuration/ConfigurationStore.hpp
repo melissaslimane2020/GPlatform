@@ -23,6 +23,10 @@ enum class ConfigurationSaveStage {
 
 using ConfigurationSaveFaultInjector = std::function<bool(ConfigurationSaveStage)>;
 
+// Trusted persistence boundary used by ConfigurationService. Load() returns
+// decrypted in-memory snapshots so the service can validate and publish them;
+// never expose a store instance or its Load() result to extensions, plugins, or
+// other callers that have not passed ConfigurationService secret authorization.
 class ConfigurationStore {
 public:
     virtual ~ConfigurationStore() = default;
