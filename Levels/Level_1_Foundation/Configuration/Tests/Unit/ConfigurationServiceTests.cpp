@@ -2657,6 +2657,71 @@ void TestPlatformPathsPreparePrivateProjectDirectoriesAndRejectTraversal() {
 #endif
 }
 
+
+void TestLoadRequiresSuccessfulConsumerApplyBeforePublishingSnapshot() {
+    auto store = CreateMemoryConfigurationStore();
+    ConfigurationSnapshot persisted;
+    persisted.revision = 1;
+    persisted.values.emplace("runtime.apply_value", ConfigurationValue(std::int64_t{42}));
+    persisted.value_sources.emplace("runtime.apply_value", "restored");
+    assert(store->Save(persisted));
+
+    ConfigurationService service(store);
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("runtime.apply_value").Value();
+    rule.expected_type = "integer";
+    assert(service.Define(rule));
+
+    auto trace = std::make_shared<std::vector<std::string>>();
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "load.consumer", std::vector<std::string>{}, trace, ConfigurationApplyState::Rejected)));
+    const auto rejected = service.Load();
+    assert(!rejected);
+    assert(service.Snapshot().revision == 0);
+    assert(!service.Get(rule.path));
+    assert(trace->back() == "load.consumer.rollback");
+
+    trace->clear();
+    assert(service.UnregisterApplyConsumer("load.consumer"));
+    assert(service.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "load.consumer", std::vector<std::string>{}, trace)));
+    std::vector<ConfigurationChangedEvent> events;
+    const auto subscription = service.Watcher().Subscribe(
+        [&](const ConfigurationChangedEvent& event) { events.push_back(event); });
+    auto loaded = service.Load();
+    assert(loaded);
+    assert(service.Snapshot().revision == 1);
+    assert(std::get<std::int64_t>(service.Get(rule.path)->Data()) == 42);
+    assert(events.size() == 1);
+    assert(events.front().application_state == ConfigurationApplyState::Applied);
+    assert(events.front().application_results.size() == 1);
+    assert(trace->back() == "load.consumer.commit");
+    service.Watcher().Unsubscribe(subscription);
+}
+
+void TestRecoveryReportsBothRejectedCandidates() {
+    const auto directory = PrivateTestDirectory();
+    const auto primaryPath = directory / "recovery-both-invalid.gpcs";
+    auto primaryStore = CreateFileConfigurationStore(primaryPath.string());
+    auto backupStore = CreateFileConfigurationStore(primaryPath.string() + ".bak");
+    ConfigurationSnapshot snapshot;
+    snapshot.revision = 1;
+    snapshot.values.emplace("recovery.value", ConfigurationValue(std::int64_t{1}));
+    assert(primaryStore->Save(snapshot));
+    assert(backupStore->Save(snapshot));
+
+    for (const auto& path : {primaryPath, std::filesystem::path(primaryPath.string() + ".bak")}) {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << "corrupt snapshot bytes";
+    }
+    ConfigurationRecovery recovery;
+    auto failed = recovery.RecoverDetailed(primaryPath.string(), primaryPath.string() + ".bak");
+    assert(!failed);
+    assert(failed.Error().code == ConfigurationErrorCode::Corrupt);
+    assert(failed.Error().message.find("primary:") != std::string::npos);
+    assert(failed.Error().message.find("backup:") != std::string::npos);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2674,6 +2739,8 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestRecoveryReportsBothRejectedCandidates();
+    TestLoadRequiresSuccessfulConsumerApplyBeforePublishingSnapshot();
     TestPlatformPathsPreparePrivateProjectDirectoriesAndRejectTraversal();
     TestRecoveryUsesHighestRevisionAndSharedFileStoreParser();
     TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering();
