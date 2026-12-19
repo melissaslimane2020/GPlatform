@@ -5,6 +5,7 @@
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 
 #include <cassert>
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <cmath>
@@ -1090,7 +1091,7 @@ void TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup() {
 
     {
         std::ofstream corrupt(filePath, std::ios::binary | std::ios::trunc);
-        corrupt << "GPCS3\\ncorrupt-primary";
+        corrupt << "GPCS3\ncorrupt-primary";
     }
     const auto recovered = store->Load();
     assert(recovered);
@@ -2549,7 +2550,7 @@ void TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering() {
     assert(payloadStore->Load());
 
     auto payloadTampered = original;
-    const auto revisionOffset = std::string("GPCS3\\n").size();
+    const auto revisionOffset = std::string("GPCS3\n").size();
     payloadTampered[revisionOffset] = payloadTampered[revisionOffset] == '7' ? '8' : '7';
     {
         std::ofstream output(payloadPath, std::ios::binary | std::ios::trunc);
