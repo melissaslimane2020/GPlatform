@@ -203,6 +203,36 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
 #endif
 }
 
+
+bool RejectUnsafeExistingConfigurationFile(const std::filesystem::path& path, std::string& error) {
+#if defined(_WIN32)
+    const DWORD attributes = ::GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        const DWORD code = ::GetLastError();
+        if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND) return true;
+        error = "Cannot inspect existing configuration path; Win32 error " + std::to_string(code);
+        return false;
+    }
+    if ((attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
+        error = "Refusing a directory or reparse-point configuration file path";
+        return false;
+    }
+#else
+    struct stat info{};
+    if (::lstat(path.c_str(), &info) != 0) {
+        if (errno == ENOENT) return true;
+        error = "Cannot inspect existing configuration path (errno " + std::to_string(errno) + ")";
+        return false;
+    }
+    if (!S_ISREG(info.st_mode) || S_ISLNK(info.st_mode) ||
+        info.st_uid != ::geteuid() || info.st_nlink != 1) {
+        error = "Refusing a non-regular, linked, or foreign-owned configuration file";
+        return false;
+    }
+#endif
+    return ValidatePrivateConfigurationFile(path, error);
+}
+
 bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::string& error) {
 #if defined(_WIN32)
     const DWORD attributes = ::GetFileAttributesW(path.c_str());
@@ -328,7 +358,21 @@ public:
             handle_ = INVALID_HANDLE_VALUE;
         }
 #else
-        descriptor_ = ::open(lockPath.c_str(), O_CREAT | O_RDWR, 0600);
+        descriptor_ = ::open(lockPath.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                             | O_CLOEXEC
+#endif
+                             , S_IRUSR | S_IWUSR);
+        if (descriptor_ >= 0) {
+            struct stat lockInfo{};
+            if (::fstat(descriptor_, &lockInfo) != 0 || !S_ISREG(lockInfo.st_mode) ||
+                lockInfo.st_uid != ::geteuid() || lockInfo.st_nlink != 1 ||
+                ::fchmod(descriptor_, S_IRUSR | S_IWUSR) != 0 ||
+                ::fstat(descriptor_, &lockInfo) != 0 || (lockInfo.st_mode & 0777) != 0600) {
+                ::close(descriptor_);
+                descriptor_ = -1;
+            }
+        }
         if (descriptor_ >= 0 && ::flock(descriptor_, LOCK_EX) != 0) {
             ::close(descriptor_);
             descriptor_ = -1;
@@ -669,7 +713,9 @@ public:
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
         std::string permissionError;
-        if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError)) {
+        if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
+            !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
+            !RejectUnsafeExistingConfigurationFile(path_ + ".bak", permissionError)) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security, permissionError, path_);
         }
         CrossProcessFileLock processLock(path_ + ".lock");
@@ -775,6 +821,10 @@ public:
 
         const auto temporaryPath = UniqueSiblingPath(path_, "tmp");
         const auto backupTemporaryPath = UniqueSiblingPath(path_, "bak.tmp");
+        struct TemporaryPathCleanup {
+            std::string path;
+            ~TemporaryPathCleanup() { std::error_code ignored; std::filesystem::remove(path, ignored); }
+        } temporaryCleanup{temporaryPath}, backupTemporaryCleanup{backupTemporaryPath};
         if (!WritePrivateConfigurationFile(temporaryPath, data, permissionError)) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, permissionError, temporaryPath);
