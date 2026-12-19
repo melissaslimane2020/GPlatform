@@ -9,3 +9,8 @@ add_test(NAME GPlatformLegacyFormatMigrationTests COMMAND GPlatformLegacyFormatM
 add_executable(GPlatformConfigurationSecretStorageTests Security/ConfigurationSecretStorageTests.cpp)
 target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformConfigurationSecretStorageTests COMMAND GPlatformConfigurationSecretStorageTests)
+
+if(WIN32)
+    target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE Advapi32)
+    target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE Advapi32)
+endif()
