@@ -1,4 +1,6 @@
 #pragma once
 #include <string>
-namespace GPlatform::Configuration { struct ConfigurationContext { std::string application; std::string environment; std::string profile; }; }
-
+#include <vector>
+namespace GPlatform::Configuration {
+struct ConfigurationContext { std::string application, environment, profile, platform, project, user, organization; std::vector<std::string> features; };
+}
