@@ -630,38 +630,87 @@ class FileStore final : public ConfigurationStore {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Security, permissionError, filePath);
         }
-        std::error_code sizeError;
-        const auto size = std::filesystem::file_size(filePath, sizeError);
-        if (sizeError) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Cannot determine configuration file size: " + sizeError.message(), filePath);
-        }
-        if (size > kMaximumConfigurationFileBytes) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Corrupt, "Configuration file exceeds the 16 MiB limit", filePath);
-        }
-        std::ifstream file(filePath, std::ios::binary);
-        if (!file) {
+        std::string data;
+#if defined(_WIN32)
+        HANDLE input = ::CreateFileW(std::filesystem::path(filePath).c_str(), GENERIC_READ,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (input == INVALID_HANDLE_VALUE) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Io, "Cannot open configuration file", filePath);
         }
-        std::string data(static_cast<std::size_t>(size), '\0');
-        if (size > 0) {
-            file.read(data.data(), static_cast<std::streamsize>(size));
-            if (file.gcount() != static_cast<std::streamsize>(size) || file.bad()) {
+        BY_HANDLE_FILE_INFORMATION fileInfo{};
+        LARGE_INTEGER fileSize{};
+        const bool safeFile = ::GetFileInformationByHandle(input, &fileInfo) &&
+            (fileInfo.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0 &&
+            ::GetFileSizeEx(input, &fileSize) && fileSize.QuadPart >= 0 &&
+            static_cast<std::uint64_t>(fileSize.QuadPart) <= kMaximumConfigurationFileBytes;
+        if (!safeFile) {
+            ::CloseHandle(input);
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Security, "Opened configuration handle is not a safe regular file", filePath);
+        }
+        data.resize(static_cast<std::size_t>(fileSize.QuadPart));
+        std::size_t offset = 0;
+        while (offset < data.size()) {
+            const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(
+                data.size() - offset, static_cast<std::size_t>(MAXDWORD)));
+            DWORD read = 0;
+            if (!::ReadFile(input, data.data() + offset, chunk, &read, nullptr) || read == 0) {
+                ::CloseHandle(input);
                 return ConfigurationResult<ConfigurationSnapshot>::Failure(
                     ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", filePath);
             }
+            offset += read;
         }
         char extra{};
-        if (file.get(extra)) {
+        DWORD extraRead = 0;
+        const BOOL extraOk = ::ReadFile(input, &extra, 1, &extraRead, nullptr);
+        ::CloseHandle(input);
+        if (!extraOk || extraRead != 0) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", filePath);
         }
-        if (!file.eof() && file.fail()) {
+#else
+        const int input = ::open(filePath.c_str(), O_RDONLY | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                                 | O_CLOEXEC
+#endif
+                                 );
+        if (input < 0) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
-                ConfigurationErrorCode::Io, "Failed while checking configuration file boundary", filePath);
+                ConfigurationErrorCode::Io, "Cannot open configuration file without following links", filePath);
         }
+        struct stat fileInfo{};
+        if (::fstat(input, &fileInfo) != 0 || !S_ISREG(fileInfo.st_mode) ||
+            fileInfo.st_uid != ::geteuid() || fileInfo.st_nlink != 1 ||
+            (fileInfo.st_mode & 0777) != 0600 || fileInfo.st_size < 0 ||
+            static_cast<std::uint64_t>(fileInfo.st_size) > kMaximumConfigurationFileBytes) {
+            ::close(input);
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Security, "Opened configuration file failed owner-only verification", filePath);
+        }
+        data.resize(static_cast<std::size_t>(fileInfo.st_size));
+        std::size_t offset = 0;
+        while (offset < data.size()) {
+            const auto count = ::read(input, data.data() + offset, data.size() - offset);
+            if (count < 0 && errno == EINTR) continue;
+            if (count <= 0) {
+                ::close(input);
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Io, "Failed or incomplete read of configuration file", filePath);
+            }
+            offset += static_cast<std::size_t>(count);
+        }
+        char extra{};
+        ssize_t extraRead;
+        do { extraRead = ::read(input, &extra, 1); } while (extraRead < 0 && errno == EINTR);
+        ::close(input);
+        if (extraRead != 0) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", filePath);
+        }
+#endif
         auto parsed = ParseSnapshotFile(data, filePath);
         if (!parsed) return parsed.Error();
         // Detect the previous explicit DPAPI envelope by its authenticated
