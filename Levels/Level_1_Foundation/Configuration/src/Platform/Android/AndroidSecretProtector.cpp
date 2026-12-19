@@ -33,7 +33,8 @@ public:
     explicit operator bool() const noexcept { return env != nullptr; }
 };
 
-bool Transform(const std::string& input, std::string& output, bool encrypt) noexcept {
+bool Transform(const std::string& input, std::string& output, bool encrypt,
+              const std::string& providerId = {}) noexcept {
     output.clear();
     if (input.empty() || input.size() > static_cast<std::size_t>(std::numeric_limits<jsize>::max()))
         return false;
@@ -52,8 +53,22 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
         return false;
     }
     const jmethodID method = encrypt ? gProtectMethod : gUnprotectMethod;
-    auto result = static_cast<jbyteArray>(
-        env->CallStaticObjectMethod(gBridgeClass, method, gApplicationContext, source));
+    jstring keyAlias = nullptr;
+    if (!encrypt) {
+        if (providerId == "android-keystore-aes-gcm-v1")
+            keyAlias = env->NewStringUTF("gplatform.configuration.secret.v1");
+        else if (providerId == "android-keystore-aes-gcm-v2")
+            keyAlias = env->NewStringUTF("gplatform.configuration.secret.v2");
+        if (!keyAlias) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(source);
+            return false;
+        }
+    }
+    auto result = static_cast<jbyteArray>(encrypt
+        ? env->CallStaticObjectMethod(gBridgeClass, method, gApplicationContext, source)
+        : env->CallStaticObjectMethod(gBridgeClass, method, gApplicationContext, source, keyAlias));
+    if (keyAlias) env->DeleteLocalRef(keyAlias);
     if (env->ExceptionCheck() || !result) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(source);
@@ -95,7 +110,7 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
 }
 }
 
-const char* SecretProtectorId() noexcept { return "android-keystore-aes-gcm-v1"; }
+const char* SecretProtectorId() noexcept { return "android-keystore-aes-gcm-v2"; }
 
 bool InitializeAndroidSecretProtector(JNIEnv* env, jobject applicationContext) noexcept {
     if (!env || !applicationContext) return false;
@@ -130,7 +145,7 @@ bool InitializeAndroidSecretProtector(JNIEnv* env, jobject applicationContext) n
     const jmethodID protect = env->GetStaticMethodID(
         bridgeLocal, "protect", "(Landroid/content/Context;[B)[B");
     const jmethodID unprotect = env->GetStaticMethodID(
-        bridgeLocal, "unprotect", "(Landroid/content/Context;[B)[B");
+        bridgeLocal, "unprotect", "(Landroid/content/Context;[BLjava/lang/String;)[B");
     if (!protect || !unprotect || env->ExceptionCheck()) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         env->DeleteLocalRef(bridgeLocal);
@@ -176,8 +191,11 @@ bool ProtectSecret(const std::string& input, std::string& output) {
     return Transform(input, output, true);
 }
 
-bool UnprotectSecret(const std::string& input, std::string& output) {
-    return Transform(input, output, false);
+bool UnprotectSecret(const std::string& input, const std::string& providerId,
+                      std::string& output) {
+    if (providerId != "android-keystore-aes-gcm-v1" &&
+        providerId != "android-keystore-aes-gcm-v2") return false;
+    return Transform(input, output, false, providerId);
 }
 
 }
