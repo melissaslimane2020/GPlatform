@@ -58,6 +58,11 @@ ConfigurationAuthenticator::ConfigurationAuthenticator(std::string path,
     std::shared_ptr<ConfigurationSecretProtector> protector)
     : protected_key_path_(std::move(path)), protector_(std::move(protector)) {}
 
+bool ConfigurationAuthenticator::IsInitialized() const noexcept {
+    std::lock_guard lock(mutex_);
+    return initialized_;
+}
+
 ConfigurationAuthenticator::~ConfigurationAuthenticator() { Wipe(key_); }
 
 void ConfigurationAuthenticator::Wipe(std::string& value) noexcept {
