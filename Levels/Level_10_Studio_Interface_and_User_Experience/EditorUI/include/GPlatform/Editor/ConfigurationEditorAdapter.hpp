@@ -1,6 +1,10 @@
 #pragma once
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <string>
+#include <filesystem>
+#include <cstdint>
+#include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace GPlatform::Editor {
