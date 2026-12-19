@@ -2084,6 +2084,115 @@ void TestConcurrentDefineSetAndLoadRemainConsistent() {
 
 } // namespace
 
+
+void TestStandardLayerPrecedenceEnforcementAndExtendedContext() {
+    ConfigurationService service;
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("policy.value").Value();
+    rule.expected_type = "integer";
+    assert(service.Define(rule));
+
+    auto defaults = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"policy.value", ConfigurationValue(std::int64_t{1})}}, "defaults");
+    auto user = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"policy.value", ConfigurationValue(std::int64_t{2})}}, "user");
+    auto task = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"policy.value", ConfigurationValue(std::int64_t{3})}}, "task");
+    auto enforced = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"policy.value", ConfigurationValue(std::int64_t{4})}}, "enforced-policy");
+
+    // Register in reverse precedence order: the result must not depend on insertion order.
+    assert(service.AddProviderLayer(task, ConfigurationLayerKind::Task));
+    assert(service.AddProviderLayer(user, ConfigurationLayerKind::User));
+    assert(service.AddProviderLayer(defaults, ConfigurationLayerKind::Defaults));
+    auto ordinary = service.ResolveWithProvenance("policy.value");
+    assert(ordinary && std::get<std::int64_t>(ordinary->value.Data()) == 3);
+    assert(ordinary->layer_kind == ConfigurationLayerKind::Task);
+    assert(ordinary->precedence == ConfigurationLayerPrecedence(ConfigurationLayerKind::Task));
+    assert(!ordinary->enforced);
+    assert(ordinary->decision_trace.size() == 3);
+
+    assert(service.AddProviderLayer(enforced, ConfigurationLayerKind::Defaults, "global",
+                                    ConfigurationOverridePolicy::Enforced));
+    auto constrained = service.ResolveWithProvenance("policy.value");
+    assert(constrained && std::get<std::int64_t>(constrained->value.Data()) == 4);
+    assert(constrained->source == "provider:enforced-policy");
+    assert(constrained->enforced);
+    bool sawBlockedCandidate = false;
+    for (const auto& decision : constrained->decision_trace)
+        if (decision.identity == "task")
+            sawBlockedCandidate = decision.reason == "blocked_by_enforced_policy";
+    assert(sawBlockedCandidate);
+
+    ConfigurationContext context{"gplatform", "development", "default"};
+    context.device = "device-17";
+    context.workspace = "workspace-main";
+    context.session = "session-9";
+    context.task = "build";
+    context.tenant = "tenant-a";
+    context.policy_scope = "organization/security";
+    assert(service.SetContext(context));
+    assert(service.ContextRevision() == 1);
+    context.task = "test";
+    assert(service.SetContext(context));
+    assert(service.ContextRevision() == 2);
+}
+
+void TestProfileActivationPublishesOneConsistentSnapshot() {
+    ConfigurationService service(CreateMemoryConfigurationStore());
+    ConfigurationProfile first;
+    first.name = "profile-a";
+    first.values.emplace("state.mode", ConfigurationValue(std::string("A")));
+    first.values.emplace("state.level", ConfigurationValue(std::int64_t{1}));
+    assert(service.RegisterProfile(first));
+    ConfigurationProfile second;
+    second.name = "profile-b";
+    second.values.emplace("state.mode", ConfigurationValue(std::string("B")));
+    second.values.emplace("state.level", ConfigurationValue(std::int64_t{2}));
+    assert(service.RegisterProfile(second));
+    assert(service.ActivateProfile("profile-a"));
+
+    std::atomic<bool> finished{false};
+    std::atomic<bool> inconsistent{false};
+    std::thread writer([&] {
+        for (int i = 0; i < 500; ++i) {
+            const auto activated = service.ActivateProfile((i % 2) == 0 ? "profile-b" : "profile-a");
+            if (!activated) inconsistent.store(true, std::memory_order_relaxed);
+        }
+        finished.store(true, std::memory_order_release);
+    });
+    std::vector<std::thread> readers;
+    for (int i = 0; i < 3; ++i) {
+        readers.emplace_back([&] {
+            while (!finished.load(std::memory_order_acquire)) {
+                const auto snapshot = service.Snapshot();
+                const auto mode = snapshot.values.find("state.mode");
+                const auto level = snapshot.values.find("state.level");
+                if (mode == snapshot.values.end() || level == snapshot.values.end()) {
+                    inconsistent.store(true, std::memory_order_relaxed);
+                    continue;
+                }
+                const auto* modeValue = std::get_if<std::string>(&mode->second.Data());
+                const auto* levelValue = std::get_if<std::int64_t>(&level->second.Data());
+                const bool isA = snapshot.active_profile == "profile-a";
+                const bool isB = snapshot.active_profile == "profile-b";
+                if (!modeValue || !levelValue || (!isA && !isB) ||
+                    (isA && (*modeValue != "A" || *levelValue != 1 ||
+                             snapshot.value_sources.at("state.mode") != "profile-a")) ||
+                    (isB && (*modeValue != "B" || *levelValue != 2 ||
+                             snapshot.value_sources.at("state.mode") != "profile-b")))
+                    inconsistent.store(true, std::memory_order_relaxed);
+            }
+        });
+    }
+    writer.join();
+    for (auto& reader : readers) reader.join();
+    assert(!inconsistent.load(std::memory_order_relaxed));
+    assert(service.Save());
+    const auto persisted = service.Snapshot();
+    assert(persisted.active_profile == "profile-a" || persisted.active_profile == "profile-b");
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2101,6 +2210,8 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestStandardLayerPrecedenceEnforcementAndExtendedContext();
+    TestProfileActivationPublishesOneConsistentSnapshot();
     TestDurableTypedProfileStoreCompositionAndRoundTrip();
     TestProfileFormatMigrationAndScopedOwnership();
     TestServiceUsesPersistentProfilesAndPublishesActivationAtomically();
