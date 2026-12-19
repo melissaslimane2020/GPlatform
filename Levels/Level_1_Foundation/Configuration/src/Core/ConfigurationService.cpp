@@ -115,8 +115,10 @@ bool ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,c
 
 ConfigurationResult<std::vector<ConfigurationAuditEvent>> ConfigurationService::QueryAudit(
     const ConfigurationPrincipal& principal,std::uint64_t from,std::uint64_t to,std::size_t limit) const {
-    if(!Authorize(principal,ConfigurationPermission::ReadAudit,"$audit"))
+    if(!Authorize(principal,ConfigurationPermission::ReadAudit,"$audit")) {
+        (void)RecordAudit(&principal,"audit_read","$audit",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<std::vector<ConfigurationAuditEvent>>::Failure(ConfigurationErrorCode::Security,"Audit read denied by policy");
+    }
     std::shared_ptr<ConfigurationAuditStore> store;{std::lock_guard lock(mutex_);store=audit_store_;}
     if(!store)return ConfigurationResult<std::vector<ConfigurationAuditEvent>>::Failure(ConfigurationErrorCode::Unsupported,"No audit store is attached");
     std::string error;auto events=store->Query(from,to,limit,error);if(!error.empty())return ConfigurationResult<std::vector<ConfigurationAuditEvent>>::Failure(ConfigurationErrorCode::Io,error);
@@ -125,8 +127,10 @@ ConfigurationResult<std::vector<ConfigurationAuditEvent>> ConfigurationService::
 
 ConfigurationResult<std::string> ConfigurationService::ExportAudit(
     const ConfigurationPrincipal& principal,std::uint64_t from,std::uint64_t to) const {
-    if(!Authorize(principal,ConfigurationPermission::ExportAudit,"$audit"))
+    if(!Authorize(principal,ConfigurationPermission::ExportAudit,"$audit")) {
+        (void)RecordAudit(&principal,"audit_export","$audit",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Security,"Audit export denied by policy");
+    }
     std::shared_ptr<ConfigurationAuditStore> store;{std::lock_guard lock(mutex_);store=audit_store_;}
     if(!store)return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Unsupported,"No audit store is attached");
     std::string output,error;if(!store->Export(from,to,output,error))return ConfigurationResult<std::string>::Failure(ConfigurationErrorCode::Io,error);
@@ -135,11 +139,14 @@ ConfigurationResult<std::string> ConfigurationService::ExportAudit(
 
 ConfigurationResult<void> ConfigurationService::PruneAuditBefore(
     const ConfigurationPrincipal& principal,std::uint64_t cutoff) {
-    if(!Authorize(principal,ConfigurationPermission::Manage,"$audit"))
+    if(!Authorize(principal,ConfigurationPermission::Manage,"$audit")) {
+        (void)RecordAudit(&principal,"audit_retention","$audit",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Audit retention management denied by policy");
+    }
     std::shared_ptr<ConfigurationAuditStore> store;{std::lock_guard lock(mutex_);store=audit_store_;}
     if(!store)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,"No audit store is attached");
     std::string error;if(!store->PruneBefore(cutoff,error))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,error);
+    (void)RecordAudit(&principal,"audit_retention","$audit",ConfigurationAuditResult::Succeeded,"retention_applied",Snapshot().revision);
     return {};
 }
 
