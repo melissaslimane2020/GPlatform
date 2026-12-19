@@ -662,7 +662,7 @@ Profile format migrations are registered by source version through `Configuratio
 
 ## 29. نتائج Dispatch للمشتركين (F-16)
 
-يعيد `ConfigurationWatcher::Notify` نتيجة Dispatch تتضمن عدد المحاولات والنجاح والفشل ومعرفات المشتركين الفاشلين. لا تُسقط الاستثناءات الناشئة من callbacks بصمت: يسجل المشترك الفاشل كـ `OutOfSync` ويمكن فحصه أو إعادة مزامنته صراحةً. يمكن اختيار سياسة `RetryOnce` لمشترك محدد؛ والسياسة الافتراضية `MarkOutOfSync` لا تعيد تنفيذ callback قد تكون آثارها الجانبية قد بدأت بالفعل. لا تُحفظ نصوص الاستثناءات أو تفاصيلها لأنها قد تحتوي بيانات إعدادات حساسة؛ يستخدم التشخيص فئة خطأ عامة.
+يعيد `ConfigurationWatcher::Notify` نتيجة Dispatch تتضمن عدد المحاولات والنجاح والفشل ومعرفات المشتركين الفاشلين. لا تُسقط الاستثناءات الناشئة من callbacks بصمت: يسجل المشترك الفاشل كـ `OutOfSync` ويمكن فحصه أو إعادة مزامنته صراحةً. يمكن اختيار سياسة `RetryOnce` لمشترك محدد؛ والسياسة الافتراضية `MarkOutOfSync` لا تعيد تنفيذ callback قد تكون آثارها الجانبية قد بدأت بالفعل. لا تُحفظ نصوص الاستثناءات أو تفاصيلها لأنها قد تحتوي بيانات إعدادات حساسة؛ يستخدم التشخيص فئة خطأ عامة. تمر جميع إشعارات Commit وLoad وDefine وتفعيل Profile عبر نقطة Dispatch موحدة؛ وتزيد `ConfigurationDiagnostics::watcher_failures` عند فشل أي callback، مع تعيين `last_error` إلى الرمز العام `configuration_watcher_dispatch_failed` دون حفظ نص الاستثناء.
 
 
 ## 30. بروتوكول تطبيق التغييرات على المستهلكين (F-14)
