@@ -56,9 +56,10 @@ class FileAuditStore final:public ConfigurationAuditStore {
 public:
  explicit FileAuditStore(std::string path):path_(std::move(path)){}
  bool Append(const ConfigurationAuditEvent& event,std::string& error) override {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     const auto line=Encode(event);
 #if defined(_WIN32)
-    const int fd=_wopen(std::filesystem::path(path_).c_str(),_O_APPEND|_O_CREAT|_O_WRONLY|_O_BINARY,_S_IREAD|_S_IWRITE);
+    const int fd=_open(path_.c_str(),_O_APPEND|_O_CREAT|_O_WRONLY|_O_BINARY,_S_IREAD|_S_IWRITE);
     if(fd<0){error="audit_open_failed";return false;}
     std::size_t offset=0;while(offset<line.size()){const auto n=_write(fd,line.data()+offset,static_cast<unsigned>(line.size()-offset));if(n<=0){error="audit_write_failed";_close(fd);return false;}offset+=static_cast<std::size_t>(n);}
     const bool ok=_commit(fd)==0;_close(fd);if(!ok)error="audit_flush_failed";return ok;
@@ -70,6 +71,7 @@ public:
 #endif
  }
  std::vector<ConfigurationAuditEvent> Query(std::uint64_t from,std::uint64_t to,std::size_t limit,std::string& error) const override {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<ConfigurationAuditEvent> events;std::ifstream input(path_,std::ios::binary);
     if(!input){if(!std::filesystem::exists(path_))return events;error="audit_read_failed";return events;}
     std::string line;while(std::getline(input,line)){ConfigurationAuditEvent event;if(!Decode(line,event)){error="audit_record_corrupt";return {};}
@@ -77,17 +79,18 @@ public:
     return events;
  }
  bool PruneBefore(std::uint64_t cutoff,std::string& error) override {
-    std::lock_guard lock(mutex_);std::string readError;auto events=Query(0,0,0,readError);if(!readError.empty()){error=readError;return false;}
+    std::lock_guard<std::recursive_mutex> lock(mutex_);std::string readError;auto events=Query(0,0,0,readError);if(!readError.empty()){error=readError;return false;}
     const auto temp=path_+".retention.tmp";{std::ofstream out(temp,std::ios::binary|std::ios::trunc);if(!out){error="audit_retention_open_failed";return false;}
       for(const auto&e:events)if(e.timestamp_unix_ms>=cutoff)out<<Encode(e);out.flush();if(!out){error="audit_retention_write_failed";return false;}}
     std::error_code ec;std::filesystem::rename(temp,path_,ec);if(ec){std::filesystem::remove(path_,ec);ec.clear();std::filesystem::rename(temp,path_,ec);}
     if(ec){error="audit_retention_publish_failed";return false;}return true;
  }
  bool Export(std::uint64_t from,std::uint64_t to,std::string& output,std::string& error) const override {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto events=Query(from,to,0,error);if(!error.empty())return false;std::ostringstream out;for(const auto&e:events)out<<Encode(e);output=out.str();return true;
  }
 private:
- std::string path_;mutable std::mutex mutex_;
+ std::string path_;mutable std::recursive_mutex mutex_;
 };
 }
 std::shared_ptr<ConfigurationAuditStore> CreateFileConfigurationAuditStore(std::string path) {
