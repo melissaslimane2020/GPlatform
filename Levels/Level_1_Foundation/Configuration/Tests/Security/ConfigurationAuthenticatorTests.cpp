@@ -29,6 +29,8 @@ int main(){
  auto authenticator=std::make_shared<ConfigurationAuthenticator>(path.string(),std::make_shared<TestProtector>());
  assert(authenticator->Initialize());auto tag=authenticator->Sign(2,"tenant=acme;schema=7","renderer.backend=vulkan");assert(tag);
  assert(authenticator->Verify(2,"tenant=acme;schema=7","renderer.backend=vulkan",tag.Value()));
+ auto reopened=std::make_shared<ConfigurationAuthenticator>(path.string(),std::make_shared<TestProtector>());
+ assert(reopened->Initialize());assert(reopened->Verify(2,"tenant=acme;schema=7","renderer.backend=vulkan",tag.Value()));
  assert(!authenticator->Verify(2,"tenant=acme;schema=7","renderer.backend=software",tag.Value()));
  assert(!authenticator->Verify(2,"tenant=other;schema=7","renderer.backend=vulkan",tag.Value()));
  assert(!authenticator->Verify(3,"tenant=acme;schema=7","renderer.backend=vulkan",tag.Value()));
