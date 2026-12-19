@@ -676,6 +676,13 @@ void TestSameRevisionSaveRepairsCorruptPrimaryFromBackup() {
     assert(recovered);
     assert(recovered.Value().revision == 40);
     assert(store->Save(recovered.Value()));
+#if !defined(_WIN32)
+    struct stat restoredPrimaryInfo{}, restoredBackupInfo{};
+    assert(::stat(filePath.c_str(), &restoredPrimaryInfo) == 0);
+    assert(::stat(backupPath.c_str(), &restoredBackupInfo) == 0);
+    assert((restoredPrimaryInfo.st_mode & 0777) == 0600);
+    assert((restoredBackupInfo.st_mode & 0777) == 0600);
+#endif
 
     // Remove the backup so this assertion can only pass if the primary itself
     // was rewritten successfully by the same-revision Save operation.
