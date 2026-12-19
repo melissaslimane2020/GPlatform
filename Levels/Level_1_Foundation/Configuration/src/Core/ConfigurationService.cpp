@@ -68,6 +68,15 @@ ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext 
     return {};
 }
 
+ConfigurationResult<void> ConfigurationService::EnableProductionMode() {
+    std::lock_guard serialLock(commit_serialization_mutex_);
+    std::lock_guard lock(mutex_);
+    auto valid = schema_.ValidateProductionContract();
+    if (!valid) return valid;
+    production_mode_ = true;
+    return {};
+}
+
 std::uint64_t ConfigurationService::ContextRevision() const {
     std::lock_guard lock(mutex_);
     return context_revision_;
