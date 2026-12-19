@@ -299,7 +299,7 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
 
 ConfigurationResult<void> ConfigurationService::AddProviderLayer(
     std::shared_ptr<const ConfigurationProvider> provider, int priority, std::string scope) {
-    if (!provider || provider->SourceName().find_first_not_of(" \\t\\r\\n") == std::string::npos ||
+    if (!provider || provider->SourceName().find_first_not_of(" \t\r\n") == std::string::npos ||
         scope.empty() || (scope != "global" && !ConfigurationPath::Parse(scope))) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::InvalidArgument,
