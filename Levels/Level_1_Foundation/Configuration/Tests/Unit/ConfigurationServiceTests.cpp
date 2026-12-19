@@ -146,6 +146,29 @@ void TestNullValuesAndEraseOperationsRemainDistinct() {
     assert(defaultValue->IsNull());
     assert(service.Snapshot().values.contains("nullable.default"));
     assert(events.back().operation == ConfigurationChangeOperation::Set);
+
+    // Sensitive deletion has its own authorization operation.
+    ConfigurationRule secretRule;
+    secretRule.path = ConfigurationPath::Parse("nullable.secret").Value();
+    secretRule.expected_type = "string";
+    secretRule.sensitivity = ConfigurationSensitivity::Sensitive;
+    assert(service.Define(secretRule));
+    service.SetSecretAuthorizer(
+        [](const std::string& principal, const ConfigurationPath&,
+           ConfigurationSecretOperation operation) {
+            return principal == "operator" &&
+                (operation == ConfigurationSecretOperation::Write ||
+                 operation == ConfigurationSecretOperation::Erase);
+        });
+    assert(service.SetSecret(secretRule.path, ConfigurationValue("secret-value"), "operator"));
+    const auto deniedErase = service.EraseSecret(secretRule.path, "guest");
+    assert(!deniedErase && deniedErase.Error().code == ConfigurationErrorCode::Security);
+    const auto deniedPublicErase = service.Erase(secretRule.path);
+    assert(!deniedPublicErase && deniedPublicErase.Error().code == ConfigurationErrorCode::Security);
+    assert(service.Get(secretRule.path).has_value());
+    assert(service.EraseSecret(secretRule.path, "operator"));
+    assert(!service.Get(secretRule.path).has_value());
+    assert(events.back().operation == ConfigurationChangeOperation::Erase);
 }
 
 void TestStaleTransactionsAreRejectedWithoutPublishing() {
