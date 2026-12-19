@@ -42,4 +42,9 @@ add_test(NAME GPlatformConfigurationInstalledPackageConsumer
 
 add_executable(GPlatformConfigurationApplyCancellationTests Unit/ConfigurationApplyCancellationTests.cpp)
 target_link_libraries(GPlatformConfigurationApplyCancellationTests PRIVATE GPlatform::Configuration)
+if(MSVC)
+    target_compile_options(GPlatformConfigurationApplyCancellationTests PRIVATE /UNDEBUG)
+else()
+    target_compile_options(GPlatformConfigurationApplyCancellationTests PRIVATE -UNDEBUG)
+endif()
 add_test(NAME GPlatformConfigurationApplyCancellationTests COMMAND GPlatformConfigurationApplyCancellationTests)
