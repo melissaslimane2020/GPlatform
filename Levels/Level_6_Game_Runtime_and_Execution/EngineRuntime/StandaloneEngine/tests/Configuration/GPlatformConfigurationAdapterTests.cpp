@@ -16,7 +16,7 @@ int main(){
  });assert(service.SetPolicyProvider(policy));
  const auto directory=std::filesystem::temp_directory_path()/"gplatform-engine-config-adapter";assert(Platform::PreparePrivateDirectory(directory));
  auto audit=CreateFileConfigurationAuditStore((directory/"audit.log").string());assert(service.SetAuditStore(audit));assert(service.EnableProductionMode());
- ConfigurationPrincipal principal;principal.subject="engine-runtime";principal.organization="engine-org";principal.tenant="engine-tenant";principal.roles={"runtime"};
+ ConfigurationPrincipal principal;principal.subject="engine-runtime";principal.organization="engine-org";principal.tenant="engine-tenant";principal.roles={"runtime"};principal.correlation_id="runtime-request";
  assert(service.Set(ConfigurationPath::Parse("engine.render.scale").Value(),1.25,principal));
  assert(service.Set(ConfigurationPath::Parse("engine.render.vsync").Value(),true,principal));
  GPlatformConfigurationAdapter adapter(service,principal);
