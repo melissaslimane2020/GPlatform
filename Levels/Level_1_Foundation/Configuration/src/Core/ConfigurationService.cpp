@@ -733,6 +733,17 @@ void ConfigurationService::SetProfileAuthorizer(ConfigurationProfileAuthorizer a
     profile_authorizer_ = std::move(authorizer);
 }
 
+ConfigurationResult<void> ConfigurationService::SetBackupRepository(
+    std::shared_ptr<ConfigurationBackupRepository> repository) {
+    if(!repository)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+        "A non-null versioned backup repository is required");
+    std::lock_guard serialLock(commit_serialization_mutex_);
+    std::lock_guard lock(mutex_);
+    if(production_mode_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+        "Backup repository cannot be replaced after production mode is enabled");
+    backup_repository_=std::move(repository);backup_revision_.reset();return {};
+}
+
 ConfigurationResult<void> ConfigurationService::AttachProfileStore(
     std::shared_ptr<ConfigurationProfileStore> store) {
     if (!store) return ConfigurationResult<void>::Failure(
@@ -1388,10 +1399,14 @@ ConfigurationResult<void> ConfigurationService::Save() {
     }
     ConfigurationSnapshot persisted;
     ConfigurationSchema schemaSnapshot;
+    std::shared_ptr<ConfigurationBackupRepository> backupRepository;
+    bool needsBackup=false;
     {
         std::lock_guard lock(mutex_);
         persisted = state_;
         schemaSnapshot = schema_;
+        backupRepository=backup_repository_;
+        needsBackup=backupRepository&&(!backup_revision_||*backup_revision_!=persisted.revision);
     }
     persisted.secret_keys.clear();
     persisted.secret_rotation_required = false;
@@ -1407,6 +1422,17 @@ ConfigurationResult<void> ConfigurationService::Save() {
     {
         std::lock_guard lock(mutex_);
         ++diagnostics_.save_attempts;
+    }
+    if(needsBackup) {
+        auto backup=backupRepository->CreateSnapshot(persisted);
+        if(!backup) {
+            std::lock_guard lock(mutex_);
+            ++diagnostics_.save_failures;
+            diagnostics_.last_error="configuration_backup_failed";
+            return backup.Error();
+        }
+        std::lock_guard lock(mutex_);
+        backup_revision_=savedRevision;
     }
     auto saved = store_->Save(persisted);
     if (!saved) {
