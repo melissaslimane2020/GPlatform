@@ -31,8 +31,10 @@ bool ProtectSecret(const std::string& input, std::string& output) {
     return !output.empty();
 }
 
-bool UnprotectSecret(const std::string& input, std::string& output) {
+bool UnprotectSecret(const std::string& input, const std::string& providerId,
+                      std::string& output) {
     output.clear();
+    if (providerId != SecretProtectorId()) return false;
     if (input.empty() || input.size() > std::numeric_limits<DWORD>::max()) return false;
     DATA_BLOB in{static_cast<DWORD>(input.size()),
                  reinterpret_cast<BYTE*>(const_cast<char*>(input.data()))};
