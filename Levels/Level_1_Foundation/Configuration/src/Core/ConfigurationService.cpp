@@ -2,6 +2,7 @@
 #include <vector>
 #include <limits>
 #include <utility>
+#include <algorithm>
 
 namespace GPlatform::Configuration {
 namespace {
@@ -14,6 +15,10 @@ ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> s
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     auto path = rule.path;
     auto defaultValue = rule.default_value;
+    if (rule.sensitivity == ConfigurationSensitivity::Sensitive && defaultValue) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Sensitive configuration values cannot have plaintext schema defaults", path.ToString());
+    }
     auto added = schema_.AddRule(std::move(rule));
     if (!added) return added;
     if (defaultValue) return Set(path, *defaultValue);
@@ -21,6 +26,10 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
 }
 
 ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value) {
+    if (IsSensitive(path)) {
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Sensitive values must be written through the authorized secret API", path.ToString());
+    }
     if (path.Empty()) {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath, "Empty configuration path");
     }
@@ -34,10 +43,69 @@ ConfigurationTransaction ConfigurationService::BeginTransaction() const {
     return ConfigurationTransaction(state_.revision);
 }
 
+bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noexcept {
+    const auto* rule = schema_.Find(path);
+    return rule && rule->sensitivity == ConfigurationSensitivity::Sensitive;
+}
+
+ConfigurationValue ConfigurationService::Redacted(const ConfigurationValue&) const {
+    return ConfigurationValue(std::string("[REDACTED]"));
+}
+
+void ConfigurationService::SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer) {
+    std::lock_guard lock(mutex_);
+    secret_authorizer_ = std::move(authorizer);
+}
+
 std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& path) const {
     std::lock_guard lock(mutex_);
     const auto found = state_.values.find(Key(path));
-    return found == state_.values.end() ? std::nullopt : std::optional<ConfigurationValue>(found->second);
+    if (found == state_.values.end()) return std::nullopt;
+    return IsSensitive(path) ? std::optional<ConfigurationValue>(Redacted(found->second))
+                             : std::optional<ConfigurationValue>(found->second);
+}
+
+ConfigurationResult<ConfigurationValue> ConfigurationService::GetSecret(
+    const ConfigurationPath& path, const std::string& principal) const {
+    if (!IsSensitive(path) || principal.empty()) {
+        return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
+    }
+    ConfigurationSecretAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        authorizer = secret_authorizer_;
+    }
+    if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Read)) {
+        return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
+    }
+    std::lock_guard lock(mutex_);
+    const auto found = state_.values.find(Key(path));
+    if (found == state_.values.end())
+        return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::NotFound, "Configuration value was not found", path.ToString());
+    return found->second;
+}
+
+ConfigurationResult<void> ConfigurationService::SetSecret(
+    const ConfigurationPath& path, ConfigurationValue value, const std::string& principal) {
+    if (!IsSensitive(path) || principal.empty()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret write is not authorized", path.ToString());
+    }
+    ConfigurationSecretAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        authorizer = secret_authorizer_;
+    }
+    if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Write)) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret write is not authorized", path.ToString());
+    }
+    auto transaction = BeginTransaction();
+    transaction.Set(Key(path), std::move(value));
+    return CommitInternal(transaction, nullptr, true);
 }
 
 ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& transaction) {
@@ -45,7 +113,8 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
 }
 
 ConfigurationResult<void> ConfigurationService::CommitInternal(
-    ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents) {
+    ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
+    bool authorizedSecretWrite) {
     ConfigurationSnapshot next;
     std::vector<ConfigurationChangedEvent> events;
     {
@@ -61,6 +130,11 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         for (const auto& [key, value] : transaction.Writes()) {
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
+            const bool sensitive = IsSensitive(parsed.Value());
+            if (sensitive && !authorizedSecretWrite) {
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                    "Sensitive values require an authorized secret operation", key);
+            }
             const auto old = next.values.find(key);
             ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
             if (value.IsNull()) {
@@ -70,7 +144,8 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 next.values.insert_or_assign(key, value);
                 next.value_sources.insert_or_assign(key, "runtime");
             }
-            events.push_back({key, std::move(previous), value, next.revision + 1});
+            events.push_back({key, sensitive ? Redacted(previous) : std::move(previous),
+                              sensitive ? Redacted(value) : value, next.revision + 1});
         }
         auto valid = validator_.Validate(next.values, schema_);
         if (!valid) {
@@ -191,14 +266,17 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
         std::lock_guard lock(lifecycle_mutex_);
         resolverSnapshot = resolver_;
     }
-    if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) return resolved;
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
+    if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) {
+        if (IsSensitive(path.Value())) resolved->value = Redacted(resolved->value);
+        return resolved;
+    }
     std::lock_guard lock(mutex_);
     const auto found = state_.values.find(key);
     if (found == state_.values.end()) return std::nullopt;
     const auto source = state_.value_sources.find(key);
-    return ConfigurationResolution{found->second,
+    return ConfigurationResolution{IsSensitive(path.Value()) ? Redacted(found->second) : found->second,
         source == state_.value_sources.end() ? "snapshot:unspecified" : "snapshot:" + source->second};
 }
 
@@ -237,13 +315,34 @@ ConfigurationResult<void> ConfigurationService::Load() {
     auto valid = validator_.Validate(candidate.values, schema_);
     if (!valid) return valid;
 
+    bool secretMetadataNeedsUpgrade = false;
+    for (const auto& rule : schema_.Rules()) {
+        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+        const auto key = Key(rule.path);
+        if (candidate.values.find(key) == candidate.values.end()) continue;
+        if (std::find(candidate.secret_keys.begin(), candidate.secret_keys.end(), key) == candidate.secret_keys.end()) {
+            candidate.secret_keys.push_back(key);
+            secretMetadataNeedsUpgrade = true;
+        }
+    }
+    for (const auto& key : candidate.secret_keys) {
+        auto parsed = ConfigurationPath::Parse(key);
+        if (!parsed || !IsSensitive(parsed.Value())) {
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                "Persisted secret metadata does not match a sensitive schema rule", key);
+        }
+    }
+    std::sort(candidate.secret_keys.begin(), candidate.secret_keys.end());
+    candidate.secret_keys.erase(std::unique(candidate.secret_keys.begin(), candidate.secret_keys.end()),
+                                candidate.secret_keys.end());
+
     {
         std::lock_guard lock(mutex_);
         if (candidate.revision < state_.revision) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
-        if (candidate.format_version != loadedFormatVersion) {
+        if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade) {
             if (candidate.revision == std::numeric_limits<std::uint64_t>::max()) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::InvalidArgument, "Cannot advance revision after migration: revision overflow");
@@ -272,12 +371,33 @@ ConfigurationResult<void> ConfigurationService::Save() {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
                                                     "No configuration store is attached");
     }
-    return store_->Save(Snapshot());
+    ConfigurationSnapshot persisted;
+    {
+        std::lock_guard lock(mutex_);
+        persisted = state_;
+    }
+    persisted.secret_keys.clear();
+    for (const auto& rule : schema_.Rules()) {
+        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+        const auto key = Key(rule.path);
+        if (persisted.values.find(key) != persisted.values.end())
+            persisted.secret_keys.push_back(key);
+    }
+    std::sort(persisted.secret_keys.begin(), persisted.secret_keys.end());
+    return store_->Save(persisted);
 }
 
 ConfigurationSnapshot ConfigurationService::Snapshot() const {
     std::lock_guard lock(mutex_);
-    return state_;
+    ConfigurationSnapshot visible = state_;
+    for (const auto& rule : schema_.Rules()) {
+        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+        const auto key = Key(rule.path);
+        const auto found = visible.values.find(key);
+        if (found != visible.values.end()) found->second = Redacted(found->second);
+    }
+    visible.secret_keys.clear();
+    return visible;
 }
 
 ConfigurationDiagnostics ConfigurationService::Diagnostics() const {
