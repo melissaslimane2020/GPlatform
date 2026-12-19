@@ -37,12 +37,18 @@ int main(){
  auto fileStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>(),authenticator);
  ConfigurationSnapshot snapshot;snapshot.revision=1;snapshot.format_version=1;snapshot.values.emplace("renderer.backend","vulkan");
  assert(fileStore->Save(snapshot));auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
+ snapshot.revision=2;snapshot.values["renderer.backend"]="software";assert(fileStore->Save(snapshot));
+ auto primaryLoad=fileStore->Load();assert(primaryLoad&&primaryLoad.Value().revision==2);
+ std::filesystem::remove(snapshotPath,ec);
+ auto backupLoad=fileStore->Load();assert(backupLoad&&backupLoad.Value().revision==1&&backupLoad.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
+ assert(fileStore->Save(snapshot));
  std::ifstream input(snapshotPath,std::ios::binary);std::string bytes((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());input.close();
  const std::string authMarker="\nGPCS3-AUTH-HMAC-SHA256-V1=";const std::string shaMarker="\nGPCS3-INTEGRITY-SHA256-V1=";
  const auto authAt=bytes.rfind(authMarker);assert(authAt!=std::string::npos);const auto originalTag=bytes.substr(authAt+authMarker.size());
  std::string payload=bytes.substr(0,authAt);const auto shaAt=payload.rfind(shaMarker);assert(shaAt!=std::string::npos);
- const auto prefix=payload.substr(0,shaAt);auto changed=prefix;const auto valueAt=changed.find("vulkan");assert(valueAt!=std::string::npos);changed.replace(valueAt,6,"software");
+ const auto prefix=payload.substr(0,shaAt);auto changed=prefix;const auto valueAt=changed.find("software");assert(valueAt!=std::string::npos);changed.replace(valueAt,8,"tampered");
  const std::string forged=changed+shaMarker+Integrity::Sha256Hex(changed)+authMarker+originalTag;
+ std::filesystem::remove(snapshotPath.string()+".bak",ec);
  {std::ofstream output(snapshotPath,std::ios::binary|std::ios::trunc);output.write(forged.data(),static_cast<std::streamsize>(forged.size()));}
  assert(!fileStore->Load());
  auto unauthenticatedStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>());
