@@ -2139,7 +2139,8 @@ void TestStandardLayerPrecedenceEnforcementAndExtendedContext() {
 }
 
 void TestProfileActivationPublishesOneConsistentSnapshot() {
-    ConfigurationService service(CreateMemoryConfigurationStore());
+    auto backingStore = CreateMemoryConfigurationStore();
+    ConfigurationService service(backingStore);
     ConfigurationProfile first;
     first.name = "profile-a";
     first.values.emplace("state.mode", ConfigurationValue(std::string("A")));
@@ -2191,6 +2192,11 @@ void TestProfileActivationPublishesOneConsistentSnapshot() {
     assert(service.Save());
     const auto persisted = service.Snapshot();
     assert(persisted.active_profile == "profile-a" || persisted.active_profile == "profile-b");
+    const auto durable = backingStore->Load();
+    assert(durable);
+    assert(durable.Value().active_profile == persisted.active_profile);
+    assert(durable.Value().values == persisted.values);
+    assert(durable.Value().value_sources == persisted.value_sources);
 }
 
 int main(int argc, char** argv) {
