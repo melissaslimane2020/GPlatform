@@ -80,7 +80,7 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         if (!added) return added;
 
         ConfigurationSnapshot candidateState = state_;
-        SensitiveSnapshotWiper candidateWiper(candidateState, candidateSchema);
+        SensitiveSnapshotWiper candidateWiper(candidateState, schema_);
         const auto key = Key(path);
         const auto existing = candidateState.values.find(key);
         if (existing != candidateState.values.end()) {
