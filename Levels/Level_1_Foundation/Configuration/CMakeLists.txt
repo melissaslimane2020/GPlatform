@@ -18,6 +18,7 @@ add_library(GPlatformConfiguration
     src/Persistence/MemoryConfigurationStore.cpp
     src/Transactions/ConfigurationTransaction.cpp
     src/Recovery/ConfigurationRecovery.cpp
+    src/Recovery/ConfigurationBackupRepository.cpp
     src/Diagnostics/ConfigurationDiagnostics.cpp
     src/Security/SecretProtector.cpp
 )
