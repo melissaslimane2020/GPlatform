@@ -46,7 +46,7 @@ bool FlushProtectedKeyFile(const std::string& path) {
         (info.FileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))==0;
     const bool flushed=safe&&::FlushFileBuffers(file)!=FALSE;::CloseHandle(file);return flushed;
 #else
-    const int fd=::open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    const int fd=::open(path.c_str(),O_RDWR|O_CLOEXEC|O_NOFOLLOW);
     if(fd<0)return false;
     struct stat info{};const bool safe=::fstat(fd,&info)==0&&S_ISREG(info.st_mode)&&info.st_uid==::geteuid();
     const bool flushed=safe&&::fchmod(fd,0600)==0&&::fsync(fd)==0;::close(fd);return flushed;
