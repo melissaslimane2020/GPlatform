@@ -1,10 +1,54 @@
 #include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
 #include <filesystem>
 #include <fstream>
-#include <random>
+#include <cerrno>
+#if defined(_WIN32)
+#include <windows.h>
+#include <bcrypt.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#endif
 #include <system_error>
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 
 namespace GPlatform::Configuration {
+namespace {
+bool FillCryptographicRandom(std::string& bytes) {
+#if defined(_WIN32)
+    return BCryptGenRandom(nullptr,reinterpret_cast<PUCHAR>(bytes.data()),
+        static_cast<ULONG>(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)==0;
+#else
+    const int fd=::open("/dev/urandom",O_RDONLY|O_CLOEXEC);
+    if(fd<0)return false;
+    std::size_t offset=0;
+    while(offset<bytes.size()){
+        const auto count=::read(fd,bytes.data()+offset,bytes.size()-offset);
+        if(count<0&&errno==EINTR)continue;
+        if(count<=0){::close(fd);return false;}
+        offset+=static_cast<std::size_t>(count);
+    }
+    ::close(fd);return true;
+#endif
+}
+bool FlushProtectedKeyFile(const std::string& path) {
+#if defined(_WIN32)
+    HANDLE file=::CreateFileW(std::filesystem::path(path).c_str(),GENERIC_READ|GENERIC_WRITE,
+        0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+    if(file==INVALID_HANDLE_VALUE)return false;
+    FILE_ATTRIBUTE_TAG_INFO info{};
+    const bool safe=::GetFileInformationByHandleEx(file,FileAttributeTagInfo,&info,sizeof(info))&&
+        (info.FileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))==0;
+    const bool flushed=safe&&::FlushFileBuffers(file)!=FALSE;::CloseHandle(file);return flushed;
+#else
+    const int fd=::open(path.c_str(),O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
+    if(fd<0)return false;
+    struct stat info{};const bool safe=::fstat(fd,&info)==0&&S_ISREG(info.st_mode)&&info.st_uid==::geteuid();
+    const bool flushed=safe&&::fchmod(fd,0600)==0&&::fsync(fd)==0;::close(fd);return flushed;
+#endif
+}
+}
 
 ConfigurationAuthenticator::ConfigurationAuthenticator(std::string path,
     std::shared_ptr<ConfigurationSecretProtector> protector)
@@ -24,6 +68,11 @@ ConfigurationResult<void> ConfigurationAuthenticator::Initialize() {
     if(protected_key_path_.empty()||!protector_)
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
             "Authenticator requires a key path and platform secret protector");
+    const auto parent=std::filesystem::path(protected_key_path_).parent_path();
+    if(parent.empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+        "Protected integrity key must be stored inside an explicit private directory");
+    auto privateDirectory=Platform::PreparePrivateDirectory(parent);
+    if(!privateDirectory)return privateDirectory;
     std::error_code ec;
     if(std::filesystem::exists(protected_key_path_,ec)) {
         if(ec)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot inspect protected integrity key file");
@@ -49,6 +98,12 @@ ConfigurationResult<void> ConfigurationAuthenticator::Initialize() {
         output.write(wrapped.Value().data(),static_cast<std::streamsize>(wrapped.Value().size()));
         output.flush();
         if(!output){Wipe(generated);return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot persist protected integrity key file");}
+    }
+    if(!FlushProtectedKeyFile(temporary)) {
+        std::filesystem::remove(temporary);
+        Wipe(generated);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,
+            "Cannot flush protected integrity key file to storage");
     }
     std::filesystem::rename(temporary,protected_key_path_,ec);
     if(ec){std::filesystem::remove(temporary);Wipe(generated);return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot publish protected integrity key file");}
