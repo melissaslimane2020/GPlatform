@@ -2380,6 +2380,46 @@ void TestConfigurationPathFactoriesRejectInvalidSegments() {
     assert(!ConfigurationPath::Parse("renderer.ümlaut"));
 }
 
+
+void TestExplicitPersistenceDirtyStateAndFlushRevision() {
+    auto store = CreateMemoryConfigurationStore();
+    ConfigurationService service(store);
+    assert(!service.IsDirty());
+    assert(!service.PersistedRevision());
+
+    const auto key = ConfigurationPath::Parse("persistence.mode").Value();
+    auto set = service.Set(key, ConfigurationValue(std::string("memory-only")));
+    assert(set);
+    const auto committedRevision = service.Snapshot().revision;
+    assert(service.IsDirty());
+    assert(!service.PersistedRevision());
+
+    auto flushed = service.Flush();
+    assert(flushed);
+    assert(!service.IsDirty());
+    assert(service.PersistedRevision() == committedRevision);
+
+    auto changed = service.Set(key, ConfigurationValue(std::string("newer-memory-state")));
+    assert(changed);
+    assert(service.IsDirty());
+    assert(service.PersistedRevision() == committedRevision);
+
+    auto saved = service.Save();
+    assert(saved);
+    assert(!service.IsDirty());
+    assert(service.PersistedRevision() == service.Snapshot().revision);
+
+    ConfigurationService restored(store);
+    ConfigurationRule rule;
+    rule.path = key;
+    rule.expected_type = "string";
+    assert(restored.Define(rule));
+    assert(restored.Load());
+    assert(!restored.IsDirty());
+    assert(restored.PersistedRevision() == restored.Snapshot().revision);
+    assert(std::get<std::string>(restored.Get(key)->Data()) == "newer-memory-state");
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2397,6 +2437,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestExplicitPersistenceDirtyStateAndFlushRevision();
     TestConfigurationPathFactoriesRejectInvalidSegments();
     TestWatcherReportsFailuresWithoutLeakingCallbackExceptions();
     TestLoadPublishesTypedChangeEventsForRestoredValues();
