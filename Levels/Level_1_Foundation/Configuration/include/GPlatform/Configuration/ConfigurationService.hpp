@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationContext.hpp"
+#include "ConfigurationApply.hpp"
 #include "ConfigurationMigration.hpp"
 #include "ConfigurationProfileManager.hpp"
 #include "ConfigurationProfileStore.hpp"
@@ -33,6 +34,8 @@ using ConfigurationSecretAuthorizer = std::function<bool(
 
 class ConfigurationService {
     mutable std::mutex mutex_;
+    std::mutex commit_serialization_mutex_;
+    ConfigurationApplyCoordinator apply_coordinator_;
     ConfigurationSnapshot state_;
     ConfigurationSchema schema_;
     ConfigurationContext context_;
@@ -84,6 +87,9 @@ public:
     void SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer);
     ConfigurationTransaction BeginTransaction() const;
     ConfigurationResult<void> Commit(ConfigurationTransaction&);
+    ConfigurationResult<void> RegisterApplyConsumer(std::shared_ptr<ConfigurationApplyConsumer> consumer);
+    bool UnregisterApplyConsumer(const std::string& consumerId);
+    ConfigurationApplyResult LastApplyResult() const;
     ConfigurationResult<void> Load();
     ConfigurationResult<void> RegisterMigration(unsigned from_version,
         std::function<ConfigurationResult<void>(ConfigurationSnapshot&)> migration);
