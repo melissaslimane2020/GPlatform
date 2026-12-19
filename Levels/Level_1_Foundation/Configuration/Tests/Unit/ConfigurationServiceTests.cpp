@@ -777,12 +777,16 @@ void TestProviderOwnershipRemovalPriorityScopeAndIdentity() {
                                    {"security.locked", ConfigurationValue(true)}},
         "machine-policy");
     auto high = std::make_shared<TestConfigurationProvider>(
-        ConfigurationValue::Object{{"ui.scale", ConfigurationValue(1.6)}}, "session-overrides");
+        ConfigurationValue::Object{{"ui.scale", ConfigurationValue(1.6)},
+                                   {"security.locked", ConfigurationValue(false)}},
+        "session-overrides");
     std::weak_ptr<const ConfigurationProvider> lifetime = low;
     assert(service.AddProviderLayer(low, 10, "global"));
     assert(service.AddProviderLayer(high, 20, "ui"));
     assert(!service.AddProviderLayer(high, 30, "ui"));
     assert(std::get<double>(service.Resolve("ui.scale")->Data()) == 1.6);
+    // The higher-priority provider is scoped to ui and cannot override global security values.
+    assert(std::get<bool>(service.Resolve("security.locked")->Data()));
     assert(service.ResolveWithProvenance("security.locked")->source == "provider:machine-policy");
     low.reset();
     assert(!lifetime.expired());
