@@ -3,6 +3,7 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <iostream>
 #include <stdexcept>
+#include <filesystem>
 using namespace GPlatform::Configuration;
 static void R(bool x,const char*m){if(!x)throw std::runtime_error(m);}
 int main(){try{
