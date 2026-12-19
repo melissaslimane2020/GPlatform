@@ -148,6 +148,7 @@ void TestLegacyProfileFilesAreConvertedThroughTypedSchema() {
     workers.minimum = 0.0;
     workers.maximum = 256.0;
     assert(schema.AddRule(workers));
+    assert(schema.SetRejectUnknownKeys(true));
 
     const auto file = PrivateTestDirectory() / "typed_profile_import.cfg";
     {
@@ -188,6 +189,7 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
     overlay.path = ConfigurationPath::Parse("display.overlay").Value();
     overlay.expected_type = "boolean";
     assert(service.Define(overlay));
+    assert(service.SetRejectUnknownKeys(true));
 
     auto store = std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());
     assert(service.AttachProfileStore(store));
@@ -247,6 +249,7 @@ void TestProfileFormatMigrationAndScopedOwnership() {
     workers.minimum = 0.0;
     workers.maximum = 256.0;
     assert(schema.AddRule(workers));
+    assert(schema.SetRejectUnknownKeys(true));
 
     const auto file = PrivateTestDirectory() / "profile_migration_repository.gpc";
     std::error_code ignored;
