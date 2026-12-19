@@ -681,6 +681,7 @@ namespace GPlatform::Editor
 
     void EditorPanels::Shutdown() noexcept
     {
+        m_configurationAdapter.reset();
         (void)m_commandScheduler.CancelAll();
         m_scheduledCommandScene = nullptr;
         m_scheduledCommandSceneId.clear();
