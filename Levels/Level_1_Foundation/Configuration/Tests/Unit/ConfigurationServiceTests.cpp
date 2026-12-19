@@ -855,6 +855,14 @@ void TestExternalProviderValuesAreValidatedAgainstCurrentSchema() {
     assert(service.Diagnostics().rejected_updates == 2);
     assert(service.RemoveProviderLayer("out-of-range-provider"));
 
+    auto nonFinite = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"audio.volume", ConfigurationValue(std::numeric_limits<double>::quiet_NaN())}},
+        "non-finite-provider");
+    assert(service.AddProviderLayer(nonFinite, 60));
+    assert(!service.Resolve("audio.volume"));
+    assert(service.Diagnostics().rejected_updates == 3);
+    assert(service.RemoveProviderLayer("non-finite-provider"));
+
     auto valid = std::make_shared<TestConfigurationProvider>(
         ConfigurationValue::Object{{"audio.volume", ConfigurationValue(0.75)}},
         "valid-provider");
