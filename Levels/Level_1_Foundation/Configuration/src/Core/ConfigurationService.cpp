@@ -4,6 +4,7 @@
 #include <utility>
 #include <algorithm>
 #include <set>
+#include <chrono>
 
 namespace GPlatform::Configuration {
 namespace {
@@ -477,8 +478,21 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
 
     // Consumers prepare and stage privately before the service publishes the
     // candidate. A failure rolls staged consumers back and leaves state_ intact.
+    const auto applyStarted = std::chrono::steady_clock::now();
     auto stagedResult = apply_coordinator_.Stage(changeSet);
-    if (!stagedResult) return stagedResult.Error();
+    const auto applyElapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - applyStarted).count();
+    if (!stagedResult) {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.apply_failures;
+        diagnostics_.last_apply_duration_microseconds = static_cast<std::uint64_t>(std::max<std::int64_t>(0, applyElapsed));
+        diagnostics_.last_error = "configuration_apply_failed";
+        return stagedResult.Error();
+    }
+    {
+        std::lock_guard lock(mutex_);
+        diagnostics_.last_apply_duration_microseconds = static_cast<std::uint64_t>(std::max<std::int64_t>(0, applyElapsed));
+    }
     auto applyTicket = std::move(stagedResult.Value());
 
     {
@@ -513,7 +527,13 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     serialLock.unlock();
 
     if (deferredEvents) *deferredEvents = std::move(events);
-    else for (const auto& event : events) watcher_.Notify(event);
+    else for (const auto& event : events) {
+        const auto dispatch = watcher_.Notify(event);
+        if (!dispatch.Complete()) {
+            std::lock_guard lock(mutex_);
+            diagnostics_.watcher_failures += dispatch.failed;
+        }
+    }
     return {};
 }
 
@@ -902,10 +922,15 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
             return std::nullopt;
         }
         const auto source = state_.value_sources.find(key);
-        return ConfigurationResolution{
+        ConfigurationResolution resolution{
             IsSensitive(path.Value()) ? Redacted(found->second) : found->second,
             source == state_.value_sources.end() ? "snapshot:unspecified" : "snapshot:" + source->second,
             schemaRevision, resolver_.Revision(), contextRevision};
+        resolution.decision_trace.push_back({
+            "configuration_snapshot", ConfigurationLayerKind::Custom, 0,
+            ConfigurationOverridePolicy::Overrideable, true, true, true, "selected_snapshot_value"
+        });
+        return resolution;
     }
 }
 
@@ -920,8 +945,17 @@ ConfigurationResult<void> ConfigurationService::Load() {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
                                                     "No configuration store is attached");
     }
+    {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.load_attempts;
+    }
     auto loaded = store_->Load();
-    if (!loaded) return loaded.Error();
+    if (!loaded) {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.load_failures;
+        diagnostics_.last_error = "configuration_load_failed";
+        return loaded.Error();
+    }
 
     ConfigurationSnapshot candidate = std::move(loaded.Value());
     ConfigurationSchema schemaSnapshot;
@@ -1119,6 +1153,8 @@ ConfigurationResult<void> ConfigurationService::Load() {
         }
         state_ = std::move(candidate);
         active_profile_keys_ = std::move(loadedProfileKeys);
+        ++diagnostics_.load_attempts; // successful load completion marker
+        diagnostics_.last_loaded_revision = state_.revision;
         persisted_revision_ = state_.revision;
         dirty_ = false;
         diagnostics_.key_count = state_.values.size();
@@ -1160,13 +1196,23 @@ ConfigurationResult<void> ConfigurationService::Save() {
     std::sort(persisted.secret_keys.begin(), persisted.secret_keys.end());
     SensitiveSnapshotWiper persistedWiper(persisted, schemaSnapshot);
     const auto savedRevision = persisted.revision;
+    {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.save_attempts;
+    }
     auto saved = store_->Save(persisted);
-    if (!saved) return saved;
+    if (!saved) {
+        std::lock_guard lock(mutex_);
+        ++diagnostics_.save_failures;
+        diagnostics_.last_error = "configuration_save_failed";
+        return saved;
+    }
     {
         std::lock_guard lock(mutex_);
         if (!persisted_revision_ || savedRevision > *persisted_revision_)
             persisted_revision_ = savedRevision;
         dirty_ = state_.revision != *persisted_revision_;
+        diagnostics_.last_saved_revision = savedRevision;
     }
     return {};
 }
