@@ -16,6 +16,7 @@ public:
     ConfigurationAuthenticator& operator=(const ConfigurationAuthenticator&) = delete;
 
     ConfigurationResult<void> Initialize();
+    [[nodiscard]] bool IsInitialized() const noexcept;
     ConfigurationResult<std::string> Sign(std::uint32_t format_version,
         std::string_view metadata, std::string_view payload) const;
     ConfigurationResult<void> Verify(std::uint32_t format_version,
