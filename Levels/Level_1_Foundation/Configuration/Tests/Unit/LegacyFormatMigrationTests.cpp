@@ -9,6 +9,14 @@
 #include <stdexcept>
 #include <string>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <aclapi.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace {
 void Require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -58,6 +66,34 @@ void VerifyMigrated(const std::filesystem::path& path, const std::string& legacy
     const auto persisted = Read(path);
     Require(persisted.rfind("GPCS3\n", 0) == 0,
             "legacy configuration was not rewritten using the modern atomic format");
+#if defined(_WIN32)
+    PACL fileAcl = nullptr, directoryAcl = nullptr;
+    PSECURITY_DESCRIPTOR fileDescriptor = nullptr, directoryDescriptor = nullptr;
+    const DWORD fileAclResult = ::GetNamedSecurityInfoW(
+        const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, &fileAcl, nullptr, &fileDescriptor);
+    const DWORD directoryAclResult = ::GetNamedSecurityInfoW(
+        const_cast<LPWSTR>(path.parent_path().c_str()), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+        nullptr, nullptr, &directoryAcl, nullptr, &directoryDescriptor);
+    ACL_SIZE_INFORMATION fileAclInfo{}, directoryAclInfo{};
+    const bool privateAcls = fileAclResult == ERROR_SUCCESS && directoryAclResult == ERROR_SUCCESS &&
+        fileAcl && directoryAcl &&
+        ::GetAclInformation(fileAcl, &fileAclInfo, sizeof(fileAclInfo), AclSizeInformation) &&
+        ::GetAclInformation(directoryAcl, &directoryAclInfo, sizeof(directoryAclInfo), AclSizeInformation) &&
+        fileAclInfo.AceCount == 1 && directoryAclInfo.AceCount == 1;
+    if (fileDescriptor) ::LocalFree(fileDescriptor);
+    if (directoryDescriptor) ::LocalFree(directoryDescriptor);
+    Require(privateAcls, "legacy migration did not preserve owner-only Windows ACLs");
+#else
+    struct stat migratedFileInfo{}, migratedDirectoryInfo{};
+    Require(::stat(path.c_str(), &migratedFileInfo) == 0 &&
+                ::stat(path.parent_path().c_str(), &migratedDirectoryInfo) == 0 &&
+                (migratedFileInfo.st_mode & 0777) == 0600 &&
+                (migratedDirectoryInfo.st_mode & 0777) == 0700 &&
+                migratedFileInfo.st_uid == ::geteuid() &&
+                migratedDirectoryInfo.st_uid == ::geteuid(),
+            "legacy migration did not preserve owner-only POSIX permissions");
+#endif
     const auto reloaded = store->Load();
     Require(static_cast<bool>(reloaded), "modern store could not read its migrated snapshot");
     Require(reloaded.Value().values == snapshot.values, "migrated snapshot did not round-trip");
