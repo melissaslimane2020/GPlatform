@@ -343,7 +343,7 @@ class FileStore final : public ConfigurationStore {
                 std::string& value;
                 ~PlaintextWiper() {
                     volatile char* bytes = value.empty() ? nullptr : value.data();
-                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\\0';
+                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\0';
                 }
             } wipe{plaintext.Value()};
             auto decoded = secretDeserializer.Deserialize(plaintext.Value());
@@ -444,7 +444,7 @@ public:
                 std::string& value;
                 ~PlaintextWiper() {
                     volatile char* bytes = value.empty() ? nullptr : value.data();
-                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\\0';
+                    for (std::size_t i = 0; i < value.size(); ++i) bytes[i] = '\0';
                 }
             } wipe{plaintext.Value()};
             auto protectedValue = secretProtector_->Protect(plaintext.Value());
