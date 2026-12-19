@@ -470,7 +470,7 @@ jobs:
           fi
 
           if [ "${#failures[@]}" -gt 0 ]; then
-            printf 'Android workflow execution gates failed: %s\\n' "${failures[*]}"
+            printf 'Android workflow execution gates failed: %s\n' "${failures[*]}"
             exit 1
           fi
           echo "All requested Android workflow execution gates passed."
