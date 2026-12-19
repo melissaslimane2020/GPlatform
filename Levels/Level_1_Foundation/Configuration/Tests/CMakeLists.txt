@@ -7,9 +7,9 @@ else()
 endif()
 add_test(NAME GPlatformConfigurationTests COMMAND GPlatformConfigurationTests)
 
-add_executable(GPlatformLegacyFormatMigrationTests Compatibility/ConfigurationFormatMigrationTests.cpp)
-target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE GPlatform::Configuration)
-add_test(NAME GPlatformLegacyFormatMigrationTests COMMAND GPlatformLegacyFormatMigrationTests)
+add_executable(GPlatformCompatibilityFormatMigrationTests Compatibility/ConfigurationFormatMigrationTests.cpp)
+target_link_libraries(GPlatformCompatibilityFormatMigrationTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformCompatibilityFormatMigrationTests COMMAND GPlatformCompatibilityFormatMigrationTests)
 
 add_executable(GPlatformConfigurationSecretStorageTests Security/ConfigurationSecretStorageTests.cpp)
 target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE GPlatform::Configuration)
@@ -17,7 +17,7 @@ add_test(NAME GPlatformConfigurationSecretStorageTests COMMAND GPlatformConfigur
 
 if(WIN32)
     target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE Advapi32)
-    target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE Advapi32)
+    target_link_libraries(GPlatformCompatibilityFormatMigrationTests PRIVATE Advapi32)
 endif()
 
 add_executable(GPlatformConfigurationSchemaContractTests Unit/ConfigurationSchemaContractTests.cpp)
