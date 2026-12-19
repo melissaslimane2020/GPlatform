@@ -158,7 +158,7 @@ bool ConfigurationService::Authorize(const ConfigurationPrincipal& principal,
         std::lock_guard lock(mutex_);
         policy = policy_provider_;
         context = context_;
-        if (!policy) return !production_mode_;
+        if (!policy) return false;
     }
     ConfigurationAuthorizationRequest request;
     request.principal = principal;
@@ -621,7 +621,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
             const bool sensitive = IsSensitive(parsed.Value());
-            if (policy_provider_ || production_mode_) {
+            if (principal || policy_provider_ || production_mode_) {
                 const auto permission = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase
                     ? ConfigurationPermission::Erase : ConfigurationPermission::Write;
                 if (!principal || !policy_provider_) {
