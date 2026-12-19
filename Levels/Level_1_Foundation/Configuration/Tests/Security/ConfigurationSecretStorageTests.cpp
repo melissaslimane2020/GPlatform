@@ -5,6 +5,10 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
+
+static_assert(!std::is_copy_constructible_v<ConfigurationSecretValue>,
+              "Authorized secret values must not be copyable");
 
 using namespace GPlatform::Configuration;
 
@@ -66,8 +70,29 @@ ConfigurationRule SecretRule(const ConfigurationPath& path) {
 }
 }
 
+#if defined(_WIN32)
+namespace {
+void TestWindowsNativeSecretProtectorRoundTrip() {
+    auto protector = CreatePlatformSecretProtector();
+    const std::string secret = "windows-native-dpapi-secret-5c31";
+    const auto protectedValue = protector->Protect(secret);
+    Require(static_cast<bool>(protectedValue), "Windows DPAPI protection failed");
+    Require(protectedValue.Value().find(secret) == std::string::npos,
+            "Windows DPAPI envelope contains plaintext");
+    Require(protectedValue.Value().rfind("gpcs-secret:v1:windows-dpapi:", 0) == 0,
+            "Windows DPAPI envelope metadata is missing");
+    const auto restored = protector->Unprotect(protectedValue.Value());
+    Require(restored && restored.Value() == secret,
+            "Windows DPAPI native round-trip failed");
+}
+}
+#endif
+
 int main() {
     try {
+#if defined(_WIN32)
+        TestWindowsNativeSecretProtectorRoundTrip();
+#endif
         const auto path = ConfigurationPath::Parse("service.access_token");
         Require(static_cast<bool>(path), "secret path did not parse");
         const auto file = std::filesystem::temp_directory_path() /
