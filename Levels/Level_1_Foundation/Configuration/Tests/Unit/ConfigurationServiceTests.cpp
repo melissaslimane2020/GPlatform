@@ -101,6 +101,18 @@ void TestNullValuesAndEraseOperationsRemainDistinct() {
     assert(events.back().operation == ConfigurationChangeOperation::Set);
     assert(events.back().new_value.IsNull());
 
+    ConfigurationRule integerRule;
+    integerRule.path = ConfigurationPath::Parse("nullable.integer").Value();
+    integerRule.expected_type = "integer";
+    assert(service.Define(integerRule));
+    const auto revisionBeforeInvalidNull = service.Snapshot().revision;
+    auto invalidNull = service.BeginTransaction();
+    invalidNull.Set("nullable.integer", ConfigurationValue{});
+    const auto rejectedNull = service.Commit(invalidNull);
+    assert(!rejectedNull && rejectedNull.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(!service.Snapshot().values.contains("nullable.integer"));
+    assert(service.Snapshot().revision == revisionBeforeInvalidNull);
+
     // The transaction API preserves the same distinction.
     auto transaction = service.BeginTransaction();
     transaction.Set("nullable.transaction", ConfigurationValue{});
