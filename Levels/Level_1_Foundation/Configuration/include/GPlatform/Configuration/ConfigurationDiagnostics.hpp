@@ -10,6 +10,7 @@ struct ConfigurationDiagnostics {
     std::size_t rejected_updates{};
     std::size_t load_attempts{};
     std::size_t load_failures{};
+    std::size_t load_successes{};
     std::size_t save_attempts{};
     std::size_t save_failures{};
     std::size_t apply_failures{};
