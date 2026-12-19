@@ -23,6 +23,7 @@ public:
         bool after_exists{false};
         ConfigurationValue before;
         ConfigurationValue after;
+        bool redacted{false};
     };
     struct RestorePreview {
         std::string preview_id;
