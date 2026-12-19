@@ -1,4 +1,5 @@
 #pragma once
+#if defined(ENGINE_HAS_GPLATFORM_CONFIGURATION)
 #include "Engine/Configuration/ConfigStore.hpp"
 #include "Engine/Core/Error.hpp"
 #include "GPlatform/Configuration/ConfigurationService.hpp"
@@ -38,3 +39,5 @@ private:
 };
 
 } // namespace Engine
+
+#endif // ENGINE_HAS_GPLATFORM_CONFIGURATION
