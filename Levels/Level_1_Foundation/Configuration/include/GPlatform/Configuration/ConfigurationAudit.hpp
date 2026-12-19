@@ -25,6 +25,7 @@ struct ConfigurationAuditEvent {
 class ConfigurationAuditStore {
 public:
     virtual ~ConfigurationAuditStore() = default;
+    virtual bool IsDurable() const noexcept { return false; }
     virtual bool Append(const ConfigurationAuditEvent& event, std::string& error) = 0;
     virtual std::vector<ConfigurationAuditEvent> Query(std::uint64_t from_unix_ms,
         std::uint64_t to_unix_ms, std::size_t limit, std::string& error) const = 0;
