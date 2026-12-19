@@ -49,6 +49,12 @@ ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext 
         context_.project == context.project &&
         context_.user == context.user &&
         context_.organization == context.organization &&
+        context_.device == context.device &&
+        context_.workspace == context.workspace &&
+        context_.session == context.session &&
+        context_.task == context.task &&
+        context_.tenant == context.tenant &&
+        context_.policy_scope == context.policy_scope &&
         context_.features == context.features) return {};
     if (context_revision_ == std::numeric_limits<std::uint64_t>::max()) {
         return ConfigurationResult<void>::Failure(
@@ -388,9 +394,11 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         }
         // Profile identity and provenance are part of the same candidate snapshot
         // as the values. A failed validation or commit therefore publishes none of them.
+        std::vector<std::string> nextActiveProfileKeys;
         if (profileName) {
             next.active_profile = *profileName;
             if (profileKeys) {
+                nextActiveProfileKeys = *profileKeys;
                 for (const auto& key : *profileKeys)
                     next.value_sources.insert_or_assign(key, "profile:" + *profileName);
             }
@@ -409,6 +417,8 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
         }
         state_ = std::move(next);
+        if (profileName && profileKeys)
+            active_profile_keys_ = std::move(nextActiveProfileKeys);
         transaction.MarkCommitted();
         diagnostics_.key_count = state_.values.size();
     }
@@ -495,9 +505,9 @@ ConfigurationResult<void> ConfigurationService::AttachProfileStore(
         if (active) {
             std::vector<std::string> keys;
             for (const auto& [key, value] : active.Value()) { (void)value; keys.push_back(key); }
-            std::lock_guard lifecycleLock(lifecycle_mutex_);
-            active_profile_ = activeName;
-            active_profile_keys_ = std::move(keys);
+            std::lock_guard lock(mutex_);
+            if (state_.active_profile == activeName)
+                active_profile_keys_ = std::move(keys);
         }
     }
     return {};
@@ -692,7 +702,7 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     // that must not make the key survive a later profile switch.
     std::vector<std::string> previousKeys;
     {
-        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        std::lock_guard lock(mutex_);
         previousKeys = active_profile_keys_;
     }
 
@@ -709,11 +719,8 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     auto committed = CommitInternal(transaction, &deferredEvents, false, &name, &newKeys);
     if (!committed) return committed;
 
-    {
-        std::lock_guard lifecycleLock(lifecycle_mutex_);
-        active_profile_ = name;
-        active_profile_keys_ = std::move(newKeys);
-    }
+    // CommitInternal published the profile identity and key ownership with the
+    // configuration values and provenance under the single state mutex.
     const bool shouldDrainEvents = QueueProfileEvents(std::move(deferredEvents));
     activationLock.unlock();
     if (shouldDrainEvents) DrainProfileEvents();
@@ -873,6 +880,27 @@ ConfigurationResult<void> ConfigurationService::Load() {
     candidate.secret_keys.erase(std::unique(candidate.secret_keys.begin(), candidate.secret_keys.end()),
                                 candidate.secret_keys.end());
 
+    std::vector<std::string> loadedProfileKeys;
+    std::shared_ptr<ConfigurationProfileStore> attachedProfiles;
+    {
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        attachedProfiles = profile_store_;
+    }
+    if (!candidate.active_profile.empty() && attachedProfiles) {
+        auto resolvedProfile = attachedProfiles->Resolve(candidate.active_profile, schemaSnapshot, contextSnapshot);
+        if (resolvedProfile) {
+            for (const auto& [key, value] : resolvedProfile.Value()) {
+                (void)value;
+                loadedProfileKeys.push_back(key);
+            }
+        }
+    }
+    if (loadedProfileKeys.empty() && !candidate.active_profile.empty()) {
+        const auto expectedSource = "profile:" + candidate.active_profile;
+        for (const auto& [key, source] : candidate.value_sources)
+            if (source == expectedSource) loadedProfileKeys.push_back(key);
+    }
+
     {
         std::lock_guard lock(mutex_);
         if (schema_.Revision() != schemaSnapshot.Revision()) {
@@ -904,27 +932,8 @@ ConfigurationResult<void> ConfigurationService::Load() {
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
         }
         state_ = std::move(candidate);
+        active_profile_keys_ = std::move(loadedProfileKeys);
         diagnostics_.key_count = state_.values.size();
-        {
-            std::lock_guard lifecycleLock(lifecycle_mutex_);
-            active_profile_ = state_.active_profile;
-            active_profile_keys_.clear();
-            if (profile_store_ && !active_profile_.empty()) {
-                auto resolvedProfile = profile_store_->Resolve(active_profile_, schema_, context_);
-                if (resolvedProfile) {
-                    for (const auto& [key, value] : resolvedProfile.Value()) {
-                        (void)value;
-                        active_profile_keys_.push_back(key);
-                    }
-                }
-            }
-            if (active_profile_keys_.empty()) {
-                const auto expectedSource = "profile:" + active_profile_;
-                for (const auto& [key, source] : state_.value_sources)
-                    if (!active_profile_.empty() && source == expectedSource)
-                        active_profile_keys_.push_back(key);
-            }
-        }
     }
     return {};
 }
