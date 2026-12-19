@@ -24,7 +24,7 @@
 namespace GPlatform::Configuration {
 
 enum class ConfigurationSecretOperation { Read, Write, Erase };
-enum class ConfigurationProfileOperation { Activate, Import, Export, Modify };
+enum class ConfigurationProfileOperation { Activate, Import, Export, Compare, Modify };
 using ConfigurationProfileAuthorizer = std::function<bool(
     const ConfigurationProfile&, ConfigurationProfileOperation, const ConfigurationContext&)>;
 using ConfigurationSecretAuthorizer = std::function<bool(
