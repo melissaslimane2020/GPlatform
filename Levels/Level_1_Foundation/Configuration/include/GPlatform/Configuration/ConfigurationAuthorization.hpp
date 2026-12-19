@@ -14,7 +14,8 @@ enum class ConfigurationPermission {
     Read, Write, Erase, Apply, Import, Export, Manage, RevealSecret, ReadAudit, ExportAudit
 };
 
-// Construct principals only from trusted host authentication state; never trust client-supplied role lists.\nstruct ConfigurationPrincipal {
+// Construct principals only from trusted host authentication state; never trust client-supplied role lists.
+struct ConfigurationPrincipal {
     std::string subject;
     std::string organization;
     std::string tenant;
