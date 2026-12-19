@@ -1080,3 +1080,20 @@ Verification boundary: repository source checks only; native CMake/CTest on supp
 ### F-09 implementation refinement
 
 The runtime C++ schema is the single source of truth for concrete configuration keys and constraints. ConfigurationSchema::ToJsonSchema() generates a JSON Schema 2020-12 document from the in-memory rules, cross-field constraints, contract version, and migration descriptors. The checked-in Schemas/configuration.schema.json is the meta-schema for the exchanged contract-description envelope, not a manually duplicated application-key schema. Contextual requiredness is represented as GPlatform metadata rather than incorrectly emitted as unconditional JSON Schema requiredness. Immutable and startup-only write policies are enforced by ConfigurationService; confidential and sensitive classifications use the protected secret path.
+
+---
+
+## Appendix G — F-10: Single-source schema validation and import parity
+
+Root cause: the checked-in JSON file is a contract-description meta-schema, not the generated application-key schema; the runtime C++ schema was open to unknown keys; and the Python helper performed only key=value structural checks while its name implied full validation.
+
+Implementation:
+- Kept concrete setting definitions in the runtime `ConfigurationSchema` C++ object as the single source of truth.
+- Added an explicit closed-world policy to `ConfigurationSchema` and `ConfigurationService`. Closed schemas reject every unregistered key in full-object validation and therefore in service commit/load paths.
+- Made `ToJsonSchema()` emit `additionalProperties: false` for closed schemas and `true` for explicitly open schemas.
+- Tightened the contract-description meta-schema so its rule, constraint, migration, and contract objects reject unknown metadata fields.
+- Renamed the legacy Python helper to `check_legacy_key_value.py` and narrowed its description/output to structural preflight only; it is not a typed schema validator.
+- Added contract tests for known/unknown key parity between C++ validation and generated JSON Schema, plus successful and rejected imports through `ConfigurationService::Load`.
+
+Verification boundary: source-level review and repository read-back only. Native CMake/CTest execution on Windows and Android has not been performed. No GitHub Actions or workflows were triggered. The default schema mode remains open for backward compatibility; consumers must explicitly enable closed mode for scopes whose contracts prohibit unknown keys.
+
