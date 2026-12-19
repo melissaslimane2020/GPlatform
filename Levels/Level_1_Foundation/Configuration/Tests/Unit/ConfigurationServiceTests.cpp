@@ -2310,6 +2310,46 @@ void TestLoadPublishesTypedChangeEventsForRestoredValues() {
     service.Watcher().Unsubscribe(subscription);
 }
 
+
+void TestWatcherReportsFailuresWithoutLeakingCallbackExceptions() {
+    ConfigurationWatcher watcher;
+    std::size_t failingCalls = 0;
+    std::size_t retryCalls = 0;
+    const auto failingId = watcher.Subscribe([&](const ConfigurationChangedEvent&) {
+        ++failingCalls;
+        throw std::runtime_error("sensitive-value-must-not-appear-in-diagnostics");
+    });
+    const auto retryId = watcher.Subscribe([&](const ConfigurationChangedEvent&) {
+        ++retryCalls;
+        if (retryCalls == 1) throw std::runtime_error("retry-once");
+    }, ConfigurationDispatchFailurePolicy::RetryOnce);
+
+    ConfigurationChangedEvent event{
+        "diagnostics.safe", ConfigurationValue(std::int64_t{1}),
+        ConfigurationValue(std::int64_t{2}), 9, ConfigurationChangeOperation::Set};
+    const auto dispatch = watcher.Notify(event);
+    assert(dispatch.attempted == 2);
+    assert(dispatch.succeeded == 1);
+    assert(dispatch.failed == 1);
+    assert(dispatch.failures.size() == 1);
+    assert(dispatch.failures.front().subscriber_id == failingId);
+    assert(dispatch.failures.front().category == "callback_exception");
+    assert(watcher.IsOutOfSync(failingId));
+    assert(!watcher.IsOutOfSync(retryId));
+    assert(watcher.CumulativeFailureCount() == 1);
+    assert(failingCalls == 1);
+    assert(retryCalls == 2);
+    assert(watcher.LastDispatchResult().failed == 1);
+    assert(watcher.MarkSynchronized(failingId));
+    assert(!watcher.IsOutOfSync(failingId));
+
+    const auto second = watcher.Notify(event);
+    assert(second.failed == 1);
+    assert(failingCalls == 2);
+    assert(retryCalls == 3);
+    assert(watcher.CumulativeFailureCount() == 2);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2327,6 +2367,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestWatcherReportsFailuresWithoutLeakingCallbackExceptions();
     TestLoadPublishesTypedChangeEventsForRestoredValues();
     TestNonFiniteNumbersAreRejectedWithoutNumericBounds();
     TestNoOpCommitsDoNotAdvanceRevisionOrNotify();
