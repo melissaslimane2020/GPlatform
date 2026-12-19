@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationProvider.hpp"
+#include "ConfigurationPath.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -40,8 +41,10 @@ public:
     bool AddLayer(std::shared_ptr<const ConfigurationProvider> provider,
                   int priority = 0, std::string scope = "global") {
         if (!provider || scope.empty()) return false;
+        if (scope != "global" && !ConfigurationPath::Parse(scope)) return false;
         const auto identity = provider->SourceName();
-        if (identity.empty()) return false;
+        if (identity.empty() || identity.find_first_not_of(" \\t\\r\\n") == std::string::npos)
+            return false;
         std::lock_guard lock(mutex_);
         if (std::any_of(layers_.begin(), layers_.end(),
             [&](const LayerEntry& entry) { return entry.identity == identity; })) return false;
