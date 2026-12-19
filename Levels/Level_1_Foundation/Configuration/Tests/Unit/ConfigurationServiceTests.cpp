@@ -2766,6 +2766,24 @@ void TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema() {
     assert(!MakeDefaultConfiguration(undocumented, validator));
 }
 
+
+void TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics() {
+    ConfigurationService service;
+    const auto path = ConfigurationPath::Parse("diagnostics.trace_value").Value();
+    assert(service.Set(path, ConfigurationValue(std::int64_t{17})));
+    auto resolution = service.ResolveWithProvenance(path.ToString());
+    assert(resolution);
+    assert(resolution->source == "snapshot:runtime");
+    assert(resolution->decision_trace.size() == 1);
+    assert(resolution->decision_trace.front().identity == "configuration_snapshot");
+    assert(resolution->decision_trace.front().selected);
+    assert(resolution->decision_trace.front().reason == "selected_snapshot_value");
+
+    const auto diagnostics = service.Diagnostics();
+    assert(diagnostics.key_count == 1);
+    assert(diagnostics.rejected_updates == 0);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2783,6 +2801,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestSnapshotResolutionExplainsSelectedSourceAndDiagnostics();
     TestDefaultsRegistryDerivesOwnedDefaultsFromActiveSchema();
     TestRecoveryReportsBothRejectedCandidates();
     TestLoadRequiresSuccessfulConsumerApplyBeforePublishingSnapshot();
