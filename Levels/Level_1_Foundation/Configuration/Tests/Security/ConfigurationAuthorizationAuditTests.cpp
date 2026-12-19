@@ -1,0 +1,32 @@
+#include "GPlatform/Configuration/ConfigurationService.hpp"
+#include <cassert>
+#include <filesystem>
+using namespace GPlatform::Configuration;
+int main(){
+ const auto path=std::filesystem::temp_directory_path()/"gplatform_authorization_audit_service.log";
+ std::error_code ec;std::filesystem::remove(path,ec);
+ ConfigurationService service;
+ auto policy=std::make_shared<RoleBasedConfigurationPolicy>(std::vector<RoleBasedConfigurationPolicy::Rule>{
+  {"operator",ConfigurationPermission::Write,"*","org-a","tenant-a",true},
+  {"operator",ConfigurationPermission::Read,"*","org-a","tenant-a",true},
+  {"operator",ConfigurationPermission::ReadAudit,"$audit","org-a","tenant-a",true},
+  {"operator",ConfigurationPermission::ExportAudit,"$audit","org-a","tenant-a",true},
+  {"operator",ConfigurationPermission::Manage,"$audit","org-a","tenant-a",true}
+ });
+ assert(service.SetPolicyProvider(policy));
+ auto audit=CreateFileConfigurationAuditStore(path.string());assert(audit);assert(service.SetAuditStore(audit));
+ ConfigurationContext context;context.organization="org-a";context.tenant="tenant-a";assert(service.SetContext(context));
+ assert(service.EnableProductionMode());
+ ConfigurationPrincipal operatorPrincipal;operatorPrincipal.subject="operator-1";operatorPrincipal.organization="org-a";operatorPrincipal.tenant="tenant-a";operatorPrincipal.roles={"operator"};
+ ConfigurationPrincipal deniedPrincipal;deniedPrincipal.subject="viewer-1";deniedPrincipal.organization="org-a";deniedPrincipal.tenant="tenant-a";deniedPrincipal.roles={"viewer"};
+ auto key=ConfigurationPath::Parse("renderer.backend").Value();
+ assert(service.Set(key,"vulkan",operatorPrincipal));
+ assert(!service.Set(key,"unsafe",deniedPrincipal));
+ auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==2);
+ assert(events.Value()[0].result==ConfigurationAuditResult::Succeeded);
+ assert(events.Value()[1].result==ConfigurationAuditResult::Denied);
+ for(const auto& event:events.Value()){assert(event.resource=="renderer.backend");assert(event.principal!="");}
+ auto exported=service.ExportAudit(operatorPrincipal);assert(exported);assert(exported.Value().find("vulkan")==std::string::npos);
+ assert(!service.QueryAudit(deniedPrincipal));
+ std::filesystem::remove(path,ec);return 0;
+}
