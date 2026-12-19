@@ -399,7 +399,7 @@ public:
     ConfigurationResult<void> ImportLegacyFile(
         const std::filesystem::path& path, std::string name,
         const ConfigurationSchema& schema, const ConfigurationContext& context = {},
-        ConfigurationScope scope = ConfigurationScope::Global) {
+        ConfigurationScope scope = ConfigurationScope::Global, std::string owner = {}) {
         std::ifstream input(path, std::ios::binary);
         if (!input) return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::Io, "Cannot open legacy profile file", path.string());
@@ -407,6 +407,7 @@ public:
         profile.name = std::move(name);
         profile.scope = scope;
         profile.source = "legacy-file:" + path.generic_string();
+        profile.owner = std::move(owner);
         { std::lock_guard lock(mutex_); profile.format_version = current_format_version_; }
         if (scope == ConfigurationScope::Project) profile.scope_id = context.project;
         else if (scope == ConfigurationScope::User) profile.scope_id = context.user;
