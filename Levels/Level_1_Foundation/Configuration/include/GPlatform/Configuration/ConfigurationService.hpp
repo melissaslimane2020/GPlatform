@@ -122,6 +122,11 @@ public:
     ConfigurationResult<void> SetCurrentFormatVersion(unsigned version);
     void SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer);
     ConfigurationResult<void> AttachProfileStore(std::shared_ptr<ConfigurationProfileStore> store);
+    ConfigurationResult<ConfigurationProfileStore::ImportPreview> PreviewProfileImport(
+        const std::filesystem::path& path, std::string name, const ConfigurationPrincipal& principal,
+        ConfigurationScope scope = ConfigurationScope::Global);
+    ConfigurationResult<void> CommitProfileImport(const std::string& preview_id, std::uint64_t expected_revision,
+        const ConfigurationPrincipal& principal);
     ConfigurationResult<void> ImportProfileFile(const std::filesystem::path& path,
         std::string name, ConfigurationScope scope = ConfigurationScope::Global);
     ConfigurationResult<std::string> ExportProfile(const std::string& name) const;
