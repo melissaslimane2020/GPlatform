@@ -454,7 +454,150 @@ ConfigurationResult<void> ConfigurationService::SetCurrentFormatVersion(unsigned
     return {};
 }
 
+void ConfigurationService::SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer) {
+    std::lock_guard lock(mutex_);
+    profile_authorizer_ = std::move(authorizer);
+}
+
+ConfigurationResult<void> ConfigurationService::AttachProfileStore(
+    std::shared_ptr<ConfigurationProfileStore> store) {
+    if (!store) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::InvalidArgument, "Profile store cannot be null");
+    ConfigurationSchema schema;
+    ConfigurationContext context;
+    {
+        std::lock_guard lock(mutex_);
+        schema = schema_;
+        context = context_;
+    }
+    auto loaded = store->Load(schema, context);
+    if (!loaded) return loaded;
+    std::lock_guard lifecycleLock(lifecycle_mutex_);
+    profile_store_ = std::move(store);
+    return {};
+}
+
+ConfigurationResult<void> ConfigurationService::ImportProfileFile(
+    const std::filesystem::path& path, std::string name, ConfigurationScope scope) {
+    std::shared_ptr<ConfigurationProfileStore> store;
+    ConfigurationSchema schema;
+    ConfigurationContext context;
+    ConfigurationProfileAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        schema = schema_;
+        context = context_;
+        authorizer = profile_authorizer_;
+    }
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        store = profile_store_;
+    }
+    if (!store) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::Unsupported, "No persistent profile store is attached");
+    ConfigurationProfile requested;
+    requested.name = name;
+    requested.scope = scope;
+    requested.owner = context.user;
+    if (scope == ConfigurationScope::Project) requested.scope_id = context.project;
+    else if (scope == ConfigurationScope::User) requested.scope_id = context.user;
+    else if (scope == ConfigurationScope::Organization) requested.scope_id = context.organization;
+    if (scope != ConfigurationScope::Global && requested.scope_id.empty())
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "The requested profile scope is not present in the active context", name);
+    if (authorizer && !authorizer(requested, ConfigurationProfileOperation::Import, context))
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Profile import is not authorized", name);
+    return store->ImportLegacyFile(path, std::move(name), schema, context, scope);
+}
+
+ConfigurationResult<std::string> ConfigurationService::ExportProfile(const std::string& name) const {
+    std::shared_ptr<ConfigurationProfileStore> store;
+    ConfigurationContext context;
+    ConfigurationProfileAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        context = context_;
+        authorizer = profile_authorizer_;
+    }
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        store = profile_store_;
+    }
+    if (!store) return ConfigurationResult<std::string>::Failure(
+        ConfigurationErrorCode::Unsupported, "No persistent profile store is attached");
+    auto profile = store->Find(name);
+    if (!profile) return profile.Error();
+    const auto& selected = profile.Value();
+    const std::string expectedScope = selected.scope == ConfigurationScope::Project ? context.project :
+        selected.scope == ConfigurationScope::User ? context.user :
+        selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+    if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
+        (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
+        (!selected.owner.empty() && selected.owner != context.user) ||
+        (authorizer && !authorizer(selected, ConfigurationProfileOperation::Export, context)))
+        return ConfigurationResult<std::string>::Failure(
+            ConfigurationErrorCode::Security, "Profile export is not authorized in the active context", name);
+    return store->Export(name);
+}
+
+ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>
+ConfigurationService::CompareProfiles(const std::string& left, const std::string& right) const {
+    std::shared_ptr<ConfigurationProfileStore> store;
+    ConfigurationSchema schema;
+    ConfigurationContext context;
+    ConfigurationProfileAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        schema = schema_;
+        context = context_;
+        authorizer = profile_authorizer_;
+    }
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        store = profile_store_;
+    }
+    if (!store) return ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>::Failure(
+        ConfigurationErrorCode::Unsupported, "No persistent profile store is attached");
+    for (const auto& name : {left, right}) {
+        auto profile = store->Find(name);
+        if (!profile) return profile.Error();
+        const auto& selected = profile.Value();
+        const std::string expectedScope = selected.scope == ConfigurationScope::Project ? context.project :
+            selected.scope == ConfigurationScope::User ? context.user :
+            selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+        if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
+            (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
+            (!selected.owner.empty() && selected.owner != context.user) ||
+            (authorizer && !authorizer(selected, ConfigurationProfileOperation::Export, context)))
+            return ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>::Failure(
+                ConfigurationErrorCode::Security, "Profile comparison is not authorized", name);
+    }
+    return store->Compare(left, right, schema, context);
+}
+
 ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationProfile profile) {
+    std::shared_ptr<ConfigurationProfileStore> store;
+    ConfigurationSchema schema;
+    ConfigurationContext context;
+    ConfigurationProfileAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        schema = schema_;
+        context = context_;
+        authorizer = profile_authorizer_;
+    }
+    {
+        std::lock_guard lock(lifecycle_mutex_);
+        store = profile_store_;
+    }
+    if (authorizer && !authorizer(profile, ConfigurationProfileOperation::Modify, context))
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Profile modification is not authorized", profile.name);
+    if (store) {
+        auto persisted = store->Put(profile, schema, context);
+        if (!persisted) return persisted;
+    }
     std::lock_guard lock(lifecycle_mutex_);
     return profiles_.Put(std::move(profile));
 }
