@@ -99,7 +99,7 @@ void TestNestedLosslessSerializationRoundTrip() {
     ConfigurationValue::Object nested;
     nested.emplace("empty", ConfigurationValue::Array{});
     nested.emplace("unicode-or-utf8", ConfigurationValue(std::string("\xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7")));
-    nested.emplace("text", ConfigurationValue(std::string("line 1\nline=2\\tail")));
+    nested.emplace("text", ConfigurationValue(std::string("line 1\nline=2\tail")));
     nested.emplace("precise", ConfigurationValue(1.2345678901234567));
     nested.emplace("minimum-integer", ConfigurationValue(std::numeric_limits<std::int64_t>::min()));
 
@@ -798,7 +798,7 @@ void TestProviderOwnershipRemovalPriorityScopeAndIdentity() {
 
     ConfigurationResolver resolver;
     auto unnamed = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, "");
-    auto blankIdentity = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, " \\t ");
+    auto blankIdentity = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, " \t ");
     assert(!resolver.AddLayer(unnamed));
     assert(!resolver.AddLayer(blankIdentity));
     assert(!resolver.AddLayer(high, 0, ""));
