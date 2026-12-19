@@ -2233,6 +2233,29 @@ void TestNoOpCommitsDoNotAdvanceRevisionOrNotify() {
     service.Watcher().Unsubscribe(subscription);
 }
 
+
+void TestNonFiniteNumbersAreRejectedWithoutNumericBounds() {
+    ConfigurationService service;
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("metrics.unbounded").Value();
+    rule.expected_type = "number";
+    auto defined = service.Define(rule);
+    assert(defined);
+    const auto path = ConfigurationPath::Parse("metrics.unbounded").Value();
+    const double invalidValues[] = {
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()
+    };
+    for (const auto value : invalidValues) {
+        auto result = service.Set(path, ConfigurationValue(value));
+        assert(!result);
+        assert(result.Error().code == ConfigurationErrorCode::ValidationFailed);
+        assert(service.Snapshot().revision == 0);
+        assert(!service.Get(path));
+    }
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2250,6 +2273,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestNonFiniteNumbersAreRejectedWithoutNumericBounds();
     TestNoOpCommitsDoNotAdvanceRevisionOrNotify();
     TestStandardLayerPrecedenceEnforcementAndExtendedContext();
     TestProfileActivationPublishesOneConsistentSnapshot();
