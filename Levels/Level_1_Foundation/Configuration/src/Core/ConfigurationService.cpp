@@ -162,6 +162,7 @@ bool ConfigurationService::Authorize(const ConfigurationPrincipal& principal,
         context = context_;
         if (!policy) return false;
     }
+    if(production_mode_&&principal.correlation_id.empty())return false;
     ConfigurationAuthorizationRequest request;
     request.principal = principal;
     request.permission = permission;
@@ -440,7 +441,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             if (principal || policy_provider_ || production_mode_) {
                 const auto permission = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase
                     ? ConfigurationPermission::Erase : ConfigurationPermission::Write;
-                if (!principal || !policy_provider_) {
+                if (!principal || !policy_provider_ || principal->subject.empty() || principal->correlation_id.empty()) {
                     RecordAudit(principal,operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase ? "erase" : "write",
                         key,ConfigurationAuditResult::Denied,"principal_or_policy_missing",state_.revision,true);
                     return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
