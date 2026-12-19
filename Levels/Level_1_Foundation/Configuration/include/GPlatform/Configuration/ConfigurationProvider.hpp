@@ -9,8 +9,9 @@ class ConfigurationProvider {
 public:
     virtual ~ConfigurationProvider() = default;
     virtual std::optional<ConfigurationValue> Get(const std::string& key) const = 0;
-    // Context-aware providers may specialize values for the active application,
-    // environment or profile. Existing providers remain context-independent.
+    // Context-aware providers may specialize values for any active context dimension
+    // (application, environment, platform, tenant, project, workspace, user, device,
+    // session, task, policy scope or feature). Existing providers remain context-independent.
     virtual std::optional<ConfigurationValue> Get(
         const std::string& key, const ConfigurationContext& context) const {
         (void)context;
