@@ -151,7 +151,6 @@ public:
     bool IsDirty() const;
     std::optional<std::uint64_t> PersistedRevision() const;
     ConfigurationSnapshot Snapshot() const;
-    ConfigurationSchema SchemaSnapshot() const;
     ConfigurationResult<std::vector<ConfigurationRule>> ListAuthorizedRules(const ConfigurationPrincipal&) const;
     ConfigurationWatcher& Watcher() noexcept { return watcher_; }
     ConfigurationDiagnostics Diagnostics() const;
