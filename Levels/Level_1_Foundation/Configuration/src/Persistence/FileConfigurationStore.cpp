@@ -320,6 +320,16 @@ class FileStore final : public ConfigurationStore {
         parsed.Value().secret_keys.erase(
             std::unique(parsed.Value().secret_keys.begin(), parsed.Value().secret_keys.end()),
             parsed.Value().secret_keys.end());
+        struct ParsedSecretsWiper {
+            ConfigurationSnapshot& snapshot;
+            ~ParsedSecretsWiper() {
+                for (const auto& key : snapshot.secret_keys) {
+                    const auto found = snapshot.values.find(key);
+                    if (found != snapshot.values.end())
+                        ConfigurationSecretValue::SecureErase(found->second);
+                }
+            }
+        } parsedSecretsWiper{parsed.Value()};
         if (!parsed.Value().secret_keys.empty() && !secretProtector_) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Security, "Secret protector is unavailable; refusing to expose persisted secrets", filePath);
