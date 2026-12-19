@@ -588,7 +588,7 @@ ConfigurationService::CompareProfiles(const std::string& left, const std::string
             selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
         if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
             (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
-            (!selected.owner.empty() && selected.owner != context.user) ||
+            (!authorizer && !selected.owner.empty() && selected.owner != context.user) ||
             (authorizer && !authorizer(selected, ConfigurationProfileOperation::Compare, context)))
             return ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>::Failure(
                 ConfigurationErrorCode::Security, "Profile comparison is not authorized", name);
@@ -661,7 +661,7 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
             selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
         if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
             (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
-            (!selected.owner.empty() && selected.owner != context.user) ||
+            (!authorizer && !selected.owner.empty() && selected.owner != context.user) ||
             (authorizer && !authorizer(selected, ConfigurationProfileOperation::Activate, context)))
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Profile activation is not authorized in the active context", name);
@@ -674,7 +674,7 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
             selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
         if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
             (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
-            (!selected.owner.empty() && selected.owner != context.user) ||
+            (!authorizer && !selected.owner.empty() && selected.owner != context.user) ||
             (authorizer && !authorizer(selected, ConfigurationProfileOperation::Activate, context)))
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Profile activation is not authorized in the active context", name);
