@@ -94,9 +94,10 @@ ConfigurationResult<void> ConfigurationService::SetAuditStore(std::shared_ptr<Co
 }
 
 void ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,const std::string& action,
-    const std::string& resource,ConfigurationAuditResult result,const std::string& reason,std::uint64_t revision) const {
+    const std::string& resource,ConfigurationAuditResult result,const std::string& reason,std::uint64_t revision,bool serviceLockHeld) const {
     std::shared_ptr<ConfigurationAuditStore> store;
-    { std::lock_guard lock(mutex_); store=audit_store_; }
+    if(serviceLockHeld) store=audit_store_;
+    else { std::lock_guard lock(mutex_); store=audit_store_; }
     if(!store)return;
     ConfigurationAuditEvent event;
     event.timestamp_unix_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -540,7 +541,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                     ? ConfigurationPermission::Erase : ConfigurationPermission::Write;
                 if (!principal || !policy_provider_) {
                     RecordAudit(principal,operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase ? "erase" : "write",
-                        key,ConfigurationAuditResult::Denied,"principal_or_policy_missing",state_.revision);
+                        key,ConfigurationAuditResult::Denied,"principal_or_policy_missing",state_.revision,true);
                     return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                         "Configuration mutation denied: principal or policy provider missing",key);
                 }
@@ -551,7 +552,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 request.resource = key;
                 if (!policy_provider_->Authorize(request)) {
                     RecordAudit(principal,operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase ? "erase" : "write",
-                        key,ConfigurationAuditResult::Denied,"policy_denied",state_.revision);
+                        key,ConfigurationAuditResult::Denied,"policy_denied",state_.revision,true);
                     return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                         "Configuration mutation denied by policy",key);
                 }
