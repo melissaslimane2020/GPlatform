@@ -132,7 +132,9 @@ jobs:
           "$VCPKG" install --triplet x64-linux --x-manifest-root="$GITHUB_WORKSPACE" --x-install-root="$INSTALL_ROOT" \
             > "$REPORT_DIR/miniaudio-vcpkg.log" 2>&1
           code=$?
-          HEADER="$INSTALL_ROOT/installed/x64-linux/include/miniaudio.h"
+          # --x-install-root is the installed-tree root itself; vcpkg does not
+          # add an extra "installed/" segment beneath this explicit directory.
+          HEADER="$INSTALL_ROOT/x64-linux/include/miniaudio.h"
           if [ "$code" -ne 0 ] || [ ! -s "$HEADER" ]; then
             echo "status=BLOCKED" >> "$GITHUB_OUTPUT"
             echo "vcpkg failed to install the miniaudio package or its header is missing." >> "$REPORT_DIR/miniaudio-dependency.log"
@@ -382,8 +384,8 @@ jobs:
         if: always()
         shell: bash
         env:
-          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome || 'NOT RUN' }}
-          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome || 'NOT RUN' }}
+          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome == 'success' && 'PASS' || steps.android-sdk.outcome == 'failure' && 'FAIL' || 'NOT RUN' }}
+          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome == 'success' && 'PASS' || steps.sdk-packages.outcome == 'failure' && 'FAIL' || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
           NATIVE_STATUS: ${{ steps.native-build.outputs.status || 'NOT RUN' }}
           MINIAUDIO_INCLUDE_DIR: ${{ env.GPLATFORM_MINIAUDIO_INCLUDE_DIR }}
