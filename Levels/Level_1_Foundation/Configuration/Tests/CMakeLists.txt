@@ -39,3 +39,7 @@ add_test(NAME GPlatformConfigurationInstalledPackageConsumer
         "-DGPLATFORM_ANDROID_PLATFORM=${ANDROID_PLATFORM}"
         "-DGPLATFORM_CONFIG=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/PackageConsumer/RunInstalledPackageConsumer.cmake")
+
+add_executable(GPlatformConfigurationApplyCancellationTests Unit/ConfigurationApplyCancellationTests.cpp)
+target_link_libraries(GPlatformConfigurationApplyCancellationTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformConfigurationApplyCancellationTests COMMAND GPlatformConfigurationApplyCancellationTests)
