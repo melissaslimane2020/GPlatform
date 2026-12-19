@@ -2,7 +2,9 @@
 #include "Engine/Core/Error.hpp"
 #include "Engine/Core/ApiVersion.hpp"
 #include "Engine/Configuration/ConfigStore.hpp"
+#if defined(ENGINE_HAS_GPLATFORM_CONFIGURATION)
 #include "Engine/Configuration/GPlatformConfigurationAdapter.hpp"
+#endif
 #include "Engine/Configuration/LayeredConfig.hpp"
 #include "Engine/Configuration/ConfigWatcher.hpp"
 #include "Engine/Configuration/ConfigIntelligence.hpp"
