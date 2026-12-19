@@ -1,0 +1,110 @@
+#include "GPlatform/Configuration/ConfigurationBackupRepository.hpp"
+#include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <limits>
+
+namespace GPlatform::Configuration {
+namespace {
+std::atomic<std::uint64_t> sequence{1};
+std::uint64_t NowMs(){return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+    std::chrono::system_clock::now().time_since_epoch()).count());}
+bool IsBackupName(const std::string& name){return name.rfind("snapshot-",0)==0&&name.size()>12&&name.ends_with(".gpc");}
+}
+ConfigurationBackupRepository::ConfigurationBackupRepository(std::string directory,std::size_t retention,
+    std::shared_ptr<ConfigurationSecretProtector> protector,std::shared_ptr<ConfigurationAuthenticator> authenticator)
+    :directory_(std::move(directory)),retention_count_(std::max<std::size_t>(1,retention)),
+     secret_protector_(std::move(protector)),authenticator_(std::move(authenticator)){}
+std::string ConfigurationBackupRepository::PathFor(const std::string& id) const {
+    return (std::filesystem::path(directory_)/id).string();
+}
+ConfigurationResult<ConfigurationBackupRepository::BackupInfo> ConfigurationBackupRepository::CreateSnapshot(
+    const ConfigurationSnapshot& snapshot) {
+    auto prepared=Platform::PreparePrivateDirectory(directory_);if(!prepared)return prepared.Error();
+    const auto created=NowMs();const auto id="snapshot-"+std::to_string(snapshot.revision)+"-"+std::to_string(created)+"-"+std::to_string(sequence.fetch_add(1))+".gpc";
+    auto store=CreateFileConfigurationStore(PathFor(id),{},secret_protector_,authenticator_);
+    if(!store)return ConfigurationResult<BackupInfo>::Failure(ConfigurationErrorCode::Unsupported,"Backup snapshot store is unavailable");
+    auto saved=store->Save(snapshot);if(!saved)return saved.Error();
+    auto retained=ApplyRetention();if(!retained)return retained.Error();
+    return BackupInfo{id,snapshot.revision,created};
+}
+ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>> ConfigurationBackupRepository::ListSnapshots() const {
+    auto prepared=Platform::PreparePrivateDirectory(directory_);if(!prepared)return prepared.Error();
+    std::vector<BackupInfo> result;std::error_code ec;
+    for(const auto& entry:std::filesystem::directory_iterator(directory_,ec)){
+        if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Cannot enumerate backup repository");
+        if(!entry.is_regular_file(ec)||ec)continue;
+        const auto name=entry.path().filename().string();if(!IsBackupName(name))continue;
+        auto store=CreateFileConfigurationStore(entry.path().string(),{},secret_protector_,authenticator_);
+        auto loaded=store->Load();if(!loaded)continue;
+        const auto first=name.find('-',9),second=first==std::string::npos?first:name.find('-',first+1);
+        std::uint64_t created{};if(second!=std::string::npos){try{created=std::stoull(name.substr(first+1,second-first-1));}catch(...){created=0;}}
+        result.push_back({name,loaded.Value().revision,created});
+    }
+    std::sort(result.begin(),result.end(),[](const auto&a,const auto&b){if(a.revision!=b.revision)return a.revision>b.revision;return a.created_unix_ms>b.created_unix_ms;});
+    return result;
+}
+ConfigurationResult<ConfigurationBackupRepository::RestorePreview> ConfigurationBackupRepository::PreviewRestore(
+    const std::string& backupId,const ConfigurationSnapshot& current,const std::vector<std::string>& selectedKeys) {
+    if(!IsBackupName(backupId))return ConfigurationResult<RestorePreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid backup identifier");
+    auto store=CreateFileConfigurationStore(PathFor(backupId),{},secret_protector_,authenticator_);
+    auto loaded=store->Load();if(!loaded)return loaded.Error();
+    std::set<std::string,std::less<>> selected(selectedKeys.begin(),selectedKeys.end());
+    if(!selectedKeys.empty())for(const auto& key:selectedKeys)
+        if(key.empty())return ConfigurationResult<RestorePreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Selective restore contains an empty key");
+    RestorePreview preview;preview.backup_id=backupId;preview.base_revision=current.revision;
+    std::set<std::string,std::less<>> keys;
+    if(selectedKeys.empty()){
+        for(const auto& item:current.values)keys.insert(item.first);
+        for(const auto& item:loaded.Value().values)keys.insert(item.first);
+    }else keys=selected;
+    for(const auto& key:keys){
+        auto before=current.values.find(key),after=loaded.Value().values.find(key);
+        const bool hasBefore=before!=current.values.end(),hasAfter=after!=loaded.Value().values.end();
+        if(hasBefore&&hasAfter&&before->second==after->second)continue;
+        preview.changes.push_back({key,hasBefore,hasAfter,hasBefore?before->second:ConfigurationValue{},hasAfter?after->second:ConfigurationValue{}});
+    }
+    std::lock_guard lock(mutex_);
+    if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())return ConfigurationResult<RestorePreview>::Failure(
+        ConfigurationErrorCode::InvalidArgument,"Restore preview identifier overflow");
+    preview.preview_id="restore-"+std::to_string(next_preview_id_++);
+    pending_.insert_or_assign(preview.preview_id,PendingRestore{preview,std::move(loaded.Value()),selectedKeys});
+    return preview;
+}
+ConfigurationResult<ConfigurationSnapshot> ConfigurationBackupRepository::CommitRestore(
+    const std::string& previewId,const ConfigurationSnapshot& current) {
+    std::lock_guard lock(mutex_);const auto found=pending_.find(previewId);
+    if(found==pending_.end())return ConfigurationResult<ConfigurationSnapshot>::Failure(
+        ConfigurationErrorCode::NotFound,"Restore preview is unknown or already consumed",previewId);
+    if(found->second.preview.base_revision!=current.revision)return ConfigurationResult<ConfigurationSnapshot>::Failure(
+        ConfigurationErrorCode::Conflict,"Configuration revision changed after restore preview",previewId);
+    if(current.revision==std::numeric_limits<std::uint64_t>::max())return ConfigurationResult<ConfigurationSnapshot>::Failure(
+        ConfigurationErrorCode::InvalidArgument,"Configuration revision overflow during restore");
+    ConfigurationSnapshot restored=current;
+    const auto& target=found->second.target;
+    const auto& selected=found->second.selected_keys;
+    if(selected.empty())restored=target;
+    else for(const auto& key:selected){
+        const auto value=target.values.find(key);
+        if(value==target.values.end()){restored.values.erase(key);restored.value_sources.erase(key);}
+        else {restored.values.insert_or_assign(key,value->second);restored.value_sources.insert_or_assign(key,"backup:"+found->second.preview.backup_id);}
+    }
+    restored.revision=current.revision+1;
+    found->second.target.values.clear();
+    pending_.erase(found);
+    return restored;
+}
+ConfigurationResult<void> ConfigurationBackupRepository::ApplyRetention() {
+    auto listed=ListSnapshots();if(!listed)return listed.Error();
+    if(listed.Value().size()<=retention_count_)return {};
+    for(std::size_t i=retention_count_;i<listed.Value().size();++i){
+        const auto path=PathFor(listed.Value()[i].id);std::error_code ec;
+        std::filesystem::remove(path,ec);if(ec)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot remove expired backup snapshot",path);
+        std::filesystem::remove(path+".bak",ec);std::filesystem::remove(path+".lock",ec);
+    }
+    return {};
+}
+} // namespace GPlatform::Configuration
