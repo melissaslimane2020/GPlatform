@@ -178,6 +178,7 @@ public:
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     prepared.state = ConfigurationApplyState::TimedOut;
+                prepared.reason = "prepare_not_applied";
                 result.consumers.push_back(prepared);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
@@ -195,6 +196,7 @@ public:
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     applied.state = ConfigurationApplyState::TimedOut;
+                applied.reason = "apply_not_applied";
                 result.consumers.push_back(applied);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
