@@ -191,6 +191,15 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
 
     auto store = std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());
     assert(service.AttachProfileStore(store));
+    const auto legacyFile = PrivateTestDirectory() / "service_profile_import.cfg";
+    {
+        std::ofstream output(legacyFile, std::ios::binary | std::ios::trunc);
+        output << "display.enabled = true\\ndisplay.overlay = true\\n";
+    }
+    assert(service.ImportProfileFile(legacyFile, "from-file"));
+    assert(service.ExportProfile("from-file"));
+    std::error_code legacyCleanup;
+    std::filesystem::remove(legacyFile, legacyCleanup);
 
     ConfigurationProfile stable;
     stable.name = "stable";
