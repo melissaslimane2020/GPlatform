@@ -22,24 +22,25 @@ import javax.crypto.spec.GCMParameterSpec;
  */
 public final class ConfigurationSecretBridge {
     private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String KEY_ALIAS = "gplatform.configuration.secret.v1";
+    private static final String KEY_ALIAS_V1 = "gplatform.configuration.secret.v1";
+    private static final String KEY_ALIAS_V2 = "gplatform.configuration.secret.v2";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
     private static final int IV_BYTES = 12;
 
     private ConfigurationSecretBridge() {}
 
-    private static SecretKey getOrCreateKey() throws GeneralSecurityException {
+    private static SecretKey getOrCreateKey(String alias) throws GeneralSecurityException {
         try {
             KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
             keyStore.load(null);
-            java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
+            java.security.Key existing = keyStore.getKey(alias, null);
             if (existing instanceof SecretKey) return (SecretKey) existing;
 
             KeyGenerator generator = KeyGenerator.getInstance(
                     KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
             KeyGenParameterSpec specification = new KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
+                    alias,
                     KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -53,12 +54,25 @@ public final class ConfigurationSecretBridge {
         }
     }
 
+    private static SecretKey getExistingKey(String alias) throws GeneralSecurityException {
+        try {
+            KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
+            keyStore.load(null);
+            java.security.Key existing = keyStore.getKey(alias, null);
+            if (!(existing instanceof SecretKey))
+                throw new GeneralSecurityException("Required historical Android Keystore key is unavailable");
+            return (SecretKey) existing;
+        } catch (java.io.IOException | java.security.cert.CertificateException exception) {
+            throw new GeneralSecurityException("Android Keystore lookup failed", exception);
+        }
+    }
+
     public static byte[] protect(Context context, byte[] plaintext)
             throws GeneralSecurityException {
         if (context == null || plaintext == null || plaintext.length == 0)
             throw new GeneralSecurityException("Invalid secret input");
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(KEY_ALIAS_V2));
         byte[] iv = cipher.getIV();
         if (iv == null || iv.length != IV_BYTES)
             throw new GeneralSecurityException("Unexpected Android Keystore GCM IV length");
@@ -76,16 +90,18 @@ public final class ConfigurationSecretBridge {
         return result;
     }
 
-    public static byte[] unprotect(Context context, byte[] protectedBytes)
+    public static byte[] unprotect(Context context, byte[] protectedBytes, String keyAlias)
             throws GeneralSecurityException {
         if (context == null || protectedBytes == null ||
                 protectedBytes.length <= IV_BYTES + (GCM_TAG_BITS / 8))
             throw new GeneralSecurityException("Invalid protected secret input");
+        if (!KEY_ALIAS_V1.equals(keyAlias) && !KEY_ALIAS_V2.equals(keyAlias))
+            throw new GeneralSecurityException("Unsupported Android Keystore key version");
         byte[] iv = Arrays.copyOfRange(protectedBytes, 0, IV_BYTES);
         byte[] encrypted = Arrays.copyOfRange(protectedBytes, IV_BYTES, protectedBytes.length);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(),
+            cipher.init(Cipher.DECRYPT_MODE, getExistingKey(keyAlias),
                     new GCMParameterSpec(GCM_TAG_BITS, iv));
             return cipher.doFinal(encrypted);
         } finally {
