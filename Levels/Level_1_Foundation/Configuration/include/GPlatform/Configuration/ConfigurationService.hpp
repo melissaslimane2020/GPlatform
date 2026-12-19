@@ -5,6 +5,7 @@
 #include "ConfigurationResolver.hpp"
 #include "ConfigurationDiagnostics.hpp"
 #include "ConfigurationSchema.hpp"
+#include "ConfigurationSecretValue.hpp"
 #include "ConfigurationSnapshot.hpp"
 #include "ConfigurationStore.hpp"
 #include "ConfigurationTransaction.hpp"
@@ -59,7 +60,7 @@ public:
     ConfigurationResult<void> SetSecret(
         const ConfigurationPath&, ConfigurationValue, const std::string& principal);
     std::optional<ConfigurationValue> Get(const ConfigurationPath&) const;
-    ConfigurationResult<ConfigurationValue> GetSecret(
+    ConfigurationResult<ConfigurationSecretValue> GetSecret(
         const ConfigurationPath&, const std::string& principal) const;
     void SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer);
     ConfigurationTransaction BeginTransaction() const;
