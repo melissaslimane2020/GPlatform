@@ -14,6 +14,7 @@
 #include "ConfigurationResult.hpp"
 #include "ConfigurationSchema.hpp"
 #include "ConfigurationSecretProtector.hpp"
+#include "ConfigurationAndroidSecretProtector.hpp"
 #include "ConfigurationSerializer.hpp"
 #include "ConfigurationService.hpp"
 #include "ConfigurationSnapshot.hpp"
