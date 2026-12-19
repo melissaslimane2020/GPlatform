@@ -2256,6 +2256,60 @@ void TestNonFiniteNumbersAreRejectedWithoutNumericBounds() {
     }
 }
 
+
+void TestLoadPublishesTypedChangeEventsForRestoredValues() {
+    auto store = CreateMemoryConfigurationStore();
+    ConfigurationService service(store);
+    ConfigurationRule rule;
+    rule.path = ConfigurationPath::Parse("restore.counter").Value();
+    rule.expected_type = "integer";
+    auto defined = service.Define(rule);
+    assert(defined);
+    auto set = service.Set(rule.path, ConfigurationValue(std::int64_t{1}));
+    assert(set);
+    auto saved = service.Save();
+    assert(saved);
+
+    std::vector<ConfigurationChangedEvent> events;
+    const auto subscription = service.Watcher().Subscribe([&](const ConfigurationChangedEvent& event) {
+        events.push_back(event);
+    });
+
+    auto replacement = store->Load();
+    assert(replacement);
+    replacement.Value().revision += 1;
+    replacement.Value().values.insert_or_assign("restore.counter", ConfigurationValue(std::int64_t{2}));
+    replacement.Value().value_sources.insert_or_assign("restore.counter", "external-restore");
+    auto externalSave = store->Save(replacement.Value());
+    assert(externalSave);
+    auto loaded = service.Load();
+    assert(loaded);
+    assert(events.size() == 1);
+    assert(events.back().key == "restore.counter");
+    assert(events.back().operation == ConfigurationChangeOperation::Set);
+    assert(events.back().revision == service.Snapshot().revision);
+    assert(std::get<std::int64_t>(events.back().old_value.Data()) == 1);
+    assert(std::get<std::int64_t>(events.back().new_value.Data()) == 2);
+
+    events.clear();
+    auto erasedSnapshot = store->Load();
+    assert(erasedSnapshot);
+    erasedSnapshot.Value().revision += 1;
+    erasedSnapshot.Value().values.erase("restore.counter");
+    erasedSnapshot.Value().value_sources.erase("restore.counter");
+    auto eraseSave = store->Save(erasedSnapshot.Value());
+    assert(eraseSave);
+    auto eraseLoad = service.Load();
+    assert(eraseLoad);
+    assert(events.size() == 1);
+    assert(events.back().operation == ConfigurationChangeOperation::Erase);
+    assert(events.back().revision == service.Snapshot().revision);
+    assert(events.back().old_value == ConfigurationValue(std::int64_t{2}));
+    assert(events.back().new_value.IsNull());
+
+    service.Watcher().Unsubscribe(subscription);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2273,6 +2327,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestLoadPublishesTypedChangeEventsForRestoredValues();
     TestNonFiniteNumbersAreRejectedWithoutNumericBounds();
     TestNoOpCommitsDoNotAdvanceRevisionOrNotify();
     TestStandardLayerPrecedenceEnforcementAndExtendedContext();
