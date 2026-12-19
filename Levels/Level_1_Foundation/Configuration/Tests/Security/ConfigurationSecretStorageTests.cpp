@@ -154,7 +154,7 @@ int main() {
                 "public snapshot exposed a secret");
 
 #if !defined(_WIN32)
-        const mode_t previousUmask = ::umask(0);
+        const mode_t previousUmask = ::umask(0777);
         const auto initialSave = service.Save();
         ::umask(previousUmask);
         Require(static_cast<bool>(initialSave), "secret snapshot save failed");
