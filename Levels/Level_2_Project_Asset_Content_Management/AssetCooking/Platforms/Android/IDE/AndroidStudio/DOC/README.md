@@ -33,6 +33,7 @@
 27. [26 - تقرير جرد فجوات تكامل Android Studio ومعايير القبول والأدلة الفعلية](26_Android_Studio_Integration_Gap_Report.md)
 28. [27 - دليل Runtime لعبة Android المكتمل: المعمارية والتنفيذ والتكامل الإنتاجي](27_Android_Game_Runtime_Architecture_Implementation_and_Production_Guide.md)
 29. [28 - دليل Renderer ثلاثي الأبعاد مكتمل على Android: Vulkan/GLES وGPU Resources وRender Graph والتكامل الإنتاجي](28_Android_Complete_3D_Renderer_Architecture_Implementation_and_Production_Guide.md)
+30. [29 - معمارية واجهة تصدير Android مستقلة في Level 10: التنفيذ والتكامل ومعايير الإنتاج](29_Level_10_Android_Game_Export_UI_Architecture_and_Production_Guide.md)
 
 ## مبدأ أساسي
 
