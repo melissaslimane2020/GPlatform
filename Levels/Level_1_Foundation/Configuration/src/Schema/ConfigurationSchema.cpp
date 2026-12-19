@@ -122,7 +122,7 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  if(!r.environments.empty())prop("x-gplatform-environments",StringArray(r.environments));
  if(!r.platforms.empty())prop("x-gplatform-platforms",StringArray(r.platforms));
  if(!r.features.empty())prop("x-gplatform-features",StringArray(r.features));
- if(!r.documentation.empty())prop("x-gplatform-documentation",EscapeJson(r.documentation));
+ if(!r.documentation.empty())prop("x-gplatform-documentation",EscapeJson(r.documentation));\n if(!r.production_exception.empty())prop("x-gplatform-production-exception",EscapeJson(r.production_exception));
  if(!r.translation_key.empty())prop("x-gplatform-translation-key",EscapeJson(r.translation_key));
  if(!r.category.empty())prop("x-gplatform-category",EscapeJson(r.category));
  if(!r.unit.empty())prop("x-gplatform-unit",EscapeJson(r.unit));
