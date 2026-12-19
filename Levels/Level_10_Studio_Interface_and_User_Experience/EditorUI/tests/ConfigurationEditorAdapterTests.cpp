@@ -18,7 +18,7 @@ int main(){
  const auto directory=std::filesystem::temp_directory_path()/"gplatform-editor-config-adapter";assert(Platform::PreparePrivateDirectory(directory));
  assert(service.SetAuditStore(CreateFileConfigurationAuditStore((directory/"audit.log").string())));
  assert(service.EnableProductionMode());
- ConfigurationPrincipal principal;principal.subject="editor-user";principal.organization="studio";principal.tenant="project-a";principal.roles={"editor"};
+ ConfigurationPrincipal principal;principal.subject="editor-user";principal.organization="studio";principal.tenant="project-a";principal.roles={"editor"};principal.correlation_id="editor-request";
  assert(service.Set(ConfigurationPath::Parse("editor.render.quality").Value(),"high",principal));
  assert(service.SetSecret(ConfigurationPath::Parse("editor.secret").Value(),"private-value",principal));
  GPlatform::Editor::ConfigurationEditorAdapter adapter(service,principal);
