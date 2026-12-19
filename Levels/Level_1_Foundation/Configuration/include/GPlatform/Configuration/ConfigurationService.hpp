@@ -126,6 +126,8 @@ public:
     void SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer);
     ConfigurationResult<void> AttachProfileStore(std::shared_ptr<ConfigurationProfileStore> store);
     ConfigurationResult<void> SetBackupRepository(std::shared_ptr<ConfigurationBackupRepository> repository);
+    ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>> ListBackupSnapshots(
+        const ConfigurationPrincipal& principal);
     ConfigurationResult<ConfigurationBackupRepository::BackupInfo> CreateBackupSnapshot(
         const ConfigurationPrincipal& principal,std::string reason = "manual_snapshot");
     ConfigurationResult<ConfigurationBackupRepository::RestorePreview> PreviewBackupRestore(
