@@ -54,6 +54,8 @@ class ConfigurationService {
     bool dispatching_profile_events_{false};
     // Guarded by mutex_; published atomically with state_.\n    // Guarded by mutex_; published atomically with state_.
     std::vector<std::string> active_profile_keys_;
+    bool dirty_{false};
+    std::optional<std::uint64_t> persisted_revision_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
@@ -106,7 +108,11 @@ public:
     bool RemoveProviderLayer(const std::string& identity);
     std::optional<ConfigurationValue> Resolve(const std::string& key) const;
     std::optional<ConfigurationResolution> ResolveWithProvenance(const std::string& key) const;
+    // Explicit persistence contract: Commit updates memory; Flush/Save persists a captured revision.
     ConfigurationResult<void> Save();
+    ConfigurationResult<void> Flush();
+    bool IsDirty() const;
+    std::optional<std::uint64_t> PersistedRevision() const;
     ConfigurationSnapshot Snapshot() const;
     ConfigurationWatcher& Watcher() noexcept { return watcher_; }
     ConfigurationDiagnostics Diagnostics() const;
