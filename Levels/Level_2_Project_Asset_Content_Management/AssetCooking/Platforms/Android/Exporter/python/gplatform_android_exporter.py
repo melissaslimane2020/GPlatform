@@ -304,8 +304,12 @@ def validate_runtime_manifest(manifest):
                 len(shader["requiredCapabilities"]) == len(set(shader["requiredCapabilities"])),
                 f"runtime shader {shader_id} has invalid requiredCapabilities")
         suffix = ".spv" if backend == "vulkan" else ".glsl"
-        expected_path = f"shaders/{shader_id}{suffix}"
-        require(shader.get("path") == expected_path,
+        source_path = shader.get("sourcePath")
+        require(isinstance(source_path, str) and source_path and not source_path.startswith("/")
+                and "\\" not in source_path and all(part not in ("", ".", "..") for part in source_path.split("/")),
+                f"runtime shader {shader_id} has an unsafe or missing sourcePath")
+        expected_path = "shaders/" + source_path
+        require(shader.get("path") == expected_path and shader["path"].endswith(suffix),
                 f"runtime shader {shader_id} path must be exactly {expected_path}")
         if backend == "vulkan":
             require(shader["target"] in ("vulkan1.0", "vulkan1.1", "vulkan1.2", "vulkan1.3") and
@@ -550,7 +554,8 @@ public final class GPlatformGameActivity extends GameActivity {{
         for shader in m["shaderArtifacts"]:
             src = file_at(shaders, shader, "shader"); dst = asset_dir / "shaders" / Path(*relative(shader["path"], "shader.path").parts)
             dst.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(src, dst)
-            shader_manifest.append({k: v for k, v in shader.items() if k not in ("path", "sha256")} | {"path": "shaders/" + Path(*relative(shader["path"], "shader.path").parts).as_posix(), "sha256": shader["sha256"]})
+            source_path = Path(*relative(shader["path"], "shader.path").parts).as_posix()
+            shader_manifest.append({k: v for k, v in shader.items() if k not in ("path", "sha256")} | {"sourcePath": source_path, "path": "shaders/" + source_path, "sha256": shader["sha256"]})
         runtime_assets = [dict(item, packagedPath="assets/" + item["path"]) for item in m["assets"]["dependencies"]]
         runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
         runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}
