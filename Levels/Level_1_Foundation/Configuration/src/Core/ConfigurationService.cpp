@@ -3,6 +3,7 @@
 #include <limits>
 #include <utility>
 #include <algorithm>
+#include <set>
 
 namespace GPlatform::Configuration {
 namespace {
