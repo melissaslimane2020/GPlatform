@@ -266,6 +266,7 @@ namespace GPlatform::Editor
         std::uint64_t m_selectedWorldId = 0;
         Runtime::GameRuntime* m_runtime = nullptr;
         Scene::Scene* m_currentScene = nullptr;
+        std::unique_ptr<ConfigurationEditorAdapter> m_configurationAdapter;
         AudioPreviewController m_audioPreview;
         std::vector<std::string> m_contextAudioAssetGuids;
         void RefreshInspector(const Scene::Scene* scene);
