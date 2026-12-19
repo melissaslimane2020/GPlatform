@@ -108,7 +108,7 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  out<<"\n  }";
  }
  out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<",\n  \"x-gplatform-migrations\": [";
- for(std::size_t i=0;i<migrations_.size();++i){const auto&m=migrations_[i];if(i)out<<',';out<<"{\\"fromVersion\\":"<<m.from_version<<",\\"toVersion\\":"<<m.to_version<<",\\"identifier\\":"<<EscapeJson(m.identifier)<<",\\"description\\":"<<EscapeJson(m.description)<<'}';}
+ for(std::size_t i=0;i<migrations_.size();++i){const auto&m=migrations_[i];if(i)out<<',';out<<"{\"fromVersion\":"<<m.from_version<<",\"toVersion\":"<<m.to_version<<",\"identifier\":"<<EscapeJson(m.identifier)<<",\"description\":"<<EscapeJson(m.description)<<'}';}
  out<<"]\n}\n";
  return out.str();
 }
