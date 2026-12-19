@@ -1153,7 +1153,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
         }
         state_ = std::move(candidate);
         active_profile_keys_ = std::move(loadedProfileKeys);
-        ++diagnostics_.load_attempts; // successful load completion marker
+        ++diagnostics_.load_successes;
         diagnostics_.last_loaded_revision = state_.revision;
         persisted_revision_ = state_.revision;
         dirty_ = false;
@@ -1169,7 +1169,13 @@ ConfigurationResult<void> ConfigurationService::Load() {
     }
     // Watcher callbacks execute outside both service locks.
     serialLock.unlock();
-    for (const auto& event : restoredEvents) watcher_.Notify(event);
+    for (const auto& event : restoredEvents) {
+        const auto dispatch = watcher_.Notify(event);
+        if (!dispatch.Complete()) {
+            std::lock_guard lock(mutex_);
+            diagnostics_.watcher_failures += dispatch.failed;
+        }
+    }
     return {};
 }
 
