@@ -7,7 +7,7 @@
 
 namespace GPlatform::Configuration::Platform {
 bool ProtectSecret(const std::string&, std::string&);
-bool UnprotectSecret(const std::string&, std::string&);
+bool UnprotectSecret(const std::string&, const std::string&, std::string&);
 const char* SecretProtectorId() noexcept;
 }
 
@@ -85,9 +85,13 @@ public:
             return ConfigurationResult<std::string>::Failure(
                 ConfigurationErrorCode::Security, "Secret envelope version or format is unsupported");
         }
-        if (provider != Platform::SecretProtectorId()) {
+        const std::string currentProvider = Platform::SecretProtectorId();
+        const bool supportedProvider = provider == currentProvider ||
+            (currentProvider == "android-keystore-aes-gcm-v2" &&
+             provider == "android-keystore-aes-gcm-v1");
+        if (!supportedProvider) {
             return ConfigurationResult<std::string>::Failure(
-                ConfigurationErrorCode::Security, "Secret envelope belongs to a different platform protector");
+                ConfigurationErrorCode::Security, "Secret envelope belongs to an unsupported platform key version");
         }
         std::string protectedBytes;
         if (!HexDecode(payload, protectedBytes)) {
@@ -95,7 +99,7 @@ public:
                 ConfigurationErrorCode::Corrupt, "Secret envelope payload is malformed");
         }
         std::string plaintext;
-        if (!Platform::UnprotectSecret(protectedBytes, plaintext)) {
+        if (!Platform::UnprotectSecret(protectedBytes, std::string(provider), plaintext)) {
             return ConfigurationResult<std::string>::Failure(
                 ConfigurationErrorCode::Security, "Native secure-storage decryption failed");
         }
