@@ -71,7 +71,10 @@ public:
     ConfigurationResult<void> SetCurrentFormatVersion(unsigned version);
     ConfigurationResult<void> RegisterProfile(ConfigurationProfile profile);
     ConfigurationResult<void> ActivateProfile(const std::string& name);
-    void AddProviderLayer(const ConfigurationProvider& provider);
+    ConfigurationResult<void> AddProviderLayer(
+        std::shared_ptr<const ConfigurationProvider> provider,
+        int priority = 0, std::string scope = "global");
+    bool RemoveProviderLayer(const std::string& identity);
     std::optional<ConfigurationValue> Resolve(const std::string& key) const;
     std::optional<ConfigurationResolution> ResolveWithProvenance(const std::string& key) const;
     ConfigurationResult<void> Save();
