@@ -36,6 +36,14 @@ ConfigurationBackupRepository::ConfigurationBackupRepository(std::string directo
     std::shared_ptr<ConfigurationSecretProtector> protector,std::shared_ptr<ConfigurationAuthenticator> authenticator)
     :directory_(std::move(directory)),retention_count_(std::max<std::size_t>(1,retention)),
      secret_protector_(std::move(protector)),authenticator_(std::move(authenticator)){}
+ConfigurationBackupRepository::~ConfigurationBackupRepository() {
+    std::lock_guard lock(mutex_);
+    for(auto& [id,pending]:pending_) {
+        (void)id;
+        WipeSnapshotSecrets(pending.target);
+    }
+    pending_.clear();
+}
 std::string ConfigurationBackupRepository::PathFor(const std::string& id) const {
     return (std::filesystem::path(directory_)/id).string();
 }
