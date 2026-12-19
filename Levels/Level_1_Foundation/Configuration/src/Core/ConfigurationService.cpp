@@ -472,8 +472,27 @@ ConfigurationResult<void> ConfigurationService::AttachProfileStore(
     }
     auto loaded = store->Load(schema, context);
     if (!loaded) return loaded;
-    std::lock_guard lifecycleLock(lifecycle_mutex_);
-    profile_store_ = std::move(store);
+    {
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        profile_store_ = store;
+    }
+    std::string activeName;
+    {
+        std::lock_guard lock(mutex_);
+        activeName = state_.active_profile;
+        schema = schema_;
+        context = context_;
+    }
+    if (!activeName.empty()) {
+        auto active = store->Resolve(activeName, schema, context);
+        if (active) {
+            std::vector<std::string> keys;
+            for (const auto& [key, value] : active.Value()) { (void)value; keys.push_back(key); }
+            std::lock_guard lifecycleLock(lifecycle_mutex_);
+            active_profile_ = activeName;
+            active_profile_keys_ = std::move(keys);
+        }
+    }
     return {};
 }
 
@@ -498,6 +517,7 @@ ConfigurationResult<void> ConfigurationService::ImportProfileFile(
     ConfigurationProfile requested;
     requested.name = name;
     requested.scope = scope;
+    requested.source = "legacy-file:" + path.generic_string();
     requested.owner = context.user;
     if (scope == ConfigurationScope::Project) requested.scope_id = context.project;
     else if (scope == ConfigurationScope::User) requested.scope_id = context.user;
@@ -569,7 +589,7 @@ ConfigurationService::CompareProfiles(const std::string& left, const std::string
         if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
             (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
             (!selected.owner.empty() && selected.owner != context.user) ||
-            (authorizer && !authorizer(selected, ConfigurationProfileOperation::Export, context)))
+            (authorizer && !authorizer(selected, ConfigurationProfileOperation::Compare, context)))
             return ConfigurationResult<std::vector<ConfigurationProfileStore::Change>>::Failure(
                 ConfigurationErrorCode::Security, "Profile comparison is not authorized", name);
     }
