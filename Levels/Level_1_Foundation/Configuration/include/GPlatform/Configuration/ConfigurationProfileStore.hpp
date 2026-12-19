@@ -38,6 +38,13 @@ public:
         ConfigurationValue before;
         ConfigurationValue after;
     };
+    struct ImportPreview {
+        std::string preview_id;
+        std::uint64_t base_revision{0};
+        ConfigurationProfile profile;
+        std::vector<Change> changes;
+        std::vector<std::string> warnings;
+    };
     using Migration = std::function<ConfigurationResult<void>(ConfigurationProfile&)>;
 
 private:
@@ -47,6 +54,8 @@ private:
     std::uint64_t revision_{0};
     std::uint32_t current_format_version_{1};
     std::map<std::uint32_t, Migration> migrations_;
+    std::map<std::string, ImportPreview, std::less<>> pending_imports_;
+    std::uint64_t next_preview_id_{1};
 
     static ConfigurationValue::Object Encode(const ConfigurationProfile& profile) {
         ConfigurationValue::Object record;
@@ -523,7 +532,7 @@ public:
     // value is converted using the active C++ schema; unknown keys and
     // ambiguous/unsupported types are rejected instead of silently becoming
     // strings.
-    ConfigurationResult<void> ImportLegacyFile(
+    ConfigurationResult<ImportPreview> PreviewLegacyFile(
         const std::filesystem::path& path, std::string name,
         const ConfigurationSchema& schema, const ConfigurationContext& context = {},
         ConfigurationScope scope = ConfigurationScope::Global, std::string owner = {}) {
@@ -612,9 +621,66 @@ public:
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Parse, "Duplicate key in legacy profile", std::string(key));
         }
-        if (input.bad()) return ConfigurationResult<void>::Failure(
+        if (input.bad()) return ConfigurationResult<ImportPreview>::Failure(
             ConfigurationErrorCode::Io, "Failed while reading legacy profile", path.string());
-        return Put(std::move(profile), schema, context);
+        std::lock_guard lock(mutex_);
+        auto candidate=profiles_;
+        const auto existing=candidate.find(profile.name);
+        ImportPreview preview;
+        preview.base_revision=revision_;
+        preview.profile=profile;
+        if(existing!=candidate.end()) preview.warnings.push_back("The import will replace the existing profile with the same name.");
+        std::set<std::string,std::less<>> keys;
+        if(existing!=candidate.end())for(const auto& item:existing->second.values)keys.insert(item.first);
+        for(const auto& item:profile.values)keys.insert(item.first);
+        for(const auto& key:keys){
+            const auto before=existing==candidate.end()?profile.values.end():existing->second.values.find(key);
+            const auto after=profile.values.find(key);
+            const bool hasBefore=existing!=candidate.end()&&before!=existing->second.values.end();
+            const bool hasAfter=after!=profile.values.end();
+            if(hasBefore&&hasAfter&&before->second==after->second)continue;
+            preview.changes.push_back({key,hasBefore,hasAfter,
+                hasBefore?before->second:ConfigurationValue{},hasAfter?after->second:ConfigurationValue{}});
+        }
+        candidate.insert_or_assign(profile.name,profile);
+        auto valid=ValidateCandidate(candidate,schema,context);
+        if(!valid)return valid.Error();
+        if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())
+            return ConfigurationResult<ImportPreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Import preview identifier overflow");
+        preview.preview_id="legacy-import-"+std::to_string(next_preview_id_++);
+        pending_imports_.insert_or_assign(preview.preview_id,preview);
+        return preview;
+    }
+
+    ConfigurationResult<void> CommitImportPreview(const std::string& previewId,std::uint64_t expectedRevision,
+        const ConfigurationSchema& schema,const ConfigurationContext& context = {}) {
+        std::lock_guard lock(mutex_);
+        const auto pending=pending_imports_.find(previewId);
+        if(pending==pending_imports_.end())return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::NotFound,"Import preview is unknown or already consumed",previewId);
+        if(pending->second.base_revision!=revision_||expectedRevision!=revision_)
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
+                "Profile repository changed after import preview; generate a new preview",previewId);
+        auto candidate=profiles_;
+        candidate.insert_or_assign(pending->second.profile.name,pending->second.profile);
+        auto valid=ValidateCandidate(candidate,schema,context);
+        if(!valid)return valid;
+        if(revision_==std::numeric_limits<std::uint64_t>::max())
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Profile repository revision overflow");
+        const auto nextRevision=revision_+1;
+        auto saved=Persist(candidate,nextRevision);
+        if(!saved)return saved;
+        profiles_=std::move(candidate);revision_=nextRevision;pending_imports_.erase(pending);
+        return {};
+    }
+
+    ConfigurationResult<void> ImportLegacyFile(
+        const std::filesystem::path& path,std::string name,const ConfigurationSchema& schema,
+        const ConfigurationContext& context = {},ConfigurationScope scope = ConfigurationScope::Global,
+        std::string owner = {}) {
+        auto preview=PreviewLegacyFile(path,std::move(name),schema,context,scope,std::move(owner));
+        if(!preview)return preview.Error();
+        return CommitImportPreview(preview.Value().preview_id,preview.Value().base_revision,schema,context);
     }
 
     ConfigurationResult<ConfigurationProfile> Find(const std::string& name) const {
