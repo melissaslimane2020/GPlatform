@@ -452,13 +452,19 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
         RecordAudit(&principal,"reveal_secret",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<ConfigurationSecretValue>::Failure(ConfigurationErrorCode::Security,"Secret reveal denied by policy",path.ToString());
     }
-    std::lock_guard lock(mutex_);
-    if(!IsSensitive(path))return ConfigurationResult<ConfigurationSecretValue>::Failure(
-        ConfigurationErrorCode::Security,"Requested key is not classified as a secret",path.ToString());
-    const auto found=state_.values.find(Key(path));
-    if(found==state_.values.end())return ConfigurationResult<ConfigurationSecretValue>::Failure(
-        ConfigurationErrorCode::NotFound,"Secret configuration value was not found",path.ToString());
-    return ConfigurationSecretValue(found->second);
+    ConfigurationSecretValue secret;
+    std::uint64_t revision{};
+    {
+        std::lock_guard lock(mutex_);
+        if(!IsSensitive(path))return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Security,"Requested key is not classified as a secret",path.ToString());
+        const auto found=state_.values.find(Key(path));
+        if(found==state_.values.end())return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::NotFound,"Secret configuration value was not found",path.ToString());
+        secret=ConfigurationSecretValue(found->second);revision=state_.revision;
+    }
+    (void)RecordAudit(&principal,"reveal_secret",path.ToString(),ConfigurationAuditResult::Succeeded,"revealed",revision);
+    return secret;
 }
 
 ConfigurationResult<void> ConfigurationService::SetSecret(
