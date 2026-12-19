@@ -2531,6 +2531,17 @@ void TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement() {
     assert(restartService.Snapshot().revision == 0);
     assert(restartService.LastApplyResult().consumers.front().state ==
         ConfigurationApplyState::RequiresRestart);
+
+    ConfigurationService timeoutService;
+    auto timeoutTrace = std::make_shared<std::vector<std::string>>();
+    assert(timeoutService.RegisterApplyConsumer(std::make_shared<TestConfigurationApplyConsumer>(
+        "consumer.timeout", std::vector<std::string>{}, timeoutTrace,
+        ConfigurationApplyState::Applied, std::chrono::milliseconds(0))));
+    auto timedOut = timeoutService.Set(path, ConfigurationValue(std::int64_t{5}));
+    assert(!timedOut);
+    assert(timeoutService.Snapshot().revision == 0);
+    assert(timeoutService.LastApplyResult().consumers.front().state ==
+        ConfigurationApplyState::TimedOut);
 }
 
 
