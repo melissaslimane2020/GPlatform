@@ -82,11 +82,14 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
     }
     // Wipe JNI byte arrays after copying; plaintext must not remain in Java heap
     // buffers longer than the bridge call.
-    const std::string zeros(static_cast<std::size_t>(length), '\\0');
-    env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(zeros.data()));
+    const std::string resultZeros(static_cast<std::size_t>(length), '\0');
+    const std::string sourceZeros(input.size(), '\0');
+    env->SetByteArrayRegion(result, 0, length,
+                            reinterpret_cast<const jbyte*>(resultZeros.data()));
     env->SetByteArrayRegion(source, 0, static_cast<jsize>(input.size()),
-                            reinterpret_cast<const jbyte*>(zeros.data()));
+                            reinterpret_cast<const jbyte*>(sourceZeros.data()));
     if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(source);
     env->DeleteLocalRef(result);
     return !failed && !output.empty();
 }
