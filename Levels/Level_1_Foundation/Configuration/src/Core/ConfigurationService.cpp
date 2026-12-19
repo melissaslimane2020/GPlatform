@@ -1393,6 +1393,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
 }
 
 ConfigurationResult<void> ConfigurationService::Save() {
+    std::unique_lock serialLock(commit_serialization_mutex_);
     if (!store_) {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
                                                     "No configuration store is attached");
