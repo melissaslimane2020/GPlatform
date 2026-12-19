@@ -443,12 +443,16 @@ public:
 bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
 #if defined(_WIN32)
     HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ,
-                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                                   nullptr, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         error = "CreateFileW failed while flushing temporary configuration";
         return false;
     }
-    const BOOL ok = ::FlushFileBuffers(handle);
+    BY_HANDLE_FILE_INFORMATION fileInfo{};
+    const bool regularFile = ::GetFileInformationByHandle(handle, &fileInfo) &&
+        (fileInfo.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) == 0;
+    const BOOL ok = regularFile && ::FlushFileBuffers(handle);
     const DWORD code = ok ? ERROR_SUCCESS : ::GetLastError();
     ::CloseHandle(handle);
     if (!ok) {
@@ -457,13 +461,21 @@ bool FlushFileToStorage(const std::filesystem::path& path, std::string& error) {
     }
     return true;
 #else
-    const int fd = ::open(path.c_str(), O_RDWR);
+    const int fd = ::open(path.c_str(), O_RDWR | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                          | O_CLOEXEC
+#endif
+                          );
     if (fd < 0) {
         error = "open failed while flushing temporary configuration";
         return false;
     }
-    const int result = ::fsync(fd);
-    const int savedErrno = errno;
+    struct stat info{};
+    const bool regularFile = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) &&
+        info.st_uid == ::geteuid() && info.st_nlink == 1 &&
+        (info.st_mode & 0777) == 0600;
+    const int result = regularFile ? ::fsync(fd) : -1;
+    const int savedErrno = regularFile ? errno : EPERM;
     ::close(fd);
     if (result != 0) {
         error = "fsync failed with errno " + std::to_string(savedErrno);
@@ -481,7 +493,11 @@ bool FlushDirectory(const std::filesystem::path& directory, std::string& error) 
     return true;
 #else
     const auto actualDirectory = directory.empty() ? std::filesystem::path(".") : directory;
-    const int fd = ::open(actualDirectory.c_str(), O_RDONLY | O_DIRECTORY);
+    const int fd = ::open(actualDirectory.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                          | O_CLOEXEC
+#endif
+                          );
     if (fd < 0) {
         error = "Cannot open configuration directory for fsync";
         return false;
@@ -738,6 +754,13 @@ public:
           secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
+        std::string permissionError;
+        if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
+            !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
+            !RejectUnsafeExistingConfigurationFile(path_ + ".bak", permissionError)) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Security, permissionError, path_);
+        }
         auto primary = ReadOne(path_);
         if (primary) return primary;
 
