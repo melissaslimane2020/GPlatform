@@ -164,6 +164,47 @@ void TestLegacyProfileFilesAreConvertedThroughTypedSchema() {
     std::filesystem::remove(invalidFile, ignored);
 }
 
+void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
+    ConfigurationService service;
+    ConfigurationRule immutable;
+    immutable.path = ConfigurationPath::Parse("display.enabled").Value();
+    immutable.expected_type = "boolean";
+    immutable.mutability = ConfigurationMutability::Immutable;
+    immutable.default_value = ConfigurationValue(true);
+    assert(service.Define(immutable));
+
+    auto store = std::make_shared<ConfigurationProfileStore>(CreateMemoryConfigurationStore());
+    assert(service.AttachProfileStore(store));
+
+    ConfigurationProfile stable;
+    stable.name = "stable";
+    stable.values.emplace("display.enabled", ConfigurationValue(true));
+    assert(service.RegisterProfile(stable));
+    assert(service.ActivateProfile("stable"));
+
+    const auto beforeFailure = service.Snapshot();
+    assert(beforeFailure.active_profile == "stable");
+    assert(beforeFailure.value_sources.at("display.enabled") == "profile:stable");
+
+    ConfigurationProfile rejected;
+    rejected.name = "rejected";
+    rejected.values.emplace("display.enabled", ConfigurationValue(false));
+    assert(service.RegisterProfile(rejected));
+    const auto activation = service.ActivateProfile("rejected");
+    assert(!activation && activation.Error().code == ConfigurationErrorCode::Security);
+
+    const auto afterFailure = service.Snapshot();
+    assert(afterFailure.revision == beforeFailure.revision);
+    assert(afterFailure.active_profile == beforeFailure.active_profile);
+    assert(afterFailure.values == beforeFailure.values);
+    assert(afterFailure.value_sources == beforeFailure.value_sources);
+
+    const auto exported = service.ExportProfile("stable");
+    assert(exported);
+    const auto comparison = service.CompareProfiles("stable", "rejected");
+    assert(comparison && comparison.Value().size() == 1);
+}
+
 void TestPathAndValidation() {
     auto path = ConfigurationPath::Parse("graphics.vsync");
     assert(path);
@@ -1955,6 +1996,7 @@ int main(int argc, char** argv) {
     }
 #endif
     TestDurableTypedProfileStoreCompositionAndRoundTrip();
+    TestServiceUsesPersistentProfilesAndPublishesActivationAtomically();
     TestLegacyProfileFilesAreConvertedThroughTypedSchema();
     TestPathAndValidation();
     TestTransactionAndSnapshot();
