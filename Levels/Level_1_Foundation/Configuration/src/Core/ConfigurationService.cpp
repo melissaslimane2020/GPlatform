@@ -297,17 +297,28 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     return {};
 }
 
-void ConfigurationService::AddProviderLayer(const ConfigurationProvider& provider) {
+ConfigurationResult<void> ConfigurationService::AddProviderLayer(
+    std::shared_ptr<const ConfigurationProvider> provider, int priority, std::string scope) {
+    if (!provider || provider->SourceName().empty() || scope.empty()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument,
+            "Provider registration requires an owned provider, stable identity and non-empty scope");
+    }
     std::lock_guard lock(lifecycle_mutex_);
-    resolver_.AddLayer(provider);
+    if (!resolver_.AddLayer(std::move(provider), priority, std::move(scope))) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Conflict,
+            "A configuration provider with this identity is already registered");
+    }
+    return {};
+}
+
+bool ConfigurationService::RemoveProviderLayer(const std::string& identity) {
+    std::lock_guard lock(lifecycle_mutex_);
+    return resolver_.RemoveLayer(identity);
 }
 
 std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenance(const std::string& key) const {
-    ConfigurationResolver resolverSnapshot;
-    {
-        std::lock_guard lock(lifecycle_mutex_);
-        resolverSnapshot = resolver_;
-    }
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
     if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) {
