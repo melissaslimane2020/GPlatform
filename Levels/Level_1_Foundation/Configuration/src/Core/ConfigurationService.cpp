@@ -177,7 +177,7 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
 
     // Watchers are user code: never invoke them while holding the service lock.
     serialLock.unlock();
-    if (defaultEvent) watcher_.Notify(*defaultEvent);
+    if (defaultEvent) DispatchEvent(*defaultEvent);
     return {};
 }
 
@@ -209,6 +209,15 @@ bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noex
 
 ConfigurationValue ConfigurationService::Redacted(const ConfigurationValue&) const {
     return ConfigurationValue(std::string("[REDACTED]"));
+}
+
+void ConfigurationService::DispatchEvent(const ConfigurationChangedEvent& event) {
+    const auto dispatch = watcher_.Notify(event);
+    if (!dispatch.Complete()) {
+        std::lock_guard lock(mutex_);
+        diagnostics_.watcher_failures += dispatch.failed;
+        diagnostics_.last_error = "configuration_watcher_dispatch_failed";
+    }
 }
 
 void ConfigurationService::SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer) {
@@ -528,11 +537,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
 
     if (deferredEvents) *deferredEvents = std::move(events);
     else for (const auto& event : events) {
-        const auto dispatch = watcher_.Notify(event);
-        if (!dispatch.Complete()) {
-            std::lock_guard lock(mutex_);
-            diagnostics_.watcher_failures += dispatch.failed;
-        }
+        DispatchEvent(event);
     }
     return {};
 }
@@ -570,7 +575,7 @@ void ConfigurationService::DrainProfileEvents() {
             event.emplace(std::move(pending_profile_events_.front()));
             pending_profile_events_.erase(pending_profile_events_.begin());
         }
-        watcher_.Notify(*event);
+        DispatchEvent(*event);
     }
 }
 
@@ -1191,11 +1196,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     // Watcher callbacks execute outside both service locks.
     serialLock.unlock();
     for (const auto& event : restoredEvents) {
-        const auto dispatch = watcher_.Notify(event);
-        if (!dispatch.Complete()) {
-            std::lock_guard lock(mutex_);
-            diagnostics_.watcher_failures += dispatch.failed;
-        }
+        DispatchEvent(event);
     }
     return {};
 }
