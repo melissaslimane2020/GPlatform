@@ -9,6 +9,7 @@
 namespace GPlatform::Configuration {
 
 class ConfigurationSecretProtector;
+class ConfigurationAuthenticator;
 
 
 struct ConfigurationRecoveryCandidateReport {
@@ -65,7 +66,8 @@ public:
 std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path,
     ConfigurationSaveFaultInjector faultInjector = {},
-    std::shared_ptr<ConfigurationSecretProtector> secretProtector = {});
+    std::shared_ptr<ConfigurationSecretProtector> secretProtector = {},
+    std::shared_ptr<ConfigurationAuthenticator> authenticator = {});
 std::shared_ptr<ConfigurationStore> CreateMemoryConfigurationStore();
 
 } // namespace GPlatform::Configuration
