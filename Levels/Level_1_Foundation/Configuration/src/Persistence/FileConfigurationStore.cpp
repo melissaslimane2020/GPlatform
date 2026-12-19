@@ -4,6 +4,7 @@
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 
 #include <atomic>
+#include <algorithm>
 #include <charconv>
 #include <functional>
 #include <mutex>
@@ -307,6 +308,17 @@ class FileStore final : public ConfigurationStore {
         }
         auto parsed = ParseSnapshotFile(data, filePath);
         if (!parsed) return parsed.Error();
+        // Detect the previous explicit DPAPI envelope by its authenticated
+        // format marker, not by guessing from a configuration key name.
+        for (const auto& [key, value] : parsed.Value().values) {
+            const auto* textValue = std::get_if<std::string>(&value.Data());
+            if (textValue && textValue->rfind("dpapi:v1:", 0) == 0)
+                parsed.Value().secret_keys.push_back(key);
+        }
+        std::sort(parsed.Value().secret_keys.begin(), parsed.Value().secret_keys.end());
+        parsed.Value().secret_keys.erase(
+            std::unique(parsed.Value().secret_keys.begin(), parsed.Value().secret_keys.end()),
+            parsed.Value().secret_keys.end());
         if (!parsed.Value().secret_keys.empty() && !secretProtector_) {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Security, "Secret protector is unavailable; refusing to expose persisted secrets", filePath);
