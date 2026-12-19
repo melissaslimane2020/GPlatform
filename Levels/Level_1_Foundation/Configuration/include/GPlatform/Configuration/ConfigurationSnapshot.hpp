@@ -16,5 +16,8 @@ struct ConfigurationSnapshot {
     // Paths whose values are protected at rest. The file store persists this
     // metadata beside ciphertext and never infers sensitivity from key names.
     std::vector<std::string> secret_keys;
+    // Set by the file store when an older supported key version was decrypted.
+    // The service rewrites the snapshot with the current key before publishing it.
+    bool secret_rotation_required{false};
 };
 }
