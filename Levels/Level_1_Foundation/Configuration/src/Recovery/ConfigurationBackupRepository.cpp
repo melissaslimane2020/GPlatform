@@ -29,6 +29,9 @@ bool IsBackupName(const std::string& name){
     return fields==3;
 }
 }
+bool ConfigurationBackupRepository::SupportsAuthenticatedIntegrity() const noexcept {
+    return authenticator_&&authenticator_->IsInitialized();
+}
 ConfigurationBackupRepository::ConfigurationBackupRepository(std::string directory,std::size_t retention,
     std::shared_ptr<ConfigurationSecretProtector> protector,std::shared_ptr<ConfigurationAuthenticator> authenticator)
     :directory_(std::move(directory)),retention_count_(std::max<std::size_t>(1,retention)),
