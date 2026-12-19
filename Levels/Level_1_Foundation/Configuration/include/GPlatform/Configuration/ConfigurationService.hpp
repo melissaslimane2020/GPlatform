@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationContext.hpp"
+#include "ConfigurationAuthorization.hpp"
 #include "ConfigurationApply.hpp"
 #include "ConfigurationMigration.hpp"
 #include "ConfigurationProfileManager.hpp"
@@ -50,6 +51,7 @@ class ConfigurationService {
     ConfigurationProfileAuthorizer profile_authorizer_;
     ConfigurationResolver resolver_;
     ConfigurationSecretAuthorizer secret_authorizer_;
+    std::shared_ptr<const ConfigurationPolicy> policy_provider_;
     mutable std::mutex lifecycle_mutex_;
     std::mutex profile_activation_mutex_;
     std::mutex profile_event_mutex_;
@@ -64,7 +66,9 @@ class ConfigurationService {
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
         bool authorizedSecretWrite = false, const std::string* profileName = nullptr,
-        const std::vector<std::string>* profileKeys = nullptr);
+        const std::vector<std::string>* profileKeys = nullptr,
+        const ConfigurationPrincipal* principal = nullptr);
+    bool Authorize(const ConfigurationPrincipal&, ConfigurationPermission, const std::string& resource) const;
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
     void DispatchEvent(const ConfigurationChangedEvent& event);
@@ -77,19 +81,24 @@ public:
     ConfigurationResult<void> SetContext(ConfigurationContext context);
     ConfigurationResult<void> SetRejectUnknownKeys(bool reject);
     ConfigurationResult<void> EnableProductionMode();
+    ConfigurationResult<void> SetPolicyProvider(std::shared_ptr<const ConfigurationPolicy> provider);
     std::uint64_t ContextRevision() const;
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
+    ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue, const ConfigurationPrincipal&);
     ConfigurationResult<void> SetSecret(
         const ConfigurationPath&, ConfigurationValue, const std::string& principal);
     ConfigurationResult<void> Erase(const ConfigurationPath&);
+    ConfigurationResult<void> Erase(const ConfigurationPath&, const ConfigurationPrincipal&);
     ConfigurationResult<void> EraseSecret(
         const ConfigurationPath&, const std::string& principal);
     std::optional<ConfigurationValue> Get(const ConfigurationPath&) const;
+    ConfigurationResult<ConfigurationValue> GetAuthorized(const ConfigurationPath&, const ConfigurationPrincipal&) const;
     ConfigurationResult<ConfigurationSecretValue> GetSecret(
         const ConfigurationPath&, const std::string& principal) const;
     void SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer);
     ConfigurationTransaction BeginTransaction() const;
     ConfigurationResult<void> Commit(ConfigurationTransaction&);
+    ConfigurationResult<void> Commit(ConfigurationTransaction&, const ConfigurationPrincipal&);
     ConfigurationResult<void> RegisterApplyConsumer(std::shared_ptr<ConfigurationApplyConsumer> consumer);
     bool UnregisterApplyConsumer(const std::string& consumerId);
     ConfigurationApplyResult LastApplyResult() const;
