@@ -715,3 +715,12 @@ Profile format migrations are registered by source version through `Configuratio
 ## 40. أثر قرار الحل وقياسات دورة الحياة (F-28)
 
 يتضمن `ConfigurationResolution::decision_trace` قرارات طبقات المزودات، كما يوضح قرار قيمة Snapshot المباشرة بمصدرها وسبب اختيارها. تشمل `ConfigurationDiagnostics` عدادات محاولات ونجاح وفشل التحميل والحفظ، وفشل التطبيق والمشتركين، وآخر revisions المحملة والمحفوظة، ومدة آخر تطبيق، وعدد المفاتيح والتحديثات المرفوضة. لا تُسجل قيم الإعدادات أو نصوص استثناءات المستهلكين في هذه الحقول؛ وتستخدم `last_error` رموزاً عامة في مسارات التخزين والتطبيق.
+
+
+## 41. محرك كتابة ذري واحد (F-35)
+
+أزيل مصدر `AtomicFileWriter.cpp` غير المستخدم من الهدف ومن المستودع؛ لم يكن له رأس API معلن ولم يكن FileStore يستدعيه. يبقى `FileConfigurationStore` محرك الحفظ الوحيد، بما يشمل القفل العابر للعمليات والملف المؤقت والنسخة الاحتياطية وعمليات flush والاستبدال الذري وفحوصات صلاحيات الملفات. لا يوجد مسار كتابة ذري ثانٍ ينبغي على المستهلك الاختيار بينه وبين FileStore.
+
+## 42. عزل تطبيقات C++ القديمة (F-36)
+
+نقلت تطبيقات `LegacyConfiguration.cpp` و`LegacyAtomicConfigurationStore.cpp` و`LegacyConfigurationProfiles.cpp` و`LegacyConfigurationSecurity.cpp` إلى `src/Legacy/Archive` وأخرجتها من مجلدات المصدر النشطة. توضح `Documentation/LEGACY_COMPATIBILITY.md` أن التوافق المقصود هو قراءة صيغ البيانات القديمة عبر parser الحديث، وليس تشغيل واجهات C++ القديمة أو إعادة إدراجها في هدف المنتج.
