@@ -591,9 +591,15 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
         std::lock_guard lock(lifecycle_mutex_);
         store = profile_store_;
     }
-    if (authorizer && !authorizer(profile, ConfigurationProfileOperation::Modify, context))
+    const std::string expectedScope = profile.scope == ConfigurationScope::Project ? context.project :
+        profile.scope == ConfigurationScope::User ? context.user :
+        profile.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+    if ((profile.scope == ConfigurationScope::Global && !profile.scope_id.empty()) ||
+        (profile.scope != ConfigurationScope::Global && expectedScope != profile.scope_id) ||
+        (!profile.owner.empty() && profile.owner != context.user) ||
+        (authorizer && !authorizer(profile, ConfigurationProfileOperation::Modify, context)))
         return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::Security, "Profile modification is not authorized", profile.name);
+            ConfigurationErrorCode::Security, "Profile modification is not authorized in the active context", profile.name);
     if (store) {
         auto persisted = store->Put(profile, schema, context);
         if (!persisted) return persisted;
