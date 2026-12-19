@@ -21,7 +21,7 @@
 
 namespace GPlatform::Configuration {
 
-enum class ConfigurationSecretOperation { Read, Write };
+enum class ConfigurationSecretOperation { Read, Write, Erase };
 using ConfigurationSecretAuthorizer = std::function<bool(
     const std::string& principal, const ConfigurationPath& path,
     ConfigurationSecretOperation operation)>;
@@ -64,6 +64,9 @@ public:
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
     ConfigurationResult<void> SetSecret(
         const ConfigurationPath&, ConfigurationValue, const std::string& principal);
+    ConfigurationResult<void> Erase(const ConfigurationPath&);
+    ConfigurationResult<void> EraseSecret(
+        const ConfigurationPath&, const std::string& principal);
     std::optional<ConfigurationValue> Get(const ConfigurationPath&) const;
     ConfigurationResult<ConfigurationSecretValue> GetSecret(
         const ConfigurationPath&, const std::string& principal) const;
