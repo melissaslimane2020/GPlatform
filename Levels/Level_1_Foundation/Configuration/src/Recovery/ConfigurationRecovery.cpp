@@ -1,22 +1,25 @@
 #include "GPlatform/Configuration/ConfigurationRecovery.hpp"
-#include "GPlatform/Configuration/ConfigurationStore.hpp"
 
 namespace GPlatform::Configuration {
 
-ConfigurationResult<ConfigurationSnapshot> ConfigurationRecovery::Recover(
+ConfigurationResult<ConfigurationRecoveryReport> ConfigurationRecovery::RecoverDetailed(
     const std::string& primary, const std::string& backup) const {
-    // FileConfigurationStore owns the single hardened candidate reader and
-    // recovery policy. Its adjacent backup is the supplied backup path.
-    if (backup != primary + ".bak") {
-        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+    if (backup != primary + ".bak")
+        return ConfigurationResult<ConfigurationRecoveryReport>::Failure(
             ConfigurationErrorCode::InvalidArgument,
             "Recovery backup must be the primary file's adjacent .bak candidate");
-    }
     auto store = CreateFileConfigurationStore(primary);
     if (!store)
-        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+        return ConfigurationResult<ConfigurationRecoveryReport>::Failure(
             ConfigurationErrorCode::Unsupported, "File configuration recovery engine is unavailable");
-    return store->Load();
+    return store->LoadWithReport();
+}
+
+ConfigurationResult<ConfigurationSnapshot> ConfigurationRecovery::Recover(
+    const std::string& primary, const std::string& backup) const {
+    auto report = RecoverDetailed(primary, backup);
+    if (!report) return report.Error();
+    return std::move(report.Value().snapshot);
 }
 
 }
