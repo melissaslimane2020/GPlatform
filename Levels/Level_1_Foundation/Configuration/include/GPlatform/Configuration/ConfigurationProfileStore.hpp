@@ -188,6 +188,16 @@ private:
             std::set<std::string, std::less<>> visiting, completed;
             auto resolved = ResolveRecursive(name, candidate, visiting, completed);
             if (!resolved) return resolved.Error();
+            for (const auto& [key, value] : resolved.Value()) {
+                (void)value;
+                const auto parsed = ConfigurationPath::Parse(key);
+                const auto* rule = parsed ? schema.Find(parsed.Value()) : nullptr;
+                if (rule && (rule->sensitivity == ConfigurationSensitivity::Sensitive ||
+                             rule->sensitivity == ConfigurationSensitivity::Confidential))
+                    return ConfigurationResult<void>::Failure(
+                        ConfigurationErrorCode::Security,
+                        "Secrets cannot be stored in exportable configuration profiles", key);
+            }
             ConfigurationValidator validator;
             auto valid = validator.Validate(resolved.Value(), schema, context);
             if (!valid) return valid;
