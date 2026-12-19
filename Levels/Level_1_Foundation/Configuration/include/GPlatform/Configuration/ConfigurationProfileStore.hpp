@@ -156,6 +156,8 @@ private:
         const auto found = profiles.find(name);
         if (found == profiles.end()) return ConfigurationResult<ConfigurationValue::Object>::Failure(
             ConfigurationErrorCode::NotFound, "Parent profile does not exist", name);
+        if (visiting.size() >= 256) return ConfigurationResult<ConfigurationValue::Object>::Failure(
+            ConfigurationErrorCode::ValidationFailed, "Profile inheritance depth exceeds the safety limit", name);
         if (visiting.contains(name)) return ConfigurationResult<ConfigurationValue::Object>::Failure(
             ConfigurationErrorCode::ValidationFailed, "Profile inheritance cycle detected", name);
         visiting.insert(name);
