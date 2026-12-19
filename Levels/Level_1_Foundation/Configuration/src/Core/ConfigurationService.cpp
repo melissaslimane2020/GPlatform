@@ -1616,6 +1616,11 @@ std::optional<std::uint64_t> ConfigurationService::PersistedRevision() const {
     return persisted_revision_;
 }
 
+ConfigurationSchema ConfigurationService::SchemaSnapshot() const {
+    std::lock_guard lock(mutex_);
+    return schema_;
+}
+
 ConfigurationSnapshot ConfigurationService::Snapshot() const {
     std::lock_guard lock(mutex_);
     ConfigurationSnapshot visible;
