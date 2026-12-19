@@ -14,3 +14,7 @@ if(WIN32)
     target_link_libraries(GPlatformConfigurationSecretStorageTests PRIVATE Advapi32)
     target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE Advapi32)
 endif()
+
+add_executable(GPlatformConfigurationSchemaContractTests Unit/ConfigurationSchemaContractTests.cpp)
+target_link_libraries(GPlatformConfigurationSchemaContractTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformConfigurationSchemaContractTests COMMAND GPlatformConfigurationSchemaContractTests)
