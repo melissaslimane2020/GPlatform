@@ -1,12 +1,68 @@
 #include "GPlatform/Configuration/ConfigurationPath.hpp"
-#include <cctype>
+
 namespace GPlatform::Configuration {
-ConfigurationResult<ConfigurationPath> ConfigurationPath::Parse(std::string_view s){
- if(s.empty())return ConfigurationResult<ConfigurationPath>::Failure(ConfigurationErrorCode::InvalidPath,"Path is empty");
- std::vector<std::string> parts;std::string part;
- for(unsigned char c:s){if(c=='.'){if(part.empty())return ConfigurationResult<ConfigurationPath>::Failure(ConfigurationErrorCode::InvalidPath,"Path contains an empty segment");parts.push_back(std::move(part));part.clear();}else if(std::isalnum(c)||c=='_'||c=='-')part.push_back(static_cast<char>(c));else return ConfigurationResult<ConfigurationPath>::Failure(ConfigurationErrorCode::InvalidPath,"Path contains an unsupported character");}
- if(part.empty())return ConfigurationResult<ConfigurationPath>::Failure(ConfigurationErrorCode::InvalidPath,"Path ends with a separator");parts.push_back(std::move(part));return ConfigurationPath(std::move(parts));
+namespace {
+bool IsValidSegment(std::string_view segment) noexcept {
+    if (segment.empty()) return false;
+    for (const unsigned char c : segment) {
+        const bool alpha = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        const bool digit = c >= '0' && c <= '9';
+        if (!alpha && !digit && c != '_' && c != '-') return false;
+    }
+    return true;
 }
-std::string ConfigurationPath::ToString()const{std::string out;for(const auto& p:segments_){if(!out.empty())out+='.';out+=p;}return out;}
-ConfigurationPath ConfigurationPath::Child(std::string s)const{auto copy=segments_;copy.push_back(std::move(s));return ConfigurationPath(std::move(copy));}
+}
+
+ConfigurationResult<ConfigurationPath> ConfigurationPath::Parse(std::string_view input) {
+    if (input.empty())
+        return ConfigurationResult<ConfigurationPath>::Failure(
+            ConfigurationErrorCode::InvalidPath, "Path is empty");
+    std::vector<std::string> segments;
+    std::size_t begin = 0;
+    while (begin <= input.size()) {
+        const auto separator = input.find('.', begin);
+        const auto end = separator == std::string_view::npos ? input.size() : separator;
+        const auto segment = input.substr(begin, end - begin);
+        if (!IsValidSegment(segment))
+            return ConfigurationResult<ConfigurationPath>::Failure(
+                ConfigurationErrorCode::InvalidPath,
+                "Path contains an empty segment or unsupported character");
+        segments.emplace_back(segment);
+        if (separator == std::string_view::npos) break;
+        begin = separator + 1;
+    }
+    return ConfigurationPath(std::move(segments));
+}
+
+ConfigurationResult<ConfigurationPath> ConfigurationPath::Create(std::vector<std::string> segments) {
+    if (segments.empty())
+        return ConfigurationResult<ConfigurationPath>::Failure(
+            ConfigurationErrorCode::InvalidPath, "Path must contain at least one segment");
+    for (const auto& segment : segments) {
+        if (!IsValidSegment(segment))
+            return ConfigurationResult<ConfigurationPath>::Failure(
+                ConfigurationErrorCode::InvalidPath,
+                "Path segment contains an empty value or unsupported character");
+    }
+    return ConfigurationPath(std::move(segments));
+}
+
+std::string ConfigurationPath::ToString() const {
+    std::string result;
+    for (const auto& segment : segments_) {
+        if (!result.empty()) result.push_back('.');
+        result += segment;
+    }
+    return result;
+}
+
+ConfigurationResult<ConfigurationPath> ConfigurationPath::Child(std::string segment) const {
+    if (segments_.empty() || !IsValidSegment(segment))
+        return ConfigurationResult<ConfigurationPath>::Failure(
+            ConfigurationErrorCode::InvalidPath,
+            "Cannot append an invalid segment to an empty or invalid path");
+    auto result = segments_;
+    result.push_back(std::move(segment));
+    return ConfigurationPath(std::move(result));
+}
 }
