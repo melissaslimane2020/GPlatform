@@ -580,7 +580,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
 
     bool secretMetadataNeedsUpgrade = false;
     for (const auto& rule : schemaSnapshot.Rules()) {
-        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+        if (!IsProtectedSensitivity(rule.sensitivity)) continue;
         const auto key = Key(rule.path);
         const auto value = candidate.values.find(key);
         if (value == candidate.values.end()) continue;
@@ -634,7 +634,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
             if (!persisted) return persisted;
         }
         for (const auto& rule : schema_.Rules()) {
-            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            if (!IsProtectedSensitivity(rule.sensitivity)) continue;
             const auto oldSecret = state_.values.find(rule.path.ToString());
             if (oldSecret != state_.values.end())
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
@@ -669,7 +669,7 @@ ConfigurationResult<void> ConfigurationService::Save() {
     persisted.secret_keys.clear();
     persisted.secret_rotation_required = false;
     for (const auto& rule : schemaSnapshot.Rules()) {
-        if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+        if (!IsProtectedSensitivity(rule.sensitivity)) continue;
         const auto key = Key(rule.path);
         if (persisted.values.find(key) != persisted.values.end())
             persisted.secret_keys.push_back(key);
