@@ -33,6 +33,25 @@ public:
 ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> store)
     : store_(std::move(store)) {}
 
+ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext context) {
+    std::lock_guard lock(mutex_);
+    if (context_.application == context.application &&
+        context_.environment == context.environment &&
+        context_.profile == context.profile) return {};
+    if (context_revision_ == std::numeric_limits<std::uint64_t>::max()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidArgument, "Configuration context revision overflow");
+    }
+    context_ = std::move(context);
+    ++context_revision_;
+    return {};
+}
+
+std::uint64_t ConfigurationService::ContextRevision() const {
+    std::lock_guard lock(mutex_);
+    return context_revision_;
+}
+
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     auto path = rule.path;
     auto defaultValue = rule.default_value;
@@ -345,41 +364,58 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
 
-    // Call external providers without holding the service lock. Their values are
-    // untrusted until checked against the current schema below.
-    auto resolved = resolver_.ResolveWithProvenance(key);
-    std::lock_guard lock(mutex_);
-    const auto schemaRevision = schema_.Revision();
+    for (;;) {
+        ConfigurationContext context;
+        std::uint64_t contextRevision{};
+        std::uint64_t schemaRevision{};
+        {
+            std::lock_guard lock(mutex_);
+            context = context_;
+            contextRevision = context_revision_;
+            schemaRevision = schema_.Revision();
+        }
 
-    if (resolved) {
-        auto valid = validator_.ValidateValue(path.Value(), resolved->value, schema_);
+        // Providers run outside the service lock and receive an immutable copy
+        // of the application context associated with this resolution attempt.
+        auto resolved = resolver_.ResolveWithProvenance(key, context, contextRevision);
+
+        std::lock_guard lock(mutex_);
+        // A concurrent schema/context update invalidates this attempt. Resolve
+        // again instead of publishing a result computed for stale conditions.
+        if (schema_.Revision() != schemaRevision || context_revision_ != contextRevision)
+            continue;
+
+        if (resolved) {
+            auto valid = validator_.ValidateValue(path.Value(), resolved->value, schema_);
+            if (!valid) {
+                ++diagnostics_.rejected_updates;
+                diagnostics_.last_error = valid.Error().message;
+                ConfigurationSecretValue::SecureErase(resolved->value);
+                return std::nullopt;
+            }
+            resolved->schema_revision = schemaRevision;
+            resolved->context_revision = contextRevision;
+            if (IsSensitive(path.Value())) {
+                ConfigurationSecretValue::SecureErase(resolved->value);
+                resolved->value = Redacted(ConfigurationValue{});
+            }
+            return resolved;
+        }
+
+        const auto found = state_.values.find(key);
+        if (found == state_.values.end()) return std::nullopt;
+        auto valid = validator_.ValidateValue(path.Value(), found->second, schema_);
         if (!valid) {
             ++diagnostics_.rejected_updates;
             diagnostics_.last_error = valid.Error().message;
-            ConfigurationSecretValue::SecureErase(resolved->value);
             return std::nullopt;
         }
-        resolved->schema_revision = schemaRevision;
-        if (IsSensitive(path.Value())) {
-            ConfigurationSecretValue::SecureErase(resolved->value);
-            resolved->value = Redacted(ConfigurationValue{});
-        }
-        return resolved;
+        const auto source = state_.value_sources.find(key);
+        return ConfigurationResolution{
+            IsSensitive(path.Value()) ? Redacted(found->second) : found->second,
+            source == state_.value_sources.end() ? "snapshot:unspecified" : "snapshot:" + source->second,
+            schemaRevision, resolver_.Revision(), contextRevision};
     }
-
-    const auto found = state_.values.find(key);
-    if (found == state_.values.end()) return std::nullopt;
-    auto valid = validator_.ValidateValue(path.Value(), found->second, schema_);
-    if (!valid) {
-        ++diagnostics_.rejected_updates;
-        diagnostics_.last_error = valid.Error().message;
-        return std::nullopt;
-    }
-    const auto source = state_.value_sources.find(key);
-    return ConfigurationResolution{
-        IsSensitive(path.Value()) ? Redacted(found->second) : found->second,
-        source == state_.value_sources.end() ? "snapshot:unspecified" : "snapshot:" + source->second,
-        schemaRevision, resolver_.Revision()};
 }
 
 std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::string& key) const {
