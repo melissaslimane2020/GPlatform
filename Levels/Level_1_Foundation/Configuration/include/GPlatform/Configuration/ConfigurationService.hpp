@@ -72,7 +72,7 @@ class ConfigurationService {
         const ConfigurationPrincipal* principal = nullptr);
     bool Authorize(const ConfigurationPrincipal&, ConfigurationPermission, const std::string& resource) const;
     void RecordAudit(const ConfigurationPrincipal*, const std::string& action, const std::string& resource,
-        ConfigurationAuditResult result, const std::string& reason, std::uint64_t revision) const;
+        ConfigurationAuditResult result, const std::string& reason, std::uint64_t revision, bool service_lock_held = false) const;
     bool QueueProfileEvents(std::vector<ConfigurationChangedEvent> events);
     void DrainProfileEvents();
     void DispatchEvent(const ConfigurationChangedEvent& event);
