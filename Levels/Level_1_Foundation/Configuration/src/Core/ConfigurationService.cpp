@@ -934,6 +934,44 @@ ConfigurationResult<void> ConfigurationService::AttachProfileStore(
     return {};
 }
 
+ConfigurationResult<ConfigurationProfileStore::ImportPreview> ConfigurationService::PreviewProfileImport(
+    const std::filesystem::path& path,std::string name,const ConfigurationPrincipal& principal,ConfigurationScope scope) {
+    if(!Authorize(principal,ConfigurationPermission::Import,"$profiles/import")) {
+        RecordAudit(&principal,"profile_import_preview","$profiles",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<ConfigurationProfileStore::ImportPreview>::Failure(
+            ConfigurationErrorCode::Security,"Profile import preview denied by policy",name);
+    }
+    std::shared_ptr<ConfigurationProfileStore> store;ConfigurationSchema schema;ConfigurationContext context;
+    {std::lock_guard lock(mutex_);schema=schema_;context=context_;}
+    {std::lock_guard lock(lifecycle_mutex_);store=profile_store_;}
+    if(!store)return ConfigurationResult<ConfigurationProfileStore::ImportPreview>::Failure(
+        ConfigurationErrorCode::Unsupported,"No persistent profile store is attached");
+    auto preview=store->PreviewLegacyFile(path,std::move(name),schema,context,scope,context.user);
+    if(!preview)return preview.Error();
+    (void)RecordAudit(&principal,"profile_import_preview","$profiles",ConfigurationAuditResult::Succeeded,"preview_created",Snapshot().revision);
+    return preview;
+}
+
+ConfigurationResult<void> ConfigurationService::CommitProfileImport(const std::string& previewId,
+    std::uint64_t expectedRevision,const ConfigurationPrincipal& principal) {
+    if(!Authorize(principal,ConfigurationPermission::Import,"$profiles/import")) {
+        RecordAudit(&principal,"profile_import_commit","$profiles",ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Profile import commit denied by policy",previewId);
+    }
+    std::shared_ptr<ConfigurationProfileStore> store;ConfigurationSchema schema;ConfigurationContext context;
+    {std::lock_guard lock(mutex_);schema=schema_;context=context_;}
+    {std::lock_guard lock(lifecycle_mutex_);store=profile_store_;}
+    if(!store)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,"No persistent profile store is attached");
+    auto committed=store->CommitImportPreview(previewId,expectedRevision,schema,context);
+    if(!committed) {
+        (void)RecordAudit(&principal,"profile_import_commit","$profiles",ConfigurationAuditResult::Failed,
+            committed.Error().message,Snapshot().revision);
+        return committed;
+    }
+    (void)RecordAudit(&principal,"profile_import_commit","$profiles",ConfigurationAuditResult::Succeeded,"committed",Snapshot().revision);
+    return {};
+}
+
 ConfigurationResult<void> ConfigurationService::ImportProfileFile(
     const std::filesystem::path& path, std::string name, ConfigurationScope scope) {
     { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Profile import requires principal-aware policy authorization"); }
