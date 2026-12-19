@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace GPlatform::Configuration::Integrity {
+namespace GPlatform::Configuration::Integrity {\n// SHA-256 is an unkeyed corruption-detection digest only. It does not authenticate\n// the producer or resist an attacker who can rewrite both payload and digest.\n// Do not use this function as a tamper-authentication or signature primitive.
 namespace Detail {
 inline constexpr std::array<std::uint32_t, 64> kRoundConstants{
     0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
