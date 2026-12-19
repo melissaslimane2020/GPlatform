@@ -84,13 +84,18 @@ ConfigurationResult<void> ConfigurationService::SetPolicyProvider(std::shared_pt
         "A non-null policy provider is required");
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
+    if(production_mode_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+        "Policy provider cannot be replaced after production mode is enabled");
     policy_provider_ = std::move(provider);
     return {};
 }
 
 ConfigurationResult<void> ConfigurationService::SetAuditStore(std::shared_ptr<ConfigurationAuditStore> store) {
     if (!store) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Audit store cannot be null");
-    std::lock_guard lock(mutex_); audit_store_=std::move(store); return {};
+    std::lock_guard lock(mutex_);
+    if(production_mode_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+        "Audit store cannot be replaced after production mode is enabled");
+    audit_store_=std::move(store); return {};
 }
 
 bool ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,const std::string& action,
@@ -165,6 +170,8 @@ std::uint64_t ConfigurationService::ContextRevision() const {
 ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject) {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
+    if (production_mode_) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::Security,"Schema policy cannot be changed after production mode is enabled");
     if (!reject) {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
         if (profile_store_)
@@ -212,6 +219,8 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     ConfigurationApplyChangeSet changeSet;
     {
         std::lock_guard lock(mutex_);
+        if(production_mode_)return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security,"Schema definitions are immutable after production mode is enabled",path.ToString());
         std::uint64_t nextRevision = state_.revision;
         if (defaultValue && !TryAdvanceRevision(state_.revision, nextRevision)) {
             return ConfigurationResult<void>::Failure(
@@ -626,6 +635,12 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                     return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                         "Configuration mutation denied by policy",key);
                 }
+                request.permission=ConfigurationPermission::Apply;
+                if(!policy_provider_->Authorize(request)) {
+                    RecordAudit(principal,"apply",key,ConfigurationAuditResult::Denied,"apply_policy_denied",state_.revision,true);
+                    return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                        "Configuration apply denied by policy",key);
+                }
             }
             if (sensitive && !authorizedSecretWrite)
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
@@ -905,6 +920,8 @@ ConfigurationResult<void> ConfigurationService::AttachProfileStore(
     ConfigurationContext context;
     {
         std::lock_guard lock(mutex_);
+        if(production_mode_)return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security,"Profile store cannot be attached after production mode is enabled");
         schema = schema_;
         context = context_;
     }
