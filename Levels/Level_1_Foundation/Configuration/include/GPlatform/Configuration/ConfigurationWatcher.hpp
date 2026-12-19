@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationEvents.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -89,7 +90,7 @@ public:
                 ++result.failed;
                 result.failures.push_back({id, "callback_exception"});
                 std::lock_guard lock(mutex_);
-                out_of_sync_.insert(id);
+                if (callbacks_.contains(id)) out_of_sync_.insert(id);
                 ++cumulative_failures_;
             }
         }
