@@ -3,6 +3,7 @@
 #endif
 #include "GPlatform/Configuration/Configuration.hpp"
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
+#include "GPlatform/Configuration/ConfigurationRecovery.hpp"
 
 #include <cassert>
 #include <algorithm>
@@ -2578,6 +2579,49 @@ void TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering() {
     assert(metadataRejected.Error().code == ConfigurationErrorCode::Corrupt);
 }
 
+
+void TestRecoveryUsesHighestRevisionAndSharedFileStoreParser() {
+    const auto directory = PrivateTestDirectory();
+    const auto primaryPath = directory / "recovery-highest.gpcs";
+    auto primaryWriter = CreateFileConfigurationStore(primaryPath.string());
+    ConfigurationSnapshot older;
+    older.revision = 4;
+    older.values.emplace("recovery.generation", ConfigurationValue(std::int64_t{4}));
+    assert(primaryWriter->Save(older));
+
+    auto backupWriter = CreateFileConfigurationStore(primaryPath.string() + ".bak");
+    ConfigurationSnapshot newer;
+    newer.revision = 9;
+    newer.values.emplace("recovery.generation", ConfigurationValue(std::int64_t{9}));
+    assert(backupWriter->Save(newer));
+
+    auto primaryReader = CreateFileConfigurationStore(primaryPath.string());
+    auto loaded = primaryReader->Load();
+    assert(loaded);
+    assert(loaded.Value().revision == 9);
+    assert(std::get<std::int64_t>(loaded.Value().values.at("recovery.generation").Data()) == 9);
+
+    ConfigurationRecovery recovery;
+    auto recovered = recovery.Recover(primaryPath.string(), primaryPath.string() + ".bak");
+    assert(recovered);
+    assert(recovered.Value().revision == 9);
+
+    auto staleSave = primaryReader->Save(older);
+    assert(!staleSave);
+    assert(staleSave.Error().code == ConfigurationErrorCode::Conflict);
+
+    ConfigurationSnapshot newest;
+    newest.revision = 10;
+    newest.values.emplace("recovery.generation", ConfigurationValue(std::int64_t{10}));
+    assert(primaryReader->Save(newest));
+    auto afterSave = primaryReader->Load();
+    assert(afterSave);
+    assert(afterSave.Value().revision == 10);
+    auto preservedBackup = backupWriter->Load();
+    assert(preservedBackup);
+    assert(preservedBackup.Value().revision == 9);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2595,6 +2639,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestRecoveryUsesHighestRevisionAndSharedFileStoreParser();
     TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering();
     TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement();
     TestApplyPlanOrdersConsumersAndRollsBackBeforePublication();
