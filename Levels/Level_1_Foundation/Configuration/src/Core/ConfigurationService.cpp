@@ -8,6 +8,12 @@ namespace GPlatform::Configuration {
 namespace {
 std::string Key(const ConfigurationPath& path) { return path.ToString(); }
 
+bool TryAdvanceRevision(std::uint64_t current, std::uint64_t& next) noexcept {
+    if (current == std::numeric_limits<std::uint64_t>::max()) return false;
+    next = current + 1;
+    return true;
+}
+
 class SensitiveSnapshotWiper final {
     ConfigurationSnapshot& snapshot_;
     const ConfigurationSchema& schema_;
@@ -69,7 +75,8 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         // Schema and values form one logical state. Keep the service lock from
         // taking both candidates through validation until both are published.
         std::lock_guard lock(mutex_);
-        if (state_.revision == std::numeric_limits<std::uint64_t>::max() && defaultValue) {
+        std::uint64_t nextRevision = state_.revision;
+        if (defaultValue && !TryAdvanceRevision(state_.revision, nextRevision)) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument,
                 "Configuration revision overflow while defining a default", path.ToString());
@@ -99,9 +106,9 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
             candidateState.values.insert_or_assign(key, *defaultValue);
             candidateState.value_sources.insert_or_assign(key, "runtime");
             defaultEvent.emplace(ConfigurationChangedEvent{
-                key, std::move(previous), *defaultValue, candidateState.revision + 1,
+                key, std::move(previous), *defaultValue, nextRevision,
                 ConfigurationChangeOperation::Set});
-            candidateState.revision += 1;
+            candidateState.revision = nextRevision;
         }
 
         // Validate the complete candidate, including required rules, before
@@ -275,6 +282,12 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Configuration changed after this transaction began");
         }
+        std::uint64_t nextRevision{};
+        if (!TryAdvanceRevision(state_.revision, nextRevision)) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument,
+                "Configuration revision overflow; transaction was not committed");
+        }
         next = state_;
         SensitiveSnapshotWiper nextWiper(next, schema_);
         for (const auto& [key, operation] : transaction.Writes()) {
@@ -310,7 +323,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                     key,
                     Redacted(previous),
                     erase ? ConfigurationValue{} : Redacted(operation.value),
-                    next.revision + 1,
+                    nextRevision,
                     changeOperation
                 });
                 ConfigurationSecretValue::SecureErase(previous);
@@ -319,7 +332,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                     key,
                     std::move(previous),
                     erase ? ConfigurationValue{} : operation.value,
-                    next.revision + 1,
+                    nextRevision,
                     changeOperation
                 });
             }
@@ -330,7 +343,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             diagnostics_.last_error = valid.Error().message;
             return valid;
         }
-        ++next.revision;
+        next.revision = nextRevision;
         for (const auto& rule : schema_.Rules()) {
             if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
             const auto oldSecret = state_.values.find(rule.path.ToString());
@@ -601,11 +614,13 @@ ConfigurationResult<void> ConfigurationService::Load() {
         }
         if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade ||
             candidate.secret_rotation_required) {
-            if (candidate.revision == std::numeric_limits<std::uint64_t>::max()) {
+            std::uint64_t nextRevision{};
+            if (!TryAdvanceRevision(candidate.revision, nextRevision)) {
                 return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::InvalidArgument, "Cannot advance revision after migration: revision overflow");
+                    ConfigurationErrorCode::InvalidArgument,
+                    "Cannot advance revision after migration: revision overflow");
             }
-            ++candidate.revision;
+            candidate.revision = nextRevision;
             candidate.secret_rotation_required = false;
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
