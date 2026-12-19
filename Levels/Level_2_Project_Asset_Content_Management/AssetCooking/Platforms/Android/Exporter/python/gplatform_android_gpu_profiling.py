@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from gplatform_android_schema import validate_instance
 from gplatform_android_adb import (
     AdbError, _adb, _toolchain_adb, device_details, list_devices, PACKAGE_RE,
 )
@@ -55,6 +56,8 @@ def sha256_file(path: Path) -> str:
 
 
 def atomic_json(path: Path, value: dict[str, Any]) -> None:
+    if value.get("schema") == SCHEMA:
+        validate_instance(value, "gplatform-android-gpu-profile-session.v1.schema.json", "Android GPU profile session")
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
     try:

@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import gplatform_android_adb as adb
+from gplatform_android_schema import validate_instance
 
 SCHEMA = "gplatform.android-studio-profiler-session.v1"
 TRACE_SUFFIXES = {".trace", ".pftrace", ".perfetto-trace"}
@@ -52,6 +53,8 @@ def read_json(path: Path, label: str) -> dict:
 
 
 def atomic_json(path: Path, value: dict) -> None:
+    if value.get("schema") == SCHEMA:
+        validate_instance(value, "gplatform-android-studio-profiler-session.v1.schema.json", "Android Studio Profiler session")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from gplatform_android_adb import AdbError, _adb, _toolchain_adb, device_details, list_devices
+from gplatform_android_schema import validate_instance
 
 SCHEMA = "gplatform.android-apa-session.v1"
 METRICS_SCHEMA = "gplatform.android-apa-metrics.v1"
@@ -51,6 +52,10 @@ def sha256_file(path: Path) -> str:
 
 
 def atomic_json(path: Path, value: dict[str, Any]) -> None:
+    if value.get("schema") == SCHEMA:
+        validate_instance(value, "gplatform-android-apa-session.v1.schema.json", "APA session")
+    elif value.get("schema") == METRICS_SCHEMA:
+        validate_instance(value, "gplatform-android-apa-metrics.v1.schema.json", "APA metrics")
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
     try:
@@ -353,6 +358,7 @@ OPTIONAL_METRIC_FIELDS = ("gpuFrameTimeP95Ms", "gpuBusyPercent", "cpuBusyPercent
 
 
 def validate_metrics(value: dict[str, Any]) -> dict[str, Any]:
+    validate_instance(value, "gplatform-android-apa-metrics.v1.schema.json", "APA metrics")
     if value.get("schema") != METRICS_SCHEMA:
         raise ApaError("MetricsSchemaInvalid", f"Expected {METRICS_SCHEMA}.")
     environment = value.get("environment")

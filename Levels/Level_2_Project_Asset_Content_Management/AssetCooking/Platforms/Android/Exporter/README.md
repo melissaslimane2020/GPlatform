@@ -85,7 +85,7 @@ The baseline is internally aligned with the official AGP 9.4 requirements (Gradl
 
 ## JSON Schema enforcement
 
-The Android exporter now validates data at producer/consumer boundaries instead of treating the schema directory as documentation only. The shared `gplatform_android_schema.py` validator applies Draft 2020-12 contracts to Android export profiles/manifests, runtime manifests, toolchain locks/reports, and Vulkan/GLES shader build and artifact reports. It also meta-validates the checked-in schema catalog and resolves repository-local schema references without network retrieval.
+The Android exporter now validates data at producer/consumer boundaries instead of treating the schema directory as documentation only. The shared `gplatform_android_schema.py` validator applies Draft 2020-12 contracts to Android export profiles/manifests, runtime manifests, toolchain locks/reports, and Vulkan/GLES shader build and artifact reports. It also meta-validates the checked-in schema catalog and resolves repository-local schema references without network retrieval. APA sessions/metrics, GPU and Android Studio Profiler sessions, native-symbol manifests, and visual-comparison reports are validated at their report-write boundaries as well.
 
 Install the pinned validator dependency before invoking these CLI tools or the complete Android test suite:
 

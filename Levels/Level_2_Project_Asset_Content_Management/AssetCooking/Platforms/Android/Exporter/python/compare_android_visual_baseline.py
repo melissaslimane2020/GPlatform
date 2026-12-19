@@ -12,6 +12,7 @@ import sys
 import zlib
 from pathlib import Path
 from typing import Any
+from gplatform_android_schema import validate_instance
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 MAX_IMAGE_BYTES = 128 * 1024 * 1024
@@ -237,7 +238,7 @@ def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
     mean_absolute_error = absolute_sum / (count * 3)
     ordered = sorted(max_channel_deltas)
     p95 = ordered[min(count - 1, math.ceil(count * 0.95) - 1)]
-    return {
+    result = {
         "schema": "gplatform.android-visual-comparison.v1",
         "status": "pass" if changed_percent <= max_changed_percent else "visual-regression",
         "baseline": {"path": str(baseline.resolve()), "sha256": sha256_file(baseline)},
@@ -250,6 +251,9 @@ def compare(baseline: Path, candidate: Path, *, channel_threshold: int = 8,
         "p95MaximumChannelDelta": p95,
         "thresholds": {"channelDelta": channel_threshold, "maxChangedPixelPercent": max_changed_percent},
     }
+    validate_instance(result, "gplatform-android-visual-comparison.v1.schema.json", "Android visual comparison report")
+    return result
+
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -31,6 +31,20 @@ class AndroidSchemaContractTests(unittest.TestCase):
         self.assertIn("probe", component["properties"])
         self.assertIn("abiProbes", component["properties"])
 
+    def test_apa_visual_profiler_and_symbol_producers_enforce_their_schemas(self):
+        exporter_root = ROOT / "Exporter" / "python"
+        contracts = {
+            "gplatform_android_apa_provider.py": "gplatform-android-apa-session.v1.schema.json",
+            "gplatform_android_gpu_profiling.py": "gplatform-android-gpu-profile-session.v1.schema.json",
+            "gplatform_android_studio_profiler.py": "gplatform-android-studio-profiler-session.v1.schema.json",
+            "compare_android_visual_baseline.py": "gplatform-android-visual-comparison.v1.schema.json",
+            "gplatform_android_symbols.py": "gplatform-android-native-symbol-manifest.v1.schema.json",
+        }
+        for filename, schema_name in contracts.items():
+            source = (exporter_root / filename).read_text(encoding="utf-8")
+            self.assertIn("validate_instance", source, filename)
+            self.assertIn(schema_name, source, filename)
+
     def test_export_manifest_schema_is_closed_at_top_level(self):
         schema = contracts.load_schema("gplatform-android-export-manifest.v1.schema.json")
         self.assertIs(schema["additionalProperties"], False)

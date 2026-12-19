@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gplatform_android_toolchain import resolve_toolchain
+from gplatform_android_schema import validate_instance
 from gplatform_android_adb import _toolchain_adb, _adb, deploy as deploy_apk, AdbError
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
@@ -44,6 +45,8 @@ def _utc() -> str:
 
 
 def _atomic_json(path: Path, value: dict) -> None:
+    if value.get("schema") == "gplatform.android-emulator-session.v1":
+        validate_instance(value, "gplatform-android-emulator-session.v1.schema.json", "Android Emulator session")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

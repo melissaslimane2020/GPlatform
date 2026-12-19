@@ -211,7 +211,7 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
     require(discovered_abis == selected_abis,
             f"Native library ABI inventory mismatch: requested={sorted(selected_abis)}, discovered={sorted(discovered_abis)}")
     require(entries, "No Android native shared libraries were found under the ABI-scoped libraries root")
-    return {
+    manifest = {
         "schema": SCHEMA,
         "platform": "android",
         "sourceRevision": source_revision.lower(),
@@ -226,6 +226,8 @@ def build_manifest(libraries_root: Path, symbols_root: Path, *, variant: str,
         "debugInfoPolicy": "DWARF-debug-info-required-for-source-level-symbols",
         "absolutePathsIncluded": False
     }
+    validate_instance(manifest, "gplatform-android-native-symbol-manifest.v1.schema.json", "Android native symbol manifest")
+    return manifest
 
 
 def verify_manifest(manifest: dict, libraries_root: Path, symbols_root: Path) -> dict:
