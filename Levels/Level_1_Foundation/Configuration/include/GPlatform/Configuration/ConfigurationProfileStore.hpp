@@ -182,6 +182,10 @@ private:
     static ConfigurationResult<void> ValidateResolvedValues(
         const ConfigurationValue::Object& values, const ConfigurationSchema& schema,
         const ConfigurationContext& context) {
+        if (!schema.RejectUnknownKeys())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::ValidationFailed,
+                "Persistent profile operations require a closed configuration schema");
         ConfigurationValue::Object complete;
         for (const auto& rule : schema.Rules())
             if (rule.default_value)
