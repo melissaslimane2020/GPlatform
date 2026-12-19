@@ -71,10 +71,39 @@ ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext 
 ConfigurationResult<void> ConfigurationService::EnableProductionMode() {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
+    if (!policy_provider_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+        "Production mode requires a deny-by-default configuration policy provider");
     auto valid = schema_.ValidateProductionContract();
     if (!valid) return valid;
     production_mode_ = true;
     return {};
+}
+
+ConfigurationResult<void> ConfigurationService::SetPolicyProvider(std::shared_ptr<const ConfigurationPolicy> provider) {
+    if (!provider) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+        "A non-null policy provider is required");
+    std::lock_guard serialLock(commit_serialization_mutex_);
+    std::lock_guard lock(mutex_);
+    policy_provider_ = std::move(provider);
+    return {};
+}
+
+bool ConfigurationService::Authorize(const ConfigurationPrincipal& principal,
+    ConfigurationPermission permission, const std::string& resource) const {
+    std::shared_ptr<const ConfigurationPolicy> policy;
+    ConfigurationContext context;
+    {
+        std::lock_guard lock(mutex_);
+        policy = policy_provider_;
+        context = context_;
+        if (!policy) return !production_mode_;
+    }
+    ConfigurationAuthorizationRequest request;
+    request.principal = principal;
+    request.permission = permission;
+    request.context = std::move(context);
+    request.resource = resource;
+    return policy->Authorize(request);
 }
 
 std::uint64_t ConfigurationService::ContextRevision() const {
@@ -244,6 +273,20 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     return {};
 }
 
+ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value,
+    const ConfigurationPrincipal& principal) {
+    if (path.Empty()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");
+    if (!Authorize(principal, ConfigurationPermission::Write, path.ToString()))
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Configuration write denied by policy",path.ToString());
+    {
+        std::lock_guard lock(mutex_);
+        if (IsSensitive(path)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Sensitive values must be written through the authorized secret API",path.ToString());
+    }
+    auto transaction=BeginTransaction();transaction.Set(Key(path),std::move(value));
+    return CommitInternal(transaction,nullptr,false,nullptr,nullptr,&principal);
+}
+
 ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value) {
     {
         std::lock_guard lock(mutex_);
@@ -288,8 +331,22 @@ void ConfigurationService::SetSecretAuthorizer(ConfigurationSecretAuthorizer aut
     secret_authorizer_ = std::move(authorizer);
 }
 
+ConfigurationResult<ConfigurationValue> ConfigurationService::GetAuthorized(const ConfigurationPath& path,
+    const ConfigurationPrincipal& principal) const {
+    if (!Authorize(principal,ConfigurationPermission::Read,path.ToString()))
+        return ConfigurationResult<ConfigurationValue>::Failure(ConfigurationErrorCode::Security,"Configuration read denied by policy",path.ToString());
+    std::lock_guard lock(mutex_);
+    const auto found=state_.values.find(Key(path));
+    if(found==state_.values.end())return ConfigurationResult<ConfigurationValue>::Failure(
+        ConfigurationErrorCode::NotFound,"Configuration value was not found",path.ToString());
+    if(IsSensitive(path))return ConfigurationResult<ConfigurationValue>::Failure(
+        ConfigurationErrorCode::Security,"Sensitive values require RevealSecret permission",path.ToString());
+    return found->second;
+}
+
 std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& path) const {
     std::lock_guard lock(mutex_);
+    if (policy_provider_ || production_mode_) return std::nullopt;
     const auto found = state_.values.find(Key(path));
     if (found == state_.values.end()) return std::nullopt;
     return IsSensitive(path) ? std::optional<ConfigurationValue>(Redacted(found->second))
@@ -347,6 +404,25 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
     return CommitInternal(transaction, nullptr);
 }
 
+ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& transaction,
+    const ConfigurationPrincipal& principal) {
+    return CommitInternal(transaction, nullptr, false, nullptr, nullptr, &principal);
+}
+
+ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& path,
+    const ConfigurationPrincipal& principal) {
+    if (path.Empty()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");
+    if (!Authorize(principal, ConfigurationPermission::Erase, path.ToString()))
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Configuration erase denied by policy",path.ToString());
+    {
+        std::lock_guard lock(mutex_);
+        if (IsSensitive(path)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Sensitive values must be erased through the authorized secret API",path.ToString());
+    }
+    auto transaction=BeginTransaction();transaction.Erase(Key(path));
+    return CommitInternal(transaction,nullptr,false,nullptr,nullptr,&principal);
+}
+
 ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& path) {
     if (path.Empty()) {
         return ConfigurationResult<void>::Failure(
@@ -390,7 +466,7 @@ ConfigurationResult<void> ConfigurationService::EraseSecret(
 ConfigurationResult<void> ConfigurationService::CommitInternal(
     ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
     bool authorizedSecretWrite, const std::string* profileName,
-    const std::vector<std::string>* profileKeys) {
+    const std::vector<std::string>* profileKeys, const ConfigurationPrincipal* principal) {
     std::unique_lock serialLock(commit_serialization_mutex_);
     ConfigurationSnapshot next;
     std::vector<ConfigurationChangedEvent> events;
@@ -411,6 +487,19 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
             const bool sensitive = IsSensitive(parsed.Value());
+            if (policy_provider_ || production_mode_) {
+                const auto permission = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase
+                    ? ConfigurationPermission::Erase : ConfigurationPermission::Write;
+                if (!principal || !policy_provider_) return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,"Configuration mutation denied: principal or policy provider missing",key);
+                ConfigurationAuthorizationRequest request;
+                request.principal = *principal;
+                request.permission = permission;
+                request.context = context_;
+                request.resource = key;
+                if (!policy_provider_->Authorize(request)) return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,"Configuration mutation denied by policy",key);
+            }
             if (sensitive && !authorizedSecretWrite)
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                     "Sensitive values require an authorized secret operation", key);
