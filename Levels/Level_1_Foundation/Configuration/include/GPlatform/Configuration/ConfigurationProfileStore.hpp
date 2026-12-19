@@ -284,6 +284,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Loaded profile repository is older than the in-memory repository");
         std::map<std::string, ConfigurationProfile, std::less<>> candidate;
+        bool migrationApplied = false;
         for (const auto& [key, encoded] : loaded.Value().values) {
             auto decoded = Decode(key, encoded);
             if (!decoded) return decoded.Error();
@@ -295,6 +296,7 @@ public:
                 auto migrated = migration->second(profile);
                 if (!migrated) return migrated;
                 ++profile.format_version;
+                migrationApplied = true;
             }
             if (profile.format_version > current_format_version_)
                 return ConfigurationResult<void>::Failure(
@@ -303,8 +305,17 @@ public:
         }
         auto valid = ValidateCandidate(candidate, schema, context);
         if (!valid) return valid;
+        std::uint64_t publishedRevision = loaded.Value().revision;
+        if (migrationApplied) {
+            if (publishedRevision == std::numeric_limits<std::uint64_t>::max())
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::InvalidArgument, "Profile repository revision overflow during migration");
+            ++publishedRevision;
+            auto persisted = Persist(candidate, publishedRevision);
+            if (!persisted) return persisted;
+        }
         profiles_ = std::move(candidate);
-        revision_ = loaded.Value().revision;
+        revision_ = publishedRevision;
         return {};
     }
 
