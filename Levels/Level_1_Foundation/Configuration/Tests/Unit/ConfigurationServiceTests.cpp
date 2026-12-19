@@ -798,8 +798,11 @@ void TestProviderOwnershipRemovalPriorityScopeAndIdentity() {
 
     ConfigurationResolver resolver;
     auto unnamed = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, "");
+    auto blankIdentity = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, " \\t ");
     assert(!resolver.AddLayer(unnamed));
+    assert(!resolver.AddLayer(blankIdentity));
     assert(!resolver.AddLayer(high, 0, ""));
+    assert(!resolver.AddLayer(high, 0, "ui..invalid"));
 }
 
 class BlockingConfigurationProvider final : public ConfigurationProvider {
