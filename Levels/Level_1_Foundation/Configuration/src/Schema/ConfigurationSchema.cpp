@@ -5,6 +5,7 @@
 #include <utility>
 #include <iomanip>
 #include <sstream>
+#include <limits>
 namespace GPlatform::Configuration { namespace {
 bool Known(const std::string&t){return t=="null"||t=="bool"||t=="boolean"||t=="integer"||t=="int"||t=="int64"||t=="number"||t=="double"||t=="float"||t=="string"||t=="array"||t=="object";}
 bool Matches(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer"||t=="int"||t=="int64")return std::holds_alternative<std::int64_t>(d);if(t=="number"||t=="double"||t=="float")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
@@ -34,10 +35,17 @@ namespace {
 std::string EscapeJson(const std::string& value) {
  std::ostringstream out; out << '"';
  for (unsigned char ch : value) {
-  switch(ch) { case '"': out << "\\\""; break; case '\\\\': out << "\\\\\\"; break;
-   case '\\b': out << "\\b"; break; case '\\f': out << "\\f"; break; case '\\n': out << "\\n"; break;
-   case '\\r': out << "\\r"; break; case '\\t': out << "\\t"; break;
-   default: if(ch<0x20) out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec; else out << static_cast<char>(ch);
+  switch (ch) {
+   case '"': out << "\\\""; break;
+   case '\\': out << "\\\\"; break;
+   case '\b': out << "\\b"; break;
+   case '\f': out << "\\f"; break;
+   case '\n': out << "\\n"; break;
+   case '\r': out << "\\r"; break;
+   case '\t': out << "\\t"; break;
+   default:
+    if (ch < 0x20) out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec;
+    else out << static_cast<char>(ch);
   }
  }
  out << '"'; return out.str();
