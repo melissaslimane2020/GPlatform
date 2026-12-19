@@ -306,8 +306,12 @@ def _cli_gradle_java_home(project_dir, env):
     """
     if env.get("JAVA_HOME"):
         candidate = Path(env["JAVA_HOME"]).expanduser()
-        # Preserve an invalid explicit override so readiness fails closed instead of
-        # silently selecting a different java executable from PATH.
+        # Accept JAVA_HOME as either the JDK root or its java executable, but never
+        # fall back to PATH when an explicit override is invalid.
+        if candidate.is_file() and candidate.name.lower() in ("java", "java.exe") and candidate.parent.name.lower() == "bin":
+            candidate = candidate.parent.parent
+        elif candidate.is_dir() and candidate.name.lower() == "bin":
+            candidate = candidate.parent
         return (candidate.resolve() if candidate.is_dir() else candidate), "environment:JAVA_HOME"
     java = shutil.which("java")
     if java:
@@ -718,10 +722,15 @@ def resolve_toolchain(lock_path=LOCK_PATH, project_dir=None, env=None):
             app_text = app_build.read_text(encoding="utf-8", errors="replace")
         except OSError:
             app_text = ""
-        app_plugin_ok = bool(re.search(r'plugins\s*\{[^}]*id\(["\']com\.android\.application["\']\)[^}]*\}', app_text, re.S)) and not bool(re.search(r'id\(["\']com\.android\.application["\']\)\s*version', app_text))
-        if not app_plugin_ok:
+        app_plugin_present = bool(re.search(r'plugins\s*\{[^}]*id\(["\']com\.android\.application["\']\)[^}]*\}', app_text, re.S))
+        app_plugin_has_version = bool(re.search(r'id\(["\']com\.android\.application["\']\)\s*version', app_text))
+        if not app_plugin_present:
             records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", None, app_build if app_text else None, "generated-project:app/build.gradle.kts", False,
                 "Apply com.android.application in app/build.gradle.kts without declaring a version; keep the single pinned version in the root build.gradle.kts."))
+        elif app_plugin_has_version:
+            records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", "module-local-version", app_build, "generated-project:app/build.gradle.kts", False,
+                "Remove the module-local plugin version; keep the single pinned version in the root build.gradle.kts."))
+            records[-1]["status"] = "incompatible"
         else:
             records.append(_record("android-application-plugin-wiring", True, "app module applies the root-pinned com.android.application plugin without a second version", "configured", app_build, "generated-project:app/build.gradle.kts", True, ""))
         records[-1]["verification"] = "App plugin ID and absence of a module-local version checked; successful Gradle configuration is still required."
