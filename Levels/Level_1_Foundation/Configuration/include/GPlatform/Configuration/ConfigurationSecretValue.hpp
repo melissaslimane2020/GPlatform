@@ -69,6 +69,9 @@ public:
     // Safe for diagnostics, logging, formatting, and accidental stringification.
     std::string ToString() const { return "[REDACTED]"; }
     std::string TypeName() const { return value_.TypeName(); }
+
+    // Wipes an owned temporary value before it is replaced or released.
+    static void SecureErase(ConfigurationValue& value) noexcept { Wipe(value); }
 };
 
 } // namespace GPlatform::Configuration
