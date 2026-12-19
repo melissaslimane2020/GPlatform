@@ -1133,18 +1133,13 @@ ConfigurationResult<void> ConfigurationService::Load() {
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
         if (candidateNeedsPersist) {
-            {
-                std::lock_guard diagnosticsLock(mutex_);
-                ++diagnostics_.save_attempts;
-            }
+            ++diagnostics_.save_attempts;
             auto persisted = store_->Save(candidate);
             if (!persisted) {
-                std::lock_guard diagnosticsLock(mutex_);
                 ++diagnostics_.save_failures;
                 diagnostics_.last_error = "configuration_migration_save_failed";
                 return persisted;
             }
-            std::lock_guard diagnosticsLock(mutex_);
             diagnostics_.last_saved_revision = candidate.revision;
         }
         for (const auto& rule : schema_.Rules()) {
