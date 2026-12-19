@@ -1014,6 +1014,11 @@ public:
                     ConfigurationErrorCode::Io, "Cannot publish configuration backup: " + backupRenameError.message(), path_ + ".bak");
             }
 #endif
+            if (!ValidatePrivateConfigurationFile(path_ + ".bak", permissionError)) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security, "Published backup failed permission verification: " + permissionError,
+                    path_ + ".bak");
+            }
             injected = Checkpoint(ConfigurationSaveStage::BackupPublished);
             if (!injected) return injected;
             if (!FlushDirectory(std::filesystem::path(path_).parent_path(), flushError)) {
@@ -1046,6 +1051,11 @@ public:
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, renameError.message(), path_);
         }
 #endif
+        if (!ValidatePrivateConfigurationFile(path_, permissionError)) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Published configuration failed permission verification: " + permissionError,
+                path_);
+        }
         injected = Checkpoint(ConfigurationSaveStage::PrimaryReplaced);
         if (!injected) return injected;
         const auto parent = std::filesystem::path(path_).parent_path();
