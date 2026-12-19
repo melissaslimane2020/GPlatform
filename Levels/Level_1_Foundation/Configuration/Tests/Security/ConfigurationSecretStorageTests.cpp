@@ -158,7 +158,14 @@ int main() {
         Require(service.Snapshot().values.at("service.access_token").ToString() == "[REDACTED]",
                 "public snapshot exposed a secret");
 
+#if !defined(_WIN32)
+        const mode_t previousUmask = ::umask(0);
+        const auto initialSave = service.Save();
+        ::umask(previousUmask);
+        Require(static_cast<bool>(initialSave), "secret snapshot save failed");
+#else
         Require(static_cast<bool>(service.Save()), "secret snapshot save failed");
+#endif
 #if defined(_WIN32)
         auto verifyPrivateAcl = [](const std::filesystem::path& target) {
             PACL acl = nullptr;
@@ -235,7 +242,20 @@ int main() {
                                         ConfigurationSecretOperation) {
             return principal == "security-admin";
         });
+#if !defined(_WIN32)
+        Require(::chmod(file.c_str(), 0644) == 0 &&
+                    ::chmod(testDirectory.c_str(), 0755) == 0,
+                "could not create permissive legacy permission fixture");
+#endif
         Require(static_cast<bool>(restored.Load()), "encrypted secret snapshot did not load");
+#if !defined(_WIN32)
+        struct stat repairedFileInfo{}, repairedDirectoryInfo{};
+        Require(::stat(file.c_str(), &repairedFileInfo) == 0 &&
+                    ::stat(testDirectory.c_str(), &repairedDirectoryInfo) == 0 &&
+                    (repairedFileInfo.st_mode & 0777) == 0600 &&
+                    (repairedDirectoryInfo.st_mode & 0777) == 0700,
+                "loading did not repair existing configuration permissions");
+#endif
         const auto restoredSecret = restored.GetSecret(path.Value(), "security-admin");
         Require(restoredSecret && restoredSecret.Value().ToString() == "[REDACTED]" &&
                        restoredSecret.Value().Reveal().ToString() == rotatedSecret,
