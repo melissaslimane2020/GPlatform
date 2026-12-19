@@ -366,14 +366,6 @@ public:
             (!profile.owner.empty() && profile.owner != context.user))
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Profile scope or owner does not match the active context", profile.name);
-        const std::string expectedScope = profile.scope == ConfigurationScope::Project ? context.project :
-            profile.scope == ConfigurationScope::User ? context.user :
-            profile.scope == ConfigurationScope::Organization ? context.organization : std::string{};
-        if ((profile.scope == ConfigurationScope::Global && !profile.scope_id.empty()) ||
-            (profile.scope != ConfigurationScope::Global && expectedScope != profile.scope_id) ||
-            (!profile.owner.empty() && profile.owner != context.user))
-            return ConfigurationResult<void>::Failure(
-                ConfigurationErrorCode::Security, "Imported profile scope or owner does not match the active context", profile.name);
         auto candidate = profiles_;
         candidate.insert_or_assign(profile.name, std::move(profile));
         auto valid = ValidateCandidate(candidate, schema, context);
@@ -502,6 +494,14 @@ public:
             if (!migrated) return migrated;
             ++profile.format_version;
         }
+        const std::string expectedScope = profile.scope == ConfigurationScope::Project ? context.project :
+            profile.scope == ConfigurationScope::User ? context.user :
+            profile.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+        if ((profile.scope == ConfigurationScope::Global && !profile.scope_id.empty()) ||
+            (profile.scope != ConfigurationScope::Global && expectedScope != profile.scope_id) ||
+            (!profile.owner.empty() && profile.owner != context.user))
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Imported profile scope or owner does not match the active context", profile.name);
         auto candidate = profiles_;
         candidate.insert_or_assign(profile.name, std::move(profile));
         auto valid = ValidateCandidate(candidate, schema, context);
@@ -541,7 +541,6 @@ public:
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
                 "A scoped legacy profile requires a matching context identity", path.string());
         profile.schema_contract_version = schema.ContractVersion();
-        profile.minimum_reader_version = schema.MinimumReaderVersion();
 
         std::string line;
         std::size_t lineNumber = 0;
