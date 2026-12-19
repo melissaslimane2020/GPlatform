@@ -76,6 +76,11 @@ install(TARGETS GPlatformConfiguration EXPORT GPlatformConfigurationTargets
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY include/GPlatform/Configuration
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform)
+if(ANDROID)
+    install(FILES
+        src/Platform/Android/java/com/gplatform/configuration/ConfigurationSecretBridge.java
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/GPlatformConfiguration/android/java/com/gplatform/configuration)
+endif()
 install(EXPORT GPlatformConfigurationTargets FILE GPlatformConfigurationTargets.cmake
     NAMESPACE GPlatform:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformConfiguration)
 install(FILES
