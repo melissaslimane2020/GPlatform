@@ -6,6 +6,7 @@ find_package(Threads REQUIRED)
 
 add_library(GPlatformConfiguration
     src/Core/ConfigurationService.cpp
+    src/Audit/ConfigurationAudit.cpp
     src/Core/ConfigurationPath.cpp
     src/Platform/PlatformPaths.cpp
     src/Values/ConfigurationValue.cpp
