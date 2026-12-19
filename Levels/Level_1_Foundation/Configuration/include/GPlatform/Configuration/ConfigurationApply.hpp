@@ -171,6 +171,7 @@ public:
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     prepared.state = ConfigurationApplyState::TimedOut;
                 result.consumers.push_back(prepared);
+                consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
                 StoreResult(std::move(result));
                 return ConfigurationResult<ConfigurationApplyTicket>::Failure(
