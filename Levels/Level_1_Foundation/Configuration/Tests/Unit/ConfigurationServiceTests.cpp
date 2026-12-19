@@ -4,6 +4,7 @@
 #include "GPlatform/Configuration/Configuration.hpp"
 #include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 #include "GPlatform/Configuration/ConfigurationRecovery.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 
 #include <cassert>
 #include <algorithm>
@@ -2622,6 +2623,29 @@ void TestRecoveryUsesHighestRevisionAndSharedFileStoreParser() {
     assert(preservedBackup.Value().revision == 9);
 }
 
+
+void TestPlatformPathsPreparePrivateProjectDirectoriesAndRejectTraversal() {
+    const auto root = PrivateTestDirectory() / "platform-path-root";
+    auto project = Platform::ResolveProjectConfigurationDirectory(root, "project_42");
+    assert(project);
+    assert(project.Value().filename() == "Configuration");
+    assert(std::filesystem::is_directory(project.Value()));
+    assert(!Platform::ResolveProjectConfigurationDirectory(root, "../escape"));
+    assert(!Platform::ResolveProjectConfigurationDirectory(root, "nested/project"));
+    assert(!Platform::ResolveProjectConfigurationDirectory(root, ""));
+
+#if !defined(_WIN32)
+    const auto link = root / "linked";
+    std::error_code error;
+    std::filesystem::create_directory_symlink(PrivateTestDirectory(), link, error);
+    if (!error) {
+        auto rejected = Platform::PreparePrivateDirectory(link / "child");
+        assert(!rejected);
+        assert(rejected.Error().code == ConfigurationErrorCode::Security);
+    }
+#endif
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2639,6 +2663,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestPlatformPathsPreparePrivateProjectDirectoriesAndRejectTraversal();
     TestRecoveryUsesHighestRevisionAndSharedFileStoreParser();
     TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering();
     TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement();
