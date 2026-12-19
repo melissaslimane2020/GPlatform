@@ -33,6 +33,17 @@ public:
     explicit operator bool() const noexcept { return env != nullptr; }
 };
 
+void WipeByteArray(JNIEnv* env, jbyteArray value, jsize length) noexcept {
+    if (!env || !value || length <= 0) return;
+    const jbyte zeros[256]{};
+    for (jsize offset = 0; offset < length;) {
+        const jsize count = (length - offset) > 256 ? 256 : (length - offset);
+        env->SetByteArrayRegion(value, offset, count, zeros);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+        offset += count;
+    }
+}
+
 bool Transform(const std::string& input, std::string& output, bool encrypt,
               const std::string& providerId = {}) noexcept {
     output.clear();
@@ -49,6 +60,7 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
                             reinterpret_cast<const jbyte*>(input.data()));
     if (env->ExceptionCheck()) {
         env->ExceptionClear();
+        WipeByteArray(env, source, static_cast<jsize>(input.size()));
         env->DeleteLocalRef(source);
         return false;
     }
@@ -61,6 +73,7 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
             keyAlias = env->NewStringUTF("gplatform.configuration.secret.v2");
         if (!keyAlias) {
             if (env->ExceptionCheck()) env->ExceptionClear();
+            WipeByteArray(env, source, static_cast<jsize>(input.size()));
             env->DeleteLocalRef(source);
             return false;
         }
@@ -71,12 +84,20 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
     if (keyAlias) env->DeleteLocalRef(keyAlias);
     if (env->ExceptionCheck() || !result) {
         if (env->ExceptionCheck()) env->ExceptionClear();
+        WipeByteArray(env, source, static_cast<jsize>(input.size()));
+        if (result) {
+            WipeByteArray(env, result, env->GetArrayLength(result));
+            env->DeleteLocalRef(result);
+        }
         env->DeleteLocalRef(source);
-        if (result) env->DeleteLocalRef(result);
         return false;
     }
     const jsize length = env->GetArrayLength(result);
     if (length <= 0) {
+        WipeByteArray(env, source, static_cast<jsize>(input.size()));
+        WipeByteArray(env, result, length);
+        WipeByteArray(env, source, static_cast<jsize>(input.size()));
+        WipeByteArray(env, result, length);
         env->DeleteLocalRef(source);
         env->DeleteLocalRef(result);
         return false;
@@ -97,13 +118,8 @@ bool Transform(const std::string& input, std::string& output, bool encrypt,
     }
     // Wipe JNI byte arrays after copying; plaintext must not remain in Java heap
     // buffers longer than the bridge call.
-    const std::string resultZeros(static_cast<std::size_t>(length), '\0');
-    const std::string sourceZeros(input.size(), '\0');
-    env->SetByteArrayRegion(result, 0, length,
-                            reinterpret_cast<const jbyte*>(resultZeros.data()));
-    env->SetByteArrayRegion(source, 0, static_cast<jsize>(input.size()),
-                            reinterpret_cast<const jbyte*>(sourceZeros.data()));
-    if (env->ExceptionCheck()) env->ExceptionClear();
+    WipeByteArray(env, result, length);
+    WipeByteArray(env, source, static_cast<jsize>(input.size()));
     env->DeleteLocalRef(source);
     env->DeleteLocalRef(result);
     return !failed && !output.empty();
