@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationValidator.hpp"
+#include <cmath>
 #include <type_traits>
 
 namespace GPlatform::Configuration {
@@ -26,6 +27,11 @@ ConfigurationResult<void> ConfigurationValidator::ValidateValue(
         numeric = true;
     }
 
+    if (numeric && !std::isfinite(number)) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::ValidationFailed,
+            "Non-finite numeric configuration values are not allowed", path.ToString());
+    }
     if ((rule->minimum || rule->maximum) && !numeric) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::TypeMismatch,
