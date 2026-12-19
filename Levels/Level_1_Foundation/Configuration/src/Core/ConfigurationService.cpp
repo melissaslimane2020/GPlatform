@@ -7,6 +7,27 @@
 namespace GPlatform::Configuration {
 namespace {
 std::string Key(const ConfigurationPath& path) { return path.ToString(); }
+
+class SensitiveSnapshotWiper final {
+    ConfigurationSnapshot& snapshot_;
+    const ConfigurationSchema& schema_;
+public:
+    SensitiveSnapshotWiper(ConfigurationSnapshot& snapshot, const ConfigurationSchema& schema)
+        : snapshot_(snapshot), schema_(schema) {}
+    ~SensitiveSnapshotWiper() {
+        for (const auto& key : snapshot_.secret_keys) {
+            const auto found = snapshot_.values.find(key);
+            if (found != snapshot_.values.end())
+                ConfigurationSecretValue::SecureErase(found->second);
+        }
+        for (const auto& rule : schema_.Rules()) {
+            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            const auto found = snapshot_.values.find(rule.path.ToString());
+            if (found != snapshot_.values.end())
+                ConfigurationSecretValue::SecureErase(found->second);
+        }
+    }
+};
 }
 
 ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> store)
@@ -127,6 +148,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 ConfigurationErrorCode::Conflict, "Configuration changed after this transaction began");
         }
         next = state_;
+        SensitiveSnapshotWiper nextWiper(next, schema_);
         for (const auto& [key, value] : transaction.Writes()) {
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
@@ -138,14 +160,28 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             const auto old = next.values.find(key);
             ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
             if (value.IsNull()) {
+                if (sensitive) {
+                    const auto existing = next.values.find(key);
+                    if (existing != next.values.end())
+                        ConfigurationSecretValue::SecureErase(existing->second);
+                }
                 next.values.erase(key);
                 next.value_sources.erase(key);
             } else {
+                if (sensitive) {
+                    const auto existing = next.values.find(key);
+                    if (existing != next.values.end())
+                        ConfigurationSecretValue::SecureErase(existing->second);
+                }
                 next.values.insert_or_assign(key, value);
                 next.value_sources.insert_or_assign(key, "runtime");
             }
-            events.push_back({key, sensitive ? Redacted(previous) : std::move(previous),
-                              sensitive ? Redacted(value) : value, next.revision + 1});
+            if (sensitive) {
+                events.push_back({key, Redacted(previous), Redacted(value), next.revision + 1});
+                ConfigurationSecretValue::SecureErase(previous);
+            } else {
+                events.push_back({key, std::move(previous), value, next.revision + 1});
+            }
         }
         auto valid = validator_.Validate(next.values, schema_);
         if (!valid) {
@@ -154,7 +190,13 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             return valid;
         }
         ++next.revision;
-        state_ = next;
+        for (const auto& rule : schema_.Rules()) {
+            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            const auto oldSecret = state_.values.find(rule.path.ToString());
+            if (oldSecret != state_.values.end())
+                ConfigurationSecretValue::SecureErase(oldSecret->second);
+        }
+        state_ = std::move(next);
         transaction.MarkCommitted();
         diagnostics_.key_count = state_.values.size();
     }
@@ -297,6 +339,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     if (!loaded) return loaded.Error();
 
     ConfigurationSnapshot candidate = std::move(loaded.Value());
+    SensitiveSnapshotWiper candidateWiper(candidate, schema_);
     const unsigned loadedFormatVersion = candidate.format_version;
     // Version zero is reserved for pre-service configuration files. The store
     // has already decoded their legacy representation into typed values; start
@@ -399,6 +442,7 @@ ConfigurationResult<void> ConfigurationService::Save() {
             persisted.secret_keys.push_back(key);
     }
     std::sort(persisted.secret_keys.begin(), persisted.secret_keys.end());
+    SensitiveSnapshotWiper persistedWiper(persisted, schema_);
     return store_->Save(persisted);
 }
 
