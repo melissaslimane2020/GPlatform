@@ -66,6 +66,13 @@ std::uint64_t ConfigurationService::ContextRevision() const {
 
 ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject) {
     std::lock_guard lock(mutex_);
+    if (!reject) {
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        if (profile_store_)
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::ValidationFailed,
+                "A persistent profile repository requires the configuration schema to remain closed");
+    }
     ConfigurationSchema candidate = schema_;
     auto policy = candidate.SetRejectUnknownKeys(reject);
     if (!policy) return policy;
