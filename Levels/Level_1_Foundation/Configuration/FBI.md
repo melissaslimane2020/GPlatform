@@ -1075,3 +1075,8 @@ Root cause: the schema was limited to path/type/default/required/numeric bounds.
 Implementation: expanded ConfigurationRule metadata, contextual dimensions, cross-field constraint kinds, contract/reader versions, and migration descriptors. AddRule now validates type names, finite ordered bounds, constraint/type compatibility, regex syntax, enum value types, owner presence, and defaults before publishing. Validator applies context-specific rules and cross-field constraints. Added contract-shape JSON Schema and focused unit tests.
 
 Verification boundary: repository source checks only; native CMake/CTest on supported Windows and Android targets is not claimed. No workflow was dispatched.
+
+
+### F-09 implementation refinement
+
+The runtime C++ schema is the single source of truth for concrete configuration keys and constraints. ConfigurationSchema::ToJsonSchema() generates a JSON Schema 2020-12 document from the in-memory rules, cross-field constraints, contract version, and migration descriptors. The checked-in Schemas/configuration.schema.json is the meta-schema for the exchanged contract-description envelope, not a manually duplicated application-key schema. Contextual requiredness is represented as GPlatform metadata rather than incorrectly emitted as unconditional JSON Schema requiredness. Immutable and startup-only write policies are enforced by ConfigurationService; confidential and sensitive classifications use the protected secret path.
