@@ -504,6 +504,11 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     // Commit is noexcept by contract: all fallible work has completed before
     // the new service snapshot becomes visible.
     applyTicket.Commit();
+    const auto completedApply = apply_coordinator_.LastResult();
+    for (auto& event : events) {
+        event.application_state = ConfigurationApplyState::Applied;
+        event.application_results = completedApply.consumers;
+    }
     nextWiper.reset();
     serialLock.unlock();
 
