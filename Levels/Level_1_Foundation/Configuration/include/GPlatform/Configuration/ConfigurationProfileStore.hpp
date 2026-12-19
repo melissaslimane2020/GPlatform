@@ -340,8 +340,18 @@ public:
         const std::string& name, const ConfigurationSchema& schema,
         const ConfigurationContext& context = {}) {
         std::lock_guard lock(mutex_);
-        if (!profiles_.contains(name)) return ConfigurationResult<void>::Failure(
+        const auto existingProfile = profiles_.find(name);
+        if (existingProfile == profiles_.end()) return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::NotFound, "Profile was not found", name);
+        const auto& selected = existingProfile->second;
+        const std::string expectedScope = selected.scope == ConfigurationScope::Project ? context.project :
+            selected.scope == ConfigurationScope::User ? context.user :
+            selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
+        if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
+            (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
+            (!selected.owner.empty() && selected.owner != context.user))
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Profile deletion is not authorized in the active context", name);
         auto candidate = profiles_;
         candidate.erase(name);
         auto valid = ValidateCandidate(candidate, schema, context);
@@ -373,10 +383,23 @@ public:
     ConfigurationResult<std::vector<Change>> Compare(
         const std::string& left, const std::string& right,
         const ConfigurationSchema& schema, const ConfigurationContext& context = {}) const {
-        auto before = Resolve(left, schema, context);
+        std::map<std::string, ConfigurationProfile, std::less<>> snapshot;
+        {
+            std::lock_guard lock(mutex_);
+            snapshot = profiles_;
+        }
+        std::set<std::string, std::less<>> leftVisiting, leftCompleted;
+        std::set<std::string, std::less<>> rightVisiting, rightCompleted;
+        auto before = ResolveRecursive(left, snapshot, leftVisiting, leftCompleted);
         if (!before) return before.Error();
-        auto after = Resolve(right, schema, context);
+        auto after = ResolveRecursive(right, snapshot, rightVisiting, rightCompleted);
         if (!after) return after.Error();
+        ConfigurationValidator validator;
+        auto beforeValid = validator.Validate(before.Value(), schema, context);
+        if (!beforeValid) return beforeValid.Error();
+        auto afterValid = validator.Validate(after.Value(), schema, context);
+        if (!afterValid) return afterValid.Error();
+
         std::set<std::string, std::less<>> keys;
         for (const auto& [key, value] : before.Value()) { (void)value; keys.insert(key); }
         for (const auto& [key, value] : after.Value()) { (void)value; keys.insert(key); }
