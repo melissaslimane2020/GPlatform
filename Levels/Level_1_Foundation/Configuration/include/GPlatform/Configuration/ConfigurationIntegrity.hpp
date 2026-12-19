@@ -7,7 +7,9 @@
 #include <string_view>
 
 namespace GPlatform::Configuration::Integrity {
-// SHA-256 is an unkeyed corruption-detection digest only. It does not authenticate\n// the producer or resist an attacker who can rewrite both payload and digest.\n// Do not use this function as a tamper-authentication or signature primitive.
+// SHA-256 is an unkeyed corruption-detection digest only. It does not authenticate
+// the producer or resist an attacker who can rewrite both payload and digest.
+// Do not use this function as a tamper-authentication or signature primitive.
 namespace Detail {
 inline constexpr std::array<std::uint32_t, 64> kRoundConstants{
     0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -35,8 +37,8 @@ inline std::string HmacSha256Hex(std::string_view key,std::string_view message) 
         for(std::size_t i=0;i<digest.size();i+=2)
             normalized.push_back(static_cast<char>(std::stoul(digest.substr(i,2),nullptr,16)));
     }
-    normalized.resize(blockSize,'\\0');
-    std::string innerPad(blockSize,'\\0'),outerPad(blockSize,'\\0');
+    normalized.resize(blockSize,'\0');
+    std::string innerPad(blockSize,'\0'),outerPad(blockSize,'\0');
     for(std::size_t i=0;i<blockSize;++i) {
         const auto byte=static_cast<unsigned char>(normalized[i]);
         innerPad[i]=static_cast<char>(byte^0x36u);
