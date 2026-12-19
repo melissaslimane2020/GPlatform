@@ -388,13 +388,23 @@ ConfigurationResult<ConfigurationValue> ConfigurationService::GetAuthorized(cons
         RecordAudit(&principal,"read",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<ConfigurationValue>::Failure(ConfigurationErrorCode::Security,"Configuration read denied by policy",path.ToString());
     }
-    std::lock_guard lock(mutex_);
-    const auto found=state_.values.find(Key(path));
-    if(found==state_.values.end())return ConfigurationResult<ConfigurationValue>::Failure(
-        ConfigurationErrorCode::NotFound,"Configuration value was not found",path.ToString());
-    if(IsSensitive(path))return ConfigurationResult<ConfigurationValue>::Failure(
-        ConfigurationErrorCode::Security,"Sensitive values require RevealSecret permission",path.ToString());
-    return found->second;
+    ConfigurationValue value;
+    std::uint64_t revision{};
+    {
+        std::lock_guard lock(mutex_);
+        const auto found=state_.values.find(Key(path));
+        if(found==state_.values.end())return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::NotFound,"Configuration value was not found",path.ToString());
+        if(IsSensitive(path)) {
+            RecordAudit(&principal,"read",path.ToString(),ConfigurationAuditResult::Denied,
+                "secret_requires_reveal_permission",state_.revision,true);
+            return ConfigurationResult<ConfigurationValue>::Failure(
+                ConfigurationErrorCode::Security,"Sensitive values require RevealSecret permission",path.ToString());
+        }
+        value=found->second;revision=state_.revision;
+    }
+    RecordAudit(&principal,"read",path.ToString(),ConfigurationAuditResult::Succeeded,"read",revision);
+    return value;
 }
 
 std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& path) const {
