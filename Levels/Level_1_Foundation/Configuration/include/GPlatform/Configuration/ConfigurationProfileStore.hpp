@@ -537,7 +537,7 @@ public:
         const ConfigurationSchema& schema, const ConfigurationContext& context = {},
         ConfigurationScope scope = ConfigurationScope::Global, std::string owner = {}) {
         std::ifstream input(path, std::ios::binary);
-        if (!input) return ConfigurationResult<void>::Failure(
+        if (!input) return ConfigurationResult<ImportPreview>::Failure(
             ConfigurationErrorCode::Io, "Cannot open legacy profile file", path.string());
         ConfigurationProfile profile;
         profile.name = std::move(name);
@@ -549,7 +549,7 @@ public:
         else if (scope == ConfigurationScope::User) profile.scope_id = context.user;
         else if (scope == ConfigurationScope::Organization) profile.scope_id = context.organization;
         if (scope != ConfigurationScope::Global && profile.scope_id.empty())
-            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+            return ConfigurationResult<ImportPreview>::Failure(ConfigurationErrorCode::InvalidArgument,
                 "A scoped legacy profile requires a matching context identity", path.string());
         profile.schema_contract_version = schema.ContractVersion();
 
@@ -560,7 +560,7 @@ public:
             totalBytes += line.size() + 1;
             if (totalBytes > 16u * 1024u * 1024u || line.size() > 1024u * 1024u ||
                 lineNumber >= 100000u)
-                return ConfigurationResult<void>::Failure(
+                return ConfigurationResult<ImportPreview>::Failure(
                     ConfigurationErrorCode::Parse, "Legacy profile exceeds import size or entry limits", path.string());
             ++lineNumber;
             const auto trim = [](std::string_view value) {
@@ -573,7 +573,7 @@ public:
             const auto text = trim(line);
             if (text.empty() || text.front() == '#' || text.front() == ';') continue;
             const auto separator = text.find('=');
-            if (separator == std::string_view::npos) return ConfigurationResult<void>::Failure(
+            if (separator == std::string_view::npos) return ConfigurationResult<ImportPreview>::Failure(
                 ConfigurationErrorCode::Parse, "Malformed legacy profile line " +
                 std::to_string(lineNumber), path.string());
             const auto key = trim(text.substr(0, separator));
@@ -581,7 +581,7 @@ public:
             auto parsedPath = ConfigurationPath::Parse(key);
             if (!parsedPath) return parsedPath.Error();
             const auto* rule = schema.Find(parsedPath.Value());
-            if (!rule || !rule->expected_type) return ConfigurationResult<void>::Failure(
+            if (!rule || !rule->expected_type) return ConfigurationResult<ImportPreview>::Failure(
                 ConfigurationErrorCode::ValidationFailed,
                 "Legacy profile key has no declared typed schema rule", std::string(key));
 
@@ -592,13 +592,13 @@ public:
             } else if (type == "boolean" || type == "bool") {
                 if (raw == "true" || raw == "1") value = ConfigurationValue(true);
                 else if (raw == "false" || raw == "0") value = ConfigurationValue(false);
-                else return ConfigurationResult<void>::Failure(
+                else return ConfigurationResult<ImportPreview>::Failure(
                     ConfigurationErrorCode::TypeMismatch, "Invalid boolean in legacy profile", std::string(key));
             } else if (type == "integer" || type == "int" || type == "int64") {
                 std::int64_t number{};
                 const auto parsed = std::from_chars(raw.data(), raw.data() + raw.size(), number);
                 if (raw.empty() || parsed.ec != std::errc{} || parsed.ptr != raw.data() + raw.size())
-                    return ConfigurationResult<void>::Failure(
+                    return ConfigurationResult<ImportPreview>::Failure(
                         ConfigurationErrorCode::TypeMismatch, "Invalid integer in legacy profile", std::string(key));
                 value = ConfigurationValue(number);
             } else if (type == "number" || type == "double" || type == "float") {
@@ -607,18 +607,18 @@ public:
                     std::chars_format::general);
                 if (raw.empty() || parsed.ec != std::errc{} ||
                     parsed.ptr != raw.data() + raw.size() || !std::isfinite(number))
-                    return ConfigurationResult<void>::Failure(
+                    return ConfigurationResult<ImportPreview>::Failure(
                         ConfigurationErrorCode::TypeMismatch, "Invalid finite number in legacy profile", std::string(key));
                 value = ConfigurationValue(number);
             } else if (type == "null" && raw == "null") {
                 value = ConfigurationValue{};
             } else {
-                return ConfigurationResult<void>::Failure(
+                return ConfigurationResult<ImportPreview>::Failure(
                     ConfigurationErrorCode::Unsupported,
                     "Legacy key=value import cannot safely decode this schema type", std::string(key));
             }
             if (!profile.values.emplace(std::string(key), std::move(value)).second)
-                return ConfigurationResult<void>::Failure(
+                return ConfigurationResult<ImportPreview>::Failure(
                     ConfigurationErrorCode::Parse, "Duplicate key in legacy profile", std::string(key));
         }
         if (input.bad()) return ConfigurationResult<ImportPreview>::Failure(
