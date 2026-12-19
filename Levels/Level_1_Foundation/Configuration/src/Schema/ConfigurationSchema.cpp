@@ -5,7 +5,7 @@
 #include <utility>
 #include <iomanip>
 #include <sstream>
-#include <limits>
+#include <limits>\n#include <cctype>
 namespace GPlatform::Configuration { namespace {
 bool Utf8CodePointCount(const std::string& text,std::size_t& count) {
  count=0;
@@ -51,6 +51,17 @@ const auto* trigger=Find(c.when_path);const auto* target=Find(c.target_path);
 if(trigger->expected_type&&!Matches(c.when_equals,*trigger->expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Constraint trigger value does not match its rule",c.when_path.ToString());
 if(c.target_equals&&target->expected_type&&!Matches(*c.target_equals,*target->expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Constraint target value does not match its rule",c.target_path.ToString());constraints_.push_back(std::move(c));++revision_;return{};}
 ConfigurationResult<void> ConfigurationSchema::AddMigration(ConfigurationSchemaMigration m){if(m.identifier.empty()||m.from_version==0||m.to_version<=m.from_version||m.to_version>contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid schema migration descriptor");if(std::any_of(migrations_.begin(),migrations_.end(),[&](const auto&x){return x.from_version==m.from_version;}))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Migration source version already registered");migrations_.push_back(std::move(m));++revision_;return{};}
+ConfigurationResult<void> ConfigurationSchema::ValidateProductionContract() const {
+ auto blank=[](const std::string& value){return value.empty()||std::all_of(value.begin(),value.end(),[](unsigned char ch){return std::isspace(ch)!=0;});};
+ for(const auto& rule:rules_){
+  const auto path=rule.path.ToString();
+  if(!blank(rule.production_exception)) continue;
+  if(blank(rule.owner)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Production schema rule requires a functional owner or an explicit production_exception",path);
+  if(blank(rule.category)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Production schema rule requires a category",path);
+  if(blank(rule.description)&&blank(rule.documentation)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Production schema rule requires description or documentation",path);
+ }
+ return {};
+}
 ConfigurationResult<void> ConfigurationSchema::SetRejectUnknownKeys(bool reject){if(reject_unknown_keys_==reject)return{};reject_unknown_keys_=reject;++revision_;return{};}
 ConfigurationResult<void> ConfigurationSchema::SetContractVersion(std::uint32_t v,std::uint32_t min){if(!v||!min||min>v||v<contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid or backwards contract version");contract_version_=v;minimum_reader_version_=min;++revision_;return{};}
 const ConfigurationRule* ConfigurationSchema::Find(const ConfigurationPath&p)const noexcept{for(const auto&r:rules_)if(r.path==p)return&r;return nullptr;}
