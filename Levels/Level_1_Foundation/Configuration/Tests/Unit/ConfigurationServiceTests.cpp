@@ -217,6 +217,62 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
     assert(comparison && comparison.Value().size() == 1);
 }
 
+void TestProfileFormatMigrationAndScopedOwnership() {
+    ConfigurationSchema schema;
+    ConfigurationRule workers;
+    workers.path = ConfigurationPath::Parse("jobs.worker_count").Value();
+    workers.expected_type = "integer";
+    workers.minimum = 0.0;
+    workers.maximum = 256.0;
+    assert(schema.AddRule(workers));
+
+    const auto file = PrivateTestDirectory() / "profile_migration_repository.gpc";
+    std::error_code ignored;
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(file.string() + ".bak", ignored);
+    {
+        auto initial = std::make_shared<ConfigurationProfileStore>(
+            CreateFileConfigurationStore(file.string()));
+        assert(initial->Load(schema));
+        ConfigurationProfile legacy;
+        legacy.name = "legacy-profile";
+        assert(initial->Put(legacy, schema));
+    }
+
+    auto migrated = std::make_shared<ConfigurationProfileStore>(
+        CreateFileConfigurationStore(file.string()));
+    assert(migrated->SetCurrentFormatVersion(2));
+    assert(migrated->RegisterMigration(1, [](ConfigurationProfile& profile) {
+        profile.values.insert_or_assign("jobs.worker_count", ConfigurationValue(std::int64_t{6}));
+        return ConfigurationResult<void>::Success();
+    }));
+    assert(migrated->Load(schema));
+    assert(migrated->Revision() == 2);
+    const auto upgraded = migrated->Find("legacy-profile");
+    assert(upgraded && upgraded.Value().format_version == 2);
+    assert(std::get<std::int64_t>(upgraded.Value().values.at("jobs.worker_count").Data()) == 6);
+
+    ConfigurationContext projectContext;
+    projectContext.project = "project-alpha";
+    projectContext.user = "editor-one";
+    ConfigurationProfile scoped;
+    scoped.name = "project-profile";
+    scoped.scope = ConfigurationScope::Project;
+    scoped.scope_id = "project-alpha";
+    scoped.owner = "editor-one";
+    scoped.values.emplace("jobs.worker_count", ConfigurationValue(std::int64_t{3}));
+    assert(migrated->Put(scoped, schema, projectContext));
+
+    ConfigurationContext wrongProject;
+    wrongProject.project = "project-beta";
+    wrongProject.user = "editor-one";
+    const auto denied = migrated->Put(scoped, schema, wrongProject);
+    assert(!denied && denied.Error().code == ConfigurationErrorCode::Security);
+
+    std::filesystem::remove(file, ignored);
+    std::filesystem::remove(file.string() + ".bak", ignored);
+}
+
 void TestPathAndValidation() {
     auto path = ConfigurationPath::Parse("graphics.vsync");
     assert(path);
@@ -2008,6 +2064,7 @@ int main(int argc, char** argv) {
     }
 #endif
     TestDurableTypedProfileStoreCompositionAndRoundTrip();
+    TestProfileFormatMigrationAndScopedOwnership();
     TestServiceUsesPersistentProfilesAndPublishesActivationAtomically();
     TestLegacyProfileFilesAreConvertedThroughTypedSchema();
     TestPathAndValidation();
