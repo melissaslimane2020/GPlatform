@@ -542,7 +542,7 @@ std::string LegacyChecksum(std::string_view bytes) {
 }
 
 ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& data,
-    const std::string& path,const std::shared_ptr<ConfigurationAuthenticator>& authenticator) {
+    const std::string& path,const std::string& authenticationBinding,const std::shared_ptr<ConfigurationAuthenticator>& authenticator) {
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
     constexpr std::string_view legacyAtomicHeader = "# GPLATFORM_ATOMIC_V1 checksum=";
@@ -567,7 +567,7 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
         if(!authenticator)return ConfigurationResult<ConfigurationSnapshot>::Failure(
             ConfigurationErrorCode::Security,"Authenticated configuration requires its protected-key authenticator",path);
         const auto tag=payload.substr(authenticationTrailer+authenticationMarker.size());
-        auto verified=authenticator->Verify(3,path,payload.substr(0,authenticationTrailer),tag);
+        auto verified=authenticator->Verify(3,authenticationBinding,payload.substr(0,authenticationTrailer),tag);
         if(!verified)return ConfigurationResult<ConfigurationSnapshot>::Failure(
             ConfigurationErrorCode::Security,"Configuration HMAC authentication failed",path);
         payload=payload.substr(0,authenticationTrailer);
@@ -759,7 +759,7 @@ class FileStore final : public ConfigurationStore {
                 ConfigurationErrorCode::Corrupt, "Configuration file changed while being read", filePath);
         }
 #endif
-        auto parsed = ParseSnapshotFile(data, filePath, authenticator_);
+        auto parsed = ParseSnapshotFile(data, filePath, path_, authenticator_);
         if (!parsed) return parsed.Error();
         // Detect the previous explicit DPAPI envelope by its authenticated
         // format marker, not by guessing from a configuration key name.
