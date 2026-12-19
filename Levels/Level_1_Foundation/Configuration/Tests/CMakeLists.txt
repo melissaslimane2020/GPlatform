@@ -48,3 +48,7 @@ else()
     target_compile_options(GPlatformConfigurationApplyCancellationTests PRIVATE -UNDEBUG)
 endif()
 add_test(NAME GPlatformConfigurationApplyCancellationTests COMMAND GPlatformConfigurationApplyCancellationTests)
+
+add_executable(GPlatformConfigurationAuditStoreTests Security/ConfigurationAuditStoreTests.cpp)
+target_link_libraries(GPlatformConfigurationAuditStoreTests PRIVATE GPlatform::Configuration)
+add_test(NAME GPlatformConfigurationAuditStoreTests COMMAND GPlatformConfigurationAuditStoreTests)
