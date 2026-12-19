@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <set>
 #include <chrono>
+#include <cctype>
 
 namespace GPlatform::Configuration {
 namespace {
@@ -779,6 +780,10 @@ ConfigurationService::CreateBackupSnapshot(const ConfigurationPrincipal& princip
     if(!repository)return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
         ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
     if(reason.empty())reason="manual_snapshot";
+    if(reason.size()>64||!std::all_of(reason.begin(),reason.end(),[](unsigned char ch){
+        return std::isalnum(ch)||ch=='_'||ch=='-'||ch=='.';
+    }))return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
+        ConfigurationErrorCode::InvalidArgument,"Backup reason must be a short non-sensitive audit token");
     auto result=repository->CreateSnapshot(current);
     if(result){std::lock_guard lock(mutex_);if(backup_repository_==repository)backup_revision_=current.revision;}
     (void)RecordAudit(&principal,"backup_create","$backup",
