@@ -870,11 +870,6 @@ void TestProfileActivationAndResolverLifecycle() {
     assert(!restored.Snapshot().values.contains("mobile.only"));
     assert(restored.Snapshot().active_profile == "desktop");
 
-    TestConfigurationProvider machinePolicy(
-        {{"security.read_only", ConfigurationValue(true)}, {"ui.scale", ConfigurationValue(1.1)}},
-        "machine-policy");
-    TestConfigurationProvider sessionOverrides(
-        {{"ui.scale", ConfigurationValue(1.4)}}, "session-overrides");
     auto machinePolicyProvider = std::make_shared<TestConfigurationProvider>(
         ConfigurationValue::Object{{"security.read_only", ConfigurationValue(true)},
                                    {"ui.scale", ConfigurationValue(1.1)}}, "machine-policy");
