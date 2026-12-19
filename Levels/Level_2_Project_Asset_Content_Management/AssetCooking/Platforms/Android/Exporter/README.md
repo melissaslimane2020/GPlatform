@@ -83,6 +83,19 @@ Current reviewed baseline (2026-12-18):
 
 The baseline is internally aligned with the official AGP 9.4 requirements (Gradle 9.6.0, JDK 17, Build-Tools 36.0.0 and default NDK 28.2.13676358). The reviewed Android Studio range is 2026.1.4 through 2026.2.3. The intersection of the official AGP support ranges across that IDE window is AGP 7.1 through 9.4.x, so the locked AGP 9.4.0 remains supported at both ends. The lock records the official compatibility references and review date. A new lock requires a compatibility review, fixture/test updates and a clean build/device validation; the lock alone is not proof of device support.
 
+## JSON Schema enforcement
+
+The Android exporter now validates data at producer/consumer boundaries instead of treating the schema directory as documentation only. The shared `gplatform_android_schema.py` validator applies Draft 2020-12 contracts to Android export profiles/manifests, runtime manifests, toolchain locks/reports, and Vulkan/GLES shader build and artifact reports. It also meta-validates the checked-in schema catalog and resolves repository-local schema references without network retrieval.
+
+Install the pinned validator dependency before invoking these CLI tools or the complete Android test suite:
+
+```sh
+python -m pip install -r requirements-schema-validation.txt
+python -m unittest discover -s ../Tests -p "test_*.py" -v
+```
+
+The manual Android readiness workflow installs the same pinned dependency before toolchain resolution and contract tests. A schema-valid report proves conformance to its data contract; it does not prove a successful Android build or playable runtime.
+
 ## Toolchain Resolver
 
 Run a read-only check independently of project generation:
