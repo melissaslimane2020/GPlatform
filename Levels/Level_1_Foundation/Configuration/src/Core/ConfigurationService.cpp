@@ -307,6 +307,19 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
 
             const bool erase = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase;
             const auto old = next.values.find(key);
+            const auto* rule = schema_.Find(parsed.Value());
+            if (rule && rule->mutability == ConfigurationMutability::Immutable &&
+                old != next.values.end() &&
+                (erase || !(old->second == operation.value))) {
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                    "Immutable configuration value cannot be changed or erased", key);
+            }
+            if (rule && rule->mutability == ConfigurationMutability::StartupOnly &&
+                state_.revision != 0 &&
+                (erase || old == next.values.end() || !(old->second == operation.value))) {
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
+                    "Startup-only configuration cannot change after startup state has advanced", key);
+            }
             ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
 
             if (erase) {
