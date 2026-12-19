@@ -1005,6 +1005,20 @@ ConfigurationResult<void> ConfigurationService::Load() {
             if (source == expectedSource) loadedProfileKeys.push_back(key);
     }
 
+    const bool candidateNeedsPersist = candidate.format_version != loadedFormatVersion ||
+        secretMetadataNeedsUpgrade || candidate.secret_rotation_required ||
+        candidate.integrity_upgrade_required;
+    if (candidateNeedsPersist) {
+        std::uint64_t nextRevision{};
+        if (!TryAdvanceRevision(candidate.revision, nextRevision))
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument,
+                "Cannot advance revision after migration or integrity upgrade: revision overflow");
+        candidate.revision = nextRevision;
+        candidate.secret_rotation_required = false;
+        candidate.integrity_upgrade_required = false;
+    }
+
     ConfigurationApplyChangeSet loadChangeSet;
     {
         std::lock_guard lock(mutex_);
@@ -1069,17 +1083,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
-        if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade ||
-            candidate.secret_rotation_required || candidate.integrity_upgrade_required) {
-            std::uint64_t nextRevision{};
-            if (!TryAdvanceRevision(candidate.revision, nextRevision)) {
-                return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::InvalidArgument,
-                    "Cannot advance revision after migration: revision overflow");
-            }
-            candidate.revision = nextRevision;
-            candidate.secret_rotation_required = false;
-            candidate.integrity_upgrade_required = false;
+        if (candidateNeedsPersist) {
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
         }
