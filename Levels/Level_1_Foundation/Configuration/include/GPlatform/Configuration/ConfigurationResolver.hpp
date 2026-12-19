@@ -14,6 +14,8 @@ namespace GPlatform::Configuration {
 struct ConfigurationResolution {
     ConfigurationValue value;
     std::string source;
+    std::uint64_t schema_revision{0};
+    std::uint64_t policy_revision{0};
 };
 
 class ConfigurationResolver {
@@ -27,6 +29,7 @@ class ConfigurationResolver {
     mutable std::mutex mutex_;
     std::vector<LayerEntry> layers_;
     std::uint64_t next_sequence_{0};
+    std::uint64_t policy_revision_{0};
 
     static bool MatchesScope(const std::string& key, const std::string& scope) {
         if (scope == "global") return true;
@@ -50,6 +53,7 @@ public:
             [&](const LayerEntry& entry) { return entry.identity == identity; })) return false;
         layers_.push_back(LayerEntry{identity, std::move(scope), priority,
                                      next_sequence_++, std::move(provider)});
+        ++policy_revision_;
         std::stable_sort(layers_.begin(), layers_.end(),
             [](const LayerEntry& left, const LayerEntry& right) {
                 if (left.priority != right.priority) return left.priority < right.priority;
@@ -68,10 +72,16 @@ public:
             if (found == layers_.end()) return false;
             retired = std::move(found->provider);
             layers_.erase(found);
+            ++policy_revision_;
         }
         // Provider destruction is user-defined code; never run it under resolver locks.
         retired.reset();
         return true;
+    }
+
+    std::uint64_t Revision() const {
+        std::lock_guard lock(mutex_);
+        return policy_revision_;
     }
 
     std::size_t LayerCount() const {
@@ -81,9 +91,11 @@ public:
 
     std::optional<ConfigurationResolution> ResolveWithProvenance(const std::string& key) const {
         std::vector<LayerEntry> snapshot;
+        std::uint64_t policyRevision{};
         {
             std::lock_guard lock(mutex_);
             snapshot = layers_;
+            policyRevision = policy_revision_;
         }
         for (auto layer = snapshot.rbegin(); layer != snapshot.rend(); ++layer) {
             if (layer->scope != "global" &&
@@ -91,7 +103,7 @@ public:
                   key.compare(0, layer->scope.size(), layer->scope) == 0 &&
                   key[layer->scope.size()] == '.'))) continue;
             if (auto value = layer->provider->Get(key))
-                return ConfigurationResolution{std::move(*value), "provider:" + layer->identity};
+                return ConfigurationResolution{std::move(*value), "provider:" + layer->identity, 0, policyRevision};
         }
         return std::nullopt;
     }
