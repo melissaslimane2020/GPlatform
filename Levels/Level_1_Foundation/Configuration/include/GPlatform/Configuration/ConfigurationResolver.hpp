@@ -16,6 +16,7 @@ struct ConfigurationResolution {
     std::string source;
     std::uint64_t schema_revision{0};
     std::uint64_t policy_revision{0};
+    std::uint64_t context_revision{0};
 };
 
 class ConfigurationResolver {
@@ -89,7 +90,12 @@ public:
         return layers_.size();
     }
 
-    std::optional<ConfigurationResolution> ResolveWithProvenance(const std::string& key) const {
+private:
+    friend class ConfigurationService;
+
+    std::optional<ConfigurationResolution> ResolveWithProvenance(
+        const std::string& key, const ConfigurationContext& context,
+        std::uint64_t contextRevision) const {
         std::vector<LayerEntry> snapshot;
         std::uint64_t policyRevision{};
         {
@@ -102,16 +108,11 @@ public:
                 !(key == layer->scope || (key.size() > layer->scope.size() &&
                   key.compare(0, layer->scope.size(), layer->scope) == 0 &&
                   key[layer->scope.size()] == '.'))) continue;
-            if (auto value = layer->provider->Get(key))
-                return ConfigurationResolution{std::move(*value), "provider:" + layer->identity, 0, policyRevision};
+            if (auto value = layer->provider->Get(key, context))
+                return ConfigurationResolution{std::move(*value), "provider:" + layer->identity, 0, policyRevision, contextRevision};
         }
         return std::nullopt;
     }
 
-    std::optional<ConfigurationValue> Resolve(const std::string& key) const {
-        auto resolved = ResolveWithProvenance(key);
-        return resolved ? std::optional<ConfigurationValue>(std::move(resolved->value))
-                        : std::nullopt;
-    }
 };
 }
