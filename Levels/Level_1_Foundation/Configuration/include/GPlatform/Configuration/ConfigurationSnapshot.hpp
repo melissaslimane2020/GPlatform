@@ -21,5 +21,7 @@ struct ConfigurationSnapshot {
     bool secret_rotation_required{false};
     // True when a legacy snapshot has no modern integrity trailer and must be rewritten.
     bool integrity_upgrade_required{false};
+    // True when the file store accepted a legacy unkeyed snapshot and must rewrite it with HMAC.
+    bool authentication_upgrade_required{false};
 };
 }
