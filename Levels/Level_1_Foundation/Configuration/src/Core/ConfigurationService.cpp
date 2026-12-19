@@ -452,7 +452,7 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
         RecordAudit(&principal,"reveal_secret",path.ToString(),ConfigurationAuditResult::Denied,"policy_denied",Snapshot().revision);
         return ConfigurationResult<ConfigurationSecretValue>::Failure(ConfigurationErrorCode::Security,"Secret reveal denied by policy",path.ToString());
     }
-    ConfigurationSecretValue secret;
+    std::optional<ConfigurationSecretValue> secret;
     std::uint64_t revision{};
     {
         std::lock_guard lock(mutex_);
@@ -464,7 +464,7 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
         secret=ConfigurationSecretValue(found->second);revision=state_.revision;
     }
     (void)RecordAudit(&principal,"reveal_secret",path.ToString(),ConfigurationAuditResult::Succeeded,"revealed",revision);
-    return secret;
+    return std::move(*secret);
 }
 
 ConfigurationResult<void> ConfigurationService::SetSecret(
