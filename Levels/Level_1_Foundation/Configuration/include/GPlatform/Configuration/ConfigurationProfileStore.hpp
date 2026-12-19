@@ -58,13 +58,22 @@ private:
     std::map<std::string, ImportPreview, std::less<>> pending_imports_;
     std::uint64_t next_preview_id_{1};
 
+    static void WipeProfile(ConfigurationProfile& profile) noexcept {
+        for(auto& [key,value]:profile.values){(void)key;ConfigurationSecretValue::SecureErase(value);}
+        profile.values.clear();
+    }
+    template<class ProfileMap>
+    struct ProfileMapWiper {
+        ProfileMap& profiles;
+        ~ProfileMapWiper(){for(auto& item:profiles)WipeProfile(item.second);}
+    };
     static void WipeImportPreview(ImportPreview& preview) noexcept {
-        for(auto& [key,value]:preview.profile.values){(void)key;ConfigurationSecretValue::SecureErase(value);}
+        WipeProfile(preview.profile);
         for(auto& change:preview.changes){
             ConfigurationSecretValue::SecureErase(change.before);
             ConfigurationSecretValue::SecureErase(change.after);
         }
-        preview.profile.values.clear();preview.changes.clear();
+        preview.changes.clear();
     }
 
     static ConfigurationValue::Object Encode(const ConfigurationProfile& profile) {
@@ -342,6 +351,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Loaded profile repository is older than the in-memory repository");
         std::map<std::string, ConfigurationProfile, std::less<>> candidate;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         bool migrationApplied = false;
         for (const auto& [key, encoded] : loaded.Value().values) {
             auto decoded = Decode(key, encoded);
@@ -402,6 +412,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Profile scope or owner does not match the active context", profile.name);
         auto candidate = profiles_;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         candidate.insert_or_assign(profile.name, std::move(profile));
         auto valid = ValidateCandidate(candidate, schema, context);
         if (!valid) return valid;
@@ -564,6 +575,7 @@ public:
         if (!input) return ConfigurationResult<ImportPreview>::Failure(
             ConfigurationErrorCode::Io, "Cannot open legacy profile file", path.string());
         ConfigurationProfile profile;
+        struct LocalProfileWiper { ConfigurationProfile& profile; ~LocalProfileWiper(){WipeProfile(profile);} } profileWiper{profile};
         profile.name = std::move(name);
         profile.scope = scope;
         profile.source = "legacy-file:" + path.generic_string();
@@ -649,6 +661,7 @@ public:
             ConfigurationErrorCode::Io, "Failed while reading legacy profile", path.string());
         std::lock_guard lock(mutex_);
         auto candidate=profiles_;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         const auto existing=candidate.find(profile.name);
         ImportPreview preview;
         preview.base_revision=revision_;
@@ -668,7 +681,7 @@ public:
         }
         candidate.insert_or_assign(profile.name,profile);
         auto valid=ValidateCandidate(candidate,schema,context);
-        if(!valid)return valid.Error();
+        if(!valid){WipeImportPreview(preview);return valid.Error();}
         if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())
             return ConfigurationResult<ImportPreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Import preview identifier overflow");
         preview.preview_id="legacy-import-"+std::to_string(next_preview_id_++);
@@ -692,13 +705,15 @@ public:
         auto candidate=profiles_;
         candidate.insert_or_assign(pending->second.profile.name,pending->second.profile);
         auto valid=ValidateCandidate(candidate,schema,context);
-        if(!valid)return valid;
-        if(revision_==std::numeric_limits<std::uint64_t>::max())
+        if(!valid){WipeImportPreview(pending->second);pending_imports_.erase(pending);return valid;}
+        if(revision_==std::numeric_limits<std::uint64_t>::max()) {
+            WipeImportPreview(pending->second);pending_imports_.erase(pending);
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Profile repository revision overflow");
+        }
         const auto nextRevision=revision_+1;
         auto saved=Persist(candidate,nextRevision);
-        if(!saved)return saved;
-        profiles_=std::move(candidate);revision_=nextRevision;pending_imports_.erase(pending);
+        if(!saved){WipeImportPreview(pending->second);pending_imports_.erase(pending);return saved;}
+        profiles_=std::move(candidate);revision_=nextRevision;WipeImportPreview(pending->second);pending_imports_.erase(pending);
         return {};
     }
 
