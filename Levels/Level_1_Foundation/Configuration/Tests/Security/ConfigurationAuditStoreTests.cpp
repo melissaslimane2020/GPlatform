@@ -1,10 +1,12 @@
 #include "GPlatform/Configuration/ConfigurationAudit.hpp"
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
 #include <filesystem>
 #include <string>
 using namespace GPlatform::Configuration;
 int main(){
- const auto path=std::filesystem::temp_directory_path()/"gplatform_configuration_audit_test.log";
+ const auto directory=std::filesystem::temp_directory_path()/"gplatform-configuration-audit-test";assert(Platform::PreparePrivateDirectory(directory));
+ const auto path=directory/"gplatform_configuration_audit_test.log";
  std::error_code ec;std::filesystem::remove(path,ec);
  auto store=CreateFileConfigurationAuditStore(path.string());assert(store);
  ConfigurationAuditEvent denied;denied.timestamp_unix_ms=100;denied.principal="user/alpha";denied.action="write";denied.resource="renderer.backend";denied.result=ConfigurationAuditResult::Denied;denied.reason="policy_denied";denied.correlation_id="req-1";denied.revision=7;
