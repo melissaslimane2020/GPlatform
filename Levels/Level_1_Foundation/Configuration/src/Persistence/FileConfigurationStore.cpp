@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/ConfigurationStore.hpp"
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
+#include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
 
@@ -558,6 +559,24 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
         legacyAtomicEnvelope = true;
         snapshot.format_version = 0;
     }
+    const bool hasVersionThreeHeader = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
+    constexpr std::string_view integrityMarker = "\\nGPCS3-INTEGRITY-SHA256-V1=";
+    if (hasVersionThreeHeader) {
+        const auto trailer = payload.rfind(integrityMarker);
+        if (trailer == std::string_view::npos) {
+            snapshot.integrity_upgrade_required = true;
+        } else {
+            const auto suppliedDigest = payload.substr(trailer + integrityMarker.size());
+            const auto calculatedDigest = Integrity::Sha256Hex(payload.substr(0, trailer));
+            if (suppliedDigest.size() != 64 || suppliedDigest != calculatedDigest)
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Configuration snapshot integrity verification failed", path);
+            payload = payload.substr(0, trailer);
+            snapshot.integrity_upgrade_required = false;
+        }
+    } else {
+        snapshot.integrity_upgrade_required = true;
+    }
     const bool versionThree = payload.substr(0, kSnapshotHeaderV3.size()) == kSnapshotHeaderV3;
     const bool versionTwo = payload.substr(0, kSnapshotHeader.size()) == kSnapshotHeader;
     const bool versionOne = payload.substr(0, kSnapshotHeaderV1.size()) == kSnapshotHeaderV1;
@@ -935,6 +954,7 @@ public:
         data.push_back('\n');
         data += encodedMetadata.Value();
         data += encoded.Value();
+        data += "\\nGPCS3-INTEGRITY-SHA256-V1=" + Integrity::Sha256Hex(data);
         if (data.size() > kMaximumConfigurationFileBytes) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument, "Serialized snapshot exceeds the 16 MiB limit", path_);
