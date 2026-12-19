@@ -41,6 +41,7 @@ ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> s
     : store_(std::move(store)) {}
 
 ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext context) {
+    std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
     if (context_.application == context.application &&
         context_.environment == context.environment &&
@@ -71,6 +72,7 @@ std::uint64_t ConfigurationService::ContextRevision() const {
 }
 
 ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject) {
+    std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
     if (!reject) {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
@@ -100,6 +102,7 @@ ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject
 }
 
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
+    std::unique_lock serialLock(commit_serialization_mutex_);
     const auto path = rule.path;
     const auto defaultValue = rule.default_value;
     if (path.Empty()) {
@@ -171,6 +174,7 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     }
 
     // Watchers are user code: never invoke them while holding the service lock.
+    serialLock.unlock();
     if (defaultEvent) watcher_.Notify(*defaultEvent);
     return {};
 }
@@ -313,17 +317,21 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
     bool authorizedSecretWrite, const std::string* profileName,
     const std::vector<std::string>* profileKeys) {
+    std::unique_lock serialLock(commit_serialization_mutex_);
     ConfigurationSnapshot next;
     std::vector<ConfigurationChangedEvent> events;
+    std::vector<std::string> nextActiveProfileKeys;
+    std::unique_ptr<SensitiveSnapshotWiper> nextWiper;
+    ConfigurationApplyChangeSet changeSet;
+
     {
         std::lock_guard lock(mutex_);
-        if (transaction.Committed()) {
+        if (transaction.Committed())
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict, "Transaction already committed");
-        }
-        if (transaction.BaseRevision() != state_.revision) {
+        if (transaction.BaseRevision() != state_.revision)
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Configuration changed after this transaction began");
-        }
+
         bool hasEffectiveWrite = false;
         for (const auto& [key, operation] : transaction.Writes()) {
             auto parsed = ConfigurationPath::Parse(key);
@@ -338,6 +346,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 (!erase && (old == state_.values.end() || !(old->second == operation.value))))
                 hasEffectiveWrite = true;
         }
+
         bool profileMetadataChanged = false;
         if (profileName) {
             profileMetadataChanged = state_.active_profile != *profileName;
@@ -358,42 +367,38 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         }
 
         std::uint64_t nextRevision{};
-        if (!TryAdvanceRevision(state_.revision, nextRevision)) {
+        if (!TryAdvanceRevision(state_.revision, nextRevision))
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument,
                 "Configuration revision overflow; transaction was not committed");
-        }
+
         next = state_;
-        SensitiveSnapshotWiper nextWiper(next, schema_);
+        nextWiper = std::make_unique<SensitiveSnapshotWiper>(next, schema_);
         for (const auto& [key, operation] : transaction.Writes()) {
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
             const bool sensitive = IsSensitive(parsed.Value());
-            if (sensitive && !authorizedSecretWrite) {
+            if (sensitive && !authorizedSecretWrite)
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                     "Sensitive values require an authorized secret operation", key);
-            }
 
             const bool erase = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase;
             const auto old = next.values.find(key);
             if ((erase && old == next.values.end()) ||
                 (!erase && old != next.values.end() && old->second == operation.value))
                 continue;
+
             const auto* rule = schema_.Find(parsed.Value());
             if (rule && rule->mutability == ConfigurationMutability::Immutable &&
-                old != next.values.end() &&
-                (erase || !(old->second == operation.value))) {
+                old != next.values.end() && (erase || !(old->second == operation.value)))
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                     "Immutable configuration value cannot be changed or erased", key);
-            }
             if (rule && rule->mutability == ConfigurationMutability::StartupOnly &&
-                state_.revision != 0 &&
-                (erase || old == next.values.end() || !(old->second == operation.value))) {
+                state_.revision != 0 && (erase || old == next.values.end() || !(old->second == operation.value)))
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                     "Startup-only configuration cannot change after startup state has advanced", key);
-            }
-            ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
 
+            ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
             if (erase) {
                 if (sensitive && old != next.values.end())
                     ConfigurationSecretValue::SecureErase(old->second);
@@ -407,30 +412,17 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             }
 
             const auto changeOperation = erase
-                ? ConfigurationChangeOperation::Erase
-                : ConfigurationChangeOperation::Set;
+                ? ConfigurationChangeOperation::Erase : ConfigurationChangeOperation::Set;
             if (sensitive) {
-                events.push_back({
-                    key,
-                    Redacted(previous),
-                    erase ? ConfigurationValue{} : Redacted(operation.value),
-                    nextRevision,
-                    changeOperation
-                });
+                events.push_back({key, Redacted(previous),
+                    erase ? ConfigurationValue{} : Redacted(operation.value), nextRevision, changeOperation});
                 ConfigurationSecretValue::SecureErase(previous);
             } else {
-                events.push_back({
-                    key,
-                    std::move(previous),
-                    erase ? ConfigurationValue{} : operation.value,
-                    nextRevision,
-                    changeOperation
-                });
+                events.push_back({key, std::move(previous),
+                    erase ? ConfigurationValue{} : operation.value, nextRevision, changeOperation});
             }
         }
-        // Profile identity and provenance are part of the same candidate snapshot
-        // as the values. A failed validation or commit therefore publishes none of them.
-        std::vector<std::string> nextActiveProfileKeys;
+
         if (profileName) {
             next.active_profile = *profileName;
             if (profileKeys) {
@@ -439,6 +431,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                     next.value_sources.insert_or_assign(key, "profile:" + *profileName);
             }
         }
+
         auto valid = validator_.Validate(next.values, schema_, context_);
         if (!valid) {
             ++diagnostics_.rejected_updates;
@@ -446,6 +439,53 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             return valid;
         }
         next.revision = nextRevision;
+
+        auto publicSnapshot = [&](const ConfigurationSnapshot& source) {
+            ConfigurationSnapshot visible;
+            visible.revision = source.revision;
+            visible.format_version = source.format_version;
+            visible.active_profile = source.active_profile;
+            visible.value_sources = source.value_sources;
+            for (const auto& [key, value] : source.values) {
+                const auto parsed = ConfigurationPath::Parse(key);
+                visible.values.emplace(key, parsed && IsSensitive(parsed.Value()) ? Redacted(value) : value);
+            }
+            return visible;
+        };
+        changeSet.before = publicSnapshot(state_);
+        changeSet.proposed = publicSnapshot(next);
+        changeSet.before_revision = state_.revision;
+        changeSet.target_revision = next.revision;
+
+        std::set<std::string, std::less<>> changed;
+        for (const auto& event : events) changed.insert(event.key);
+        if (changeSet.before.active_profile != changeSet.proposed.active_profile)
+            changed.insert("$active_profile");
+        for (const auto& [key, source] : changeSet.proposed.value_sources) {
+            const auto oldSource = changeSet.before.value_sources.find(key);
+            if (oldSource == changeSet.before.value_sources.end() || oldSource->second != source)
+                changed.insert(key);
+        }
+        for (const auto& [key, source] : changeSet.before.value_sources) {
+            (void)source;
+            if (changeSet.proposed.value_sources.find(key) == changeSet.proposed.value_sources.end())
+                changed.insert(key);
+        }
+        changeSet.changed_keys.assign(changed.begin(), changed.end());
+    }
+
+    // Consumers prepare and stage privately before the service publishes the
+    // candidate. A failure rolls staged consumers back and leaves state_ intact.
+    auto stagedResult = apply_coordinator_.Stage(changeSet);
+    if (!stagedResult) return stagedResult.Error();
+    auto applyTicket = std::move(stagedResult.Value());
+
+    {
+        std::lock_guard lock(mutex_);
+        if (state_.revision != transaction.BaseRevision())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Conflict,
+                "Configuration changed while consumers were preparing the apply plan");
         for (const auto& rule : schema_.Rules()) {
             if (!IsProtectedSensitivity(rule.sensitivity)) continue;
             const auto oldSecret = state_.values.find(rule.path.ToString());
@@ -459,9 +499,29 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         transaction.MarkCommitted();
         diagnostics_.key_count = state_.values.size();
     }
+
+    // Commit is noexcept by contract: all fallible work has completed before
+    // the new service snapshot becomes visible.
+    applyTicket.Commit();
+    nextWiper.reset();
+    serialLock.unlock();
+
     if (deferredEvents) *deferredEvents = std::move(events);
     else for (const auto& event : events) watcher_.Notify(event);
     return {};
+}
+
+ConfigurationResult<void> ConfigurationService::RegisterApplyConsumer(
+    std::shared_ptr<ConfigurationApplyConsumer> consumer) {
+    return apply_coordinator_.Register(std::move(consumer));
+}
+
+bool ConfigurationService::UnregisterApplyConsumer(const std::string& consumerId) {
+    return apply_coordinator_.Unregister(consumerId);
+}
+
+ConfigurationApplyResult ConfigurationService::LastApplyResult() const {
+    return apply_coordinator_.LastResult();
 }
 
 bool ConfigurationService::QueueProfileEvents(std::vector<ConfigurationChangedEvent> events) {
@@ -849,6 +909,7 @@ std::optional<ConfigurationValue> ConfigurationService::Resolve(const std::strin
 }
 
 ConfigurationResult<void> ConfigurationService::Load() {
+    std::unique_lock serialLock(commit_serialization_mutex_);
     if (!store_) {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
                                                     "No configuration store is attached");
@@ -1000,7 +1061,8 @@ ConfigurationResult<void> ConfigurationService::Load() {
         diagnostics_.key_count = state_.values.size();
     }
     // Restored values become observable only after the complete snapshot has
-    // been published. Watcher callbacks execute outside the service lock.
+    // been published. Watcher callbacks execute outside both service locks.
+    serialLock.unlock();
     for (const auto& event : restoredEvents) watcher_.Notify(event);
     return {};
 }
