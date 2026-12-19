@@ -26,14 +26,9 @@ ConfigurationEditorAdapter::Read(const GPlatform::Configuration::ConfigurationPa
 }
 GPlatform::Configuration::ConfigurationResult<void> ConfigurationEditorAdapter::Write(
     const GPlatform::Configuration::ConfigurationPath& path,GPlatform::Configuration::ConfigurationValue value) {
-    auto rules=service_.ListAuthorizedRules(principal_);if(!rules)return rules.Error();
-    const auto found=std::find_if(rules.Value().begin(),rules.Value().end(),[&](const auto& rule){return rule.path==path;});
-    if(found==rules.Value().end())return GPlatform::Configuration::ConfigurationResult<void>::Failure(
-        GPlatform::Configuration::ConfigurationErrorCode::NotFound,"Configuration entry is not visible to this principal",path.ToString());
-    if(found->sensitivity==GPlatform::Configuration::ConfigurationSensitivity::Sensitive||found->sensitivity==GPlatform::Configuration::ConfigurationSensitivity::Confidential)
-        return service_.SetSecret(path,std::move(value),principal_);
     return service_.Set(path,std::move(value),principal_);
 }
+
 GPlatform::Configuration::ConfigurationResult<GPlatform::Configuration::ConfigurationSecretValue>
 ConfigurationEditorAdapter::RevealSecret(const GPlatform::Configuration::ConfigurationPath& path) const {
     return service_.GetSecret(path,principal_);
