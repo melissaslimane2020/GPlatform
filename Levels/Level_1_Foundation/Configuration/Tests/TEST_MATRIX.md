@@ -1,0 +1,24 @@
+# Configuration Test Source Matrix
+
+This matrix is the authoritative classification of every checked-in test source in this module. Only sources listed as **Active** are compiled or registered with CTest by `Tests/CMakeLists.txt`. An archived source is historical evidence only; it is not a product test and must never be cited as coverage of the modern service.
+
+| Source | Classification | Build target / reason |
+|---|---|---|
+| `Unit/ConfigurationServiceTests.cpp` | Modern Active | `GPlatformConfigurationTests`; current service, resolver, profile, persistence and lifecycle behavior |
+| `Unit/ConfigurationSchemaContractTests.cpp` | Modern Active | `GPlatformConfigurationSchemaContractTests`; current schema contract |
+| `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector and file-store boundary |
+| `Compatibility/ConfigurationFormatMigrationTests.cpp` | Legacy Compatibility Active | `GPlatformLegacyFormatMigrationTests`; verifies supported old on-disk formats are read by the modern store |
+| `Legacy/Archive/LegacyAtomicConfigurationPersistenceTests.cpp` | Archived | Historical `GPlatform/Core` API; excluded from modern build |
+| `Legacy/Archive/LegacyConfigurationSecurityTests.cpp` | Archived | Historical `GPlatform/Core` security API; excluded from modern build |
+| `Legacy/Archive/LegacyConfigurationLayerStackTests.cpp` | Archived | Historical layer-stack API; excluded from modern build |
+| `Legacy/Archive/LegacyConfigurationProfilesTests.cpp` | Archived | Historical profile API; excluded from modern build |
+| `Legacy/Archive/LegacyConfigurationTestingFrameworkTests.cpp` | Archived | Historical testing framework and APIs; excluded from modern build |
+| `Legacy/Archive/LegacyConfigurationValidationTests.cpp` | Archived | Historical validation API; excluded from modern build |
+| `Legacy/Archive/onfigurationTests.cpp` | Archived | Obsolete typo-named smoke source; excluded from modern build |
+
+## Enforcement
+
+- The four Active rows above must correspond one-to-one with executable targets and `add_test` registrations in `Tests/CMakeLists.txt`.
+- Files under `Legacy/Archive` are not part of the product's test inventory, cannot be used as evidence of modern behavior, and must not be added to active targets without migration to current public APIs and a matrix update.
+- The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
+- A new test source must be classified here in the same change that adds or removes its CMake target.
