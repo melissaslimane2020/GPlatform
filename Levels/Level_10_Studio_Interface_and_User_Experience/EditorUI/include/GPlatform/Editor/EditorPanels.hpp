@@ -1,4 +1,5 @@
 #pragma once
+#include "GPlatform/Editor/ConfigurationEditorAdapter.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneCommandScheduler.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
@@ -31,6 +32,10 @@ namespace GPlatform::Editor
         [[nodiscard]] Renderer::D3D11Viewport& GetD3D11Viewport() noexcept { return m_d3dViewport; }
         [[nodiscard]] Renderer::D3D11Viewport& GetVideoPreviewViewport() noexcept { return m_videoPreviewViewport; }
         void Shutdown() noexcept;
+        void AttachConfigurationService(GPlatform::Configuration::ConfigurationService& service,
+            GPlatform::Configuration::ConfigurationPrincipal principal)
+        { m_configurationAdapter = std::make_unique<ConfigurationEditorAdapter>(service,std::move(principal)); }
+        [[nodiscard]] ConfigurationEditorAdapter* GetConfigurationAdapter() noexcept { return m_configurationAdapter.get(); }
         void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); m_videoPreviewViewport.SetVSync(enabled); }
         [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
         { return m_d3dViewport.SetModelAsset(guid, std::move(mesh)); }
@@ -139,6 +144,7 @@ namespace GPlatform::Editor
 
     private:
         static LRESULT CALLBACK InspectorPanelSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR subclassId, DWORD_PTR referenceData);
+        std::unique_ptr<ConfigurationEditorAdapter> m_configurationAdapter;
         HWND m_parent = nullptr;
         HWND m_hierarchy = nullptr;
         HWND m_assetBrowser = nullptr;
