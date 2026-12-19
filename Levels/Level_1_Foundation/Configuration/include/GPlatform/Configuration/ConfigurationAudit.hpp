@@ -12,6 +12,8 @@ enum class ConfigurationAuditResult { Allowed, Denied, Succeeded, Failed };
 struct ConfigurationAuditEvent {
     std::uint64_t timestamp_unix_ms{0};
     std::string principal;
+    std::string organization;
+    std::string tenant;
     std::string action;
     std::string resource;
     ConfigurationAuditResult result{ConfigurationAuditResult::Denied};
