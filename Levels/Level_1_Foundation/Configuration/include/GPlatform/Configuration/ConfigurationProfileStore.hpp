@@ -139,9 +139,6 @@ private:
             ConfigurationErrorCode::NotFound, "Parent profile does not exist", name);
         if (visiting.contains(name)) return ConfigurationResult<ConfigurationValue::Object>::Failure(
             ConfigurationErrorCode::ValidationFailed, "Profile inheritance cycle detected", name);
-        if (completed.contains(name)) return ConfigurationResult<ConfigurationValue::Object>::Failure(
-            ConfigurationErrorCode::Conflict, "A profile is reached through multiple inheritance paths", name);
-
         visiting.insert(name);
         ConfigurationValue::Object merged;
         for (const auto& parent : found->second.parents) {
@@ -384,6 +381,14 @@ public:
         profiles_ = std::move(candidate);
         revision_ = nextRevision;
         return {};
+    }
+
+    ConfigurationResult<ConfigurationProfile> Find(const std::string& name) const {
+        std::lock_guard lock(mutex_);
+        const auto found = profiles_.find(name);
+        if (found == profiles_.end()) return ConfigurationResult<ConfigurationProfile>::Failure(
+            ConfigurationErrorCode::NotFound, "Profile was not found", name);
+        return found->second;
     }
 
     std::uint64_t Revision() const {
