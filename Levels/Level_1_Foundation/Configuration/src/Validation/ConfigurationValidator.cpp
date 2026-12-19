@@ -1,69 +1,16 @@
 #include "GPlatform/Configuration/ConfigurationValidator.hpp"
+#include <algorithm>
 #include <cmath>
-#include <type_traits>
-
-namespace GPlatform::Configuration {
-
-ConfigurationResult<void> ConfigurationValidator::ValidateValue(
-    const ConfigurationPath& path, const ConfigurationValue& value,
-    const ConfigurationSchema& schema) const {
-    const auto* rule = schema.Find(path);
-    if (!rule) return {};
-
-    if (rule->expected_type && value.TypeName() != *rule->expected_type) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::TypeMismatch,
-            "Expected " + *rule->expected_type + ", received " + value.TypeName(),
-            path.ToString());
-    }
-
-    double number = 0.0;
-    bool numeric = false;
-    if (const auto* integer = std::get_if<std::int64_t>(&value.Data())) {
-        number = static_cast<double>(*integer);
-        numeric = true;
-    } else if (const auto* real = std::get_if<double>(&value.Data())) {
-        number = *real;
-        numeric = true;
-    }
-
-    if (numeric && !std::isfinite(number)) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::ValidationFailed,
-            "Non-finite numeric configuration values are not allowed", path.ToString());
-    }
-    if ((rule->minimum || rule->maximum) && !numeric) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::TypeMismatch,
-            "Numeric bounds require a numeric value", path.ToString());
-    }
-    if (rule->minimum && number < *rule->minimum) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::ValidationFailed, "Value is below minimum", path.ToString());
-    }
-    if (rule->maximum && number > *rule->maximum) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::ValidationFailed, "Value exceeds maximum", path.ToString());
-    }
-    return {};
+#include <regex>
+namespace GPlatform::Configuration { namespace {
+bool Applies(const ConfigurationRule&r,const ConfigurationContext&c){auto has=[](const auto&v,const auto&s){return v.empty()||std::find(v.begin(),v.end(),s)!=v.end();};if(!has(r.applications,c.application)||!has(r.environments,c.environment)||!has(r.platforms,c.platform))return false;for(const auto&f:r.features)if(!has(c.features,f))return false;return true;}
+bool Type(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer")return std::holds_alternative<std::int64_t>(d);if(t=="number")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
 }
-
-ConfigurationResult<void> ConfigurationValidator::Validate(
-    const ConfigurationValue::Object& values, const ConfigurationSchema& schema) const {
-    for (const auto& rule : schema.Rules()) {
-        const auto key = rule.path.ToString();
-        const auto found = values.find(key);
-        if (found == values.end()) {
-            if (rule.required) {
-                return ConfigurationResult<void>::Failure(
-                    ConfigurationErrorCode::ValidationFailed, "Required value is missing", key);
-            }
-            continue;
-        }
-        auto valid = ValidateValue(rule.path, found->second, schema);
-        if (!valid) return valid;
-    }
-    return {};
+ConfigurationResult<void> ConfigurationValidator::ValidateValue(const ConfigurationPath&p,const ConfigurationValue&v,const ConfigurationSchema&s)const{return ValidateValue(p,v,s,ConfigurationContext{});}
+ConfigurationResult<void> ConfigurationValidator::ValidateValue(const ConfigurationPath&p,const ConfigurationValue&v,const ConfigurationSchema&s,const ConfigurationContext&c)const{const auto*r=s.Find(p);if(!r||!Applies(*r,c))return{};if(r->expected_type&&!Type(v,*r->expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Expected "+*r->expected_type+", received "+v.TypeName(),p.ToString());if(!r->allowed_values.empty()&&std::find(r->allowed_values.begin(),r->allowed_values.end(),v)==r->allowed_values.end())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Value is not in allowed_values",p.ToString());
+double n=0;bool num=false;if(auto x=std::get_if<std::int64_t>(&v.Data())){n=static_cast<double>(*x);num=true;}else if(auto x=std::get_if<double>(&v.Data())){n=*x;num=true;}if(num&&!std::isfinite(n))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Non-finite numeric value",p.ToString());if((r->minimum||r->maximum)&&!num)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Numeric bounds require numeric value",p.ToString());if((r->minimum&&n<*r->minimum)||(r->maximum&&n>*r->maximum))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Value violates numeric bounds",p.ToString());
+if(auto x=std::get_if<std::string>(&v.Data())){if((r->minimum_length&&x->size()<*r->minimum_length)||(r->maximum_length&&x->size()>*r->maximum_length))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"String length constraint failed",p.ToString());if(r->string_pattern&&!std::regex_match(*x,std::regex(*r->string_pattern)))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"String pattern constraint failed",p.ToString());if(r->format=="email"&&(x->find('@')==std::string::npos||x->find('.')==std::string::npos))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Invalid email format",p.ToString());if(r->format=="uri"&&x->find("://")==std::string::npos)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Invalid URI format",p.ToString());}else if(r->minimum_length||r->maximum_length||r->string_pattern||!r->format.empty())return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"String constraint applied to non-string",p.ToString());return{};}
+ConfigurationResult<void> ConfigurationValidator::Validate(const ConfigurationValue::Object&v,const ConfigurationSchema&s)const{return Validate(v,s,ConfigurationContext{});}
+ConfigurationResult<void> ConfigurationValidator::Validate(const ConfigurationValue::Object&v,const ConfigurationSchema&s,const ConfigurationContext&c)const{for(const auto&r:s.Rules()){if(!Applies(r,c))continue;auto i=v.find(r.path.ToString());if(i==v.end()){if(r.required)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,"Required value is missing",r.path.ToString());continue;}auto ok=ValidateValue(r.path,i->second,s,c);if(!ok)return ok;}
+for(const auto&x:s.Constraints()){auto a=v.find(x.when_path.ToString());if(a==v.end()||!(a->second==x.when_equals))continue;auto b=v.find(x.target_path.ToString());bool exists=b!=v.end(),ok=true;switch(x.kind){case ConfigurationConstraintKind::Requires:ok=exists;break;case ConfigurationConstraintKind::Forbids:ok=!exists;break;case ConfigurationConstraintKind::Equals:ok=exists&&x.target_equals&&b->second==*x.target_equals;break;case ConfigurationConstraintKind::NotEquals:ok=exists&&x.target_equals&&!(b->second==*x.target_equals);break;}if(!ok)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::ValidationFailed,x.message.empty()?"Cross-setting constraint failed":x.message,x.target_path.ToString());}return{};}
 }
-
-} // namespace GPlatform::Configuration
