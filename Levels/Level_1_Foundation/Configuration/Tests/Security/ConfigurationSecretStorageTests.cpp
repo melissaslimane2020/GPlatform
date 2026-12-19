@@ -113,12 +113,7 @@ int main() {
                                    "gplatform_configuration_secret_storage_test";
         std::error_code ignored;
         std::filesystem::remove_all(testDirectory, ignored);
-        std::filesystem::create_directories(testDirectory, ignored);
-        Require(!ignored, "could not create isolated configuration test directory");
-#if !defined(_WIN32)
-        Require(::chmod(testDirectory.c_str(), S_IRWXU) == 0,
-                "could not restrict isolated test directory");
-#endif
+        Require(!ignored, "could not clear isolated configuration test directory");
         const auto file = testDirectory / "settings.gpc";
 
         auto protector = std::make_shared<TestSecretProtector>();
