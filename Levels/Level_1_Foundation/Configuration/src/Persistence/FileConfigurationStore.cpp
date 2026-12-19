@@ -861,7 +861,7 @@ public:
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
         std::lock_guard<std::mutex> saveLock(gFileSaveMutex);
         std::string permissionError;
-        const auto backupPath = backupPath;
+        const auto backupPath = path_ + ".bak";
         if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
             !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
             !RejectUnsafeExistingConfigurationFile(backupPath, permissionError)) {
