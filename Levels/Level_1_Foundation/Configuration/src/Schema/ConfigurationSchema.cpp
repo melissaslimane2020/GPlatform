@@ -66,6 +66,7 @@ bool AppendJsonValue(std::ostringstream& out,const ConfigurationValue& value) {
  if(auto p=std::get_if<ConfigurationValue::Object>(&d)){out<<'{';bool first=true;for(const auto& item:*p){if(!first)out<<',';first=false;out<<EscapeJson(item.first)<<':';if(!AppendJsonValue(out,item.second))return false;}out<<'}';return true;}
  return false;
 }
+std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
 const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "boolean";if(t=="int"||t=="int64")return "integer";if(t=="double"||t=="float")return "number";return t.c_str();}
 }
 std::string ConfigurationSchema::ToJsonSchema() const {
@@ -85,7 +86,18 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  prop("x-gplatform-scope",EscapeJson(r.scope==ConfigurationScope::Global?"global":r.scope==ConfigurationScope::Project?"project":r.scope==ConfigurationScope::User?"user":"organization"));
  prop("x-gplatform-mutability",EscapeJson(r.mutability==ConfigurationMutability::Mutable?"mutable":r.mutability==ConfigurationMutability::Immutable?"immutable":"startupOnly"));
  prop("x-gplatform-apply-policy",EscapeJson(r.apply_policy==ConfigurationApplyPolicy::Immediate?"immediate":r.apply_policy==ConfigurationApplyPolicy::ReloadRequired?"reloadRequired":"restartRequired"));
- prop("x-gplatform-contract-version",std::to_string(contract_version_));out<<'}';
+ prop("x-gplatform-contract-version",std::to_string(contract_version_));
+ if(!r.applications.empty())prop("x-gplatform-applications",StringArray(r.applications));
+ if(!r.environments.empty())prop("x-gplatform-environments",StringArray(r.environments));
+ if(!r.platforms.empty())prop("x-gplatform-platforms",StringArray(r.platforms));
+ if(!r.features.empty())prop("x-gplatform-features",StringArray(r.features));
+ if(!r.documentation.empty())prop("x-gplatform-documentation",EscapeJson(r.documentation));
+ if(!r.translation_key.empty())prop("x-gplatform-translation-key",EscapeJson(r.translation_key));
+ if(!r.category.empty())prop("x-gplatform-category",EscapeJson(r.category));
+ if(!r.unit.empty())prop("x-gplatform-unit",EscapeJson(r.unit));
+ if(r.deprecated)prop("deprecated","true");
+ if(r.replacement_path)prop("x-gplatform-replacement-path",EscapeJson(*r.replacement_path));
+ out<<'}';
  }
  out<<"\n  },\n  \"required\": [";bool first=true;for(const auto&r:rules_)if(r.required){if(!first)out<<',';first=false;out<<EscapeJson(r.path.ToString());}out<<"],\n  \"allOf\": [";
  for(std::size_t i=0;i<constraints_.size();++i){const auto&c=constraints_[i];if(i)out<<',';out<<"{\n    \"if\": {\"properties\": {"<<EscapeJson(c.when_path.ToString())<<": {\"const\": ";if(!AppendJsonValue(out,c.when_equals))return {};out<<"}}, \"required\": ["<<EscapeJson(c.when_path.ToString())<<"]},\n    \"then\": ";
