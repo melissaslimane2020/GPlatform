@@ -33,6 +33,7 @@ const auto* trigger=Find(c.when_path);const auto* target=Find(c.target_path);
 if(trigger->expected_type&&!Matches(c.when_equals,*trigger->expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Constraint trigger value does not match its rule",c.when_path.ToString());
 if(c.target_equals&&target->expected_type&&!Matches(*c.target_equals,*target->expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"Constraint target value does not match its rule",c.target_path.ToString());constraints_.push_back(std::move(c));++revision_;return{};}
 ConfigurationResult<void> ConfigurationSchema::AddMigration(ConfigurationSchemaMigration m){if(m.identifier.empty()||m.from_version==0||m.to_version<=m.from_version||m.to_version>contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid schema migration descriptor");if(std::any_of(migrations_.begin(),migrations_.end(),[&](const auto&x){return x.from_version==m.from_version;}))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Migration source version already registered");migrations_.push_back(std::move(m));++revision_;return{};}
+ConfigurationResult<void> ConfigurationSchema::SetRejectUnknownKeys(bool reject){if(reject_unknown_keys_==reject)return{};reject_unknown_keys_=reject;++revision_;return{};}
 ConfigurationResult<void> ConfigurationSchema::SetContractVersion(std::uint32_t v,std::uint32_t min){if(!v||!min||min>v||v<contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid or backwards contract version");contract_version_=v;minimum_reader_version_=min;++revision_;return{};}
 const ConfigurationRule* ConfigurationSchema::Find(const ConfigurationPath&p)const noexcept{for(const auto&r:rules_)if(r.path==p)return&r;return nullptr;}
 
@@ -72,7 +73,7 @@ const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "bo
 }
 std::string ConfigurationSchema::ToJsonSchema() const {
  std::ostringstream out;
- out<<"{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"GPlatform Configuration Contract v"<<contract_version_<<"\",\n  \"type\": \"object\",\n  \"additionalProperties\": true,\n  \"properties\": {";
+ out<<"{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"GPlatform Configuration Contract v"<<contract_version_<<"\",\n  \"type\": \"object\",\n  \"additionalProperties\": "<<(reject_unknown_keys_?"false":"true")<<",\n  \"properties\": {";
  for(std::size_t i=0;i<rules_.size();++i){const auto&r=rules_[i];out<<(i?",":"")<<"\n    "<<EscapeJson(r.path.ToString())<<": {";bool field=false;
  auto prop=[&](const std::string& name,const std::string& value){out<<(field?", ":"")<<EscapeJson(name)<<": "<<value;field=true;};
  if(r.expected_type)prop("type",EscapeJson(JsonType(*r.expected_type)));
