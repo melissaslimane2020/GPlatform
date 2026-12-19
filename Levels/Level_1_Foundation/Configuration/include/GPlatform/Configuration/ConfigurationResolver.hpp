@@ -57,11 +57,17 @@ public:
 
     bool RemoveLayer(const std::string& identity) {
         if (identity.empty()) return false;
-        std::lock_guard lock(mutex_);
-        const auto found = std::find_if(layers_.begin(), layers_.end(),
-            [&](const LayerEntry& entry) { return entry.identity == identity; });
-        if (found == layers_.end()) return false;
-        layers_.erase(found);
+        std::shared_ptr<const ConfigurationProvider> retired;
+        {
+            std::lock_guard lock(mutex_);
+            const auto found = std::find_if(layers_.begin(), layers_.end(),
+                [&](const LayerEntry& entry) { return entry.identity == identity; });
+            if (found == layers_.end()) return false;
+            retired = std::move(found->provider);
+            layers_.erase(found);
+        }
+        // Provider destruction is user-defined code; never run it under resolver locks.
+        retired.reset();
         return true;
     }
 
