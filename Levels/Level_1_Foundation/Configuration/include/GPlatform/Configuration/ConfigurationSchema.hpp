@@ -31,11 +31,14 @@ class ConfigurationSchema {
  std::vector<ConfigurationRule> rules_; std::vector<ConfigurationConstraint> constraints_;
  std::vector<ConfigurationSchemaMigration> migrations_; std::uint64_t revision_{0};
  std::uint32_t contract_version_{1}, minimum_reader_version_{1};
+ bool reject_unknown_keys_{false};
 public:
  ConfigurationResult<void> AddRule(ConfigurationRule);
  ConfigurationResult<void> AddConstraint(ConfigurationConstraint);
  ConfigurationResult<void> AddMigration(ConfigurationSchemaMigration);
  ConfigurationResult<void> SetContractVersion(std::uint32_t,std::uint32_t);
+ ConfigurationResult<void> SetRejectUnknownKeys(bool);
+ bool RejectUnknownKeys()const noexcept{return reject_unknown_keys_;}
  const std::vector<ConfigurationRule>& Rules()const noexcept{return rules_;}
  const std::vector<ConfigurationConstraint>& Constraints()const noexcept{return constraints_;}
  const std::vector<ConfigurationSchemaMigration>& Migrations()const noexcept{return migrations_;}
