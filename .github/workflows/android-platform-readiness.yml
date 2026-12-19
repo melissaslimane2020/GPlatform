@@ -429,8 +429,8 @@ jobs:
         if: always()
         shell: bash
         env:
-          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome || 'NOT RUN' }}
-          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome || 'NOT RUN' }}
+          SDK_SETUP_STATUS: ${{ steps.android-sdk.outcome == 'success' && 'PASS' || steps.android-sdk.outcome == 'failure' && 'FAIL' || 'NOT RUN' }}
+          SDK_PACKAGES_STATUS: ${{ steps.sdk-packages.outcome == 'success' && 'PASS' || steps.sdk-packages.outcome == 'failure' && 'FAIL' || 'NOT RUN' }}
           TOOLCHAIN_STATUS: ${{ steps.toolchain.outputs.status || 'NOT RUN' }}
           MINIAUDIO_STATUS: ${{ steps.miniaudio.outputs.status || 'NOT RUN' }}
           TEST_STATUS: ${{ steps.python-tests.outputs.status || 'NOT RUN' }}
