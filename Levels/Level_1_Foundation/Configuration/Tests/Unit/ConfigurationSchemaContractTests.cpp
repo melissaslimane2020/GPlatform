@@ -1,5 +1,6 @@
 #include "GPlatform/Configuration/ConfigurationSchema.hpp"
 #include "GPlatform/Configuration/ConfigurationValidator.hpp"
+#include "GPlatform/Configuration/ConfigurationService.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace GPlatform::Configuration;
