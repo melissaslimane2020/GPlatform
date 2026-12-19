@@ -71,6 +71,18 @@ private:
         const auto* object = std::get_if<ConfigurationValue::Object>(&encoded.Data());
         if (!object) return ConfigurationResult<ConfigurationProfile>::Failure(
             ConfigurationErrorCode::Corrupt, "Profile record must be an object", key);
+        static const std::set<std::string, std::less<>> allowedFields{
+            "name", "format_version", "schema_contract_version", "minimum_reader_version",
+            "scope", "scope_id", "source", "owner", "description", "parents", "values"};
+        if (object->size() != allowedFields.size())
+            return ConfigurationResult<ConfigurationProfile>::Failure(
+                ConfigurationErrorCode::Corrupt, "Profile record has missing or unknown fields", key);
+        for (const auto& [field, value] : *object) {
+            (void)value;
+            if (!allowedFields.contains(field))
+                return ConfigurationResult<ConfigurationProfile>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Profile record contains an unknown field", field);
+        }
         const auto stringField = [&](const char* name, std::string& output, bool required = false) -> bool {
             const auto it = object->find(name);
             if (it == object->end()) return !required;
@@ -171,9 +183,16 @@ private:
         const std::map<std::string, ConfigurationProfile, std::less<>>& candidate,
         const ConfigurationSchema& schema, const ConfigurationContext& context) const {
         for (const auto& [name, profile] : candidate) {
+            std::set<std::string, std::less<>> uniqueParents;
+            bool invalidParent = false;
+            for (const auto& parent : profile.parents)
+                if (parent.empty() || parent == name || !uniqueParents.insert(parent).second)
+                    invalidParent = true;
             if (name.empty() || profile.name != name || profile.format_version == 0 ||
                 profile.schema_contract_version == 0 || profile.minimum_reader_version == 0 ||
-                profile.source.empty() ||
+                profile.source.empty() || invalidParent ||
+                static_cast<std::int64_t>(profile.scope) < 0 ||
+                static_cast<std::int64_t>(profile.scope) > static_cast<std::int64_t>(ConfigurationScope::Organization) ||
                 (profile.scope == ConfigurationScope::Global && !profile.scope_id.empty()) ||
                 (profile.scope != ConfigurationScope::Global && profile.scope_id.empty())) {
                 return ConfigurationResult<void>::Failure(
@@ -249,6 +268,9 @@ public:
         auto loaded = store_->Load();
         if (!loaded) return loaded.Error();
         std::lock_guard lock(mutex_);
+        if (loaded.Value().revision < revision_)
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Conflict, "Loaded profile repository is older than the in-memory repository");
         std::map<std::string, ConfigurationProfile, std::less<>> candidate;
         for (const auto& [key, encoded] : loaded.Value().values) {
             auto decoded = Decode(key, encoded);
@@ -388,7 +410,7 @@ public:
         auto decoded = deserializer.Deserialize(document);
         if (!decoded) return decoded.Error();
         const auto item = decoded.Value().find("profile");
-        if (item == decoded.Value().end()) return ConfigurationResult<void>::Failure(
+        if (decoded.Value().size() != 1 || item == decoded.Value().end()) return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::Corrupt, "Import document has no profile record");
         auto profileResult = Decode("import", item->second);
         if (!profileResult) return profileResult.Error();
@@ -449,7 +471,13 @@ public:
 
         std::string line;
         std::size_t lineNumber = 0;
+        std::size_t totalBytes = 0;
         while (std::getline(input, line)) {
+            totalBytes += line.size() + 1;
+            if (totalBytes > 16u * 1024u * 1024u || line.size() > 1024u * 1024u ||
+                lineNumber >= 100000u)
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Parse, "Legacy profile exceeds import size or entry limits", path.string());
             ++lineNumber;
             const auto trim = [](std::string_view value) {
                 while (!value.empty() && (value.front() == ' ' || value.front() == '\t' ||
