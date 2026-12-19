@@ -7,6 +7,7 @@
 namespace GPlatform::Configuration {
 namespace {
 std::string Key(const ConfigurationPath& path) { return path.ToString(); }
+bool IsProtectedSensitivity(ConfigurationSensitivity value) noexcept { return value == ConfigurationSensitivity::Sensitive || value == ConfigurationSensitivity::Confidential; }
 
 bool TryAdvanceRevision(std::uint64_t current, std::uint64_t& next) noexcept {
     if (current == std::numeric_limits<std::uint64_t>::max()) return false;
@@ -27,7 +28,7 @@ public:
                 ConfigurationSecretValue::SecureErase(found->second);
         }
         for (const auto& rule : schema_.Rules()) {
-            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            if (!IsProtectedSensitivity(rule.sensitivity)) continue;
             const auto found = snapshot_.values.find(rule.path.ToString());
             if (found != snapshot_.values.end())
                 ConfigurationSecretValue::SecureErase(found->second);
@@ -43,7 +44,12 @@ ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext 
     std::lock_guard lock(mutex_);
     if (context_.application == context.application &&
         context_.environment == context.environment &&
-        context_.profile == context.profile) return {};
+        context_.profile == context.profile &&
+        context_.platform == context.platform &&
+        context_.project == context.project &&
+        context_.user == context.user &&
+        context_.organization == context.organization &&
+        context_.features == context.features) return {};
     if (context_revision_ == std::numeric_limits<std::uint64_t>::max()) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::InvalidArgument, "Configuration context revision overflow");
@@ -65,7 +71,7 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::InvalidPath, "Schema rule path is empty");
     }
-    if (rule.sensitivity == ConfigurationSensitivity::Sensitive && defaultValue) {
+    if (IsProtectedSensitivity(rule.sensitivity) && defaultValue) {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
             "Sensitive configuration values cannot have plaintext schema defaults", path.ToString());
     }
@@ -113,12 +119,12 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
 
         // Validate the complete candidate, including required rules, before
         // either schema or values become observable.
-        auto valid = validator_.Validate(candidateState.values, candidateSchema);
+        auto valid = validator_.Validate(candidateState.values, candidateSchema, context_);
         if (!valid) return valid;
 
         // Preserve the existing secret-erasure guarantee when replacing state.
         for (const auto& existingRule : schema_.Rules()) {
-            if (existingRule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            if (!IsProtectedSensitivity(existingRule.sensitivity)) continue;
             const auto oldSecret = state_.values.find(existingRule.path.ToString());
             if (oldSecret != state_.values.end())
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
@@ -337,7 +343,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 });
             }
         }
-        auto valid = validator_.Validate(next.values, schema_);
+        auto valid = validator_.Validate(next.values, schema_, context_);
         if (!valid) {
             ++diagnostics_.rejected_updates;
             diagnostics_.last_error = valid.Error().message;
@@ -497,7 +503,7 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
             continue;
 
         if (resolved) {
-            auto valid = validator_.ValidateValue(path.Value(), resolved->value, schema_);
+            auto valid = validator_.ValidateValue(path.Value(), resolved->value, schema_, context_);
             if (!valid) {
                 ++diagnostics_.rejected_updates;
                 diagnostics_.last_error = valid.Error().message;
@@ -515,7 +521,7 @@ std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenan
 
         const auto found = state_.values.find(key);
         if (found == state_.values.end()) return std::nullopt;
-        auto valid = validator_.ValidateValue(path.Value(), found->second, schema_);
+        auto valid = validator_.ValidateValue(path.Value(), found->second, schema_, context_);
         if (!valid) {
             ++diagnostics_.rejected_updates;
             diagnostics_.last_error = valid.Error().message;
