@@ -1,8 +1,5 @@
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 
-#include <system_error>
-#include <vector>
-
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
