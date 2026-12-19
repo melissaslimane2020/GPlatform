@@ -47,6 +47,24 @@ struct ConfigurationApplyChangeSet {
     std::uint64_t target_revision{};
 };
 
+// A deadline-aware cooperative cancellation view. It does not terminate a callback;
+// consumers must poll StopRequested() inside bounded work and release staged resources
+// before returning. Legacy callbacks remain source-compatible but are not preemptible.
+class ConfigurationApplyCancellationToken {
+public:
+    using Clock = std::chrono::steady_clock;
+    explicit ConfigurationApplyCancellationToken(Clock::time_point deadline) noexcept
+        : deadline_(deadline) {}
+    bool StopRequested() const noexcept { return Clock::now() >= deadline_; }
+    Clock::time_point Deadline() const noexcept { return deadline_; }
+    Clock::duration Remaining() const noexcept {
+        const auto now = Clock::now();
+        return now >= deadline_ ? Clock::duration::zero() : deadline_ - now;
+    }
+private:
+    Clock::time_point deadline_;
+};
+
 class ConfigurationApplyConsumer {
 public:
     using Clock = std::chrono::steady_clock;
@@ -60,6 +78,23 @@ public:
     // Apply stages the new state privately. It must honor the supplied deadline.
     virtual ConfigurationApplyConsumerResult Apply(
         const ConfigurationApplyChangeSet&, Clock::time_point deadline) = 0;
+    // New consumers should override these cooperative entry points and poll the token
+    // during long-running work. The defaults preserve compatibility with existing
+    // consumers, which are checked for deadline overrun only after they return.
+    virtual ConfigurationApplyConsumerResult PrepareWithCancellation(
+        const ConfigurationApplyChangeSet& changeSet, Clock::time_point deadline,
+        const ConfigurationApplyCancellationToken& cancellation) {
+        if (cancellation.StopRequested())
+            return {Id(), ConfigurationApplyState::TimedOut, "deadline_reached_before_prepare"};
+        return Prepare(changeSet, deadline);
+    }
+    virtual ConfigurationApplyConsumerResult ApplyWithCancellation(
+        const ConfigurationApplyChangeSet& changeSet, Clock::time_point deadline,
+        const ConfigurationApplyCancellationToken& cancellation) {
+        if (cancellation.StopRequested())
+            return {Id(), ConfigurationApplyState::TimedOut, "deadline_reached_before_apply"};
+        return Apply(changeSet, deadline);
+    }
     // Commit is the non-failing publication point for a successfully staged consumer.
     virtual void Commit(const ConfigurationApplyChangeSet&) noexcept = 0;
     // Rollback must discard staged state and must not throw.
@@ -172,13 +207,13 @@ public:
         for (const auto& consumer : orderedResult.Value()) {
             const auto timeout = std::max(consumer->Timeout(), std::chrono::milliseconds::zero());
             const auto deadline = ConfigurationApplyConsumer::Clock::now() + timeout;
-            auto prepared = consumer->Prepare(changeSet, deadline);
+            const ConfigurationApplyCancellationToken cancellation(deadline);\n            auto prepared = consumer->PrepareWithCancellation(changeSet, deadline, cancellation);
             if (prepared.consumer_id.empty()) prepared.consumer_id = consumer->Id();
             if (prepared.state != ConfigurationApplyState::Applied ||
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     prepared.state = ConfigurationApplyState::TimedOut;
-                prepared.reason = "prepare_not_applied";
+                if (prepared.state == ConfigurationApplyState::TimedOut)\n                    prepared.reason = "prepare_cooperative_deadline_exceeded";\n                else prepared.reason = "prepare_not_applied";
                 result.consumers.push_back(prepared);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
@@ -190,13 +225,13 @@ public:
                     "Configuration apply preparation did not complete for consumer " + consumer->Id());
             }
 
-            auto applied = consumer->Apply(changeSet, deadline);
+            auto applied = consumer->ApplyWithCancellation(changeSet, deadline, cancellation);
             if (applied.consumer_id.empty()) applied.consumer_id = consumer->Id();
             if (applied.state != ConfigurationApplyState::Applied ||
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     applied.state = ConfigurationApplyState::TimedOut;
-                applied.reason = "apply_not_applied";
+                if (applied.state == ConfigurationApplyState::TimedOut)\n                    applied.reason = "apply_cooperative_deadline_exceeded";\n                else applied.reason = "apply_not_applied";
                 result.consumers.push_back(applied);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
