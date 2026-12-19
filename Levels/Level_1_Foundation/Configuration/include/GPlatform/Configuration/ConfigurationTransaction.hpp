@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationValue.hpp"
+#include "ConfigurationSecretValue.hpp"
 #include <cstdint>
 #include <map>
 #include <string>
@@ -13,11 +14,21 @@ class ConfigurationTransaction {
 public:
     ConfigurationTransaction() = default;
     explicit ConfigurationTransaction(std::uint64_t baseRevision) : base_revision_(baseRevision) {}
+    ~ConfigurationTransaction() {
+        for (auto& [key, value] : writes_)
+            ConfigurationSecretValue::SecureErase(value);
+    }
 
     void Set(std::string key, ConfigurationValue value) {
+        const auto existing = writes_.find(key);
+        if (existing != writes_.end())
+            ConfigurationSecretValue::SecureErase(existing->second);
         writes_.insert_or_assign(std::move(key), std::move(value));
     }
     void Erase(std::string key) {
+        const auto existing = writes_.find(key);
+        if (existing != writes_.end())
+            ConfigurationSecretValue::SecureErase(existing->second);
         writes_.insert_or_assign(std::move(key), ConfigurationValue{});
     }
     const auto& Writes() const noexcept { return writes_; }
