@@ -12,6 +12,7 @@
 #include <string>
 #include <system_error>
 #include <string_view>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 #if defined(_WIN32)
@@ -29,7 +30,7 @@ using namespace GPlatform::Configuration;
 
 namespace {
 std::filesystem::path PrivateTestDirectory() {
-    const auto directory = PrivateTestDirectory() /
+    const auto directory = std::filesystem::temp_directory_path() /
                            "gplatform_configuration_unit_tests_private";
     std::error_code error;
     std::filesystem::create_directories(directory, error);
