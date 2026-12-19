@@ -7,6 +7,8 @@
 
 namespace GPlatform::Configuration {
 
+class ConfigurationSecretProtector;
+
 enum class ConfigurationSaveStage {
     TemporaryCreated,
     TemporaryWritten,
@@ -19,8 +21,6 @@ enum class ConfigurationSaveStage {
     PrimaryDirectoryFlushed
 };
 
-// Returning true aborts the save at the named durable boundary. Tests may terminate
-// the process from this callback to exercise restart recovery without production hooks.
 using ConfigurationSaveFaultInjector = std::function<bool(ConfigurationSaveStage)>;
 
 class ConfigurationStore {
@@ -31,7 +31,9 @@ public:
 };
 
 std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
-    std::string path, ConfigurationSaveFaultInjector faultInjector = {});
+    std::string path,
+    ConfigurationSaveFaultInjector faultInjector = {},
+    std::shared_ptr<ConfigurationSecretProtector> secretProtector = {});
 std::shared_ptr<ConfigurationStore> CreateMemoryConfigurationStore();
 
 } // namespace GPlatform::Configuration
