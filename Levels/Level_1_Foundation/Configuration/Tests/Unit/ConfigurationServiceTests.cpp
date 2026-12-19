@@ -93,6 +93,9 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     auto importedBacking = CreateMemoryConfigurationStore();
     auto importedProfiles = std::make_shared<ConfigurationProfileStore>(importedBacking);
     assert(importedProfiles->Load(schema));
+    const auto exportedBase = profiles->Export("base");
+    assert(exportedBase);
+    assert(importedProfiles->Import(exportedBase.Value(), schema));
     assert(importedProfiles->Import(exported.Value(), schema));
     const auto imported = importedProfiles->Resolve("child", schema);
     assert(imported && imported.Value() == resolved.Value());
