@@ -1,3 +1,6 @@
+#if defined(NDEBUG)
+#error "GPlatform configuration tests require assertions enabled in every build configuration"
+#endif
 #include "GPlatform/Configuration/Configuration.hpp"
 
 #include <cassert>
