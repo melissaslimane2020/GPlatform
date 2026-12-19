@@ -2,6 +2,7 @@
 #error "GPlatform configuration tests require assertions enabled in every build configuration"
 #endif
 #include "GPlatform/Configuration/Configuration.hpp"
+#include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 
 #include <cassert>
 #include <chrono>
@@ -2529,6 +2530,53 @@ void TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement() {
         ConfigurationApplyState::RequiresRestart);
 }
 
+
+void TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering() {
+    assert(Integrity::Sha256Hex("abc") ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+    const auto directory = PrivateTestDirectory();
+    const auto payloadPath = directory / "integrity-payload.gpcs";
+    auto payloadStore = CreateFileConfigurationStore(payloadPath.string());
+    ConfigurationSnapshot snapshot;
+    snapshot.revision = 7;
+    snapshot.values.emplace("integrity.value", ConfigurationValue(std::string("original")));
+    assert(payloadStore->Save(snapshot));
+
+    std::ifstream input(payloadPath, std::ios::binary);
+    const std::string original((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    assert(original.find("GPCS3-INTEGRITY-SHA256-V1=") != std::string::npos);
+    assert(payloadStore->Load());
+
+    auto payloadTampered = original;
+    const auto revisionOffset = std::string("GPCS3\\n").size();
+    payloadTampered[revisionOffset] = payloadTampered[revisionOffset] == '7' ? '8' : '7';
+    {
+        std::ofstream output(payloadPath, std::ios::binary | std::ios::trunc);
+        output.write(payloadTampered.data(), static_cast<std::streamsize>(payloadTampered.size()));
+    }
+    const auto payloadRejected = payloadStore->Load();
+    assert(!payloadRejected);
+    assert(payloadRejected.Error().code == ConfigurationErrorCode::Corrupt);
+
+    const auto metadataPath = directory / "integrity-metadata.gpcs";
+    auto metadataStore = CreateFileConfigurationStore(metadataPath.string());
+    assert(metadataStore->Save(snapshot));
+    std::ifstream metadataInput(metadataPath, std::ios::binary);
+    std::string metadataBytes((std::istreambuf_iterator<char>(metadataInput)),
+                              std::istreambuf_iterator<char>());
+    const auto metadataStart = metadataBytes.find("integrity.value");
+    assert(metadataStart != std::string::npos);
+    metadataBytes[metadataStart] = metadataBytes[metadataStart] == 'i' ? 'j' : 'i';
+    {
+        std::ofstream output(metadataPath, std::ios::binary | std::ios::trunc);
+        output.write(metadataBytes.data(), static_cast<std::streamsize>(metadataBytes.size()));
+    }
+    const auto metadataRejected = metadataStore->Load();
+    assert(!metadataRejected);
+    assert(metadataRejected.Error().code == ConfigurationErrorCode::Corrupt);
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2546,6 +2594,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestGpcs3Sha256IntegrityDetectsPayloadAndMetadataTampering();
     TestApplyPlanRejectsDependencyCyclesAndReportsRestartRequirement();
     TestApplyPlanOrdersConsumersAndRollsBackBeforePublication();
     TestExplicitPersistenceDirtyStateAndFlushRevision();
