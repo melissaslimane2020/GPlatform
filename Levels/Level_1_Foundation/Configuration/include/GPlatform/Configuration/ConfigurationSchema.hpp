@@ -19,7 +19,8 @@ struct ConfigurationRule {
  std::vector<std::string> applications, environments, platforms, features;
  ConfigurationScope scope{ConfigurationScope::Global}; ConfigurationMutability mutability{ConfigurationMutability::Mutable};
  ConfigurationApplyPolicy apply_policy{ConfigurationApplyPolicy::Immediate};
- std::string owner, description, documentation, translation_key, category, unit;\n std::string production_exception;
+ std::string owner, description, documentation, translation_key, category, unit;
+ std::string production_exception;
  bool deprecated{false}; std::optional<std::string> replacement_path;
 };
 struct ConfigurationConstraint {
@@ -37,7 +38,8 @@ public:
  ConfigurationResult<void> AddConstraint(ConfigurationConstraint);
  ConfigurationResult<void> AddMigration(ConfigurationSchemaMigration);
  ConfigurationResult<void> SetContractVersion(std::uint32_t,std::uint32_t);
- ConfigurationResult<void> SetRejectUnknownKeys(bool);\n ConfigurationResult<void> ValidateProductionContract() const;
+ ConfigurationResult<void> SetRejectUnknownKeys(bool);
+ ConfigurationResult<void> ValidateProductionContract() const;
  bool RejectUnknownKeys()const noexcept{return reject_unknown_keys_;}
  const std::vector<ConfigurationRule>& Rules()const noexcept{return rules_;}
  const std::vector<ConfigurationConstraint>& Constraints()const noexcept{return constraints_;}
