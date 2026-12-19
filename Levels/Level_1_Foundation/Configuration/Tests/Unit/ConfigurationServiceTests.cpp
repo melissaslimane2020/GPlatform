@@ -769,6 +769,66 @@ public:
     std::string SourceName() const override { return source_; }
 };
 
+void TestProviderOwnershipRemovalPriorityScopeAndIdentity() {
+    ConfigurationService service;
+    auto low = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"ui.scale", ConfigurationValue(1.1)},
+                                   {"security.locked", ConfigurationValue(true)}},
+        "machine-policy");
+    auto high = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"ui.scale", ConfigurationValue(1.6)}}, "session-overrides");
+    std::weak_ptr<const ConfigurationProvider> lifetime = low;
+    assert(service.AddProviderLayer(low, 10, "global"));
+    assert(service.AddProviderLayer(high, 20, "ui"));
+    assert(!service.AddProviderLayer(high, 30, "ui"));
+    assert(std::get<double>(service.Resolve("ui.scale")->Data()) == 1.6);
+    assert(service.ResolveWithProvenance("security.locked")->source == "provider:machine-policy");
+    low.reset();
+    assert(!lifetime.expired());
+    assert(service.RemoveProviderLayer("machine-policy"));
+    assert(lifetime.expired());
+    assert(!service.RemoveProviderLayer("machine-policy"));
+    assert(!service.Resolve("security.locked"));
+    assert(service.ResolveWithProvenance("ui.scale")->source == "provider:session-overrides");
+
+    ConfigurationResolver resolver;
+    auto unnamed = std::make_shared<TestConfigurationProvider>(ConfigurationValue::Object{}, "");
+    assert(!resolver.AddLayer(unnamed));
+    assert(!resolver.AddLayer(high, 0, ""));
+}
+
+void TestConfigurationLayerPublishesThreadSafeSnapshots() {
+    auto layer = std::make_shared<ConfigurationLayer>("runtime-overrides");
+    layer->Set("render.quality", ConfigurationValue(std::int64_t{1}));
+    const auto stable = layer->Snapshot();
+    assert(std::get<std::int64_t>(stable->at("render.quality").Data()) == 1);
+
+    std::atomic<bool> failed{false};
+    std::vector<std::thread> readers;
+    for (int reader = 0; reader < 4; ++reader) {
+        readers.emplace_back([layer, &failed] {
+            for (int i = 0; i < 2000; ++i) {
+                const auto value = layer->Get("render.quality");
+                if (value && !std::holds_alternative<std::int64_t>(value->Data()))
+                    failed.store(true, std::memory_order_relaxed);
+                if (!layer->Snapshot()) failed.store(true, std::memory_order_relaxed);
+            }
+        });
+    }
+    std::thread writer([layer] {
+        for (std::int64_t i = 2; i < 2000; ++i) {
+            layer->Set("render.quality", ConfigurationValue(i));
+            if (i % 3 == 0) layer->Erase("temporary");
+            else layer->Set("temporary", ConfigurationValue(true));
+        }
+    });
+    for (auto& reader : readers) reader.join();
+    writer.join();
+    assert(!failed.load(std::memory_order_relaxed));
+    assert(std::get<std::int64_t>(stable->at("render.quality").Data()) == 1);
+    assert(layer->SourceName() == "runtime-overrides");
+}
+
 void TestProfileActivationAndResolverLifecycle() {
     auto store = CreateMemoryConfigurationStore();
     ConfigurationService service(store);
@@ -815,8 +875,13 @@ void TestProfileActivationAndResolverLifecycle() {
         "machine-policy");
     TestConfigurationProvider sessionOverrides(
         {{"ui.scale", ConfigurationValue(1.4)}}, "session-overrides");
-    service.AddProviderLayer(machinePolicy);
-    service.AddProviderLayer(sessionOverrides);
+    auto machinePolicyProvider = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"security.read_only", ConfigurationValue(true)},
+                                   {"ui.scale", ConfigurationValue(1.1)}}, "machine-policy");
+    auto sessionOverridesProvider = std::make_shared<TestConfigurationProvider>(
+        ConfigurationValue::Object{{"ui.scale", ConfigurationValue(1.4)}}, "session-overrides");
+    assert(service.AddProviderLayer(machinePolicyProvider, 10));
+    assert(service.AddProviderLayer(sessionOverridesProvider, 20));
     assert(std::get<bool>(service.Resolve("security.read_only")->Data()));
     const auto providerResolution = service.ResolveWithProvenance("ui.scale");
     assert(providerResolution);
@@ -1378,6 +1443,8 @@ int main(int argc, char** argv) {
     TestBackupPublicationFailurePreservesPrimarySnapshot();
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
+    TestProviderOwnershipRemovalPriorityScopeAndIdentity();
+    TestConfigurationLayerPublishesThreadSafeSnapshots();
     TestProfileActivationWatcherCanReenterWithoutDeadlock();
     TestLoadRunsAndPersistsRegisteredMigrations();
     TestNonFiniteNumbersCannotBeSerialized();
