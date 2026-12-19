@@ -24,6 +24,8 @@ inline std::uint32_t RotateRight(std::uint32_t value, unsigned count) noexcept {
 }
 }
 
+inline std::string Sha256Hex(std::string_view input);
+
 inline std::string HmacSha256Hex(std::string_view key,std::string_view message) {
     constexpr std::size_t blockSize=64;
     std::string normalized(key);
