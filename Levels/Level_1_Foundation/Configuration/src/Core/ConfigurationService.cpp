@@ -775,8 +775,9 @@ ConfigurationService::CreateBackupSnapshot(const ConfigurationPrincipal& princip
         return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
             ConfigurationErrorCode::Security,"Backup creation denied by policy");
     }
-    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
-    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;ConfigurationSchema schema;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;schema=schema_;}
+    SensitiveSnapshotWiper currentWiper(current,schema);
     if(!repository)return ConfigurationResult<ConfigurationBackupRepository::BackupInfo>::Failure(
         ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
     if(reason.empty())reason="manual_snapshot";
@@ -800,8 +801,9 @@ ConfigurationService::PreviewBackupRestore(const std::string& backupId,const Con
         return ConfigurationResult<ConfigurationBackupRepository::RestorePreview>::Failure(
             ConfigurationErrorCode::Security,"Backup restore preview denied by policy");
     }
-    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
-    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;ConfigurationSchema schema;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;schema=schema_;}
+    SensitiveSnapshotWiper currentWiper(current,schema);
     if(!repository)return ConfigurationResult<ConfigurationBackupRepository::RestorePreview>::Failure(
         ConfigurationErrorCode::Unsupported,"No versioned backup repository is attached");
     auto result=repository->PreviewRestore(backupId,current,selectedKeys);
@@ -818,8 +820,9 @@ ConfigurationResult<void> ConfigurationService::CommitBackupRestore(
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Backup restore denied by policy");
     }
     auto transaction=BeginTransaction();
-    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;
-    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;}
+    std::shared_ptr<ConfigurationBackupRepository> repository;ConfigurationSnapshot current;ConfigurationSchema schema;
+    {std::lock_guard lock(mutex_);repository=backup_repository_;current=state_;schema=schema_;}
+    SensitiveSnapshotWiper currentWiper(current,schema);
     if(!repository)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Unsupported,
         "No versioned backup repository is attached");
     auto safetySnapshot=repository->CreateSnapshot(current);
@@ -832,6 +835,7 @@ ConfigurationResult<void> ConfigurationService::CommitBackupRestore(
         (void)RecordAudit(&principal,"backup_restore",previewId,ConfigurationAuditResult::Failed,"restore_preview_stale_or_invalid",current.revision);
         return restored.Error();
     }
+    SensitiveSnapshotWiper restoredWiper(restored.Value(),schema);
     for(const auto& [key,value]:current.values)
         if(!restored.Value().values.contains(key))transaction.Erase(key);
     for(const auto& [key,value]:restored.Value().values) {
