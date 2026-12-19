@@ -5,12 +5,23 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <map>
+#include <memory>
 namespace GPlatform::Configuration {
 enum class ConfigurationSensitivity { Public, Internal, Confidential, Sensitive };
 enum class ConfigurationScope { Global, Project, User, Organization };
 enum class ConfigurationMutability { Mutable, Immutable, StartupOnly };
 enum class ConfigurationApplyPolicy { Immediate, ReloadRequired, RestartRequired };
 enum class ConfigurationConstraintKind { Requires, Forbids, Equals, NotEquals };
+struct ConfigurationNestedRule {
+ std::optional<std::string> expected_type;
+ bool required{false};
+ bool reject_unknown_properties{true};
+ bool unique_items{false};
+ std::optional<std::size_t> minimum_items, maximum_items;
+ std::map<std::string, ConfigurationNestedRule, std::less<>> properties;
+ std::shared_ptr<ConfigurationNestedRule> items;
+};
 struct ConfigurationRule {
  ConfigurationPath path; std::optional<std::string> expected_type; std::optional<ConfigurationValue> default_value;
  bool required{false}; std::optional<double> minimum, maximum; ConfigurationSensitivity sensitivity{ConfigurationSensitivity::Public};
@@ -21,6 +32,8 @@ struct ConfigurationRule {
  ConfigurationApplyPolicy apply_policy{ConfigurationApplyPolicy::Immediate};
  std::string owner, description, documentation, translation_key, category, unit;
  std::string production_exception;
+ std::shared_ptr<ConfigurationNestedRule> nested;
+ std::size_t maximum_nesting_depth{16};
  bool deprecated{false}; std::optional<std::string> replacement_path;
 };
 struct ConfigurationConstraint {
