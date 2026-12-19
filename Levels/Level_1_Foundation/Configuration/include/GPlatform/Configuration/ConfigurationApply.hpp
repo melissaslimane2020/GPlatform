@@ -142,8 +142,9 @@ public:
         if (!consumer || consumer->Id().empty())
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::InvalidArgument, "Apply consumer requires a stable non-empty ID");
+        const auto id = consumer->Id();
         std::lock_guard lock(mutex_);
-        if (!consumers_.emplace(consumer->Id(), std::move(consumer)).second)
+        if (!consumers_.emplace(id, std::move(consumer)).second)
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Apply consumer ID is already registered");
         return {};
@@ -156,7 +157,14 @@ public:
 
     ConfigurationResult<ConfigurationApplyTicket> Stage(const ConfigurationApplyChangeSet& changeSet) {
         auto orderedResult = OrderedConsumers();
-        if (!orderedResult) return orderedResult.Error();
+        if (!orderedResult) {
+            ConfigurationApplyResult failed;
+            failed.target_revision = changeSet.target_revision;
+            failed.consumers.push_back({"", ConfigurationApplyState::Rejected,
+                "missing_or_cyclic_dependency"});
+            StoreResult(std::move(failed));
+            return orderedResult.Error();
+        }
         std::vector<std::shared_ptr<ConfigurationApplyConsumer>> staged;
         ConfigurationApplyResult result;
         result.target_revision = changeSet.target_revision;
