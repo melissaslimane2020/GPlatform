@@ -98,7 +98,7 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         const auto existing = candidateState.values.find(key);
         if (existing != candidateState.values.end()) {
             const auto* addedRule = candidateSchema.Find(path);
-            if (addedRule && addedRule->sensitivity == ConfigurationSensitivity::Sensitive) {
+            if (addedRule && IsProtectedSensitivity(addedRule->sensitivity)) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Security,
                     "A populated public value cannot be reclassified as sensitive; migrate it through the secret API first",
@@ -163,7 +163,7 @@ ConfigurationTransaction ConfigurationService::BeginTransaction() const {
 
 bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noexcept {
     const auto* rule = schema_.Find(path);
-    return rule && rule->sensitivity == ConfigurationSensitivity::Sensitive;
+    return rule && IsProtectedSensitivity(rule->sensitivity);
 }
 
 ConfigurationValue ConfigurationService::Redacted(const ConfigurationValue&) const {
@@ -351,7 +351,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         }
         next.revision = nextRevision;
         for (const auto& rule : schema_.Rules()) {
-            if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            if (!IsProtectedSensitivity(rule.sensitivity)) continue;
             const auto oldSecret = state_.values.find(rule.path.ToString());
             if (oldSecret != state_.values.end())
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
@@ -550,9 +550,11 @@ ConfigurationResult<void> ConfigurationService::Load() {
 
     ConfigurationSnapshot candidate = std::move(loaded.Value());
     ConfigurationSchema schemaSnapshot;
+    ConfigurationContext contextSnapshot;
     {
         std::lock_guard lock(mutex_);
         schemaSnapshot = schema_;
+        contextSnapshot = context_;
     }
     SensitiveSnapshotWiper candidateWiper(candidate, schemaSnapshot);
     const unsigned loadedFormatVersion = candidate.format_version;
@@ -573,7 +575,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     }
     auto migrated = migrations.Migrate(candidate.format_version, targetVersion, candidate);
     if (!migrated) return migrated;
-    auto valid = validator_.Validate(candidate.values, schemaSnapshot);
+    auto valid = validator_.Validate(candidate.values, schemaSnapshot, contextSnapshot);
     if (!valid) return valid;
 
     bool secretMetadataNeedsUpgrade = false;
@@ -598,7 +600,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
     for (const auto& key : candidate.secret_keys) {
         auto parsed = ConfigurationPath::Parse(key);
         const auto* secretRule = parsed ? schemaSnapshot.Find(parsed.Value()) : nullptr;
-        if (!secretRule || secretRule->sensitivity != ConfigurationSensitivity::Sensitive) {
+        if (!secretRule || !IsProtectedSensitivity(secretRule->sensitivity)) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                 "Persisted secret metadata does not match a sensitive schema rule", key);
         }
