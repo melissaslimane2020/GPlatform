@@ -721,19 +721,20 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
 }
 
 ConfigurationResult<void> ConfigurationService::AddProviderLayer(
-    std::shared_ptr<const ConfigurationProvider> provider, int priority, std::string scope) {
-    if (!provider || provider->SourceName().find_first_not_of(" \t\r\n") == std::string::npos ||
-        scope.empty() || (scope != "global" && !ConfigurationPath::Parse(scope))) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::InvalidArgument,
-            "Provider registration requires an owned provider, stable identity and non-empty scope");
-    }
-    if (!resolver_.AddLayer(std::move(provider), priority, std::move(scope))) {
-        return ConfigurationResult<void>::Failure(
-            ConfigurationErrorCode::Conflict,
-            "A configuration provider with this identity is already registered");
-    }
-    return {};
+ std::shared_ptr<const ConfigurationProvider> provider,ConfigurationLayerKind kind,std::string scope,ConfigurationOverridePolicy policy){
+ if(!provider||provider->SourceName().find_first_not_of(" \\t\\r\\n")==std::string::npos||scope.empty()||
+  (scope!="global"&&!ConfigurationPath::Parse(scope)))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+  "Provider registration requires an owned provider, stable identity and non-empty scope");
+ if(!resolver_.AddLayer(std::move(provider),kind,std::move(scope),policy))return ConfigurationResult<void>::Failure(
+  ConfigurationErrorCode::Conflict,"A configuration provider with this identity is already registered");return {};
+}
+ConfigurationResult<void> ConfigurationService::AddProviderLayer(
+ std::shared_ptr<const ConfigurationProvider> provider,int priority,std::string scope){
+ if(!provider||provider->SourceName().find_first_not_of(" \\t\\r\\n")==std::string::npos||scope.empty()||
+  (scope!="global"&&!ConfigurationPath::Parse(scope)))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+  "Provider registration requires an owned provider, stable identity and non-empty scope");
+ if(!resolver_.AddLayer(std::move(provider),priority,std::move(scope)))return ConfigurationResult<void>::Failure(
+  ConfigurationErrorCode::Conflict,"A configuration provider with this identity is already registered");return {};
 }
 
 bool ConfigurationService::RemoveProviderLayer(const std::string& identity) {
