@@ -7,7 +7,7 @@
 #include <string>
 #include <type_traits>
 
-static_assert(!std::is_copy_constructible_v<ConfigurationSecretValue>,
+static_assert(!std::is_copy_constructible_v<GPlatform::Configuration::ConfigurationSecretValue>,
               "Authorized secret values must not be copyable");
 
 using namespace GPlatform::Configuration;
