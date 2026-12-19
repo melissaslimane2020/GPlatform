@@ -20,6 +20,7 @@ struct ConfigurationProfile {
     std::uint32_t schema_contract_version{1};
     std::uint32_t minimum_reader_version{1};
     ConfigurationScope scope{ConfigurationScope::Global};
+    std::string scope_id;
     std::string source{"local"};
     std::string owner;
     std::string description;
