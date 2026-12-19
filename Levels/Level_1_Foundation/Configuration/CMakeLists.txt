@@ -68,8 +68,11 @@ endif()
 configure_package_config_file(cmake/GPlatformConfigurationConfig.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/GPlatformConfigurationConfig.cmake
     INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformConfiguration)
-configure_file(cmake/GPlatformConfigurationVersion.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/GPlatformConfigurationVersion.cmake @ONLY)
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/GPlatformConfigurationVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
 install(TARGETS GPlatformConfiguration EXPORT GPlatformConfigurationTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
