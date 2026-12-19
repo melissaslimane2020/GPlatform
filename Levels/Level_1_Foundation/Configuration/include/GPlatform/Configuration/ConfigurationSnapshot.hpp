@@ -4,6 +4,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace GPlatform::Configuration {
 struct ConfigurationSnapshot {
@@ -12,5 +13,8 @@ struct ConfigurationSnapshot {
     unsigned format_version{1};
     std::string active_profile;
     std::map<std::string, std::string, std::less<>> value_sources;
+    // Paths whose values are protected at rest. The file store persists this
+    // metadata beside ciphertext and never infers sensitivity from key names.
+    std::vector<std::string> secret_keys;
 };
 }
