@@ -18,12 +18,27 @@ add_library(GPlatformConfiguration
     src/Recovery/ConfigurationRecovery.cpp
     src/Diagnostics/ConfigurationDiagnostics.cpp
     src/Security/SecretProtector.cpp
-    src/Platform/Windows/DPAPISecretProtector.cpp
-    src/Platform/Windows/WindowsConfigurationPaths.cpp
-    src/Platform/Linux/LinuxSecretProtector.cpp
-    src/Platform/macOS/MacOSSecretProtector.cpp
-    src/Platform/Android/AndroidSecretProtector.cpp
 )
+
+# Phase 1 supports Windows desktop and Android targets only.
+# Platform-specific implementations are selected explicitly so unsupported
+# targets cannot accidentally compile against an incomplete native backend.
+if(WIN32)
+    target_sources(GPlatformConfiguration PRIVATE
+        src/Platform/Windows/DPAPISecretProtector.cpp
+        src/Platform/Windows/WindowsConfigurationPaths.cpp
+    )
+    target_link_libraries(GPlatformConfiguration PRIVATE Crypt32 Ole32 Shell32)
+elseif(ANDROID)
+    target_sources(GPlatformConfiguration PRIVATE
+        src/Platform/Android/AndroidSecretProtector.cpp
+    )
+else()
+    message(FATAL_ERROR
+        "GPlatformConfiguration Phase 1 supports Windows and Android targets only. "
+        "Linux and macOS backends are deferred and are not supported by this release.")
+endif()
+
 add_library(GPlatform::Configuration ALIAS GPlatformConfiguration)
 # Level 1's composition target consumes this stable module-owned alias.
 add_library(GPlatformLevel1Configuration ALIAS GPlatformConfiguration)
@@ -34,9 +49,6 @@ target_include_directories(GPlatformConfiguration PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
-if(WIN32)
-    target_link_libraries(GPlatformConfiguration PRIVATE Crypt32 Ole32 Shell32)
-endif()
 if(MSVC)
     target_compile_options(GPlatformConfiguration PRIVATE /W4 /permissive-)
 else()
