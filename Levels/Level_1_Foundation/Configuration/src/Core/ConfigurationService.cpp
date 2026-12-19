@@ -93,18 +93,19 @@ ConfigurationResult<void> ConfigurationService::SetAuditStore(std::shared_ptr<Co
     std::lock_guard lock(mutex_); audit_store_=std::move(store); return {};
 }
 
-void ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,const std::string& action,
+bool ConfigurationService::RecordAudit(const ConfigurationPrincipal* principal,const std::string& action,
     const std::string& resource,ConfigurationAuditResult result,const std::string& reason,std::uint64_t revision,bool serviceLockHeld) const {
     std::shared_ptr<ConfigurationAuditStore> store;
     if(serviceLockHeld) store=audit_store_;
     else { std::lock_guard lock(mutex_); store=audit_store_; }
-    if(!store)return;
+    if(!store)return false;
     ConfigurationAuditEvent event;
     event.timestamp_unix_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count());
     event.principal=principal?principal->subject:"legacy/unknown";
+    if(principal){event.organization=principal->organization;event.tenant=principal->tenant;event.correlation_id=principal->correlation_id;}
     event.action=action;event.resource=resource;event.result=result;event.reason=reason;event.revision=revision;
-    std::string ignored;(void)store->Append(event,ignored);
+    std::string ignored;return store->Append(event,ignored);
 }
 
 ConfigurationResult<std::vector<ConfigurationAuditEvent>> ConfigurationService::QueryAudit(
@@ -774,6 +775,17 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     }
     auto applyTicket = std::move(stagedResult.Value());
 
+    // Persist an authorization/intent record before publishing the new state.
+    // If the audit sink is unavailable, configuration changes are not committed.
+    for(const auto& event:events) {
+        const auto action=event.operation==ConfigurationChangeOperation::Erase?"erase":"write";
+        if(!RecordAudit(principal,action,event.key,ConfigurationAuditResult::Allowed,"authorized_pending_commit",changeSet.target_revision)) {
+            std::lock_guard lock(mutex_);
+            diagnostics_.last_error="configuration_audit_persistence_failed";
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Audit persistence failed; configuration transaction was not committed",event.key);
+        }
+    }
+
     {
         std::lock_guard lock(mutex_);
         if (state_.revision != transaction.BaseRevision())
@@ -805,7 +817,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
     nextWiper.reset();
     serialLock.unlock();
 
-    for(const auto& event:events) RecordAudit(principal,
+    for(const auto& event:events) (void)RecordAudit(principal,
         event.operation==ConfigurationChangeOperation::Erase?"erase":"write",event.key,
         ConfigurationAuditResult::Succeeded,"committed",event.revision);
     if (deferredEvents) *deferredEvents = std::move(events);
