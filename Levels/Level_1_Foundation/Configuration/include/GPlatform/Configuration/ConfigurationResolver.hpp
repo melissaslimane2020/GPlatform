@@ -43,7 +43,7 @@ public:
         if (!provider || scope.empty()) return false;
         if (scope != "global" && !ConfigurationPath::Parse(scope)) return false;
         const auto identity = provider->SourceName();
-        if (identity.empty() || identity.find_first_not_of(" \\t\\r\\n") == std::string::npos)
+        if (identity.empty() || identity.find_first_not_of(" \t\r\n") == std::string::npos)
             return false;
         std::lock_guard lock(mutex_);
         if (std::any_of(layers_.begin(), layers_.end(),
