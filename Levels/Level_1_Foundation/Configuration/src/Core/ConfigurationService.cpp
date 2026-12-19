@@ -299,7 +299,8 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
 
 ConfigurationResult<void> ConfigurationService::AddProviderLayer(
     std::shared_ptr<const ConfigurationProvider> provider, int priority, std::string scope) {
-    if (!provider || provider->SourceName().empty() || scope.empty()) {
+    if (!provider || provider->SourceName().find_first_not_of(" \\t\\r\\n") == std::string::npos ||
+        scope.empty() || (scope != "global" && !ConfigurationPath::Parse(scope))) {
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::InvalidArgument,
             "Provider registration requires an owned provider, stable identity and non-empty scope");
