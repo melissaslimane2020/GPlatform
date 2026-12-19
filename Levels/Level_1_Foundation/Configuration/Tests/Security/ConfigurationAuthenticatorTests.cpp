@@ -1,4 +1,6 @@
 #include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
+#include "GPlatform/Configuration/ConfigurationStore.hpp"
+#include <fstream>
 #include <cassert>
 #include <filesystem>
 using namespace GPlatform::Configuration;
@@ -27,5 +29,21 @@ int main(){
  assert(!authenticator->Verify(2,"tenant=acme;schema=7","renderer.backend=software",tag.Value()));
  assert(!authenticator->Verify(2,"tenant=other;schema=7","renderer.backend=vulkan",tag.Value()));
  assert(!authenticator->Verify(3,"tenant=acme;schema=7","renderer.backend=vulkan",tag.Value()));
+ const auto snapshotPath=std::filesystem::temp_directory_path()/"gplatform_authenticated_snapshot.gpc";
+ std::filesystem::remove(snapshotPath,ec);std::filesystem::remove(snapshotPath.string()+".bak",ec);
+ auto fileStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>(),authenticator);
+ ConfigurationSnapshot snapshot;snapshot.revision=1;snapshot.format_version=1;snapshot.values.emplace("renderer.backend","vulkan");
+ assert(fileStore->Save(snapshot));auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
+ std::ifstream input(snapshotPath,std::ios::binary);std::string bytes((std::istreambuf_iterator<char>(input)),std::istreambuf_iterator<char>());input.close();
+ const std::string authMarker="\\nGPCS3-AUTH-HMAC-SHA256-V1=";const std::string shaMarker="\\nGPCS3-INTEGRITY-SHA256-V1=";
+ const auto authAt=bytes.rfind(authMarker);assert(authAt!=std::string::npos);const auto originalTag=bytes.substr(authAt+authMarker.size());
+ std::string payload=bytes.substr(0,authAt);const auto shaAt=payload.rfind(shaMarker);assert(shaAt!=std::string::npos);
+ const auto prefix=payload.substr(0,shaAt);auto changed=prefix;const auto valueAt=changed.find("vulkan");assert(valueAt!=std::string::npos);changed.replace(valueAt,6,"software");
+ const std::string forged=changed+shaMarker+Integrity::Sha256Hex(changed)+authMarker+originalTag;
+ {std::ofstream output(snapshotPath,std::ios::binary|std::ios::trunc);output.write(forged.data(),static_cast<std::streamsize>(forged.size()));}
+ assert(!fileStore->Load());
+ auto unauthenticatedStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>());
+ assert(!unauthenticatedStore->Load());
+ std::filesystem::remove(snapshotPath,ec);std::filesystem::remove(snapshotPath.string()+".bak",ec);
  std::filesystem::remove(path,ec);return 0;
 }
