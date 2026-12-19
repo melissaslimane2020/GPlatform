@@ -53,7 +53,7 @@ class ConfigurationService {
     std::vector<ConfigurationChangedEvent> pending_profile_events_;
     bool dispatching_profile_events_{false};
     std::string active_profile_;
-    std::vector<std::string> active_profile_keys_;
+    // Guarded by mutex_; published atomically with state_.\n    std::vector<std::string> active_profile_keys_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
         ConfigurationTransaction&, std::vector<ConfigurationChangedEvent>* deferredEvents,
