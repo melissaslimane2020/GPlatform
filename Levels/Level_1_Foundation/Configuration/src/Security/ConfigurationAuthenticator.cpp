@@ -38,7 +38,7 @@ ConfigurationResult<void> ConfigurationAuthenticator::Initialize() {
     }
     if(ec)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot inspect protected integrity key path");
     std::random_device random;
-    std::string generated(32,'\\0');
+    std::string generated(32,'\0');
     for(auto& byte:generated)byte=static_cast<char>(random()&0xffu);
     auto wrapped=protector_->Protect(generated);
     if(!wrapped){Wipe(generated);return wrapped.Error();}
