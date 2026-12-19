@@ -2630,6 +2630,13 @@ void TestRecoveryUsesHighestRevisionAndSharedFileStoreParser() {
     assert(recovered);
     assert(recovered.Value().revision == 9);
 
+    auto repaired = recovery.RecoverAndRepair(primaryPath.string(), primaryPath.string() + ".bak");
+    assert(repaired);
+    assert(repaired.Value().selected_candidate == "backup");
+    assert(repaired.Value().selection_reason.find("primary_repaired_from_backup") != std::string::npos);
+    auto healedPrimary = primaryReader->Load();
+    assert(healedPrimary && healedPrimary.Value().revision == 9);
+
     auto staleSave = primaryReader->Save(older);
     assert(!staleSave);
     assert(staleSave.Error().code == ConfigurationErrorCode::Conflict);
