@@ -1,5 +1,6 @@
 #include "Engine/Configuration/GPlatformConfigurationAdapter.hpp"
 #include <charconv>
+#include <cmath>
 #include <set>
 #include <system_error>
 #include <type_traits>
@@ -31,7 +32,6 @@ Result<void> GPlatformConfigurationAdapter::ValidateBindings(const std::vector<C
 }
 Result<std::string> GPlatformConfigurationAdapter::ToEngineString(
     const GPlatform::Configuration::ConfigurationValue& value,ConfigurationBindingKind kind,const std::string& key) {
-    using Storage=GPlatform::Configuration::ConfigurationValue::Storage;
     switch(kind){
     case ConfigurationBindingKind::String:
         if(const auto* v=std::get_if<std::string>(&value.Data()))return Result<std::string>::success(*v);
@@ -46,7 +46,6 @@ Result<std::string> GPlatformConfigurationAdapter::ToEngineString(
         if(const auto* v=std::get_if<double>(&value.Data()))return Result<std::string>::success(std::to_string(*v));
         break;
     }
-    (void)sizeof(Storage);
     return Result<std::string>::failure(ErrorCode::InvalidArgument,"Foundation configuration value does not match the declared Engine binding kind",key);
 }
 Result<GPlatform::Configuration::ConfigurationValue> GPlatformConfigurationAdapter::FromEngineString(
