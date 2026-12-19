@@ -179,6 +179,29 @@ private:
         return merged;
     }
 
+    static ConfigurationResult<void> ValidateResolvedValues(
+        const ConfigurationValue::Object& values, const ConfigurationSchema& schema,
+        const ConfigurationContext& context) {
+        ConfigurationValue::Object complete;
+        for (const auto& rule : schema.Rules())
+            if (rule.default_value)
+                complete.insert_or_assign(rule.path.ToString(), *rule.default_value);
+        for (const auto& [key, value] : values)
+            complete.insert_or_assign(key, value);
+        for (const auto& [key, value] : values) {
+            (void)value;
+            const auto parsed = ConfigurationPath::Parse(key);
+            const auto* rule = parsed ? schema.Find(parsed.Value()) : nullptr;
+            if (rule && (rule->sensitivity == ConfigurationSensitivity::Sensitive ||
+                         rule->sensitivity == ConfigurationSensitivity::Confidential))
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,
+                    "Secrets cannot be stored in exportable configuration profiles", key);
+        }
+        ConfigurationValidator validator;
+        return validator.Validate(complete, schema, context);
+    }
+
     ConfigurationResult<void> ValidateCandidate(
         const std::map<std::string, ConfigurationProfile, std::less<>>& candidate,
         const ConfigurationSchema& schema, const ConfigurationContext& context) const {
@@ -207,18 +230,7 @@ private:
             std::set<std::string, std::less<>> visiting, completed;
             auto resolved = ResolveRecursive(name, candidate, visiting, completed);
             if (!resolved) return resolved.Error();
-            for (const auto& [key, value] : resolved.Value()) {
-                (void)value;
-                const auto parsed = ConfigurationPath::Parse(key);
-                const auto* rule = parsed ? schema.Find(parsed.Value()) : nullptr;
-                if (rule && (rule->sensitivity == ConfigurationSensitivity::Sensitive ||
-                             rule->sensitivity == ConfigurationSensitivity::Confidential))
-                    return ConfigurationResult<void>::Failure(
-                        ConfigurationErrorCode::Security,
-                        "Secrets cannot be stored in exportable configuration profiles", key);
-            }
-            ConfigurationValidator validator;
-            auto valid = validator.Validate(resolved.Value(), schema, context);
+            auto valid = ValidateResolvedValues(resolved.Value(), schema, context);
             if (!valid) return valid;
         }
         return {};
@@ -374,8 +386,7 @@ public:
         std::set<std::string, std::less<>> visiting, completed;
         auto resolved = ResolveRecursive(name, profiles_, visiting, completed);
         if (!resolved) return resolved.Error();
-        ConfigurationValidator validator;
-        auto valid = validator.Validate(resolved.Value(), schema, context);
+        auto valid = ValidateResolvedValues(resolved.Value(), schema, context);
         if (!valid) return valid.Error();
         return resolved;
     }
@@ -394,10 +405,9 @@ public:
         if (!before) return before.Error();
         auto after = ResolveRecursive(right, snapshot, rightVisiting, rightCompleted);
         if (!after) return after.Error();
-        ConfigurationValidator validator;
-        auto beforeValid = validator.Validate(before.Value(), schema, context);
+        auto beforeValid = ValidateResolvedValues(before.Value(), schema, context);
         if (!beforeValid) return beforeValid.Error();
-        auto afterValid = validator.Validate(after.Value(), schema, context);
+        auto afterValid = ValidateResolvedValues(after.Value(), schema, context);
         if (!afterValid) return afterValid.Error();
 
         std::set<std::string, std::less<>> keys;
