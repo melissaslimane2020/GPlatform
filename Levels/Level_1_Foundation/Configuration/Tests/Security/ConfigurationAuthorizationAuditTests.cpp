@@ -22,9 +22,10 @@ int main(){
  auto key=ConfigurationPath::Parse("renderer.backend").Value();
  assert(service.Set(key,"vulkan",operatorPrincipal));
  assert(!service.Set(key,"unsafe",deniedPrincipal));
- auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==2);
- assert(events.Value()[0].result==ConfigurationAuditResult::Succeeded);
- assert(events.Value()[1].result==ConfigurationAuditResult::Denied);
+ auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==3);
+ assert(events.Value()[0].result==ConfigurationAuditResult::Allowed);
+ assert(events.Value()[1].result==ConfigurationAuditResult::Succeeded);
+ assert(events.Value()[2].result==ConfigurationAuditResult::Denied);
  for(const auto& event:events.Value()){assert(event.resource=="renderer.backend");assert(event.principal!="");}
  auto exported=service.ExportAudit(operatorPrincipal);assert(exported);assert(exported.Value().find("vulkan")==std::string::npos);
  assert(!service.QueryAudit(deniedPrincipal));
