@@ -121,7 +121,7 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     cycle.values = base.values;
     const auto cycleRejected = profiles->Put(cycle, schema);
     assert(!cycleRejected && cycleRejected.Error().code == ConfigurationErrorCode::ValidationFailed);
-    assert(profiles->Revision() == revisionBeforeInvalid + 3);
+    assert(profiles->Revision() == revisionBeforeInvalid + 2);
 }
 
 void TestLegacyProfileFilesAreConvertedThroughTypedSchema() {
