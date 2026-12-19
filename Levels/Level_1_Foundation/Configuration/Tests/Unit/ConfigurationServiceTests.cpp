@@ -3,6 +3,7 @@
 #include <cassert>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -797,6 +798,54 @@ void TestProviderOwnershipRemovalPriorityScopeAndIdentity() {
     assert(!resolver.AddLayer(high, 0, ""));
 }
 
+class BlockingConfigurationProvider final : public ConfigurationProvider {
+    mutable std::mutex mutex_;
+    mutable std::condition_variable condition_;
+    mutable bool entered_{false};
+    mutable bool released_{false};
+public:
+    std::optional<ConfigurationValue> Get(const std::string&) const override {
+        std::unique_lock lock(mutex_);
+        entered_ = true;
+        condition_.notify_all();
+        condition_.wait(lock, [&] { return released_; });
+        return ConfigurationValue(true);
+    }
+    std::string SourceName() const override { return "blocking-provider"; }
+    void WaitUntilEntered() const {
+        std::unique_lock lock(mutex_);
+        condition_.wait(lock, [&] { return entered_; });
+    }
+    void Release() const {
+        std::lock_guard lock(mutex_);
+        released_ = true;
+        condition_.notify_all();
+    }
+};
+
+void TestRemovingProviderDuringResolveKeepsInFlightProviderAlive() {
+    ConfigurationService service;
+    auto provider = std::make_shared<BlockingConfigurationProvider>();
+    std::weak_ptr<const ConfigurationProvider> lifetime = provider;
+    assert(service.AddProviderLayer(provider));
+    std::thread resolving([&] {
+        const auto value = service.Resolve("runtime.value");
+        assert(value && std::get<bool>(value->Data()));
+    });
+    provider->WaitUntilEntered();
+    provider.reset();
+    assert(!lifetime.expired());
+    assert(service.RemoveProviderLayer("blocking-provider"));
+    assert(!lifetime.expired());
+    auto releaseHandle = lifetime.lock();
+    assert(releaseHandle);
+    static_cast<const BlockingConfigurationProvider&>(*releaseHandle).Release();
+    releaseHandle.reset();
+    resolving.join();
+    assert(lifetime.expired());
+    assert(!service.Resolve("runtime.value"));
+}
+
 void TestConfigurationLayerPublishesThreadSafeSnapshots() {
     auto layer = std::make_shared<ConfigurationLayer>("runtime-overrides");
     layer->Set("render.quality", ConfigurationValue(std::int64_t{1}));
@@ -1439,6 +1488,7 @@ int main(int argc, char** argv) {
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
     TestProfileActivationAndResolverLifecycle();
     TestProviderOwnershipRemovalPriorityScopeAndIdentity();
+    TestRemovingProviderDuringResolveKeepsInFlightProviderAlive();
     TestConfigurationLayerPublishesThreadSafeSnapshots();
     TestProfileActivationWatcherCanReenterWithoutDeadlock();
     TestLoadRunsAndPersistsRegisteredMigrations();
