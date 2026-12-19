@@ -54,14 +54,15 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
     const jmethodID method = encrypt ? gProtectMethod : gUnprotectMethod;
     auto result = static_cast<jbyteArray>(
         env->CallStaticObjectMethod(gBridgeClass, method, gApplicationContext, source));
-    env->DeleteLocalRef(source);
     if (env->ExceptionCheck() || !result) {
         if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(source);
         if (result) env->DeleteLocalRef(result);
         return false;
     }
     const jsize length = env->GetArrayLength(result);
     if (length <= 0) {
+        env->DeleteLocalRef(source);
         env->DeleteLocalRef(result);
         return false;
     }
@@ -70,6 +71,7 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
         env->GetByteArrayRegion(result, 0, length, reinterpret_cast<jbyte*>(output.data()));
     } catch (...) {
         output.clear();
+        env->DeleteLocalRef(source);
         env->DeleteLocalRef(result);
         return false;
     }
