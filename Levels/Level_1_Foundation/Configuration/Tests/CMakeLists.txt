@@ -66,6 +66,9 @@ target_link_libraries(GPlatformConfigurationBackupRepositoryTests PRIVATE GPlatf
 add_test(NAME GPlatformConfigurationBackupRepositoryTests COMMAND GPlatformConfigurationBackupRepositoryTests)
 
 foreach(_configuration_assert_test IN ITEMS
+    GPlatformCompatibilityFormatMigrationTests
+    GPlatformConfigurationSecretStorageTests
+    GPlatformConfigurationPlatformPathTests
     GPlatformConfigurationAuditStoreTests
     GPlatformConfigurationAuthorizationAuditTests
     GPlatformConfigurationAuthenticatorTests
