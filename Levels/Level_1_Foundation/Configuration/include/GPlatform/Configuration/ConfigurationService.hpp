@@ -95,14 +95,20 @@ public:
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue, const ConfigurationPrincipal&);
     ConfigurationResult<void> SetSecret(
         const ConfigurationPath&, ConfigurationValue, const std::string& principal);
+    ConfigurationResult<void> SetSecret(
+        const ConfigurationPath&, ConfigurationValue, const ConfigurationPrincipal& principal);
     ConfigurationResult<void> Erase(const ConfigurationPath&);
     ConfigurationResult<void> Erase(const ConfigurationPath&, const ConfigurationPrincipal&);
     ConfigurationResult<void> EraseSecret(
         const ConfigurationPath&, const std::string& principal);
+    ConfigurationResult<void> EraseSecret(
+        const ConfigurationPath&, const ConfigurationPrincipal& principal);
     std::optional<ConfigurationValue> Get(const ConfigurationPath&) const;
     ConfigurationResult<ConfigurationValue> GetAuthorized(const ConfigurationPath&, const ConfigurationPrincipal&) const;
     ConfigurationResult<ConfigurationSecretValue> GetSecret(
         const ConfigurationPath&, const std::string& principal) const;
+    ConfigurationResult<ConfigurationSecretValue> GetSecret(
+        const ConfigurationPath&, const ConfigurationPrincipal& principal) const;
     void SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer);
     ConfigurationTransaction BeginTransaction() const;
     ConfigurationResult<void> Commit(ConfigurationTransaction&);
