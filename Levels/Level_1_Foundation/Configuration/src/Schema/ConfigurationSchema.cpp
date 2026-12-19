@@ -15,6 +15,7 @@ if((r.minimum&&!std::isfinite(*r.minimum))||(r.maximum&&!std::isfinite(*r.maximu
 if((r.minimum||r.maximum)&&r.expected_type&&*r.expected_type!="integer"&&*r.expected_type!="int"&&*r.expected_type!="int64"&&*r.expected_type!="number"&&*r.expected_type!="double"&&*r.expected_type!="float")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Numeric bounds require integer or number type",k);
 if((r.minimum_length||r.maximum_length||r.string_pattern||!r.format.empty())&&r.expected_type&&*r.expected_type!="string")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"String constraints require string type",k);
 if(r.minimum_length&&r.maximum_length&&*r.minimum_length>*r.maximum_length)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"minimum_length exceeds maximum_length",k);
+if(!r.format.empty()&&r.format!="email"&&r.format!="uri")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Unsupported string format",k);
 if(r.string_pattern){try{(void)std::regex(*r.string_pattern);}catch(const std::regex_error&){return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid string_pattern",k);}}
 for(const auto&v:r.allowed_values)if(r.expected_type&&!Matches(v,*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"allowed_values type mismatch",k);
 if(r.default_value){const auto&v=*r.default_value;if(r.expected_type&&!Matches(v,*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::TypeMismatch,"default_value type mismatch",k);
@@ -91,6 +92,5 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  }
  out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<"\n}\n";
  return out.str();
-}
 }
 }
