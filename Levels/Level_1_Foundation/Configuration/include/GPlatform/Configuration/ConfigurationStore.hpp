@@ -61,6 +61,8 @@ public:
         return report;
     }
     virtual ConfigurationResult<void> Save(const ConfigurationSnapshot&) = 0;
+    virtual bool RequiresAuthenticatedIntegrity() const noexcept { return false; }
+    virtual bool SupportsAuthenticatedIntegrity() const noexcept { return false; }
 };
 
 std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
