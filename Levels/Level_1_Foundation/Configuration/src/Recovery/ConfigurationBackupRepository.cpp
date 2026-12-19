@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/ConfigurationBackupRepository.hpp"
 #include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
+#include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -35,12 +36,15 @@ ConfigurationResult<ConfigurationBackupRepository::BackupInfo> ConfigurationBack
 ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>> ConfigurationBackupRepository::ListSnapshots() const {
     auto prepared=Platform::PreparePrivateDirectory(directory_);if(!prepared)return prepared.Error();
     std::vector<BackupInfo> result;std::error_code ec;
-    for(const auto& entry:std::filesystem::directory_iterator(directory_,ec)){
-        if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Cannot enumerate backup repository");
-        if(!entry.is_regular_file(ec)||ec)continue;
+    std::filesystem::directory_iterator iterator(directory_,ec),end;
+    if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Cannot enumerate backup repository");
+    for(;iterator!=end;iterator.increment(ec)){
+        if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Backup repository enumeration failed");
+        const auto& entry=*iterator;
+        if(!entry.is_regular_file(ec)){if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Cannot inspect backup repository entry");continue;}
         const auto name=entry.path().filename().string();if(!IsBackupName(name))continue;
         auto store=CreateFileConfigurationStore(entry.path().string(),{},secret_protector_,authenticator_);
-        auto loaded=store->Load();if(!loaded)continue;
+        auto loaded=store->Load();if(!loaded)return loaded.Error();
         const auto first=name.find('-',9),second=first==std::string::npos?first:name.find('-',first+1);
         std::uint64_t created{};if(second!=std::string::npos){try{created=std::stoull(name.substr(first+1,second-first-1));}catch(...){created=0;}}
         result.push_back({name,loaded.Value().revision,created});
@@ -91,9 +95,17 @@ ConfigurationResult<ConfigurationSnapshot> ConfigurationBackupRepository::Commit
     else for(const auto& key:selected){
         const auto value=target.values.find(key);
         if(value==target.values.end()){restored.values.erase(key);restored.value_sources.erase(key);}
-        else {restored.values.insert_or_assign(key,value->second);restored.value_sources.insert_or_assign(key,"backup:"+found->second.preview.backup_id);}
+        else {restored.values.insert_or_assign(key,value->second);
+            const auto source=target.value_sources.find(key);
+            if(source==target.value_sources.end())restored.value_sources.erase(key);
+            else restored.value_sources.insert_or_assign(key,source->second);}
+        const bool targetSecret=std::find(target.secret_keys.begin(),target.secret_keys.end(),key)!=target.secret_keys.end();
+        const auto existingSecret=std::find(restored.secret_keys.begin(),restored.secret_keys.end(),key);
+        if(targetSecret&&existingSecret==restored.secret_keys.end())restored.secret_keys.push_back(key);
+        else if(!targetSecret&&existingSecret!=restored.secret_keys.end())restored.secret_keys.erase(existingSecret);
     }
     restored.revision=current.revision+1;
+    for(auto& item:found->second.target.values)ConfigurationSecretValue::SecureErase(item.second);
     found->second.target.values.clear();
     pending_.erase(found);
     return restored;
