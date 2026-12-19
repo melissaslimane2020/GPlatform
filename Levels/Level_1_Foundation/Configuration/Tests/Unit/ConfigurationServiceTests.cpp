@@ -1563,6 +1563,115 @@ void TestServiceEraseEventsAndPublicLifecycleValidation() {
     assert(!rejectedRule && rejectedRule.Error().code == ConfigurationErrorCode::InvalidArgument);
 }
 
+
+void TestDefinePublishesSchemaAndDefaultAtomically() {
+    ConfigurationService service;
+
+    ConfigurationRule invalidType;
+    invalidType.path = ConfigurationPath::Parse("atomic.invalid_type").Value();
+    invalidType.expected_type = "integer";
+    invalidType.default_value = ConfigurationValue(std::string("not-an-integer"));
+    const auto rejectedType = service.Define(invalidType);
+    assert(!rejectedType && rejectedType.Error().code == ConfigurationErrorCode::TypeMismatch);
+    assert(service.Snapshot().revision == 0);
+    assert(service.Set(invalidType.path, ConfigurationValue(std::string("still-unconstrained"))));
+
+    ConfigurationRule invalidRange;
+    invalidRange.path = ConfigurationPath::Parse("atomic.invalid_range").Value();
+    invalidRange.expected_type = "integer";
+    invalidRange.minimum = 10.0;
+    invalidRange.maximum = 20.0;
+    invalidRange.default_value = ConfigurationValue(std::int64_t{5});
+    const auto rejectedRange = service.Define(invalidRange);
+    assert(!rejectedRange && rejectedRange.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(service.Set(invalidRange.path, ConfigurationValue(std::string("schema-was-not-published"))));
+
+    ConfigurationRule missingRequired;
+    missingRequired.path = ConfigurationPath::Parse("atomic.required").Value();
+    missingRequired.expected_type = "integer";
+    missingRequired.required = true;
+    const auto rejectedRequired = service.Define(missingRequired);
+    assert(!rejectedRequired && rejectedRequired.Error().code == ConfigurationErrorCode::ValidationFailed);
+    assert(service.Set(missingRequired.path, ConfigurationValue(std::string("required-rule-was-not-published"))));
+
+    ConfigurationService successful;
+    std::vector<ConfigurationChangedEvent> events;
+    successful.Watcher().Subscribe([&](const ConfigurationChangedEvent& event) {
+        events.push_back(event);
+    });
+    ConfigurationRule defaulted;
+    defaulted.path = ConfigurationPath::Parse("atomic.defaulted").Value();
+    defaulted.expected_type = "integer";
+    defaulted.required = true;
+    defaulted.minimum = 1.0;
+    defaulted.maximum = 9.0;
+    defaulted.default_value = ConfigurationValue(std::int64_t{4});
+    assert(successful.Define(defaulted));
+    const auto snapshot = successful.Snapshot();
+    assert(snapshot.revision == 1);
+    assert(std::get<std::int64_t>(snapshot.values.at("atomic.defaulted").Data()) == 4);
+    assert(events.size() == 1);
+    assert(events.front().revision == 1);
+    assert(events.front().old_value.IsNull());
+    assert(std::get<std::int64_t>(events.front().new_value.Data()) == 4);
+}
+
+void TestConcurrentDefineSetAndLoadRemainConsistent() {
+    const auto filePath = PrivateTestDirectory() / "gplatform_configuration_define_load_race.gpc";
+    std::error_code cleanupError;
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+
+    auto store = CreateFileConfigurationStore(filePath.string());
+    ConfigurationSnapshot persisted;
+    persisted.revision = 1;
+    persisted.values.emplace("persisted.seed", ConfigurationValue(std::int64_t{1}));
+    assert(store->Save(persisted));
+
+    ConfigurationService service(store);
+    assert(service.Load());
+    std::atomic<bool> unexpectedFailure{false};
+    std::thread definitions([&] {
+        for (int i = 0; i < 80; ++i) {
+            ConfigurationRule rule;
+            rule.path = ConfigurationPath::Parse("concurrent.definition_" + std::to_string(i)).Value();
+            rule.expected_type = "integer";
+            rule.default_value = ConfigurationValue(static_cast<std::int64_t>(i));
+            const auto result = service.Define(std::move(rule));
+            if (!result) unexpectedFailure.store(true, std::memory_order_relaxed);
+        }
+    });
+    std::thread writes([&] {
+        for (int i = 0; i < 160; ++i) {
+            const auto path = ConfigurationPath::Parse("concurrent.runtime").Value();
+            const auto result = service.Set(path, ConfigurationValue(static_cast<std::int64_t>(i)));
+            if (!result) unexpectedFailure.store(true, std::memory_order_relaxed);
+        }
+    });
+    std::thread loads([&] {
+        for (int i = 0; i < 80; ++i) {
+            const auto result = service.Load();
+            if (!result && result.Error().code != ConfigurationErrorCode::Conflict)
+                unexpectedFailure.store(true, std::memory_order_relaxed);
+        }
+    });
+
+    definitions.join();
+    writes.join();
+    loads.join();
+    assert(!unexpectedFailure.load(std::memory_order_relaxed));
+
+    const auto finalSnapshot = service.Snapshot();
+    assert(finalSnapshot.values.contains("concurrent.runtime"));
+    for (int i = 0; i < 80; ++i) {
+        const auto key = "concurrent.definition_" + std::to_string(i);
+        assert(finalSnapshot.values.contains(key));
+        assert(std::get<std::int64_t>(finalSnapshot.values.at(key).Data()) == i);
+    }
+    std::filesystem::remove(filePath, cleanupError);
+    std::filesystem::remove(filePath.string() + ".bak", cleanupError);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1625,5 +1734,7 @@ int main(int argc, char** argv) {
     TestCommittedTransactionCannotBeReusedAndWatcherCanReenter();
     TestFailedProfileActivationLeavesActiveProfileAndStateUntouched();
     TestServiceEraseEventsAndPublicLifecycleValidation();
+    TestDefinePublishesSchemaAndDefaultAtomically();
+    TestConcurrentDefineSetAndLoadRemainConsistent();
     return 0;
 }
