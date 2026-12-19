@@ -96,15 +96,11 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
         if (defaultValue) {
             ConfigurationValue previous = existing == candidateState.values.end()
                 ? ConfigurationValue{} : existing->second;
-            if (defaultValue->IsNull()) {
-                candidateState.values.erase(key);
-                candidateState.value_sources.erase(key);
-            } else {
-                candidateState.values.insert_or_assign(key, *defaultValue);
-                candidateState.value_sources.insert_or_assign(key, "runtime");
-            }
+            candidateState.values.insert_or_assign(key, *defaultValue);
+            candidateState.value_sources.insert_or_assign(key, "runtime");
             defaultEvent.emplace(ConfigurationChangedEvent{
-                key, std::move(previous), *defaultValue, candidateState.revision + 1});
+                key, std::move(previous), *defaultValue, candidateState.revision + 1,
+                ConfigurationChangeOperation::Set});
             candidateState.revision += 1;
         }
 
@@ -225,6 +221,46 @@ ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction&
     return CommitInternal(transaction, nullptr);
 }
 
+ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& path) {
+    if (path.Empty()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    }
+    {
+        std::lock_guard lock(mutex_);
+        if (IsSensitive(path)) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security,
+                "Sensitive values must be erased through the authorized secret API",
+                path.ToString());
+        }
+    }
+    auto transaction = BeginTransaction();
+    transaction.Erase(Key(path));
+    return Commit(transaction);
+}
+
+ConfigurationResult<void> ConfigurationService::EraseSecret(
+    const ConfigurationPath& path, const std::string& principal) {
+    ConfigurationSecretAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        if (!IsSensitive(path) || principal.empty()) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Secret erase is not authorized", path.ToString());
+        }
+        authorizer = secret_authorizer_;
+    }
+    if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Erase)) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret erase is not authorized", path.ToString());
+    }
+    auto transaction = BeginTransaction();
+    transaction.Erase(Key(path));
+    return CommitInternal(transaction, nullptr, true);
+}
+
+
 ConfigurationResult<void> ConfigurationService::CommitInternal(
     ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
     bool authorizedSecretWrite) {
@@ -241,7 +277,7 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         }
         next = state_;
         SensitiveSnapshotWiper nextWiper(next, schema_);
-        for (const auto& [key, value] : transaction.Writes()) {
+        for (const auto& [key, operation] : transaction.Writes()) {
             auto parsed = ConfigurationPath::Parse(key);
             if (!parsed) return parsed.Error();
             const bool sensitive = IsSensitive(parsed.Value());
@@ -249,30 +285,43 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                     "Sensitive values require an authorized secret operation", key);
             }
+
+            const bool erase = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase;
             const auto old = next.values.find(key);
             ConfigurationValue previous = old == next.values.end() ? ConfigurationValue{} : old->second;
-            if (value.IsNull()) {
-                if (sensitive) {
-                    const auto existing = next.values.find(key);
-                    if (existing != next.values.end())
-                        ConfigurationSecretValue::SecureErase(existing->second);
-                }
+
+            if (erase) {
+                if (sensitive && old != next.values.end())
+                    ConfigurationSecretValue::SecureErase(old->second);
                 next.values.erase(key);
                 next.value_sources.erase(key);
             } else {
-                if (sensitive) {
-                    const auto existing = next.values.find(key);
-                    if (existing != next.values.end())
-                        ConfigurationSecretValue::SecureErase(existing->second);
-                }
-                next.values.insert_or_assign(key, value);
+                if (sensitive && old != next.values.end())
+                    ConfigurationSecretValue::SecureErase(old->second);
+                next.values.insert_or_assign(key, operation.value);
                 next.value_sources.insert_or_assign(key, "runtime");
             }
+
+            const auto changeOperation = erase
+                ? ConfigurationChangeOperation::Erase
+                : ConfigurationChangeOperation::Set;
             if (sensitive) {
-                events.push_back({key, Redacted(previous), Redacted(value), next.revision + 1});
+                events.push_back({
+                    key,
+                    Redacted(previous),
+                    erase ? ConfigurationValue{} : Redacted(operation.value),
+                    next.revision + 1,
+                    changeOperation
+                });
                 ConfigurationSecretValue::SecureErase(previous);
             } else {
-                events.push_back({key, std::move(previous), value, next.revision + 1});
+                events.push_back({
+                    key,
+                    std::move(previous),
+                    erase ? ConfigurationValue{} : operation.value,
+                    next.revision + 1,
+                    changeOperation
+                });
             }
         }
         auto valid = validator_.Validate(next.values, schema_);
@@ -362,7 +411,7 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
     }
 
     auto transaction = BeginTransaction();
-    for (const auto& key : previousKeys) transaction.Set(key, ConfigurationValue{});
+    for (const auto& key : previousKeys) transaction.Erase(key);
     std::vector<std::string> newKeys;
     newKeys.reserve(values.size());
     for (const auto& [key, value] : values) {
