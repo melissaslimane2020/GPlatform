@@ -265,6 +265,16 @@ int main() {
         }
         std::filesystem::create_symlink(symlinkTarget, symlinkPath, ignored);
         Require(!ignored, "could not create symbolic-link security fixture");
+        const auto linkedDirectory = std::filesystem::temp_directory_path() /
+                                     "gplatform_configuration_secret_storage_link";
+        std::filesystem::remove(linkedDirectory, ignored);
+        std::filesystem::create_directory_symlink(testDirectory, linkedDirectory, ignored);
+        Require(!ignored, "could not create symbolic-link directory fixture");
+        const auto throughDirectoryLink = linkedDirectory / "outside.gpc";
+        auto directoryLinkStore = CreateFileConfigurationStore(throughDirectoryLink.string(), {}, protector);
+        Require(!directoryLinkStore->Save(ConfigurationSnapshot{}),
+                "file store accepted a symbolic-link storage directory");
+        std::filesystem::remove(linkedDirectory, ignored);
         auto symlinkStore = CreateFileConfigurationStore(symlinkPath.string(), {}, protector);
         ConfigurationSnapshot symlinkSnapshot;
         symlinkSnapshot.revision = 1;
