@@ -7,6 +7,13 @@
 #include <string>
 #include <type_traits>
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <aclapi.h>
+#else
+#include <sys/stat.h>
+#endif
+
 static_assert(!std::is_copy_constructible_v<GPlatform::Configuration::ConfigurationSecretValue>,
               "Authorized secret values must not be copyable");
 
@@ -101,12 +108,17 @@ int main() {
 #endif
         const auto path = ConfigurationPath::Parse("service.access_token");
         Require(static_cast<bool>(path), "secret path did not parse");
-        const auto file = std::filesystem::temp_directory_path() /
-                          "gplatform_configuration_secret_storage_test.gpc";
+        const auto testDirectory = std::filesystem::temp_directory_path() /
+                                   "gplatform_configuration_secret_storage_test";
         std::error_code ignored;
-        std::filesystem::remove(file, ignored);
-        std::filesystem::remove(file.string() + ".bak", ignored);
-        std::filesystem::remove(file.string() + ".lock", ignored);
+        std::filesystem::remove_all(testDirectory, ignored);
+        std::filesystem::create_directories(testDirectory, ignored);
+        Require(!ignored, "could not create isolated configuration test directory");
+#if !defined(_WIN32)
+        Require(::chmod(testDirectory.c_str(), S_IRWXU) == 0,
+                "could not restrict isolated test directory");
+#endif
+        const auto file = testDirectory / "settings.gpc";
 
         auto protector = std::make_shared<TestSecretProtector>();
         auto store = CreateFileConfigurationStore(file.string(), {}, protector);
@@ -146,6 +158,33 @@ int main() {
                 "public snapshot exposed a secret");
 
         Require(static_cast<bool>(service.Save()), "secret snapshot save failed");
+#if defined(_WIN32)
+        auto verifyPrivateAcl = [](const std::filesystem::path& target) {
+            PACL acl = nullptr;
+            PSECURITY_DESCRIPTOR descriptor = nullptr;
+            const DWORD result = ::GetNamedSecurityInfoW(
+                const_cast<LPWSTR>(target.c_str()), SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION, nullptr, nullptr, &acl, nullptr, &descriptor);
+            ACL_SIZE_INFORMATION info{};
+            const bool valid = result == ERROR_SUCCESS && acl &&
+                ::GetAclInformation(acl, &info, sizeof(info), AclSizeInformation) &&
+                info.AceCount == 1;
+            if (descriptor) ::LocalFree(descriptor);
+            return valid;
+        };
+        Require(verifyPrivateAcl(file), "primary configuration file ACL is not owner-only");
+        Require(verifyPrivateAcl(testDirectory), "configuration directory ACL is not owner-only");
+#else
+        struct stat fileInfo{}, directoryInfo{};
+        Require(::stat(file.c_str(), &fileInfo) == 0 &&
+                    (fileInfo.st_mode & 0777) == 0600 &&
+                    fileInfo.st_uid == ::geteuid() && fileInfo.st_nlink == 1,
+                "primary configuration file permissions are not owner-only");
+        Require(::stat(testDirectory.c_str(), &directoryInfo) == 0 &&
+                    (directoryInfo.st_mode & 0777) == 0700 &&
+                    directoryInfo.st_uid == ::geteuid(),
+                "configuration directory permissions are not owner-only");
+#endif
         std::ifstream input(file, std::ios::binary);
         const std::string persisted((std::istreambuf_iterator<char>(input)),
                                     std::istreambuf_iterator<char>());
@@ -174,6 +213,19 @@ int main() {
         Require(backupAfterUpdate.find(secret) == std::string::npos &&
                     backupAfterUpdate.find(rotatedSecret) == std::string::npos,
                 "backup snapshot exposed a secret after replacement");
+#if defined(_WIN32)
+        Require(verifyPrivateAcl(file) && verifyPrivateAcl(file.string() + ".bak"),
+                "primary or backup ACL was not preserved across replacement");
+#else
+        struct stat primaryInfo{}, backupInfo{};
+        Require(::stat(file.c_str(), &primaryInfo) == 0 &&
+                    ::stat((file.string() + ".bak").c_str(), &backupInfo) == 0 &&
+                    (primaryInfo.st_mode & 0777) == 0600 &&
+                    (backupInfo.st_mode & 0777) == 0600 &&
+                    primaryInfo.st_uid == ::geteuid() && backupInfo.st_uid == ::geteuid() &&
+                    primaryInfo.st_nlink == 1 && backupInfo.st_nlink == 1,
+                "primary or backup permissions were not preserved across replacement");
+#endif
 
         ConfigurationService restored(CreateFileConfigurationStore(file.string(), {}, protector));
         Require(static_cast<bool>(restored.Define(SecretRule(path.Value()))),
@@ -207,11 +259,7 @@ int main() {
         Require(!std::filesystem::exists(failedWriteFile),
                 "failed protection created a plaintext persistence file");
 
-        std::filesystem::remove(file, ignored);
-        std::filesystem::remove(file.string() + ".bak", ignored);
-        std::filesystem::remove(file.string() + ".lock", ignored);
-        std::filesystem::remove(file.string() + ".failed-write", ignored);
-        std::filesystem::remove(file.string() + ".failed-write.lock", ignored);
+        std::filesystem::remove_all(testDirectory, ignored);
         return 0;
     } catch (const std::exception&) {
         return 1;
