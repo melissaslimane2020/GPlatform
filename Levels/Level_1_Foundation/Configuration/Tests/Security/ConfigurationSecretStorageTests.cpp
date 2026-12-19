@@ -12,6 +12,7 @@
 #include <aclapi.h>
 #else
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 static_assert(!std::is_copy_constructible_v<GPlatform::Configuration::ConfigurationSecretValue>,
@@ -239,6 +240,27 @@ int main() {
         Require(restoredSecret && restoredSecret.Value().ToString() == "[REDACTED]" &&
                        restoredSecret.Value().Reveal().ToString() == rotatedSecret,
                 "encrypted secret did not round-trip");
+
+#if !defined(_WIN32)
+        const auto symlinkTarget = testDirectory / "symlink-target.gpc";
+        const auto symlinkPath = testDirectory / "symlink-settings.gpc";
+        {
+            std::ofstream targetOutput(symlinkTarget, std::ios::binary);
+            targetOutput << "must-not-be-followed";
+        }
+        std::filesystem::create_symlink(symlinkTarget, symlinkPath, ignored);
+        Require(!ignored, "could not create symbolic-link security fixture");
+        auto symlinkStore = CreateFileConfigurationStore(symlinkPath.string(), {}, protector);
+        ConfigurationSnapshot symlinkSnapshot;
+        symlinkSnapshot.revision = 1;
+        Require(!symlinkStore->Save(symlinkSnapshot),
+                "file store accepted a symbolic-link destination");
+        std::ifstream targetInput(symlinkTarget, std::ios::binary);
+        const std::string targetContents((std::istreambuf_iterator<char>(targetInput)),
+                                         std::istreambuf_iterator<char>());
+        Require(targetContents == "must-not-be-followed",
+                "symbolic-link rejection modified the link target");
+#endif
 
         auto rejectingProtector = std::make_shared<TestSecretProtector>();
         rejectingProtector->failUnprotect = true;
