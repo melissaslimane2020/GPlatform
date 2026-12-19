@@ -53,32 +53,81 @@ std::uint64_t ConfigurationService::ContextRevision() const {
 }
 
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
-    auto path = rule.path;
-    auto defaultValue = rule.default_value;
+    const auto path = rule.path;
+    const auto defaultValue = rule.default_value;
+    if (path.Empty()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidPath, "Schema rule path is empty");
+    }
     if (rule.sensitivity == ConfigurationSensitivity::Sensitive && defaultValue) {
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
             "Sensitive configuration values cannot have plaintext schema defaults", path.ToString());
     }
+
+    std::optional<ConfigurationChangedEvent> defaultEvent;
     {
+        // Schema and values form one logical state. Keep the service lock from
+        // taking both candidates through validation until both are published.
         std::lock_guard lock(mutex_);
-        auto candidate = schema_;
-        auto added = candidate.AddRule(std::move(rule));
+        if (state_.revision == std::numeric_limits<std::uint64_t>::max() && defaultValue) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::InvalidArgument,
+                "Configuration revision overflow while defining a default", path.ToString());
+        }
+
+        ConfigurationSchema candidateSchema = schema_;
+        auto added = candidateSchema.AddRule(std::move(rule));
         if (!added) return added;
-        const auto existing = state_.values.find(Key(path));
-        if (existing != state_.values.end()) {
-            const auto* addedRule = candidate.Find(path);
+
+        ConfigurationSnapshot candidateState = state_;
+        SensitiveSnapshotWiper candidateWiper(candidateState, candidateSchema);
+        const auto key = Key(path);
+        const auto existing = candidateState.values.find(key);
+        if (existing != candidateState.values.end()) {
+            const auto* addedRule = candidateSchema.Find(path);
             if (addedRule && addedRule->sensitivity == ConfigurationSensitivity::Sensitive) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Security,
                     "A populated public value cannot be reclassified as sensitive; migrate it through the secret API first",
-                    path.ToString());
+                    key);
             }
-            auto valid = validator_.ValidateValue(path, existing->second, candidate);
-            if (!valid) return valid;
         }
-        schema_ = std::move(candidate);
+
+        if (defaultValue) {
+            ConfigurationValue previous = existing == candidateState.values.end()
+                ? ConfigurationValue{} : existing->second;
+            if (defaultValue->IsNull()) {
+                candidateState.values.erase(key);
+                candidateState.value_sources.erase(key);
+            } else {
+                candidateState.values.insert_or_assign(key, *defaultValue);
+                candidateState.value_sources.insert_or_assign(key, "runtime");
+            }
+            defaultEvent.emplace(ConfigurationChangedEvent{
+                key, std::move(previous), *defaultValue, candidateState.revision + 1});
+            candidateState.revision += 1;
+        }
+
+        // Validate the complete candidate, including required rules, before
+        // either schema or values become observable.
+        auto valid = validator_.Validate(candidateState.values, candidateSchema);
+        if (!valid) return valid;
+
+        // Preserve the existing secret-erasure guarantee when replacing state.
+        for (const auto& existingRule : schema_.Rules()) {
+            if (existingRule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
+            const auto oldSecret = state_.values.find(existingRule.path.ToString());
+            if (oldSecret != state_.values.end())
+                ConfigurationSecretValue::SecureErase(oldSecret->second);
+        }
+
+        schema_ = std::move(candidateSchema);
+        state_ = std::move(candidateState);
+        diagnostics_.key_count = state_.values.size();
     }
-    if (defaultValue) return Set(path, *defaultValue);
+
+    // Watchers are user code: never invoke them while holding the service lock.
+    if (defaultEvent) watcher_.Notify(*defaultEvent);
     return {};
 }
 
