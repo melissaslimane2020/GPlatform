@@ -3,6 +3,8 @@
 #include <cmath>
 #include <regex>
 #include <utility>
+#include <iomanip>
+#include <sstream>
 namespace GPlatform::Configuration { namespace {
 bool Known(const std::string&t){return t=="null"||t=="bool"||t=="boolean"||t=="integer"||t=="int"||t=="int64"||t=="number"||t=="double"||t=="float"||t=="string"||t=="array"||t=="object";}
 bool Matches(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer"||t=="int"||t=="int64")return std::holds_alternative<std::int64_t>(d);if(t=="number"||t=="double"||t=="float")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
@@ -27,4 +29,60 @@ ConfigurationResult<void> ConfigurationSchema::AddConstraint(ConfigurationConstr
 ConfigurationResult<void> ConfigurationSchema::AddMigration(ConfigurationSchemaMigration m){if(m.identifier.empty()||m.from_version==0||m.to_version<=m.from_version||m.to_version>contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid schema migration descriptor");if(std::any_of(migrations_.begin(),migrations_.end(),[&](const auto&x){return x.from_version==m.from_version;}))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,"Migration source version already registered");migrations_.push_back(std::move(m));++revision_;return{};}
 ConfigurationResult<void> ConfigurationSchema::SetContractVersion(std::uint32_t v,std::uint32_t min){if(!v||!min||min>v||v<contract_version_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Invalid or backwards contract version");contract_version_=v;minimum_reader_version_=min;++revision_;return{};}
 const ConfigurationRule* ConfigurationSchema::Find(const ConfigurationPath&p)const noexcept{for(const auto&r:rules_)if(r.path==p)return&r;return nullptr;}
+
+namespace {
+std::string EscapeJson(const std::string& value) {
+ std::ostringstream out; out << '"';
+ for (unsigned char ch : value) {
+  switch(ch) { case '"': out << "\\\""; break; case '\\\\': out << "\\\\\\"; break;
+   case '\\b': out << "\\b"; break; case '\\f': out << "\\f"; break; case '\\n': out << "\\n"; break;
+   case '\\r': out << "\\r"; break; case '\\t': out << "\\t"; break;
+   default: if(ch<0x20) out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(ch) << std::dec; else out << static_cast<char>(ch);
+  }
+ }
+ out << '"'; return out.str();
+}
+bool AppendJsonValue(std::ostringstream& out,const ConfigurationValue& value) {
+ const auto& d=value.Data();
+ if(std::holds_alternative<std::monostate>(d)){out<<"null";return true;}
+ if(auto p=std::get_if<bool>(&d)){out<<(*p?"true":"false");return true;}
+ if(auto p=std::get_if<std::int64_t>(&d)){out<<*p;return true;}
+ if(auto p=std::get_if<double>(&d)){if(!std::isfinite(*p))return false;out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<*p;return true;}
+ if(auto p=std::get_if<std::string>(&d)){out<<EscapeJson(*p);return true;}
+ if(auto p=std::get_if<ConfigurationValue::Array>(&d)){out<<'[';bool first=true;for(const auto& item:*p){if(!first)out<<',';first=false;if(!AppendJsonValue(out,item))return false;}out<<']';return true;}
+ if(auto p=std::get_if<ConfigurationValue::Object>(&d)){out<<'{';bool first=true;for(const auto& item:*p){if(!first)out<<',';first=false;out<<EscapeJson(item.first)<<':';if(!AppendJsonValue(out,item.second))return false;}out<<'}';return true;}
+ return false;
+}
+const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "boolean";if(t=="int"||t=="int64")return "integer";if(t=="double"||t=="float")return "number";return t.c_str();}
+}
+std::string ConfigurationSchema::ToJsonSchema() const {
+ std::ostringstream out;
+ out<<"{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"GPlatform Configuration Contract v"<<contract_version_<<"\",\n  \"type\": \"object\",\n  \"additionalProperties\": true,\n  \"properties\": {";
+ for(std::size_t i=0;i<rules_.size();++i){const auto&r=rules_[i];out<<(i?",":"")<<"\n    "<<EscapeJson(r.path.ToString())<<": {";bool field=false;
+ auto prop=[&](const std::string& name,const std::string& value){out<<(field?", ":"")<<EscapeJson(name)<<": "<<value;field=true;};
+ if(r.expected_type)prop("type",EscapeJson(JsonType(*r.expected_type)));
+ if(!r.allowed_values.empty()){std::ostringstream values;values<<'[';for(std::size_t j=0;j<r.allowed_values.size();++j){if(j)values<<',';if(!AppendJsonValue(values,r.allowed_values[j]))return {}; }values<<']';prop("enum",values.str());}
+ if(r.minimum)prop("minimum",std::to_string(*r.minimum));if(r.maximum)prop("maximum",std::to_string(*r.maximum));
+ if(r.minimum_length)prop("minLength",std::to_string(*r.minimum_length));if(r.maximum_length)prop("maxLength",std::to_string(*r.maximum_length));
+ if(r.string_pattern)prop("pattern",EscapeJson(*r.string_pattern));if(!r.format.empty())prop("format",EscapeJson(r.format));
+ if(r.default_value){std::ostringstream value;if(!AppendJsonValue(value,*r.default_value))return {};prop("default",value.str());}
+ if(!r.description.empty())prop("description",EscapeJson(r.description));
+ prop("x-gplatform-owner",EscapeJson(r.owner));
+ prop("x-gplatform-sensitivity",EscapeJson(r.sensitivity==ConfigurationSensitivity::Public?"public":r.sensitivity==ConfigurationSensitivity::Internal?"internal":r.sensitivity==ConfigurationSensitivity::Confidential?"confidential":"sensitive"));
+ prop("x-gplatform-scope",EscapeJson(r.scope==ConfigurationScope::Global?"global":r.scope==ConfigurationScope::Project?"project":r.scope==ConfigurationScope::User?"user":"organization"));
+ prop("x-gplatform-mutability",EscapeJson(r.mutability==ConfigurationMutability::Mutable?"mutable":r.mutability==ConfigurationMutability::Immutable?"immutable":"startupOnly"));
+ prop("x-gplatform-apply-policy",EscapeJson(r.apply_policy==ConfigurationApplyPolicy::Immediate?"immediate":r.apply_policy==ConfigurationApplyPolicy::ReloadRequired?"reloadRequired":"restartRequired"));
+ prop("x-gplatform-contract-version",std::to_string(contract_version_));out<<'}';
+ }
+ out<<"\n  },\n  \"required\": [";bool first=true;for(const auto&r:rules_)if(r.required){if(!first)out<<',';first=false;out<<EscapeJson(r.path.ToString());}out<<"],\n  \"allOf\": [";
+ for(std::size_t i=0;i<constraints_.size();++i){const auto&c=constraints_[i];if(i)out<<',';out<<"{\n    \"if\": {\"properties\": {"<<EscapeJson(c.when_path.ToString())<<": {\"const\": ";if(!AppendJsonValue(out,c.when_equals))return {};out<<"}}, \"required\": ["<<EscapeJson(c.when_path.ToString())<<"]},\n    \"then\": ";
+ if(c.kind==ConfigurationConstraintKind::Requires)out<<"{\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}";
+ else if(c.kind==ConfigurationConstraintKind::Forbids)out<<"{\"not\": {\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}}";
+ else {out<<"{\"properties\": {"<<EscapeJson(c.target_path.ToString())<<": ";if(c.kind==ConfigurationConstraintKind::Equals){out<<"{\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}";}else{out<<"{\"not\": {\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}}";}out<<"}}";}
+ out<<"\n  }";
+ }
+ out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<"\n}\n";
+ return out.str();
+}
+}
 }
