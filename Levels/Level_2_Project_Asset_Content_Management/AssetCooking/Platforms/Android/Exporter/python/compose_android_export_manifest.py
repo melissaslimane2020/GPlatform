@@ -254,6 +254,11 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
     require(scenes and timelines, "extracted project must contain at least one scene and one timeline document")
     for document in scenes: add_document(document, "scene")
     for document in timelines: add_document(document, "timeline")
+    roots = {
+        "assets": "assets",
+        "nativeArtifacts": profile["nativeArtifactsRoot"],
+        "shaderArtifacts": profile["shaderArtifactsRoot"],
+    }
     dependencies = project["dependencies"]
     canonical = []
     seen = set()
