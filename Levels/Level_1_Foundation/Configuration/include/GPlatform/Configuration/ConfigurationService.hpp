@@ -57,7 +57,7 @@ class ConfigurationService {
     bool dispatching_profile_events_{false};
     // Guarded by mutex_; published atomically with state_.
     std::vector<std::string> active_profile_keys_;
-    bool dirty_{false};
+    bool dirty_{false};\n    bool production_mode_{false};
     std::optional<std::uint64_t> persisted_revision_;
     unsigned current_format_version_{1};
     ConfigurationResult<void> CommitInternal(
@@ -74,7 +74,7 @@ public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
     ConfigurationResult<void> Define(ConfigurationRule rule);
     ConfigurationResult<void> SetContext(ConfigurationContext context);
-    ConfigurationResult<void> SetRejectUnknownKeys(bool reject);
+    ConfigurationResult<void> SetRejectUnknownKeys(bool reject);\n    ConfigurationResult<void> EnableProductionMode();
     std::uint64_t ContextRevision() const;
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
     ConfigurationResult<void> SetSecret(
