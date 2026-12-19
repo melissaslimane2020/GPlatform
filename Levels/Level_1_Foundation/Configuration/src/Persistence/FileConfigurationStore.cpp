@@ -835,26 +835,62 @@ public:
           secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
+        auto report = LoadWithReport();
+        if (!report) return report.Error();
+        return std::move(report.Value().snapshot);
+    }
+
+    ConfigurationResult<ConfigurationRecoveryReport> LoadWithReport() override {
         auto preparedDirectory = Platform::PreparePrivateDirectory(std::filesystem::path(path_).parent_path());
         if (!preparedDirectory) return preparedDirectory.Error();
         std::string permissionError;
         if (!EnsurePrivateStorageDirectory(std::filesystem::path(path_).parent_path(), permissionError) ||
             !RejectUnsafeExistingConfigurationFile(path_, permissionError) ||
             !RejectUnsafeExistingConfigurationFile(path_ + ".bak", permissionError)) {
-            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            return ConfigurationResult<ConfigurationRecoveryReport>::Failure(
                 ConfigurationErrorCode::Security, permissionError, path_);
         }
+
         auto primary = ReadOne(path_);
         auto backup = ReadOne(path_ + ".bak");
+        ConfigurationRecoveryReport report;
+        report.candidates.push_back(primary
+            ? ConfigurationRecoveryCandidateReport{"primary", true, primary.Value().revision,
+                ConfigurationErrorCode::None, {}}
+            : ConfigurationRecoveryCandidateReport{"primary", false, 0,
+                primary.Error().code, primary.Error().message});
+        report.candidates.push_back(backup
+            ? ConfigurationRecoveryCandidateReport{"backup", true, backup.Value().revision,
+                ConfigurationErrorCode::None, {}}
+            : ConfigurationRecoveryCandidateReport{"backup", false, 0,
+                backup.Error().code, backup.Error().message});
+
         if (primary && backup) {
-            // A valid higher-revision backup is the newest committed candidate.
-            // Prefer primary on equal revisions to avoid unnecessary recovery churn.
-            if (backup.Value().revision > primary.Value().revision) return backup;
-            return primary;
+            if (backup.Value().revision > primary.Value().revision) {
+                report.snapshot = std::move(backup.Value());
+                report.selected_candidate = "backup";
+                report.selection_reason = "backup_has_highest_valid_revision";
+            } else {
+                report.snapshot = std::move(primary.Value());
+                report.selected_candidate = "primary";
+                report.selection_reason = backup.Value().revision == primary.Value().revision
+                    ? "equal_revision_primary_preferred" : "primary_has_highest_valid_revision";
+            }
+            return report;
         }
-        if (primary) return primary;
-        if (backup) return backup;
-        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+        if (primary) {
+            report.snapshot = std::move(primary.Value());
+            report.selected_candidate = "primary";
+            report.selection_reason = "only_primary_candidate_is_valid";
+            return report;
+        }
+        if (backup) {
+            report.snapshot = std::move(backup.Value());
+            report.selected_candidate = "backup";
+            report.selection_reason = "primary_rejected_backup_is_valid";
+            return report;
+        }
+        return ConfigurationResult<ConfigurationRecoveryReport>::Failure(
             ConfigurationErrorCode::Corrupt,
             "Both configuration candidates were rejected; primary: " +
                 primary.Error().message + "; backup: " + backup.Error().message,
