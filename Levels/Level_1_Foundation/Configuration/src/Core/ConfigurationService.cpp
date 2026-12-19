@@ -937,6 +937,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
             if (source == expectedSource) loadedProfileKeys.push_back(key);
     }
 
+    std::vector<ConfigurationChangedEvent> restoredEvents;
     {
         std::lock_guard lock(mutex_);
         if (schema_.Revision() != schemaSnapshot.Revision()) {
@@ -967,10 +968,37 @@ ConfigurationResult<void> ConfigurationService::Load() {
             if (oldSecret != state_.values.end())
                 ConfigurationSecretValue::SecureErase(oldSecret->second);
         }
+        // Build the restoration change set from the exact old/new snapshots
+        // while both are protected by the same state lock.
+        std::vector<std::string> changedKeys;
+        changedKeys.reserve(state_.values.size() + candidate.values.size());
+        for (const auto& entry : state_.values) changedKeys.push_back(entry.first);
+        for (const auto& entry : candidate.values)
+            if (state_.values.find(entry.first) == state_.values.end()) changedKeys.push_back(entry.first);
+        std::sort(changedKeys.begin(), changedKeys.end());
+        changedKeys.erase(std::unique(changedKeys.begin(), changedKeys.end()), changedKeys.end());
+        for (const auto& key : changedKeys) {
+            const auto before = state_.values.find(key);
+            const auto after = candidate.values.find(key);
+            if (before != state_.values.end() && after != candidate.values.end() &&
+                before->second == after->second) continue;
+            const auto parsed = ConfigurationPath::Parse(key);
+            const bool sensitive = parsed && IsSensitive(parsed.Value());
+            ConfigurationValue oldValue = before == state_.values.end() ? ConfigurationValue{} :
+                (sensitive ? Redacted(before->second) : before->second);
+            ConfigurationValue newValue = after == candidate.values.end() ? ConfigurationValue{} :
+                (sensitive ? Redacted(after->second) : after->second);
+            restoredEvents.push_back({key, std::move(oldValue), std::move(newValue),
+                candidate.revision, after == candidate.values.end()
+                    ? ConfigurationChangeOperation::Erase : ConfigurationChangeOperation::Set});
+        }
         state_ = std::move(candidate);
         active_profile_keys_ = std::move(loadedProfileKeys);
         diagnostics_.key_count = state_.values.size();
     }
+    // Restored values become observable only after the complete snapshot has
+    // been published. Watcher callbacks execute outside the service lock.
+    for (const auto& event : restoredEvents) watcher_.Notify(event);
     return {};
 }
 
