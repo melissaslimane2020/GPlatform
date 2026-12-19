@@ -60,6 +60,7 @@ public:
     explicit ConfigurationService(std::shared_ptr<ConfigurationStore> store = {});
     ConfigurationResult<void> Define(ConfigurationRule rule);
     ConfigurationResult<void> SetContext(ConfigurationContext context);
+    ConfigurationResult<void> SetRejectUnknownKeys(bool reject);
     std::uint64_t ContextRevision() const;
     ConfigurationResult<void> Set(const ConfigurationPath&, ConfigurationValue);
     ConfigurationResult<void> SetSecret(
