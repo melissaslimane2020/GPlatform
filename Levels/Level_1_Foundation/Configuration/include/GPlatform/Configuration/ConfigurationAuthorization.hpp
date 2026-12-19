@@ -11,7 +11,7 @@
 namespace GPlatform::Configuration {
 
 enum class ConfigurationPermission {
-    Read, Write, Erase, Apply, Import, Export, Manage, RevealSecret
+    Read, Write, Erase, Apply, Import, Export, Manage, RevealSecret, ReadAudit, ExportAudit
 };
 
 struct ConfigurationPrincipal {
