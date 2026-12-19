@@ -63,7 +63,9 @@ ConfigurationResult<std::vector<ConfigurationBackupRepository::BackupInfo>> Conf
         auto loaded=store->Load();if(!loaded)return loaded.Error();
         const auto first=name.find('-',9),second=first==std::string::npos?first:name.find('-',first+1);
         std::uint64_t created{};if(second!=std::string::npos){try{created=std::stoull(name.substr(first+1,second-first-1));}catch(...){created=0;}}
-        result.push_back({name,loaded.Value().revision,created});
+        const auto revision=loaded.Value().revision;
+        WipeSnapshotSecrets(loaded.Value());
+        result.push_back({name,revision,created});
     }
     if(ec)return ConfigurationResult<std::vector<BackupInfo>>::Failure(ConfigurationErrorCode::Io,"Backup repository enumeration failed");
     std::sort(result.begin(),result.end(),[](const auto&a,const auto&b){if(a.revision!=b.revision)return a.revision>b.revision;return a.created_unix_ms>b.created_unix_ms;});
