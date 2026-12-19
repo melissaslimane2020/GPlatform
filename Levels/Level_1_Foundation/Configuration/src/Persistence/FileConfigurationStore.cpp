@@ -2,6 +2,7 @@
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
+#include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
 
 #include <atomic>
 #include <algorithm>
@@ -351,6 +352,13 @@ class FileStore final : public ConfigurationStore {
                 return ConfigurationResult<ConfigurationSnapshot>::Failure(
                     ConfigurationErrorCode::Corrupt, "Decrypted secret payload is malformed", key);
             }
+            struct DecodedValueWiper {
+                ConfigurationValue::Object& values;
+                ~DecodedValueWiper() {
+                    for (auto& entry : values)
+                        ConfigurationSecretValue::SecureErase(entry.second);
+                }
+            } decodedWiper{decoded.Value()};
             const auto binding = decoded.Value().find("key");
             if (binding == decoded.Value().end()) {
                 // Older protected payloads did not bind ciphertext to its setting path.
@@ -425,6 +433,13 @@ public:
 
         ConfigurationSerializer serializer;
         ConfigurationValue::Object persistedValues = snapshot.values;
+        struct PersistedValuesWiper {
+            ConfigurationValue::Object& values;
+            ~PersistedValuesWiper() {
+                for (auto& entry : values)
+                    ConfigurationSecretValue::SecureErase(entry.second);
+            }
+        } persistedValuesWiper{persistedValues};
         if (!snapshot.secret_keys.empty() && !secretProtector_) {
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Secret protector is unavailable; refusing plaintext persistence", path_);
@@ -436,6 +451,13 @@ public:
                     ConfigurationErrorCode::InvalidArgument, "Secret metadata references a missing value", key);
             }
             ConfigurationValue::Object singleValue;
+            struct SingleValueWiper {
+                ConfigurationValue::Object& values;
+                ~SingleValueWiper() {
+                    for (auto& entry : values)
+                        ConfigurationSecretValue::SecureErase(entry.second);
+                }
+            } singleValueWiper{singleValue};
             singleValue.emplace("key", ConfigurationValue(key));
             singleValue.emplace("value", found->second);
             auto plaintext = serializer.Serialize(singleValue);
@@ -449,6 +471,7 @@ public:
             } wipe{plaintext.Value()};
             auto protectedValue = secretProtector_->Protect(plaintext.Value());
             if (!protectedValue) return protectedValue.Error();
+            ConfigurationSecretValue::SecureErase(found->second);
             persistedValues.insert_or_assign(key, ConfigurationValue(std::move(protectedValue.Value())));
         }
         ConfigurationValue::Object metadataValues;
