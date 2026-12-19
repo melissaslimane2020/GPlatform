@@ -19,5 +19,7 @@ struct ConfigurationSnapshot {
     // Set by the file store when an older supported key version was decrypted.
     // The service rewrites the snapshot with the current key before publishing it.
     bool secret_rotation_required{false};
+    // True when a legacy snapshot has no modern integrity trailer and must be rewritten.
+    bool integrity_upgrade_required{false};
 };
 }
