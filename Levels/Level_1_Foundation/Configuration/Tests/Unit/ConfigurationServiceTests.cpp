@@ -194,7 +194,7 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
     const auto legacyFile = PrivateTestDirectory() / "service_profile_import.cfg";
     {
         std::ofstream output(legacyFile, std::ios::binary | std::ios::trunc);
-        output << "display.enabled = true\\ndisplay.overlay = true\\n";
+        output << "display.enabled = true\ndisplay.overlay = true\n";
     }
     assert(service.ImportProfileFile(legacyFile, "from-file"));
     assert(service.ExportProfile("from-file"));
