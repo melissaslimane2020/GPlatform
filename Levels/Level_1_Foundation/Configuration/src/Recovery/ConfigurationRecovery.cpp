@@ -1,5 +1,6 @@
 #include "GPlatform/Configuration/ConfigurationRecovery.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
+#include "GPlatform/Configuration/ConfigurationIntegrity.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -46,6 +47,24 @@ ConfigurationResult<ConfigurationSnapshot> ReadRecoveryCandidate(const std::stri
 
     ConfigurationSnapshot snapshot;
     std::string_view payload(data);
+    const bool hasV3Header = payload.substr(0, kHeaderV3.size()) == kHeaderV3;
+    constexpr std::string_view integrityMarker = "\nGPCS3-INTEGRITY-SHA256-V1=";
+    if (hasV3Header) {
+        const auto trailer = payload.rfind(integrityMarker);
+        if (trailer == std::string_view::npos) {
+            snapshot.integrity_upgrade_required = true;
+        } else {
+            const auto suppliedDigest = payload.substr(trailer + integrityMarker.size());
+            if (suppliedDigest.size() != 64 ||
+                suppliedDigest != Integrity::Sha256Hex(payload.substr(0, trailer)))
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Recovery candidate integrity verification failed", path);
+            payload = payload.substr(0, trailer);
+            snapshot.integrity_upgrade_required = false;
+        }
+    } else {
+        snapshot.integrity_upgrade_required = true;
+    }
     const bool v3 = payload.substr(0, kHeaderV3.size()) == kHeaderV3;
     const bool v2 = payload.substr(0, kHeaderV2.size()) == kHeaderV2;
     const bool v1 = payload.substr(0, kHeaderV1.size()) == kHeaderV1;
