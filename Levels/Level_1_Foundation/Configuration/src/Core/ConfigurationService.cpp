@@ -319,8 +319,17 @@ ConfigurationResult<void> ConfigurationService::Load() {
     for (const auto& rule : schema_.Rules()) {
         if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
         const auto key = Key(rule.path);
-        if (candidate.values.find(key) == candidate.values.end()) continue;
+        const auto value = candidate.values.find(key);
+        if (value == candidate.values.end()) continue;
         if (std::find(candidate.secret_keys.begin(), candidate.secret_keys.end(), key) == candidate.secret_keys.end()) {
+            const auto* encoded = std::get_if<std::string>(&value->second.Data());
+            if (encoded && (encoded->rfind("gpcs-secret:v1:", 0) == 0 ||
+                            encoded->rfind("dpapi:v1:", 0) == 0)) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,
+                    "Sensitive value has a protected envelope but its secret metadata is missing; refusing ambiguous migration",
+                    key);
+            }
             candidate.secret_keys.push_back(key);
             secretMetadataNeedsUpgrade = true;
         }
