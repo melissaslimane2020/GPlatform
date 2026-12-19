@@ -44,12 +44,12 @@ std::string Encode(const ConfigurationAuditEvent& e) {
       <<Hex(e.correlation_id)<<'\t'<<e.revision<<'\n';return out.str();
 }
 bool Decode(const std::string& line,ConfigurationAuditEvent& e) {
-    std::istringstream in(line);std::string ts,p,a,r,res,reason,corr,rev;
-    if(!std::getline(in,ts,'\t')||!std::getline(in,p,'\t')||!std::getline(in,a,'\t')||
-       !std::getline(in,r,'\t')||!std::getline(in,res,'\t')||!std::getline(in,reason,'\t')||
+    std::istringstream in(line);std::string ts,p,org,tenant,a,r,res,reason,corr,rev;
+    if(!std::getline(in,ts,'\t')||!std::getline(in,p,'\t')||!std::getline(in,org,'\t')||!std::getline(in,tenant,'\t')||
+       !std::getline(in,a,'\t')||!std::getline(in,r,'\t')||!std::getline(in,res,'\t')||!std::getline(in,reason,'\t')||
        !std::getline(in,corr,'\t')||!std::getline(in,rev))return false;
     try{e.timestamp_unix_ms=std::stoull(ts);e.revision=std::stoull(rev);}catch(...){return false;}
-    return Unhex(p,e.principal)&&Unhex(a,e.action)&&Unhex(r,e.resource)&&ParseResult(res,e.result)&&
+    return Unhex(p,e.principal)&&Unhex(org,e.organization)&&Unhex(tenant,e.tenant)&&Unhex(a,e.action)&&Unhex(r,e.resource)&&ParseResult(res,e.result)&&
       Unhex(reason,e.reason)&&Unhex(corr,e.correlation_id);
 }
 class FileAuditStore final:public ConfigurationAuditStore {
