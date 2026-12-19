@@ -21,12 +21,26 @@
 #include <windows.h>
 #else
 #include <sys/wait.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
 using namespace GPlatform::Configuration;
 
 namespace {
+std::filesystem::path PrivateTestDirectory() {
+    const auto directory = PrivateTestDirectory() /
+                           "gplatform_configuration_unit_tests_private";
+    std::error_code error;
+    std::filesystem::create_directories(directory, error);
+    if (error) throw std::runtime_error("could not create private configuration test directory");
+#if !defined(_WIN32)
+    if (::chmod(directory.c_str(), S_IRWXU) != 0)
+        throw std::runtime_error("could not secure configuration test directory");
+#endif
+    return directory;
+}
+
 void TestPathAndValidation() {
     auto path = ConfigurationPath::Parse("graphics.vsync");
     assert(path);
@@ -711,7 +725,7 @@ void TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup() {
     std::filesystem::remove(filePath.string() + ".lock", cleanupError);
 }
 
-void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
+void TestSaveCreatesPrivateStorageDirectory() {
     const auto missingParent = std::filesystem::temp_directory_path() /
                                "gplatform_configuration_missing_parent" / "settings.gpc";
     std::error_code cleanupError;
@@ -721,8 +735,16 @@ void TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot() {
     snapshot.revision = 9;
     snapshot.values.emplace("must-not-appear", ConfigurationValue(true));
     const auto saved = store->Save(snapshot);
-    assert(!saved);
-    assert(!std::filesystem::exists(missingParent));
+    assert(saved);
+    assert(std::filesystem::exists(missingParent));
+#if !defined(_WIN32)
+    struct stat directoryInfo{}, fileInfo{};
+    assert(::stat(missingParent.parent_path().c_str(), &directoryInfo) == 0);
+    assert(::stat(missingParent.c_str(), &fileInfo) == 0);
+    assert((directoryInfo.st_mode & 0777) == 0700);
+    assert((fileInfo.st_mode & 0777) == 0600);
+#endif
+    std::filesystem::remove_all(missingParent.parent_path(), cleanupError);
 }
 
 
@@ -1343,7 +1365,7 @@ int main(int argc, char** argv) {
     TestInjectedSaveErrorsRecoverTheLastCommittedGenerationAtEveryBoundary();
     TestSameRevisionSaveRepairsCorruptPrimaryFromBackup();
     TestCorruptPrimaryRecoversGpcs3ProfileAndProvenanceFromBackup();
-    TestSaveFailureDoesNotCreateAFalseSuccessfulSnapshot();
+    TestSaveCreatesPrivateStorageDirectory();
     TestFileStoreRejectsStaleAndConflictingWriters();
     TestBackupPublicationFailurePreservesPrimarySnapshot();
     TestPrimaryReplacementFailureFallsBackToPreviousBackup();
