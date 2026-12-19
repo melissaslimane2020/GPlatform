@@ -68,7 +68,6 @@ bool AppendJsonValue(std::ostringstream& out,const ConfigurationValue& value) {
  return false;
 }
 std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
-std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
 const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "boolean";if(t=="int"||t=="int64")return "integer";if(t=="double"||t=="float")return "number";return t.c_str();}
 }
 std::string ConfigurationSchema::ToJsonSchema() const {
@@ -78,9 +77,9 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  auto prop=[&](const std::string& name,const std::string& value){out<<(field?", ":"")<<EscapeJson(name)<<": "<<value;field=true;};
  if(r.expected_type)prop("type",EscapeJson(JsonType(*r.expected_type)));
  if(!r.allowed_values.empty()){std::ostringstream values;values<<'[';for(std::size_t j=0;j<r.allowed_values.size();++j){if(j)values<<',';if(!AppendJsonValue(values,r.allowed_values[j]))return {}; }values<<']';prop("enum",values.str());}
- if(r.minimum)prop("minimum",std::to_string(*r.minimum));if(r.maximum)prop("maximum",std::to_string(*r.maximum));
+ if(r.minimum){std::ostringstream number;number<<std::setprecision(std::numeric_limits<double>::max_digits10)<<*r.minimum;prop("minimum",number.str());}if(r.maximum){std::ostringstream number;number<<std::setprecision(std::numeric_limits<double>::max_digits10)<<*r.maximum;prop("maximum",number.str());}
  if(r.minimum_length)prop("minLength",std::to_string(*r.minimum_length));if(r.maximum_length)prop("maxLength",std::to_string(*r.maximum_length));
- if(r.string_pattern)prop("pattern",EscapeJson(*r.string_pattern));if(!r.format.empty())prop("format",EscapeJson(r.format));
+ if(r.string_pattern)prop("pattern",EscapeJson("^("+*r.string_pattern+")$"));else if(r.format=="email")prop("pattern",EscapeJson("(?=.*@)(?=.*\\.).*"));else if(r.format=="uri")prop("pattern",EscapeJson(".*://.*"));if(!r.format.empty())prop("x-gplatform-format",EscapeJson(r.format));
  if(r.default_value){std::ostringstream value;if(!AppendJsonValue(value,*r.default_value))return {};prop("default",value.str());}
  if(!r.description.empty())prop("description",EscapeJson(r.description));
  if(r.required)prop("x-gplatform-required","true");
@@ -106,7 +105,7 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  for(std::size_t i=0;i<constraints_.size();++i){const auto&c=constraints_[i];if(i)out<<',';out<<"{\n    \"if\": {\"properties\": {"<<EscapeJson(c.when_path.ToString())<<": {\"const\": ";if(!AppendJsonValue(out,c.when_equals))return {};out<<"}}, \"required\": ["<<EscapeJson(c.when_path.ToString())<<"]},\n    \"then\": ";
  if(c.kind==ConfigurationConstraintKind::Requires)out<<"{\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}";
  else if(c.kind==ConfigurationConstraintKind::Forbids)out<<"{\"not\": {\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}}";
- else {out<<"{\"properties\": {"<<EscapeJson(c.target_path.ToString())<<": ";if(c.kind==ConfigurationConstraintKind::Equals){out<<"{\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}";}else{out<<"{\"not\": {\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}}";}out<<"}}";}
+ else {out<<"{\"required\": ["<<EscapeJson(c.target_path.ToString())<<"], \"properties\": {"<<EscapeJson(c.target_path.ToString())<<": ";if(c.kind==ConfigurationConstraintKind::Equals){out<<"{\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}";}else{out<<"{\"not\": {\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}}";}out<<"}}";}
  out<<"\n  }";
  }
  out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<",\n  \"x-gplatform-migrations\": [";
