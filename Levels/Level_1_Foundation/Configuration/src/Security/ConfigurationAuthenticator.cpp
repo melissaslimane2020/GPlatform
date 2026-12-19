@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <cerrno>
 #if defined(_WIN32)
 #include <windows.h>
@@ -86,9 +87,12 @@ ConfigurationResult<void> ConfigurationAuthenticator::Initialize() {
         key_=std::move(unwrapped.Value());initialized_=true;return {};
     }
     if(ec)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io,"Cannot inspect protected integrity key path");
-    std::random_device random;
     std::string generated(32,'\0');
-    for(auto& byte:generated)byte=static_cast<char>(random()&0xffu);
+    if(!FillCryptographicRandom(generated)) {
+        Wipe(generated);
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Operating system cryptographic random source is unavailable");
+    }
     auto wrapped=protector_->Protect(generated);
     if(!wrapped){Wipe(generated);return wrapped.Error();}
     const auto temporary=protected_key_path_+".tmp";
