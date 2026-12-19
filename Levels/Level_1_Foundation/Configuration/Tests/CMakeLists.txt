@@ -7,7 +7,7 @@ else()
 endif()
 add_test(NAME GPlatformConfigurationTests COMMAND GPlatformConfigurationTests)
 
-add_executable(GPlatformLegacyFormatMigrationTests Unit/LegacyFormatMigrationTests.cpp)
+add_executable(GPlatformLegacyFormatMigrationTests Compatibility/ConfigurationFormatMigrationTests.cpp)
 target_link_libraries(GPlatformLegacyFormatMigrationTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformLegacyFormatMigrationTests COMMAND GPlatformLegacyFormatMigrationTests)
 
