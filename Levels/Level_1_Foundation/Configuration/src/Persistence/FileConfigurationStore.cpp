@@ -851,6 +851,10 @@ public:
         : path_(std::move(path)), faultInjector_(std::move(faultInjector)),
           secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()),
           authenticator_(std::move(authenticator)) {}
+    bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
+    bool SupportsAuthenticatedIntegrity() const noexcept override {
+        return authenticator_&&authenticator_->IsInitialized();
+    }
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
         auto report = LoadWithReport();
