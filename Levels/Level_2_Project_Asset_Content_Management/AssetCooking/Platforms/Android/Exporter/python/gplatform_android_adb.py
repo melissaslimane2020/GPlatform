@@ -462,7 +462,8 @@ def _verify_installed(adb: Path, serial: str, package: str,
 
 def _qualified_activity(package: str, activity: str) -> str:
     if activity.startswith("."):
-        return package + activity
+        # Resolve the short activity against the exported application namespace.
+        return package.rsplit(".", 1)[0] + activity
     if activity.startswith(package + "."):
         return activity
     raise AdbError("InvalidLaunchComponent", "Activity must be package-relative or fully qualified within the expected package.", stage="ValidatingArtifact")
