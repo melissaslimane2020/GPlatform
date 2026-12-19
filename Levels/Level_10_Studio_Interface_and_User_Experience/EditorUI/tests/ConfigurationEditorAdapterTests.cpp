@@ -13,7 +13,9 @@ int main(){
   {"editor",ConfigurationPermission::Write,"editor.*","studio","project-a",true},
   {"editor",ConfigurationPermission::Apply,"editor.*","studio","project-a",true},
   {"editor",ConfigurationPermission::RevealSecret,"editor.secret","studio","project-a",true},
-  {"editor",ConfigurationPermission::ReadAudit,"$audit","studio","project-a",true}
+  {"editor",ConfigurationPermission::ReadAudit,"$audit","studio","project-a",true},
+  {"writer",ConfigurationPermission::Write,"editor.render.quality","studio","project-a",true},
+  {"writer",ConfigurationPermission::Apply,"editor.render.quality","studio","project-a",true}
  });assert(service.SetPolicyProvider(policy));
  const auto directory=std::filesystem::temp_directory_path()/"gplatform-editor-config-adapter";assert(Platform::PreparePrivateDirectory(directory));
  assert(service.SetAuditStore(CreateFileConfigurationAuditStore((directory/"audit.log").string())));
@@ -25,6 +27,10 @@ int main(){
  auto entries=adapter.Search("render");assert(entries&&entries.Value().size()==1);assert(entries.Value()[0].owner=="Editor");
  auto current=adapter.Read(ConfigurationPath::Parse("editor.render.quality").Value());assert(current&&std::get<std::string>(current.Value().Data())=="high");
  assert(adapter.Write(ConfigurationPath::Parse("editor.render.quality").Value(),"ultra"));
+ ConfigurationPrincipal writeOnly=principal;writeOnly.subject="editor-write-only";writeOnly.roles={"writer"};writeOnly.correlation_id="editor-write-only-request";
+ GPlatform::Editor::ConfigurationEditorAdapter writeOnlyAdapter(service,writeOnly);
+ auto hiddenEntries=writeOnlyAdapter.Search();assert(hiddenEntries&&hiddenEntries.Value().empty());
+ assert(writeOnlyAdapter.Write(ConfigurationPath::Parse("editor.render.quality").Value(),"medium"));
  auto revealed=adapter.RevealSecret(ConfigurationPath::Parse("editor.secret").Value());assert(revealed);
  auto audit=adapter.Audit();assert(audit&&!audit.Value().empty());
  for(const auto& event:audit.Value())assert(event.resource!="private-value"&&event.reason!="private-value");
