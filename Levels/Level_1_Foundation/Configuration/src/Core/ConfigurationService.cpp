@@ -342,12 +342,14 @@ ConfigurationResult<void> ConfigurationService::Load() {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
-        if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade) {
+        if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade ||
+            candidate.secret_rotation_required) {
             if (candidate.revision == std::numeric_limits<std::uint64_t>::max()) {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::InvalidArgument, "Cannot advance revision after migration: revision overflow");
             }
             ++candidate.revision;
+            candidate.secret_rotation_required = false;
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
         }
@@ -377,6 +379,7 @@ ConfigurationResult<void> ConfigurationService::Save() {
         persisted = state_;
     }
     persisted.secret_keys.clear();
+    persisted.secret_rotation_required = false;
     for (const auto& rule : schema_.Rules()) {
         if (rule.sensitivity != ConfigurationSensitivity::Sensitive) continue;
         const auto key = Key(rule.path);
@@ -397,6 +400,7 @@ ConfigurationSnapshot ConfigurationService::Snapshot() const {
         if (found != visible.values.end()) found->second = Redacted(found->second);
     }
     visible.secret_keys.clear();
+    visible.secret_rotation_required = false;
     return visible;
 }
 
