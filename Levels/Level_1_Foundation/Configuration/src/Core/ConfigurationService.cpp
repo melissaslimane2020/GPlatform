@@ -71,7 +71,7 @@ ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext 
 ConfigurationResult<void> ConfigurationService::EnableProductionMode() {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
-    if (!policy_provider_ || !audit_store_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+    if (!policy_provider_ || !audit_store_ || !audit_store_->IsDurable()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
         "Production mode requires both a deny-by-default policy provider and a persistent audit store");
     auto valid = schema_.ValidateProductionContract();
     if (!valid) return valid;
