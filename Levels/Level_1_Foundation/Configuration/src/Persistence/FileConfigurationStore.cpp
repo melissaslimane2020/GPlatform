@@ -1,6 +1,7 @@
 #include "GPlatform/Configuration/ConfigurationStore.hpp"
 #include "GPlatform/Configuration/ConfigurationSerializer.hpp"
 #include "GPlatform/Configuration/ConfigurationDeserializer.hpp"
+#include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 
 #include <atomic>
 #include <charconv>
@@ -248,6 +249,8 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
                 if (!textValue) return ConfigurationResult<ConfigurationSnapshot>::Failure(ConfigurationErrorCode::Corrupt, "Snapshot metadata value is not a string", path);
                 if (key == "active_profile") snapshot.active_profile = *textValue;
                 else if (key.rfind("source:", 0) == 0) snapshot.value_sources.emplace(key.substr(7), *textValue);
+                else if (key.rfind("secret:", 0) == 0 && *textValue == "1")
+                    snapshot.secret_keys.push_back(key.substr(7));
             }
             lineStart += metadataSize;
         }
@@ -263,6 +266,7 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
 class FileStore final : public ConfigurationStore {
     std::string path_;
     ConfigurationSaveFaultInjector faultInjector_;
+    std::shared_ptr<ConfigurationSecretProtector> secretProtector_;
     ConfigurationResult<void> Checkpoint(ConfigurationSaveStage stage) {
         if (faultInjector_ && faultInjector_(stage)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Configuration save interrupted by injected fault", path_);
         return ConfigurationResult<void>::Success();
@@ -301,11 +305,41 @@ class FileStore final : public ConfigurationStore {
             return ConfigurationResult<ConfigurationSnapshot>::Failure(
                 ConfigurationErrorCode::Io, "Failed while checking configuration file boundary", filePath);
         }
-        return ParseSnapshotFile(data, filePath);
+        auto parsed = ParseSnapshotFile(data, filePath);
+        if (!parsed) return parsed.Error();
+        if (!parsed.Value().secret_keys.empty() && !secretProtector_) {
+            return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                ConfigurationErrorCode::Security, "Secret protector is unavailable; refusing to expose persisted secrets", filePath);
+        }
+        ConfigurationDeserializer secretDeserializer;
+        for (const auto& key : parsed.Value().secret_keys) {
+            const auto found = parsed.Value().values.find(key);
+            if (found == parsed.Value().values.end()) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Secret metadata references a missing value", key);
+            }
+            const auto* envelope = std::get_if<std::string>(&found->second.Data());
+            if (!envelope) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Protected secret payload is not a string envelope", key);
+            }
+            auto plaintext = secretProtector_->Unprotect(*envelope);
+            if (!plaintext) return plaintext.Error();
+            auto decoded = secretDeserializer.Deserialize(plaintext.Value());
+            if (!decoded || decoded.Value().size() != 1 || decoded.Value().find("value") == decoded.Value().end()) {
+                return ConfigurationResult<ConfigurationSnapshot>::Failure(
+                    ConfigurationErrorCode::Corrupt, "Decrypted secret payload is malformed", key);
+            }
+            parsed.Value().values.insert_or_assign(key, decoded.Value().at("value"));
+        }
+        return parsed;
     }
 
 public:
-    explicit FileStore(std::string path, ConfigurationSaveFaultInjector faultInjector) : path_(std::move(path)), faultInjector_(std::move(faultInjector)) {}
+    explicit FileStore(std::string path, ConfigurationSaveFaultInjector faultInjector,
+                       std::shared_ptr<ConfigurationSecretProtector> secretProtector)
+        : path_(std::move(path)), faultInjector_(std::move(faultInjector)),
+          secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()) {}
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
         auto primary = ReadOne(path_);
@@ -340,7 +374,8 @@ public:
                 if (snapshot.values != current.Value().values ||
                     snapshot.format_version != current.Value().format_version ||
                     snapshot.active_profile != current.Value().active_profile ||
-                    snapshot.value_sources != current.Value().value_sources) {
+                    snapshot.value_sources != current.Value().value_sources ||
+                    snapshot.secret_keys != current.Value().secret_keys) {
                     return ConfigurationResult<void>::Failure(
                         ConfigurationErrorCode::Conflict, "Snapshot revision is already used by different persisted data", path_);
                 }
@@ -352,14 +387,32 @@ public:
         }
 
         ConfigurationSerializer serializer;
-        auto encoded = serializer.Serialize(snapshot.values);
-        if (!encoded) return encoded.Error();
-
+        ConfigurationValue::Object persistedValues = snapshot.values;
+        if (!snapshot.secret_keys.empty() && !secretProtector_) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security, "Secret protector is unavailable; refusing plaintext persistence", path_);
+        }
+        for (const auto& key : snapshot.secret_keys) {
+            const auto found = persistedValues.find(key);
+            if (found == persistedValues.end()) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::InvalidArgument, "Secret metadata references a missing value", key);
+            }
+            ConfigurationValue::Object singleValue;
+            singleValue.emplace("value", found->second);
+            auto plaintext = serializer.Serialize(singleValue);
+            if (!plaintext) return plaintext.Error();
+            auto protectedValue = secretProtector_->Protect(plaintext.Value());
+            if (!protectedValue) return protectedValue.Error();
+            persistedValues.insert_or_assign(key, ConfigurationValue(std::move(protectedValue.Value())));
+        }
         ConfigurationValue::Object metadataValues;
         if (!snapshot.active_profile.empty())
             metadataValues.emplace("active_profile", ConfigurationValue(snapshot.active_profile));
         for (const auto& [key, source] : snapshot.value_sources)
             metadataValues.emplace("source:" + key, ConfigurationValue(source));
+        for (const auto& key : snapshot.secret_keys)
+            metadataValues.emplace("secret:" + key, ConfigurationValue("1"));
         auto encodedMetadata = serializer.Serialize(metadataValues);
         if (!encodedMetadata) return encodedMetadata.Error();
         std::string data(kSnapshotHeaderV3);
@@ -505,7 +558,10 @@ public:
 };
 } // namespace
 
-std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(std::string path, ConfigurationSaveFaultInjector faultInjector) {
-    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector));
+std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
+    std::string path, ConfigurationSaveFaultInjector faultInjector,
+    std::shared_ptr<ConfigurationSecretProtector> secretProtector) {
+    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
+                                       std::move(secretProtector));
 }
 } // namespace GPlatform::Configuration
