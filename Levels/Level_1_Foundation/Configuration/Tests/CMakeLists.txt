@@ -1,5 +1,10 @@
 add_executable(GPlatformConfigurationTests Unit/ConfigurationServiceTests.cpp)
 target_link_libraries(GPlatformConfigurationTests PRIVATE GPlatform::Configuration)
+if(MSVC)
+    target_compile_options(GPlatformConfigurationTests PRIVATE /UNDEBUG)
+else()
+    target_compile_options(GPlatformConfigurationTests PRIVATE -UNDEBUG)
+endif()
 add_test(NAME GPlatformConfigurationTests COMMAND GPlatformConfigurationTests)
 
 add_executable(GPlatformLegacyFormatMigrationTests Unit/LegacyFormatMigrationTests.cpp)
