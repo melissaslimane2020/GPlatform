@@ -1070,7 +1070,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
                                                         "Loaded configuration snapshot is older than in-memory state");
         }
         if (candidate.format_version != loadedFormatVersion || secretMetadataNeedsUpgrade ||
-            candidate.secret_rotation_required) {
+            candidate.secret_rotation_required || candidate.integrity_upgrade_required) {
             std::uint64_t nextRevision{};
             if (!TryAdvanceRevision(candidate.revision, nextRevision)) {
                 return ConfigurationResult<void>::Failure(
@@ -1079,6 +1079,7 @@ ConfigurationResult<void> ConfigurationService::Load() {
             }
             candidate.revision = nextRevision;
             candidate.secret_rotation_required = false;
+            candidate.integrity_upgrade_required = false;
             auto persisted = store_->Save(candidate);
             if (!persisted) return persisted;
         }
