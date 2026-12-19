@@ -61,7 +61,10 @@ else()
 endif()
 find_package(Threads REQUIRED)
 if(NOT TARGET GPlatformLevel1MemoryResources)
- add_subdirectory(../Levels/Level_1_Foundation/MemoryResources ${CMAKE_CURRENT_BINARY_DIR}/MemoryResources)
+ add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/MemoryResources" "${CMAKE_CURRENT_BINARY_DIR}/MemoryResources")
+endif()
+if(NOT TARGET GPlatformConfiguration)
+ add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/Configuration" "${CMAKE_CURRENT_BINARY_DIR}/Configuration")
 endif()
 add_library(Engine STATIC
  src/Core/Error.cpp
@@ -70,13 +73,13 @@ add_library(Engine STATIC
  src/Platform/NativeFileSystem.cpp src/Platform/PlatformInfo.cpp src/Platform/PlatformCapabilities.cpp
  src/Time/Clock.cpp
 
- src/Configuration/ConfigStore.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
+ src/Configuration/ConfigStore.cpp src/Configuration/GPlatformConfigurationAdapter.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
  src/Serialization/BinaryArchive.cpp src/Serialization/SchemaRegistry.cpp src/Serialization/UniversalSerializer.cpp src/Recovery/CrashRecoveryStore.cpp
  ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginRegistry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/DynamicLibrary.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginSecurity.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginManager.cpp)
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
 target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../Levels/Level_1_Foundation/LoggingDiagnostics/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads GPlatformDiagnostics PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads GPlatformDiagnostics GPlatform::Configuration PRIVATE ${CMAKE_DL_LIBS})
 if(WIN32)
  target_link_libraries(Engine PUBLIC ws2_32)
 endif()
