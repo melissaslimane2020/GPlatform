@@ -14,7 +14,6 @@ add_library(GPlatformConfiguration
     src/Serialization/ConfigurationSerializer.cpp
     src/Persistence/FileConfigurationStore.cpp
     src/Persistence/MemoryConfigurationStore.cpp
-    src/Persistence/AtomicFileWriter.cpp
     src/Transactions/ConfigurationTransaction.cpp
     src/Recovery/ConfigurationRecovery.cpp
     src/Diagnostics/ConfigurationDiagnostics.cpp
