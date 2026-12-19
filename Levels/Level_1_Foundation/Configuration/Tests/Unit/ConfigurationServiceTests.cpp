@@ -57,7 +57,11 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     assert(schema.AddRule(workers));
     assert(schema.SetRejectUnknownKeys(true));
 
-    auto backing = CreateMemoryConfigurationStore();
+    const auto repositoryFile = PrivateTestDirectory() / "typed_profile_repository.gpc";
+    std::error_code repositoryCleanup;
+    std::filesystem::remove(repositoryFile, repositoryCleanup);
+    std::filesystem::remove(repositoryFile.string() + ".bak", repositoryCleanup);
+    auto backing = CreateFileConfigurationStore(repositoryFile.string());
     auto profiles = std::make_shared<ConfigurationProfileStore>(backing);
     assert(profiles->Load(schema));
 
@@ -93,6 +97,12 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     const auto imported = importedProfiles->Resolve("child", schema);
     assert(imported && imported.Value() == resolved.Value());
 
+    auto reopened = std::make_shared<ConfigurationProfileStore>(
+        CreateFileConfigurationStore(repositoryFile.string()));
+    assert(reopened->Load(schema));
+    const auto durable = reopened->Resolve("child", schema);
+    assert(durable && durable.Value() == resolved.Value());
+
     const auto revisionBeforeInvalid = profiles->Revision();
     ConfigurationProfile invalid;
     invalid.name = "invalid";
@@ -122,6 +132,8 @@ void TestDurableTypedProfileStoreCompositionAndRoundTrip() {
     const auto cycleRejected = profiles->Put(cycle, schema);
     assert(!cycleRejected && cycleRejected.Error().code == ConfigurationErrorCode::ValidationFailed);
     assert(profiles->Revision() == revisionBeforeInvalid + 2);
+    std::filesystem::remove(repositoryFile, repositoryCleanup);
+    std::filesystem::remove(repositoryFile.string() + ".bak", repositoryCleanup);
 }
 
 void TestLegacyProfileFilesAreConvertedThroughTypedSchema() {
