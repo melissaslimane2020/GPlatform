@@ -75,6 +75,67 @@ void TestTransactionAndSnapshot() {
     assert(snapshot.value_sources.at("audio.volume") == "runtime");
 }
 
+void TestNullValuesAndEraseOperationsRemainDistinct() {
+    ConfigurationService service;
+    const auto path = ConfigurationPath::Parse("nullable.value").Value();
+
+    ConfigurationRule nullRule;
+    nullRule.path = path;
+    nullRule.expected_type = "null";
+    assert(service.Define(nullRule));
+
+    std::vector<ConfigurationChangedEvent> events;
+    service.Watcher().Subscribe(
+        [&](const ConfigurationChangedEvent& event) { events.push_back(event); });
+
+    // Set(null) stores a present null value; it is not a deletion command.
+    assert(service.Set(path, ConfigurationValue{}));
+    const auto stored = service.Get(path);
+    assert(stored.has_value());
+    assert(stored->IsNull());
+    const auto storedSnapshot = service.Snapshot();
+    assert(storedSnapshot.values.contains("nullable.value"));
+    assert(storedSnapshot.values.at("nullable.value").IsNull());
+    assert(storedSnapshot.value_sources.at("nullable.value") == "runtime");
+    assert(events.size() == 1);
+    assert(events.back().operation == ConfigurationChangeOperation::Set);
+    assert(events.back().new_value.IsNull());
+
+    // The transaction API preserves the same distinction.
+    auto transaction = service.BeginTransaction();
+    transaction.Set("nullable.transaction", ConfigurationValue{});
+    assert(service.Commit(transaction));
+    assert(service.Snapshot().values.contains("nullable.transaction"));
+    assert(service.Snapshot().values.at("nullable.transaction").IsNull());
+    assert(events.back().operation == ConfigurationChangeOperation::Set);
+
+    // Erase is an explicit operation and produces a separately typed event.
+    auto erase = service.BeginTransaction();
+    erase.Erase("nullable.value");
+    assert(service.Commit(erase));
+    const auto erasedSnapshot = service.Snapshot();
+    assert(!erasedSnapshot.values.contains("nullable.value"));
+    assert(!erasedSnapshot.value_sources.contains("nullable.value"));
+    assert(!service.Get(path).has_value());
+    assert(events.size() == 3);
+    assert(events.back().key == "nullable.value");
+    assert(events.back().operation == ConfigurationChangeOperation::Erase);
+    assert(events.back().new_value.IsNull());
+
+    // A null schema default is also a real stored value.
+    ConfigurationRule nullDefault;
+    nullDefault.path = ConfigurationPath::Parse("nullable.default").Value();
+    nullDefault.expected_type = "null";
+    nullDefault.required = true;
+    nullDefault.default_value = ConfigurationValue{};
+    assert(service.Define(nullDefault));
+    const auto defaultValue = service.Get(nullDefault.path);
+    assert(defaultValue.has_value());
+    assert(defaultValue->IsNull());
+    assert(service.Snapshot().values.contains("nullable.default"));
+    assert(events.back().operation == ConfigurationChangeOperation::Set);
+}
+
 void TestStaleTransactionsAreRejectedWithoutPublishing() {
     ConfigurationService service;
     auto winner = service.BeginTransaction();
@@ -1508,7 +1569,7 @@ void TestServiceEraseEventsAndPublicLifecycleValidation() {
 
     assert(service.Set(path, ConfigurationValue(1.0)));
     assert(service.Set(path, ConfigurationValue(1.5)));
-    assert(service.Set(path, ConfigurationValue{}));
+    assert(service.Erase(path));
     assert(!service.Get(path).has_value());
     assert(!service.Snapshot().values.contains("ui.scale"));
     assert(!service.Snapshot().value_sources.contains("ui.scale"));
@@ -1522,6 +1583,7 @@ void TestServiceEraseEventsAndPublicLifecycleValidation() {
     assert(events[1].revision == 2);
     assert(std::get<double>(events[2].old_value.Data()) == 1.5);
     assert(events[2].new_value.IsNull());
+    assert(events[2].operation == ConfigurationChangeOperation::Erase);
     assert(events[2].revision == 3);
     assert(service.Watcher().Unsubscribe(subscription));
     assert(!service.Watcher().Unsubscribe(subscription));
@@ -1694,6 +1756,7 @@ int main(int argc, char** argv) {
 #endif
     TestPathAndValidation();
     TestTransactionAndSnapshot();
+    TestNullValuesAndEraseOperationsRemainDistinct();
     TestStaleTransactionsAreRejectedWithoutPublishing();
     TestNestedLosslessSerializationRoundTrip();
     TestMalformedDocumentsAreRejected();
