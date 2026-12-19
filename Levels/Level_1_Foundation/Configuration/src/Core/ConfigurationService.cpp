@@ -319,7 +319,7 @@ bool ConfigurationService::RemoveProviderLayer(const std::string& identity) {
 std::optional<ConfigurationResolution> ConfigurationService::ResolveWithProvenance(const std::string& key) const {
     auto path = ConfigurationPath::Parse(key);
     if (!path) return std::nullopt;
-    if (auto resolved = resolverSnapshot.ResolveWithProvenance(key)) {
+    if (auto resolved = resolver_.ResolveWithProvenance(key)) {
         if (IsSensitive(path.Value())) {
             ConfigurationSecretValue::SecureErase(resolved->value);
             resolved->value = Redacted(ConfigurationValue{});
