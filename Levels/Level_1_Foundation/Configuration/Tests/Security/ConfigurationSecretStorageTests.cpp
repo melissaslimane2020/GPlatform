@@ -84,6 +84,12 @@ void TestWindowsNativeSecretProtectorRoundTrip() {
     const auto restored = protector->Unprotect(protectedValue.Value());
     Require(restored && restored.Value() == secret,
             "Windows DPAPI native round-trip failed");
+    const std::string currentPrefix = "gpcs-secret:v1:windows-dpapi:";
+    const std::string legacyEnvelope = "dpapi:v1:" +
+        protectedValue.Value().substr(currentPrefix.size());
+    const auto restoredLegacy = protector->Unprotect(legacyEnvelope);
+    Require(restoredLegacy && restoredLegacy.Value() == secret,
+            "Legacy Windows DPAPI envelope migration compatibility failed");
 }
 }
 #endif
