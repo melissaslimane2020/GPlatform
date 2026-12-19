@@ -842,12 +842,20 @@ public:
                 ConfigurationErrorCode::Security, permissionError, path_);
         }
         auto primary = ReadOne(path_);
+        auto backup = ReadOne(path_ + ".bak");
+        if (primary && backup) {
+            // A valid higher-revision backup is the newest committed candidate.
+            // Prefer primary on equal revisions to avoid unnecessary recovery churn.
+            if (backup.Value().revision > primary.Value().revision) return backup;
+            return primary;
+        }
         if (primary) return primary;
-
-        const auto backupPath = path_ + ".bak";
-        auto backup = ReadOne(backupPath);
         if (backup) return backup;
-        return primary.Error();
+        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::Corrupt,
+            "Both configuration candidates were rejected; primary: " +
+                primary.Error().message + "; backup: " + backup.Error().message,
+            path_);
     }
 
     ConfigurationResult<void> Save(const ConfigurationSnapshot& snapshot) override {
