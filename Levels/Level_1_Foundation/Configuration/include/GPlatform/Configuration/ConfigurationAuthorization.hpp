@@ -18,6 +18,7 @@ struct ConfigurationPrincipal {
     std::string subject;
     std::string organization;
     std::string tenant;
+    std::string correlation_id;
     std::vector<std::string> roles;
 };
 
