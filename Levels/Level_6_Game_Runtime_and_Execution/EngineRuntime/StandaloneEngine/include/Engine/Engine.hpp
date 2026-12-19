@@ -2,6 +2,7 @@
 #include "Engine/Core/Error.hpp"
 #include "Engine/Core/ApiVersion.hpp"
 #include "Engine/Configuration/ConfigStore.hpp"
+#include "Engine/Configuration/GPlatformConfigurationAdapter.hpp"
 #include "Engine/Configuration/LayeredConfig.hpp"
 #include "Engine/Configuration/ConfigWatcher.hpp"
 #include "Engine/Configuration/ConfigIntelligence.hpp"
