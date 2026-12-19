@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <cstdint>
 #include <functional>
 #include <vector>
 
