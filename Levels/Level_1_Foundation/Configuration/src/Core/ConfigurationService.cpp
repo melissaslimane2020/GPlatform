@@ -561,7 +561,7 @@ ConfigurationResult<std::string> ConfigurationService::ExportProfile(const std::
         selected.scope == ConfigurationScope::Organization ? context.organization : std::string{};
     if ((selected.scope == ConfigurationScope::Global && !selected.scope_id.empty()) ||
         (selected.scope != ConfigurationScope::Global && expectedScope != selected.scope_id) ||
-        (!selected.owner.empty() && selected.owner != context.user) ||
+        (!authorizer && !selected.owner.empty() && selected.owner != context.user) ||
         (authorizer && !authorizer(selected, ConfigurationProfileOperation::Export, context)))
         return ConfigurationResult<std::string>::Failure(
             ConfigurationErrorCode::Security, "Profile export is not authorized in the active context", name);
