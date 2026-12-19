@@ -335,6 +335,8 @@ class FileStore final : public ConfigurationStore {
                 return ConfigurationResult<ConfigurationSnapshot>::Failure(
                     ConfigurationErrorCode::Corrupt, "Protected secret payload is not a string envelope", key);
             }
+            if (envelope->rfind("gpcs-secret:v1:android-keystore-aes-gcm-v1:", 0) == 0)
+                parsed.Value().secret_rotation_required = true;
             auto plaintext = secretProtector_->Unprotect(*envelope);
             if (!plaintext) return plaintext.Error();
             auto decoded = secretDeserializer.Deserialize(plaintext.Value());
