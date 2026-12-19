@@ -445,6 +445,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Profile deletion is not authorized in the active context", name);
         auto candidate = profiles_;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         candidate.erase(name);
         auto valid = ValidateCandidate(candidate, schema, context);
         if (!valid) return valid;
@@ -551,6 +552,7 @@ public:
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Imported profile scope or owner does not match the active context", profile.name);
         auto candidate = profiles_;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         candidate.insert_or_assign(profile.name, std::move(profile));
         auto valid = ValidateCandidate(candidate, schema, context);
         if (!valid) return valid;
@@ -705,6 +707,7 @@ public:
                 "Profile repository changed after import preview; generate a new preview",previewId);
         }
         auto candidate=profiles_;
+        ProfileMapWiper<decltype(candidate)> candidateWiper{candidate};
         candidate.insert_or_assign(pending->second.profile.name,pending->second.profile);
         auto valid=ValidateCandidate(candidate,schema,context);
         if(!valid){WipeImportPreview(pending->second);pending_imports_.erase(pending);return valid;}
