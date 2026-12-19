@@ -64,6 +64,11 @@ std::uint64_t ConfigurationService::ContextRevision() const {
     return context_revision_;
 }
 
+ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject) {
+    std::lock_guard lock(mutex_);
+    return schema_.SetRejectUnknownKeys(reject);
+}
+
 ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     const auto path = rule.path;
     const auto defaultValue = rule.default_value;
