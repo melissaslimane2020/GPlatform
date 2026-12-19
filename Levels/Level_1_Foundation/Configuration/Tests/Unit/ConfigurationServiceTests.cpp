@@ -226,7 +226,7 @@ void TestServiceUsesPersistentProfilesAndPublishesActivationAtomically() {
 
     const auto exported = service.ExportProfile("stable");
     assert(exported);
-    const auto comparison = service.CompareProfiles("stable", "rejected");
+    const auto comparison = service.CompareProfiles("next", "rejected");
     assert(comparison && comparison.Value().size() == 1);
 }
 
