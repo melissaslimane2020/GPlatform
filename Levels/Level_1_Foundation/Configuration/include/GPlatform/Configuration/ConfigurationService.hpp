@@ -49,6 +49,8 @@ class ConfigurationService {
     ConfigurationMigration migrations_;
     ConfigurationProfileManager profiles_;
     std::shared_ptr<ConfigurationProfileStore> profile_store_;
+    std::shared_ptr<ConfigurationBackupRepository> backup_repository_;
+    std::optional<std::uint64_t> backup_revision_;
     ConfigurationProfileAuthorizer profile_authorizer_;
     ConfigurationResolver resolver_;
     ConfigurationSecretAuthorizer secret_authorizer_;
@@ -122,6 +124,7 @@ public:
     ConfigurationResult<void> SetCurrentFormatVersion(unsigned version);
     void SetProfileAuthorizer(ConfigurationProfileAuthorizer authorizer);
     ConfigurationResult<void> AttachProfileStore(std::shared_ptr<ConfigurationProfileStore> store);
+    ConfigurationResult<void> SetBackupRepository(std::shared_ptr<ConfigurationBackupRepository> repository);
     ConfigurationResult<ConfigurationProfileStore::ImportPreview> PreviewProfileImport(
         const std::filesystem::path& path, std::string name, const ConfigurationPrincipal& principal,
         ConfigurationScope scope = ConfigurationScope::Global);
