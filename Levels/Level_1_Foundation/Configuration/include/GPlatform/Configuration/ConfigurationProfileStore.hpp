@@ -2,6 +2,7 @@
 
 #include "ConfigurationDeserializer.hpp"
 #include "ConfigurationProfile.hpp"
+#include "ConfigurationSecretValue.hpp"
 #include "ConfigurationSchema.hpp"
 #include "ConfigurationSerializer.hpp"
 #include "ConfigurationSnapshot.hpp"
@@ -56,6 +57,15 @@ private:
     std::map<std::uint32_t, Migration> migrations_;
     std::map<std::string, ImportPreview, std::less<>> pending_imports_;
     std::uint64_t next_preview_id_{1};
+
+    static void WipeImportPreview(ImportPreview& preview) noexcept {
+        for(auto& [key,value]:preview.profile.values){(void)key;ConfigurationSecretValue::SecureErase(value);}
+        for(auto& change:preview.changes){
+            ConfigurationSecretValue::SecureErase(change.before);
+            ConfigurationSecretValue::SecureErase(change.after);
+        }
+        preview.profile.values.clear();preview.changes.clear();
+    }
 
     static ConfigurationValue::Object Encode(const ConfigurationProfile& profile) {
         ConfigurationValue::Object record;
@@ -262,8 +272,16 @@ private:
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Unsupported, "Profile requires a newer configuration schema contract", name);
             std::set<std::string, std::less<>> visiting, completed;
+            if(!profile.secret_keys.empty())return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security,"Profiles cannot contain secret payloads",name);
             auto resolved = ResolveRecursive(name, candidate, visiting, completed);
             if (!resolved) return resolved.Error();
+            for(const auto& rule:schema.Rules()) {
+                if(rule.sensitivity!=ConfigurationSensitivity::Sensitive&&rule.sensitivity!=ConfigurationSensitivity::Confidential)continue;
+                if(resolved.Value().find(rule.path.ToString())!=resolved.Value().end())
+                    return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                        "Profiles cannot contain protected secret configuration values",rule.path.ToString());
+            }
             auto valid = ValidateResolvedValues(resolved.Value(), schema, context);
             if (!valid) return valid;
         }
@@ -284,6 +302,12 @@ private:
     }
 
 public:
+    ~ConfigurationProfileStore() {
+        std::lock_guard lock(mutex_);
+        for(auto& [id,preview]:pending_imports_){(void)id;WipeImportPreview(preview);}
+        pending_imports_.clear();
+    }
+
     explicit ConfigurationProfileStore(std::shared_ptr<ConfigurationStore> store)
         : store_(std::move(store)) {}
 
@@ -648,7 +672,7 @@ public:
         if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())
             return ConfigurationResult<ImportPreview>::Failure(ConfigurationErrorCode::InvalidArgument,"Import preview identifier overflow");
         preview.preview_id="legacy-import-"+std::to_string(next_preview_id_++);
-        while(pending_imports_.size()>=128)pending_imports_.erase(pending_imports_.begin());
+        while(pending_imports_.size()>=128){WipeImportPreview(pending_imports_.begin()->second);pending_imports_.erase(pending_imports_.begin());}
         pending_imports_.insert_or_assign(preview.preview_id,preview);
         return preview;
     }
@@ -660,6 +684,7 @@ public:
         if(pending==pending_imports_.end())return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::NotFound,"Import preview is unknown or already consumed",previewId);
         if(pending->second.base_revision!=revision_||expectedRevision!=revision_) {
+            WipeImportPreview(pending->second);
             pending_imports_.erase(pending);
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Conflict,
                 "Profile repository changed after import preview; generate a new preview",previewId);
