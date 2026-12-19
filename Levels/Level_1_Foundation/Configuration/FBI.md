@@ -1123,6 +1123,7 @@ The former modern profile value was only a name plus a typed map, while `Configu
 - Integrated repository attachment, legacy file import, export, comparison and persistent profile activation into `ConfigurationService`.
 - Changed activation so values, value sources, active profile name and configuration revision are prepared and published in the same validated snapshot. The previous profile's contribution key set survives runtime provenance overrides. Failed activation does not publish partial state.
 - Added tests for typed round-trip, inheritance, conflict and cycle rejection, legacy conversion, comparison/export/import, persistent service integration and failed atomic activation.
+- Hardened the repository contract to require a closed schema for all durable profile operations, validate overlays together with schema defaults and cross-field constraints, reject plaintext sensitive/confidential values, bound legacy import size, and persist format migrations before publishing the migrated repository. File-backed reopen and migration persistence tests were added.
 
 ### Verification status
 - The changes were committed to `main`; no branch other than `main` was used.
