@@ -81,6 +81,7 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  if(r.string_pattern)prop("pattern",EscapeJson(*r.string_pattern));if(!r.format.empty())prop("format",EscapeJson(r.format));
  if(r.default_value){std::ostringstream value;if(!AppendJsonValue(value,*r.default_value))return {};prop("default",value.str());}
  if(!r.description.empty())prop("description",EscapeJson(r.description));
+ if(r.required)prop("x-gplatform-required","true");
  prop("x-gplatform-owner",EscapeJson(r.owner));
  prop("x-gplatform-sensitivity",EscapeJson(r.sensitivity==ConfigurationSensitivity::Public?"public":r.sensitivity==ConfigurationSensitivity::Internal?"internal":r.sensitivity==ConfigurationSensitivity::Confidential?"confidential":"sensitive"));
  prop("x-gplatform-scope",EscapeJson(r.scope==ConfigurationScope::Global?"global":r.scope==ConfigurationScope::Project?"project":r.scope==ConfigurationScope::User?"user":"organization"));
@@ -99,14 +100,16 @@ std::string ConfigurationSchema::ToJsonSchema() const {
  if(r.replacement_path)prop("x-gplatform-replacement-path",EscapeJson(*r.replacement_path));
  out<<'}';
  }
- out<<"\n  },\n  \"required\": [";bool first=true;for(const auto&r:rules_)if(r.required){if(!first)out<<',';first=false;out<<EscapeJson(r.path.ToString());}out<<"],\n  \"allOf\": [";
+ out<<"\n  },\n  \"required\": [";bool first=true;for(const auto&r:rules_)if(r.required&&r.applications.empty()&&r.environments.empty()&&r.platforms.empty()&&r.features.empty()&&r.scope==ConfigurationScope::Global){if(!first)out<<',';first=false;out<<EscapeJson(r.path.ToString());}out<<"],\n  \"allOf\": [";
  for(std::size_t i=0;i<constraints_.size();++i){const auto&c=constraints_[i];if(i)out<<',';out<<"{\n    \"if\": {\"properties\": {"<<EscapeJson(c.when_path.ToString())<<": {\"const\": ";if(!AppendJsonValue(out,c.when_equals))return {};out<<"}}, \"required\": ["<<EscapeJson(c.when_path.ToString())<<"]},\n    \"then\": ";
  if(c.kind==ConfigurationConstraintKind::Requires)out<<"{\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}";
  else if(c.kind==ConfigurationConstraintKind::Forbids)out<<"{\"not\": {\"required\": ["<<EscapeJson(c.target_path.ToString())<<"]}}";
  else {out<<"{\"properties\": {"<<EscapeJson(c.target_path.ToString())<<": ";if(c.kind==ConfigurationConstraintKind::Equals){out<<"{\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}";}else{out<<"{\"not\": {\"const\": ";if(!AppendJsonValue(out,*c.target_equals))return {};out<<"}}";}out<<"}}";}
  out<<"\n  }";
  }
- out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<"\n}\n";
+ out<<"],\n  \"x-gplatform-minimum-reader-version\": "<<minimum_reader_version_<<",\n  \"x-gplatform-migrations\": [";
+ for(std::size_t i=0;i<migrations_.size();++i){const auto&m=migrations_[i];if(i)out<<',';out<<"{\\"fromVersion\\":"<<m.from_version<<",\\"toVersion\\":"<<m.to_version<<",\\"identifier\\":"<<EscapeJson(m.identifier)<<",\\"description\\":"<<EscapeJson(m.description)<<'}';}
+ out<<"]\n}\n";
  return out.str();
 }
 }
