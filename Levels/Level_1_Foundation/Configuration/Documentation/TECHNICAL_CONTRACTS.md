@@ -11,7 +11,7 @@
 | FBI-03 | Partially Implemented | تحسن الإنشاء ضد symlink على Android/POSIX؛ إنشاء Windows لا يزال path-based ولا يثبت handle-relative atomicity أو إغلاق TOCTOU. |
 | FBI-04 | Partially Implemented | واجهة cancellation تعاونية مضافة؛ callbacks القديمة غير قابلة للقطع القسري. |
 | FBI-05 | Partially Implemented | أضيف HMAC-SHA256 مع مقارنة ثابتة الزمن، ومصادق يحمي مفتاحه عبر ConfigurationSecretProtector، وربط التوقيع بإصدار التنسيق ومسار الملف والـpayload. FileConfigurationStore يقبل authenticator اختيارياً ويوقع snapshots ويرفض الملف الموقّع إذا لم يتوفر المصادق. لا يزال تفعيله اختيارياً من المضيف، ولم يصبح إلزامياً لكل مخازن الإنتاج أو لكل provider. |
-| FBI-06 | Not Implemented | الاستعادة الحالية محصورة في primary ونسخة `.bak` المجاورة. |
+| FBI-06 | Partially Implemented | أضيف ConfigurationBackupRepository لنسخ snapshots متعددة بإصدارات مستقلة، والتحقق عبر FileConfigurationStore، والاحتفاظ بعدد قابل للضبط، ومعاينة فروقات واستعادة انتقائية/كاملة مرتبطة بـbase revision. CommitRestore يعيد snapshot مرشحاً ولا يحفظه تلقائياً في ConfigurationService؛ كما أن بيانات سبب النسخ/المنشئ وسياسة الاحتفاظ الزمنية ليست مكتملة. |
 | FBI-07 | Partially Implemented | أضيف PreviewLegacyFile/CommitImportPreview مع token محفوظ في المستودع وربط base revision، وأضيفت واجهات Service PreviewProfileImport/CommitProfileImport محمية بصلاحية Import وتدقيق. الواجهة القديمة ImportProfileFile تبقى مسار توافق مباشر في وضع التطوير، ولا تزال معاينة صيغ typed JSON العامة تحتاج واجهة مستقلة. |
 | FBI-08 | Partially Implemented | أضيف NestedRule متكرر يدعم object properties وrequired ورفض الخصائص غير المعروفة وarray items وuniqueItems وقيود عدد العناصر وحد عمق، مع تحقق recursive وتصدير JSON Schema قياسي. ما زالت فحوص email/uri الحالية heuristic وليست validators معيارية، كما أن قيود القيم العددية/النصية المتداخلة ليست بمستوى قواعد الجذر. |
 | FBI-09 | Partially Implemented | `EnableProductionMode()` يفرض owner وcategory وdescription/documentation أو استثناءً معللاً؛ لا يفرض تلقائياً قبل تفعيل وضع الإنتاج. |
@@ -53,5 +53,11 @@
 ## FBI-07 — استيراد Profiles
 
 أضيف `ConfigurationProfileStore::PreviewLegacyFile` ليحلل الملف ويتحقق من schema ويعيد الفروقات والتحذيرات دون حفظ، ويخزن snapshot للمعاينة خلف `preview_id` مع `base_revision`. `CommitImportPreview` لا يعتمد المعاينة إذا تغيرت مراجعة المستودع أو استُهلك الرمز. كما توفر الخدمة `PreviewProfileImport` و`CommitProfileImport` مع تفويض Import وتسجيل التدقيق. مسار `ImportProfileFile` القديم يبقى توافقاً مباشراً في وضع التطوير، لذلك لا يزال عقد المعاينة الإلزامية غير مفروض على جميع واجهات الاستيراد.
+
+## FBI-06 — النسخ والاستعادة ذات الإصدارات
+
+`ConfigurationBackupRepository` ينشئ ملفات snapshots مستقلة باسم يتضمن Revision والطابع الزمني، ويعيد تحميل كل مرشح عبر `FileConfigurationStore` للتحقق من سلامة الملف أو HMAC عند تمرير authenticator. يدعم مستودع النسخ سياسة احتفاظ بعدد أقصى من النسخ، وقائمة النسخ، ومعاينة restore، والاستعادة الكاملة أو الانتقائية لمفاتيح محددة. ترتبط المعاينة بـbase revision، ويرفض `CommitRestore` إرجاع مرشح إذا تغيرت النسخة الحالية بعد المعاينة.
+
+`CommitRestore` يعيد `ConfigurationSnapshot` مرشحاً جديداً ولا يكتبه مباشرة إلى `ConfigurationService` أو المخزن الأساسي؛ يجب على المضيف التحقق منه ثم حفظه عبر مسار التطبيق المصرح به. لا تزال metadata الخاصة بالمنفذ وسبب النسخ، وسياسة retention الزمنية، والدمج الانتقائي للـsecret metadata بحاجة إلى استكمال.
 
 
