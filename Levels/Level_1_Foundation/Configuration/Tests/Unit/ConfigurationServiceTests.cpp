@@ -18,6 +18,7 @@
 #include <string_view>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <vector>
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -2353,6 +2354,32 @@ void TestWatcherReportsFailuresWithoutLeakingCallbackExceptions() {
     assert(watcher.CumulativeFailureCount() == 2);
 }
 
+
+static_assert(!std::is_constructible_v<ConfigurationPath, std::vector<std::string>>,
+    "ConfigurationPath must not expose an unchecked segment-vector constructor");
+
+void TestConfigurationPathFactoriesRejectInvalidSegments() {
+    auto valid = ConfigurationPath::Create({"renderer", "quality"});
+    assert(valid);
+    assert(valid.Value().ToString() == "renderer.quality");
+
+    const std::vector<std::vector<std::string>> invalid = {
+        {}, {""}, {"renderer", ""}, {"renderer", "bad.segment"},
+        {"renderer", "../escape"}, {"renderer", "space key"}, {"renderer", "ümlaut"}
+    };
+    for (const auto& segments : invalid)
+        assert(!ConfigurationPath::Create(segments));
+
+    auto root = ConfigurationPath::Parse("renderer");
+    assert(root);
+    assert(root.Value().Child("quality"));
+    assert(!root.Value().Child(""));
+    assert(!root.Value().Child("bad.segment"));
+    assert(!root.Value().Child("../escape"));
+    assert(!ConfigurationPath::Parse("renderer..quality"));
+    assert(!ConfigurationPath::Parse("renderer.ümlaut"));
+}
+
 int main(int argc, char** argv) {
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "--configuration-crash-child") {
@@ -2370,6 +2397,7 @@ int main(int argc, char** argv) {
         return saved ? 0 : 78;
     }
 #endif
+    TestConfigurationPathFactoriesRejectInvalidSegments();
     TestWatcherReportsFailuresWithoutLeakingCallbackExceptions();
     TestLoadPublishesTypedChangeEventsForRestoredValues();
     TestNonFiniteNumbersAreRejectedWithoutNumericBounds();
