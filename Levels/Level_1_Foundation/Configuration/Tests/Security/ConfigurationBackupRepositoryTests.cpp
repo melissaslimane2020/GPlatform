@@ -4,6 +4,7 @@
 #include <cassert>
 #include <string>
 #include <filesystem>
+#include <algorithm>
 using namespace GPlatform::Configuration;
 class TestProtector final:public ConfigurationSecretProtector {
 public:
@@ -54,11 +55,23 @@ int main(){
  auto serviceBackups=std::make_shared<ConfigurationBackupRepository>((directory/"service-backups").string(),3);
  ConfigurationService service(CreateFileConfigurationStore((primaryDirectory/"config.gpc").string()));
  assert(service.SetBackupRepository(serviceBackups));
- assert(service.Set(ConfigurationPath::Parse("renderer.backend").Value(),"vulkan"));assert(service.Save());
- assert(service.Set(ConfigurationPath::Parse("renderer.backend").Value(),"software"));assert(service.Save());
- auto serviceHistory=serviceBackups->ListSnapshots();assert(serviceHistory&&serviceHistory.Value().size()==2);
- auto serviceRestore=serviceBackups->PreviewRestore(serviceHistory.Value()[1].id,service.Snapshot(),{"renderer.backend"});assert(serviceRestore);
- auto serviceCandidate=serviceBackups->CommitRestore(serviceRestore.Value().preview_id,service.Snapshot());assert(serviceCandidate);
- assert(serviceCandidate.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
+ ConfigurationContext serviceContext;serviceContext.organization="restore-org";serviceContext.tenant="restore-tenant";assert(service.SetContext(serviceContext));
+ auto servicePolicy=std::make_shared<RoleBasedConfigurationPolicy>(std::vector<RoleBasedConfigurationPolicy::Rule>{
+  {"operator",ConfigurationPermission::Read,"renderer.backend","restore-org","restore-tenant",true},
+  {"operator",ConfigurationPermission::Write,"renderer.backend","restore-org","restore-tenant",true},
+  {"operator",ConfigurationPermission::Apply,"renderer.backend","restore-org","restore-tenant",true},
+  {"operator",ConfigurationPermission::Read,"$backup","restore-org","restore-tenant",true},
+  {"operator",ConfigurationPermission::Manage,"$backup","restore-org","restore-tenant",true}
+ });assert(service.SetPolicyProvider(servicePolicy));
+ ConfigurationPrincipal servicePrincipal;servicePrincipal.subject="backup-operator";servicePrincipal.organization="restore-org";servicePrincipal.tenant="restore-tenant";servicePrincipal.roles={"operator"};servicePrincipal.correlation_id="backup-request";
+ const auto backendPath=ConfigurationPath::Parse("renderer.backend").Value();
+ assert(service.Set(backendPath,"vulkan",servicePrincipal));assert(service.Save());
+ assert(service.Set(backendPath,"software",servicePrincipal));assert(service.Save());
+ auto serviceHistory=service.ListBackupSnapshots(servicePrincipal);assert(serviceHistory&&serviceHistory.Value().size()==2);
+ auto original=std::find_if(serviceHistory.Value().begin(),serviceHistory.Value().end(),[](const auto& item){return item.revision==1;});assert(original!=serviceHistory.Value().end());
+ auto serviceRestore=service.PreviewBackupRestore(original->id,servicePrincipal,{"renderer.backend"});assert(serviceRestore);
+ assert(service.CommitBackupRestore(serviceRestore.Value().preview_id,servicePrincipal));
+ auto serviceRestored=service.GetAuthorized(backendPath,servicePrincipal);assert(serviceRestored&&serviceRestored.Value()==ConfigurationValue("vulkan"));
+ assert(service.Save());
  std::error_code ec;std::filesystem::remove_all(directory,ec);return 0;
 }
