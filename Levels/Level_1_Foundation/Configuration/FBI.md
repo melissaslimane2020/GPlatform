@@ -1101,3 +1101,7 @@ Implementation:
 
 Verification boundary: source-level review and repository read-back only. Native CMake/CTest execution on Windows and Android has not been performed. No GitHub Actions or workflows were triggered. The default schema mode remains open for backward compatibility; consumers must explicitly enable closed mode for scopes whose contracts prohibit unknown keys.
 
+### G.1 Refinements for decision parity
+
+The generator now preserves floating-point bounds with `max_digits10`, anchors configured regular expressions to match C++ full-string matching, and uses Unicode code-point counts for C++ string length checks (rejecting malformed UTF-8 when length constraints apply). JSON output for `Equals` and `NotEquals` explicitly requires the target property, matching the C++ validator's rejection of a missing target. Email/URI checks are represented through GPlatform extensions and equivalent patterns rather than relying on implementation-dependent JSON Schema `format` assertion behavior. A duplicate `StringArray` definition discovered during review was also removed.
+
