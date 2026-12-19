@@ -69,8 +69,19 @@ ConfigurationResult<void> ConfigurationService::SetRejectUnknownKeys(bool reject
     ConfigurationSchema candidate = schema_;
     auto policy = candidate.SetRejectUnknownKeys(reject);
     if (!policy) return policy;
-    auto valid = validator_.Validate(state_.values, candidate, context_);
-    if (!valid) return valid;
+    if (reject) {
+        for (const auto& entry : state_.values) {
+            auto path = ConfigurationPath::Parse(entry.first);
+            if (!path || !candidate.Find(path.Value())) {
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::ValidationFailed,
+                    "Cannot enable a closed schema while state contains an unknown key",
+                    entry.first);
+            }
+            auto valid = validator_.ValidateValue(path.Value(), entry.second, candidate, context_);
+            if (!valid) return valid;
+        }
+    }
     schema_ = std::move(candidate);
     return {};
 }
