@@ -1,3 +1,4 @@
+#include "GPlatform/Configuration/PlatformPaths.hpp"
 #ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
