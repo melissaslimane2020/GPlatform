@@ -1625,14 +1625,11 @@ ConfigurationResult<std::vector<ConfigurationRule>> ConfigurationService::ListAu
         if(!Authorize(principal,ConfigurationPermission::Read,rule.path.ToString()))continue;
         if(rule.sensitivity==ConfigurationSensitivity::Confidential||rule.sensitivity==ConfigurationSensitivity::Sensitive)
             rule.default_value.reset();
+        // Nested schema nodes are shared internally; never expose mutable aliases to consumers.
+        rule.nested.reset();
         rules.push_back(std::move(rule));
     }
     return rules;
-}
-
-ConfigurationSchema ConfigurationService::SchemaSnapshot() const {
-    std::lock_guard lock(mutex_);
-    return schema_;
 }
 
 ConfigurationSnapshot ConfigurationService::Snapshot() const {
