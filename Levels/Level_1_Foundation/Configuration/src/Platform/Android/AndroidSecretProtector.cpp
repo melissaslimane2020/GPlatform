@@ -17,17 +17,18 @@ class ScopedEnvironment final {
 public:
     JNIEnv* env{};
     bool attached{false};
+    JavaVM* vm_{};
 
-    explicit ScopedEnvironment(JavaVM* vm) noexcept {
-        if (!vm) return;
-        const jint status = vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
+    explicit ScopedEnvironment(JavaVM* vm) noexcept : vm_(vm) {
+        if (!vm_) return;
+        const jint status = vm_->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
         if (status == JNI_OK) return;
         if (status != JNI_EDETACHED) { env = nullptr; return; }
-        if (vm->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
+        if (vm_->AttachCurrentThread(&env, nullptr) == JNI_OK) attached = true;
         else env = nullptr;
     }
     ~ScopedEnvironment() {
-        if (attached && gJavaVm) gJavaVm->DetachCurrentThread();
+        if (attached && vm_) vm_->DetachCurrentThread();
     }
     explicit operator bool() const noexcept { return env != nullptr; }
 };
@@ -77,6 +78,13 @@ bool Transform(const std::string& input, std::string& output, bool encrypt) noex
         env->ExceptionClear();
         output.clear();
     }
+    // Wipe JNI byte arrays after copying; plaintext must not remain in Java heap
+    // buffers longer than the bridge call.
+    const std::string zeros(static_cast<std::size_t>(length), '\\0');
+    env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(zeros.data()));
+    env->SetByteArrayRegion(source, 0, static_cast<jsize>(input.size()),
+                            reinterpret_cast<const jbyte*>(zeros.data()));
+    if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(result);
     return !failed && !output.empty();
 }
