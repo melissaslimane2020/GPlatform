@@ -324,6 +324,39 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Conflict, "Configuration changed after this transaction began");
         }
+        bool hasEffectiveWrite = false;
+        for (const auto& [key, operation] : transaction.Writes()) {
+            auto parsed = ConfigurationPath::Parse(key);
+            if (!parsed) return parsed.Error();
+            const bool sensitive = IsSensitive(parsed.Value());
+            if (sensitive && !authorizedSecretWrite)
+                return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                    "Sensitive values require an authorized secret operation", key);
+            const auto old = state_.values.find(key);
+            const bool erase = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase;
+            if ((erase && old != state_.values.end()) ||
+                (!erase && (old == state_.values.end() || !(old->second == operation.value))))
+                hasEffectiveWrite = true;
+        }
+        bool profileMetadataChanged = false;
+        if (profileName) {
+            profileMetadataChanged = state_.active_profile != *profileName;
+            if (profileKeys) {
+                profileMetadataChanged = profileMetadataChanged || active_profile_keys_ != *profileKeys;
+                for (const auto& key : *profileKeys) {
+                    const auto source = state_.value_sources.find(key);
+                    if (source == state_.value_sources.end() || source->second != "profile:" + *profileName) {
+                        profileMetadataChanged = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!hasEffectiveWrite && !profileMetadataChanged) {
+            transaction.MarkCommitted();
+            return {};
+        }
+
         std::uint64_t nextRevision{};
         if (!TryAdvanceRevision(state_.revision, nextRevision)) {
             return ConfigurationResult<void>::Failure(
@@ -343,6 +376,9 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
 
             const bool erase = operation.kind == ConfigurationTransaction::WriteOperation::Kind::Erase;
             const auto old = next.values.find(key);
+            if ((erase && old == next.values.end()) ||
+                (!erase && old != next.values.end() && old->second == operation.value))
+                continue;
             const auto* rule = schema_.Find(parsed.Value());
             if (rule && rule->mutability == ConfigurationMutability::Immutable &&
                 old != next.values.end() &&
