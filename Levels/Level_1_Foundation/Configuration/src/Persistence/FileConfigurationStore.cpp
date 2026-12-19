@@ -168,34 +168,34 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
     }
     return ApplyOwnerOnlyAcl(target, SE_FILE_OBJECT, error);
 #else
-    std::error_code createError;
-    const auto status = std::filesystem::symlink_status(target, createError);
-    if (createError && createError != std::errc::no_such_file_or_directory) {
-        error = "Cannot inspect configuration directory: " + createError.message();
+    if (::mkdir(target.c_str(), S_IRWXU) != 0 && errno != EEXIST) {
+        error = "Cannot create configuration directory with owner-only permissions (errno " +
+                std::to_string(errno) + ")";
         return false;
     }
-    if (!std::filesystem::exists(status)) {
-        std::filesystem::create_directories(target, createError);
-        if (createError) {
-            error = "Cannot create configuration directory: " + createError.message();
-            return false;
-        }
+    struct stat linkInfo{};
+    if (::lstat(target.c_str(), &linkInfo) != 0 || !S_ISDIR(linkInfo.st_mode) ||
+        S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid()) {
+        error = "Configuration storage path is not a real directory owned by the current user";
+        return false;
+    }
+    const int directoryFd = ::open(target.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                                   | O_CLOEXEC
+#endif
+                                   );
+    if (directoryFd < 0) {
+        error = "Cannot open configuration directory without following links";
+        return false;
     }
     struct stat info{};
-    if (::lstat(target.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || S_ISLNK(info.st_mode)) {
-        error = "Configuration storage path is not a real directory";
-        return false;
-    }
-    if (info.st_uid != ::geteuid()) {
-        error = "Configuration directory is not owned by the current user";
-        return false;
-    }
-    if (::chmod(target.c_str(), S_IRWXU) != 0) {
-        error = "Cannot restrict configuration directory to owner-only permissions";
-        return false;
-    }
-    if (::lstat(target.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) ||
-        info.st_uid != ::geteuid() || (info.st_mode & 0777) != 0700) {
+    const bool initialValid = ::fstat(directoryFd, &info) == 0 &&
+        S_ISDIR(info.st_mode) && info.st_uid == ::geteuid();
+    const bool restricted = initialValid && ::fchmod(directoryFd, S_IRWXU) == 0 &&
+        ::fstat(directoryFd, &info) == 0 && S_ISDIR(info.st_mode) &&
+        info.st_uid == ::geteuid() && (info.st_mode & 0777) == 0700;
+    ::close(directoryFd);
+    if (!restricted) {
         error = "Configuration directory owner-only permission verification failed";
         return false;
     }
@@ -245,22 +245,29 @@ bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::st
     }
     return ApplyOwnerOnlyAcl(path, SE_FILE_OBJECT, error);
 #else
+    struct stat linkInfo{};
+    if (::lstat(path.c_str(), &linkInfo) != 0 || !S_ISREG(linkInfo.st_mode) ||
+        S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid() || linkInfo.st_nlink != 1) {
+        error = "Configuration file is missing, linked, non-regular, or not owned by the current user";
+        return false;
+    }
+    const int fileFd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW
+#ifdef O_CLOEXEC
+                              | O_CLOEXEC
+#endif
+                              );
+    if (fileFd < 0) {
+        error = "Cannot open configuration file without following links";
+        return false;
+    }
     struct stat info{};
-    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || S_ISLNK(info.st_mode)) {
-        error = "Configuration file is missing, not regular, or is a symbolic link";
-        return false;
-    }
-    if (info.st_uid != ::geteuid() || info.st_nlink != 1) {
-        error = "Configuration file owner or hard-link count is unsafe";
-        return false;
-    }
-    if (::chmod(path.c_str(), S_IRUSR | S_IWUSR) != 0) {
-        error = "Cannot restrict configuration file to owner-only permissions";
-        return false;
-    }
-    if (::lstat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) ||
-        info.st_uid != ::geteuid() || info.st_nlink != 1 ||
-        (info.st_mode & 0777) != 0600) {
+    const bool initialValid = ::fstat(fileFd, &info) == 0 && S_ISREG(info.st_mode) &&
+        info.st_uid == ::geteuid() && info.st_nlink == 1;
+    const bool restricted = initialValid && ::fchmod(fileFd, S_IRUSR | S_IWUSR) == 0 &&
+        ::fstat(fileFd, &info) == 0 && S_ISREG(info.st_mode) &&
+        info.st_uid == ::geteuid() && info.st_nlink == 1 && (info.st_mode & 0777) == 0600;
+    ::close(fileFd);
+    if (!restricted) {
         error = "Configuration file owner-only permission verification failed";
         return false;
     }
