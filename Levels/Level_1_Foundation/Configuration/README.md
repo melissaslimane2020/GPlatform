@@ -628,3 +628,18 @@ The active profile's contribution key set is reconstructed from the persistent p
 ### Profile migrations and compatibility
 
 Profile format migrations are registered by source version through `ConfigurationProfileStore::RegisterMigration`. Loading and importing apply each required migration in sequence; missing migration steps and documents requiring a newer reader are rejected. The stored schema contract version is checked against the active schema contract, and all migrated values are revalidated before publication. The existing `ConfigurationProfileManager` remains as an in-memory compatibility API for callers that have not attached a persistent repository; production callers should attach `ConfigurationProfileStore`.
+
+
+## 24. سياق المنصة وأولوية طبقات الإعدادات (F-12)
+
+يمثل `ConfigurationContext` هوية التنفيذ كاملةً، ويشمل التطبيق والبيئة والمنصة والملف الشخصي والمؤسسة والمستأجر والمشروع ومساحة العمل والمستخدم والجهاز والجلسة والمهمة ونطاق السياسة والميزات. يتلقى كل مزود واعٍ بالسياق نسخة ثابتة من هذا السياق أثناء الحل؛ وتؤدي أيّ قيمة سياق جديدة إلى زيادة `context_revision` وإعادة المحاولة إذا تغير السياق أثناء الحل.
+
+تستخدم الطبقات القياسية أولوية ثابتة لا تعتمد على ترتيب التسجيل: Defaults ثم Application ثم Environment ثم Organization ثم Tenant ثم Project ثم Workspace ثم User ثم Device ثم Session ثم Task ثم Runtime ثم Policy. داخل الفئة نفسها يحسم التعادل بمعرّف المزود الثابت، لا بكونه آخر مزود أضيف. واجهة الأولوية الرقمية القديمة باقية للتوافق فقط؛ يجب أن تستخدم الإضافات الجديدة `ConfigurationLayerKind`.
+
+تُسجل الطبقات العادية بوصفها `Overrideable`، بينما تسجل قيود المنصة غير القابلة للتجاوز بوصفها `Enforced`. المرشح المفروض يتقدم على كل مرشح عادي بصرف النظر عن أولوية طبقته. يعيد `ConfigurationResolution` نوع الطبقة وأولويتها وما إذا كانت مفروضة وسجل قرار يبين عدم تطابق النطاق أو عدم تقديم قيمة أو الاختيار أو التجاوز أو الحجب بسياسة مفروضة. لا يتضمن سجل القرار قيم الإعدادات نفسها.
+
+## 25. نشر تفعيل Profile ذرياً (F-13)
+
+أصبحت مجموعة مفاتيح Profile النشط جزءاً من الحالة المحمية بقفل الخدمة نفسه. يبني `CommitInternal` نسخة الحالة المرشحة، ويتحقق منها، ثم ينشر القيم ومصادرها واسم Profile ومجموعة مفاتيحه والإصدار ضمن مقطع نشر واحد تحت `mutex_`. لا توجد مرحلة ثانية لتحديث اسم Profile أو ملكية مفاتيحه بعد الالتزام.
+
+يقرأ `Snapshot` و`Save` الحالة تحت القفل نفسه؛ لذلك لا يمكنهما التقاط قيم Profile الجديد مع اسم أو مصادر Profile السابق. ويعيد `Load` بناء مجموعة مفاتيح Profile قبل النشر ثم يثبتها مع اللقطة المحملة في المقطع الحرج نفسه. تظل إشعارات Watcher خارج قفل الحالة وبعد اكتمال النشر.
