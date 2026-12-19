@@ -64,3 +64,15 @@ add_test(NAME GPlatformConfigurationAuthenticatorTests COMMAND GPlatformConfigur
 add_executable(GPlatformConfigurationBackupRepositoryTests Security/ConfigurationBackupRepositoryTests.cpp)
 target_link_libraries(GPlatformConfigurationBackupRepositoryTests PRIVATE GPlatform::Configuration)
 add_test(NAME GPlatformConfigurationBackupRepositoryTests COMMAND GPlatformConfigurationBackupRepositoryTests)
+
+foreach(_configuration_assert_test IN ITEMS
+    GPlatformConfigurationAuditStoreTests
+    GPlatformConfigurationAuthorizationAuditTests
+    GPlatformConfigurationAuthenticatorTests
+    GPlatformConfigurationBackupRepositoryTests)
+    if(MSVC)
+        target_compile_options(${_configuration_assert_test} PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(${_configuration_assert_test} PRIVATE -UNDEBUG)
+    endif()
+endforeach()
