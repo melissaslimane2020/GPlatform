@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <limits>
+#include <set>
 
 namespace GPlatform::Configuration {
 namespace {
