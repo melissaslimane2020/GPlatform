@@ -205,6 +205,19 @@ private:
     ConfigurationResult<void> ValidateCandidate(
         const std::map<std::string, ConfigurationProfile, std::less<>>& candidate,
         const ConfigurationSchema& schema, const ConfigurationContext& context) const {
+        if (!schema.RejectUnknownKeys())
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::ValidationFailed,
+                "Persistent profile repositories require a closed configuration schema");
+        for (const auto& rule : schema.Rules()) {
+            if (rule.default_value &&
+                (rule.sensitivity == ConfigurationSensitivity::Sensitive ||
+                 rule.sensitivity == ConfigurationSensitivity::Confidential))
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security,
+                    "Sensitive schema rules cannot define plaintext profile defaults",
+                    rule.path.ToString());
+        }
         for (const auto& [name, profile] : candidate) {
             std::set<std::string, std::less<>> uniqueParents;
             bool invalidParent = false;
