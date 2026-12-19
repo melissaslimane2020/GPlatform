@@ -45,6 +45,8 @@ ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> s
 ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext context) {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
+    if(production_mode_)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+        "Tenant and organization context is immutable after production mode is enabled");
     if (context_.application == context.application &&
         context_.environment == context.environment &&
         context_.profile == context.profile &&
