@@ -70,12 +70,20 @@ ConfigurationResult<ConfigurationBackupRepository::RestorePreview> Configuration
         auto before=current.values.find(key),after=loaded.Value().values.find(key);
         const bool hasBefore=before!=current.values.end(),hasAfter=after!=loaded.Value().values.end();
         if(hasBefore&&hasAfter&&before->second==after->second)continue;
-        preview.changes.push_back({key,hasBefore,hasAfter,hasBefore?before->second:ConfigurationValue{},hasAfter?after->second:ConfigurationValue{}});
+        const bool sensitive=std::find(current.secret_keys.begin(),current.secret_keys.end(),key)!=current.secret_keys.end()||
+            std::find(loaded.Value().secret_keys.begin(),loaded.Value().secret_keys.end(),key)!=loaded.Value().secret_keys.end();
+        preview.changes.push_back({key,hasBefore,hasAfter,
+            sensitive?ConfigurationValue("[REDACTED]"):(hasBefore?before->second:ConfigurationValue{}),
+            sensitive?ConfigurationValue("[REDACTED]"):(hasAfter?after->second:ConfigurationValue{}),sensitive});
     }
     std::lock_guard lock(mutex_);
     if(next_preview_id_==std::numeric_limits<std::uint64_t>::max())return ConfigurationResult<RestorePreview>::Failure(
         ConfigurationErrorCode::InvalidArgument,"Restore preview identifier overflow");
     preview.preview_id="restore-"+std::to_string(next_preview_id_++);
+    while(pending_.size()>=128) {
+        for(auto& item:pending_.begin()->second.target.values)ConfigurationSecretValue::SecureErase(item.second);
+        pending_.erase(pending_.begin());
+    }
     pending_.insert_or_assign(preview.preview_id,PendingRestore{preview,std::move(loaded.Value()),selectedKeys});
     return preview;
 }
@@ -84,10 +92,18 @@ ConfigurationResult<ConfigurationSnapshot> ConfigurationBackupRepository::Commit
     std::lock_guard lock(mutex_);const auto found=pending_.find(previewId);
     if(found==pending_.end())return ConfigurationResult<ConfigurationSnapshot>::Failure(
         ConfigurationErrorCode::NotFound,"Restore preview is unknown or already consumed",previewId);
-    if(found->second.preview.base_revision!=current.revision)return ConfigurationResult<ConfigurationSnapshot>::Failure(
-        ConfigurationErrorCode::Conflict,"Configuration revision changed after restore preview",previewId);
-    if(current.revision==std::numeric_limits<std::uint64_t>::max())return ConfigurationResult<ConfigurationSnapshot>::Failure(
-        ConfigurationErrorCode::InvalidArgument,"Configuration revision overflow during restore");
+    if(found->second.preview.base_revision!=current.revision) {
+        for(auto& item:found->second.target.values)ConfigurationSecretValue::SecureErase(item.second);
+        pending_.erase(found);
+        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::Conflict,"Configuration revision changed after restore preview",previewId);
+    }
+    if(current.revision==std::numeric_limits<std::uint64_t>::max()) {
+        for(auto& item:found->second.target.values)ConfigurationSecretValue::SecureErase(item.second);
+        pending_.erase(found);
+        return ConfigurationResult<ConfigurationSnapshot>::Failure(
+            ConfigurationErrorCode::InvalidArgument,"Configuration revision overflow during restore");
+    }
     ConfigurationSnapshot restored=current;
     const auto& target=found->second.target;
     const auto& selected=found->second.selected_keys;
