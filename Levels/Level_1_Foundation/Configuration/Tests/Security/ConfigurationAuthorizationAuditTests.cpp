@@ -46,7 +46,7 @@ int main(){
  assert(service.CommitProfileImport(freshPreview.Value().preview_id,freshPreview.Value().base_revision,operatorPrincipal));assert(profileStore->Find("preview-profile"));
  auto secretPath=ConfigurationPath::Parse("service.token").Value();assert(service.SetSecret(secretPath,"do-not-log-this",operatorPrincipal));assert(service.GetSecret(secretPath,operatorPrincipal));
  assert(!service.Set(key,"unsafe",deniedPrincipal));assert(!service.Set(key,"blocked-by-apply",writerPrincipal));ConfigurationPrincipal crossTenant=operatorPrincipal;crossTenant.subject="cross-tenant";crossTenant.tenant="tenant-b";assert(!service.Set(key,"cross-tenant-write",crossTenant));ConfigurationPrincipal noCorrelation=operatorPrincipal;noCorrelation.subject="no-correlation";noCorrelation.correlation_id.clear();assert(!service.Set(key,"no-correlation-write",noCorrelation));
- const auto secretImportFile=directory/"secret-profile.cfg";{std::ofstream output(secretImportFile);output<<"service.token = profile-secret-leak\\n";}
+ const auto secretImportFile=directory/"secret-profile.cfg";{std::ofstream output(secretImportFile);output<<"service.token = profile-secret-leak\n";}
  assert(!service.PreviewProfileImport(secretImportFile,"secret-profile",operatorPrincipal));
  assert(!profileStore->Find("secret-profile"));
  auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==14);
