@@ -162,7 +162,7 @@ bool ConfigurationService::Authorize(const ConfigurationPrincipal& principal,
         context = context_;
         if (!policy) return false;
     }
-    if(production_mode_&&principal.correlation_id.empty())return false;
+    if(principal.correlation_id.empty())return false;
     ConfigurationAuthorizationRequest request;
     request.principal = principal;
     request.permission = permission;
