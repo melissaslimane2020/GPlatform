@@ -21,7 +21,7 @@ public:
     explicit ConfigurationLayer(std::string sourceName)
         : source_name_(std::move(sourceName)), values_(std::make_shared<const ValuesMap>()) {
         if (source_name_.empty() ||
-            source_name_.find_first_not_of(" \\t\\r\\n") == std::string::npos)
+            source_name_.find_first_not_of(" \t\r\n") == std::string::npos)
             throw std::invalid_argument("ConfigurationLayer requires a non-empty source identity");
     }
     ConfigurationLayer(const ConfigurationLayer&) = delete;
