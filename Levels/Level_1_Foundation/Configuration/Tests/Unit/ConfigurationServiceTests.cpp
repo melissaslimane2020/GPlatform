@@ -2603,6 +2603,17 @@ void TestRecoveryUsesHighestRevisionAndSharedFileStoreParser() {
     assert(std::get<std::int64_t>(loaded.Value().values.at("recovery.generation").Data()) == 9);
 
     ConfigurationRecovery recovery;
+    auto detailed = recovery.RecoverDetailed(primaryPath.string(), primaryPath.string() + ".bak");
+    assert(detailed);
+    assert(detailed.Value().snapshot.revision == 9);
+    assert(detailed.Value().selected_candidate == "backup");
+    assert(detailed.Value().selection_reason == "backup_has_highest_valid_revision");
+    assert(detailed.Value().candidates.size() == 2);
+    assert(detailed.Value().candidates[0].accepted);
+    assert(detailed.Value().candidates[0].revision == 4);
+    assert(detailed.Value().candidates[1].accepted);
+    assert(detailed.Value().candidates[1].revision == 9);
+
     auto recovered = recovery.Recover(primaryPath.string(), primaryPath.string() + ".bak");
     assert(recovered);
     assert(recovered.Value().revision == 9);
