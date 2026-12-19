@@ -7,6 +7,7 @@
 #include <sstream>
 #include <limits>
 #include <cctype>
+#include <functional>
 namespace GPlatform::Configuration { namespace {
 bool Utf8CodePointCount(const std::string& text,std::size_t& count) {
  count=0;
@@ -29,7 +30,17 @@ bool Utf8CodePointCount(const std::string& text,std::size_t& count) {
 bool Known(const std::string&t){return t=="null"||t=="bool"||t=="boolean"||t=="integer"||t=="int"||t=="int64"||t=="number"||t=="double"||t=="float"||t=="string"||t=="array"||t=="object";}
 bool Matches(const ConfigurationValue&v,const std::string&t){const auto&d=v.Data();if(t=="null")return std::holds_alternative<std::monostate>(d);if(t=="bool"||t=="boolean")return std::holds_alternative<bool>(d);if(t=="integer"||t=="int"||t=="int64")return std::holds_alternative<std::int64_t>(d);if(t=="number"||t=="double"||t=="float")return std::holds_alternative<std::int64_t>(d)||std::holds_alternative<double>(d);if(t=="string")return std::holds_alternative<std::string>(d);if(t=="array")return std::holds_alternative<ConfigurationValue::Array>(d);if(t=="object")return std::holds_alternative<ConfigurationValue::Object>(d);return false;}
 ConfigurationResult<void> Check(const ConfigurationRule&r){const auto k=r.path.ToString();
-if(r.expected_type&&!Known(*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Unknown expected_type",k);
+if(r.expected_type&&!Known(*r.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Unknown expected_type",k);if(r.maximum_nesting_depth==0||r.maximum_nesting_depth>64)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"maximum_nesting_depth must be between 1 and 64",k);
+std::function<ConfigurationResult<void>(const ConfigurationNestedRule&,std::size_t)> checkNested=[&](const ConfigurationNestedRule& node,std::size_t depth)->ConfigurationResult<void>{
+ if(depth>r.maximum_nesting_depth)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Nested schema exceeds maximum_nesting_depth",k);
+ if(node.expected_type&&!Known(*node.expected_type))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Unknown nested expected_type",k);
+ if(node.minimum_items&&node.maximum_items&&*node.minimum_items>*node.maximum_items)return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Nested minimum_items exceeds maximum_items",k);
+ for(const auto& property:node.properties){auto valid=checkNested(property.second,depth+1);if(!valid)return valid;}
+ if(node.items){auto valid=checkNested(*node.items,depth+1);if(!valid)return valid;}
+ return {};
+};
+if(r.nested){auto nested=checkNested(*r.nested,1);if(!nested)return nested;}
+
 if((r.minimum&&!std::isfinite(*r.minimum))||(r.maximum&&!std::isfinite(*r.maximum))||(r.minimum&&r.maximum&&*r.minimum>*r.maximum))return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Numeric bounds must be finite and ordered",k);
 if((r.minimum||r.maximum)&&r.expected_type&&*r.expected_type!="integer"&&*r.expected_type!="int"&&*r.expected_type!="int64"&&*r.expected_type!="number"&&*r.expected_type!="double"&&*r.expected_type!="float")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"Numeric bounds require integer or number type",k);
 if((r.minimum_length||r.maximum_length||r.string_pattern||!r.format.empty())&&r.expected_type&&*r.expected_type!="string")return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,"String constraints require string type",k);
@@ -99,13 +110,29 @@ bool AppendJsonValue(std::ostringstream& out,const ConfigurationValue& value) {
 }
 std::string StringArray(const std::vector<std::string>& values){std::ostringstream out;out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<EscapeJson(values[i]);}out<<']';return out.str();}
 const char* JsonType(const std::string& t){if(t=="bool"||t=="boolean")return "boolean";if(t=="int"||t=="int64")return "integer";if(t=="double"||t=="float")return "number";return t.c_str();}
+bool AppendNestedSchema(std::ostringstream& out,const ConfigurationNestedRule& node){
+ out<<'{';bool first=true;auto prop=[&](const char* key,const std::string& value){if(!first)out<<',';first=false;out<<EscapeJson(key)<<':'<<value;};
+ if(node.expected_type)prop("type",EscapeJson(JsonType(*node.expected_type)));
+ if(!node.properties.empty()){
+  std::ostringstream properties;properties<<'{';bool fp=true;std::vector<std::string> required;
+  for(const auto& entry:node.properties){if(!fp)properties<<',';fp=false;properties<<EscapeJson(entry.first)<<':';if(!AppendNestedSchema(properties,entry.second))return false;if(entry.second.required)required.push_back(entry.first);}
+  properties<<'}';prop("properties",properties.str());
+  if(!required.empty()){std::ostringstream req;req<<'[';for(std::size_t i=0;i<required.size();++i){if(i)req<<',';req<<EscapeJson(required[i]);}req<<']';prop("required",req.str());}
+  prop("additionalProperties",node.reject_unknown_properties?"false":"true");
+ }
+ if(node.items){std::ostringstream item;if(!AppendNestedSchema(item,*node.items))return false;prop("items",item.str());}
+ if(node.unique_items)prop("uniqueItems","true");
+ if(node.minimum_items)prop("minItems",std::to_string(*node.minimum_items));
+ if(node.maximum_items)prop("maxItems",std::to_string(*node.maximum_items));
+ out<<'}';return true;
+}
 }
 std::string ConfigurationSchema::ToJsonSchema() const {
  std::ostringstream out;
  out<<"{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"GPlatform Configuration Contract v"<<contract_version_<<"\",\n  \"type\": \"object\",\n  \"additionalProperties\": "<<(reject_unknown_keys_?"false":"true")<<",\n  \"properties\": {";
  for(std::size_t i=0;i<rules_.size();++i){const auto&r=rules_[i];out<<(i?",":"")<<"\n    "<<EscapeJson(r.path.ToString())<<": {";bool field=false;
  auto prop=[&](const std::string& name,const std::string& value){out<<(field?", ":"")<<EscapeJson(name)<<": "<<value;field=true;};
- if(r.expected_type)prop("type",EscapeJson(JsonType(*r.expected_type)));
+ if(r.expected_type)prop("type",EscapeJson(JsonType(*r.expected_type)));\n if(r.nested){std::ostringstream nested;if(!AppendNestedSchema(nested,*r.nested))return {};prop("x-gplatform-nested-schema",nested.str());}
  if(!r.allowed_values.empty()){std::ostringstream values;values<<'[';for(std::size_t j=0;j<r.allowed_values.size();++j){if(j)values<<',';if(!AppendJsonValue(values,r.allowed_values[j]))return {}; }values<<']';prop("enum",values.str());}
  if(r.minimum){std::ostringstream number;number<<std::setprecision(std::numeric_limits<double>::max_digits10)<<*r.minimum;prop("minimum",number.str());}if(r.maximum){std::ostringstream number;number<<std::setprecision(std::numeric_limits<double>::max_digits10)<<*r.maximum;prop("maximum",number.str());}
  if(r.minimum_length)prop("minLength",std::to_string(*r.minimum_length));if(r.maximum_length)prop("maxLength",std::to_string(*r.maximum_length));
