@@ -187,8 +187,11 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
     }
     struct stat linkInfo{};
     if (::lstat(target.c_str(), &linkInfo) != 0 || !S_ISDIR(linkInfo.st_mode) ||
+        S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid() ||
+        ::chmod(target.c_str(), S_IRWXU) != 0 ||
+        ::lstat(target.c_str(), &linkInfo) != 0 || !S_ISDIR(linkInfo.st_mode) ||
         S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid()) {
-        error = "Configuration storage path is not a real directory owned by the current user";
+        error = "Configuration storage path is not a real private directory owned by the current user";
         return false;
     }
     const int directoryFd = ::open(target.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW
@@ -261,6 +264,14 @@ bool ValidatePrivateConfigurationFile(const std::filesystem::path& path, std::st
     if (::lstat(path.c_str(), &linkInfo) != 0 || !S_ISREG(linkInfo.st_mode) ||
         S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid() || linkInfo.st_nlink != 1) {
         error = "Configuration file is missing, linked, non-regular, or not owned by the current user";
+        return false;
+    }
+    // Normalize owner-owned legacy files before opening so even mode 000
+    // can be repaired; the no-follow descriptor is verified immediately after.
+    if (::chmod(path.c_str(), S_IRUSR | S_IWUSR) != 0 ||
+        ::lstat(path.c_str(), &linkInfo) != 0 || !S_ISREG(linkInfo.st_mode) ||
+        S_ISLNK(linkInfo.st_mode) || linkInfo.st_uid != ::geteuid() || linkInfo.st_nlink != 1) {
+        error = "Cannot normalize or verify the private configuration file";
         return false;
     }
     const int fileFd = ::open(path.c_str(), O_RDONLY | O_NOFOLLOW
@@ -341,7 +352,8 @@ bool WritePrivateConfigurationFile(const std::filesystem::path& path,
     struct stat info{};
     bool ok = ::fstat(descriptor, &info) == 0 && S_ISREG(info.st_mode) &&
               info.st_uid == ::geteuid() && info.st_nlink == 1 &&
-              (info.st_mode & 0777) == 0600;
+              ::fchmod(descriptor, S_IRUSR | S_IWUSR) == 0 &&
+              ::fstat(descriptor, &info) == 0 && (info.st_mode & 0777) == 0600;
     std::size_t offset = 0;
     while (ok && offset < bytes.size()) {
         const auto written = ::write(descriptor, bytes.data() + offset, bytes.size() - offset);
