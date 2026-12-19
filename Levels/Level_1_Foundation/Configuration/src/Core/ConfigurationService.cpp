@@ -660,13 +660,13 @@ ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::strin
                 ConfigurationErrorCode::Security, "Profile activation is not authorized in the active context", name);
     }
 
+    // Keep the complete key set contributed by the previous profile.
+    // A runtime write may change a key's current provenance to "runtime", but
+    // that must not make the key survive a later profile switch.
     std::vector<std::string> previousKeys;
     {
-        std::lock_guard stateLock(mutex_);
-        const auto previousSource = "profile:" + state_.active_profile;
-        for (const auto& [key, source] : state_.value_sources)
-            if (!state_.active_profile.empty() && source == previousSource)
-                previousKeys.push_back(key);
+        std::lock_guard lifecycleLock(lifecycle_mutex_);
+        previousKeys = active_profile_keys_;
     }
 
     auto transaction = BeginTransaction();
@@ -881,10 +881,21 @@ ConfigurationResult<void> ConfigurationService::Load() {
             std::lock_guard lifecycleLock(lifecycle_mutex_);
             active_profile_ = state_.active_profile;
             active_profile_keys_.clear();
-            const auto expectedSource = "profile:" + active_profile_;
-            for (const auto& [key, source] : state_.value_sources)
-                if (!active_profile_.empty() && source == expectedSource)
-                    active_profile_keys_.push_back(key);
+            if (profile_store_ && !active_profile_.empty()) {
+                auto resolvedProfile = profile_store_->Resolve(active_profile_, schema_, context_);
+                if (resolvedProfile) {
+                    for (const auto& [key, value] : resolvedProfile.Value()) {
+                        (void)value;
+                        active_profile_keys_.push_back(key);
+                    }
+                }
+            }
+            if (active_profile_keys_.empty()) {
+                const auto expectedSource = "profile:" + active_profile_;
+                for (const auto& [key, source] : state_.value_sources)
+                    if (!active_profile_.empty() && source == expectedSource)
+                        active_profile_keys_.push_back(key);
+            }
         }
     }
     return {};
