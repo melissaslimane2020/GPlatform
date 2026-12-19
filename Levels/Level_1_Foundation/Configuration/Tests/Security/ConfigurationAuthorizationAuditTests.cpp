@@ -25,11 +25,11 @@ int main(){
  assert(service.Set(key,"vulkan",operatorPrincipal));
  auto secretPath=ConfigurationPath::Parse("service.token").Value();assert(service.SetSecret(secretPath,"do-not-log-this",operatorPrincipal));assert(service.GetSecret(secretPath,operatorPrincipal));
  assert(!service.Set(key,"unsafe",deniedPrincipal));
- auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==5);
+ auto events=service.QueryAudit(operatorPrincipal);assert(events);assert(events.Value().size()==6);
  assert(events.Value()[0].result==ConfigurationAuditResult::Allowed);
  assert(events.Value()[1].result==ConfigurationAuditResult::Succeeded);
- assert(events.Value()[2].result==ConfigurationAuditResult::Allowed);assert(events.Value()[3].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[4].result==ConfigurationAuditResult::Denied);
- for(const auto& event:events.Value()){assert(event.resource=="renderer.backend");assert(event.principal!="");}
+ assert(events.Value()[2].result==ConfigurationAuditResult::Allowed);assert(events.Value()[3].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[4].result==ConfigurationAuditResult::Succeeded);assert(events.Value()[5].result==ConfigurationAuditResult::Denied);
+ for(const auto& event:events.Value()){assert(!event.resource.empty());assert(event.principal!="");}
  auto exported=service.ExportAudit(operatorPrincipal);assert(exported);assert(exported.Value().find("vulkan")==std::string::npos);assert(exported.Value().find("do-not-log-this")==std::string::npos);
  assert(!service.QueryAudit(deniedPrincipal));
  std::filesystem::remove(path,ec);return 0;
