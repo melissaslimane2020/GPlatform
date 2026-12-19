@@ -55,7 +55,7 @@ class ConfigurationService {
     std::mutex profile_event_mutex_;
     std::vector<ConfigurationChangedEvent> pending_profile_events_;
     bool dispatching_profile_events_{false};
-    // Guarded by mutex_; published atomically with state_.\n    // Guarded by mutex_; published atomically with state_.
+    // Guarded by mutex_; published atomically with state_.
     std::vector<std::string> active_profile_keys_;
     bool dirty_{false};
     std::optional<std::uint64_t> persisted_revision_;
