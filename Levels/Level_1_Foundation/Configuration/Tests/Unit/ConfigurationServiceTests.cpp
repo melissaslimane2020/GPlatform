@@ -1273,6 +1273,50 @@ public:
     }
 };
 
+void TestRevisionOverflowRejectsCommitWithoutPublishing() {
+    ConfigurationSnapshot maximum;
+    maximum.revision = std::numeric_limits<std::uint64_t>::max();
+    maximum.values.emplace("stable.value", ConfigurationValue(std::int64_t{7}));
+    maximum.value_sources.emplace("stable.value", "persisted");
+    auto store = std::make_shared<ControlledConfigurationStore>(maximum);
+    ConfigurationService service(store);
+    assert(service.Load());
+
+    std::vector<ConfigurationChangedEvent> events;
+    service.Watcher().Subscribe(
+        [&](const ConfigurationChangedEvent& event) { events.push_back(event); });
+
+    const auto before = service.Snapshot();
+    auto transaction = service.BeginTransaction();
+    transaction.Set("overflow.new", ConfigurationValue(true));
+    const auto rejected = service.Commit(transaction);
+
+    assert(!rejected);
+    assert(rejected.Error().code == ConfigurationErrorCode::InvalidArgument);
+    assert(!transaction.Committed());
+    const auto after = service.Snapshot();
+    assert(after.revision == std::numeric_limits<std::uint64_t>::max());
+    assert(after.revision == before.revision);
+    assert(after.values == before.values);
+    assert(after.value_sources == before.value_sources);
+    assert(!after.values.contains("overflow.new"));
+    assert(events.empty());
+
+    // Define without a default does not advance state revision; a default does.
+    ConfigurationRule noDefault;
+    noDefault.path = ConfigurationPath::Parse("overflow.schema_only").Value();
+    assert(service.Define(noDefault));
+    ConfigurationRule withDefault;
+    withDefault.path = ConfigurationPath::Parse("overflow.default").Value();
+    withDefault.default_value = ConfigurationValue(true);
+    const auto defineRejected = service.Define(withDefault);
+    assert(!defineRejected);
+    assert(defineRejected.Error().code == ConfigurationErrorCode::InvalidArgument);
+    assert(!service.Snapshot().values.contains("overflow.default"));
+    assert(service.Snapshot().revision == std::numeric_limits<std::uint64_t>::max());
+    assert(events.empty());
+}
+
 void TestServiceReportsMissingStoreAndPersistenceFailures() {
     ConfigurationService withoutStore;
     const auto load = withoutStore.Load();
@@ -1791,6 +1835,7 @@ int main(int argc, char** argv) {
 #endif
     TestPathAndValidation();
     TestTransactionAndSnapshot();
+    TestRevisionOverflowRejectsCommitWithoutPublishing();
     TestNullValuesAndEraseOperationsRemainDistinct();
     TestStaleTransactionsAreRejectedWithoutPublishing();
     TestNestedLosslessSerializationRoundTrip();
