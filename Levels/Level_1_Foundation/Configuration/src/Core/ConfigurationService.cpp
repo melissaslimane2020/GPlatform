@@ -298,7 +298,8 @@ ConfigurationResult<void> ConfigurationService::EraseSecret(
 
 ConfigurationResult<void> ConfigurationService::CommitInternal(
     ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
-    bool authorizedSecretWrite) {
+    bool authorizedSecretWrite, const std::string* profileName,
+    const std::vector<std::string>* profileKeys) {
     ConfigurationSnapshot next;
     std::vector<ConfigurationChangedEvent> events;
     {
@@ -378,6 +379,15 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
                 });
             }
         }
+        // Profile identity and provenance are part of the same candidate snapshot
+        // as the values. A failed validation or commit therefore publishes none of them.
+        if (profileName) {
+            next.active_profile = *profileName;
+            if (profileKeys) {
+                for (const auto& key : *profileKeys)
+                    next.value_sources.insert_or_assign(key, "profile:" + *profileName);
+            }
+        }
         auto valid = validator_.Validate(next.values, schema_, context_);
         if (!valid) {
             ++diagnostics_.rejected_updates;
@@ -451,36 +461,41 @@ ConfigurationResult<void> ConfigurationService::RegisterProfile(ConfigurationPro
 
 ConfigurationResult<void> ConfigurationService::ActivateProfile(const std::string& name) {
     std::unique_lock activationLock(profile_activation_mutex_);
-    ConfigurationValue::Object values;
-    std::vector<std::string> previousKeys;
+    ConfigurationProfile selected;
     {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
-        const auto* selected = profiles_.Find(name);
-        if (!selected) {
+        const auto* registered = profiles_.Find(name);
+        if (!registered) {
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::NotFound,
-                                                        "Configuration profile was not found: " + name);
+                "Configuration profile was not found: " + name);
         }
-        values = selected->values;
-        previousKeys = active_profile_keys_;
+        selected = *registered;
+    }
+
+    std::vector<std::string> previousKeys;
+    {
+        std::lock_guard stateLock(mutex_);
+        const auto previousSource = "profile:" + state_.active_profile;
+        for (const auto& [key, source] : state_.value_sources)
+            if (!state_.active_profile.empty() && source == previousSource)
+                previousKeys.push_back(key);
     }
 
     auto transaction = BeginTransaction();
     for (const auto& key : previousKeys) transaction.Erase(key);
     std::vector<std::string> newKeys;
-    newKeys.reserve(values.size());
-    for (const auto& [key, value] : values) {
+    newKeys.reserve(selected.values.size());
+    for (const auto& [key, value] : selected.values) {
         transaction.Set(key, value);
         newKeys.push_back(key);
     }
+
     std::vector<ConfigurationChangedEvent> deferredEvents;
-    auto committed = CommitInternal(transaction, &deferredEvents);
+    auto committed = CommitInternal(transaction, &deferredEvents, false, &name, &newKeys);
     if (!committed) return committed;
-    {
-        std::lock_guard stateLock(mutex_);
-        state_.active_profile = name;
-        for (const auto& key : newKeys)
-            state_.value_sources.insert_or_assign(key, "profile:" + name);
-    }
+
+    // This private cache is not the published state; the authoritative profile
+    // name, sources, values and revision were committed together above.
     {
         std::lock_guard lifecycleLock(lifecycle_mutex_);
         active_profile_ = name;
