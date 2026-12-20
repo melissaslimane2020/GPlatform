@@ -141,6 +141,8 @@ namespace GPlatform::Core
         TaskGraphExecutionReport Execute(JobSystem& jobs)
         {
             EnsureMutable();
+            if (jobs.CurrentWorkerIndex() != JobSystem::ExternalThreadIndex)
+                throw std::logic_error("TaskGraph::Execute cannot block a JobSystem worker");
             m_executed = true;
             const auto order = TopologicalOrder();
             std::vector<std::size_t> remaining(m_nodes.size());
