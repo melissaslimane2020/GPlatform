@@ -28,6 +28,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <concepts>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <limits>
@@ -46,7 +47,7 @@ struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,fai
 struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
- struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0,waiting=0;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
+ struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
  struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
@@ -401,7 +402,7 @@ private:
   return EventSubscription(slot->active,
    [weak](bool active){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);s->active->store(active,std::memory_order_release);if(!active)s->paused.store(false,std::memory_order_release);s->idle.notify_all();}},
    [weak](bool paused){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);if(s->active->load(std::memory_order_acquire)){s->paused.store(paused,std::memory_order_release);s->idle.notify_all();}}},
-   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting==0;};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
+   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting.empty();};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
   );
  }
  static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
@@ -428,16 +429,19 @@ private:
     if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Deliver;q.principal=slot->options.principal;q.eventType=c.eventType;q.channel=c.channel;if(policy)q.schemaOwner=policy->owner;q.context=c;std::string why;if(!s->config.accessController->Authorize(q,why)){denied=true;Audit(s,{EventOperation::Deliver,c.id,c.eventType,slot->options.principal.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",why});continue;}}
     bool admitted=false;{
      std::unique_lock<std::recursive_mutex>g(*slot->gate);
-     auto canEnter=[&]{return !slot->active->load(std::memory_order_acquire)||(!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight);};
-     if(slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight>=slot->options.maxInFlight&&slot->options.maxPendingDeliveries&&slot->waiting<slot->options.maxPendingDeliveries){
-      ++slot->waiting;
-      if(slot->options.admissionTimeout==std::chrono::milliseconds::max())slot->idle.wait(g,canEnter);
-      else if(slot->options.admissionTimeout.count()>0)(void)slot->idle.wait_for(g,slot->options.admissionTimeout,canEnter);
-      --slot->waiting;slot->idle.notify_all();
-     }
-     if(slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight){
+     const auto canEnter=[&](std::uint64_t ticket){return !slot->active->load(std::memory_order_acquire)||(!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight&&!slot->waiting.empty()&&slot->waiting.front()==ticket);};
+     if(slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight&&slot->waiting.empty()){
       if(slot->options.once){slot->active->store(false,std::memory_order_release);slot->idle.notify_all();}
       ++slot->inFlight;admitted=true;
+     }else if(slot->active->load(std::memory_order_acquire)&&slot->options.maxPendingDeliveries&&slot->waiting.size()<slot->options.maxPendingDeliveries){
+      const auto ticket=slot->nextAdmissionTicket++;slot->waiting.push_back(ticket);
+      bool ready=false;
+      if(slot->options.admissionTimeout==std::chrono::milliseconds::max()){slot->idle.wait(g,[&]{return canEnter(ticket);});ready=true;}
+      else if(slot->options.admissionTimeout.count()>0)ready=slot->idle.wait_for(g,slot->options.admissionTimeout,[&]{return canEnter(ticket);});
+      if(ready&&slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight&&!slot->waiting.empty()&&slot->waiting.front()==ticket){
+       slot->waiting.pop_front();if(slot->options.once){slot->active->store(false,std::memory_order_release);slot->idle.notify_all();}++slot->inFlight;admitted=true;
+      }else{auto queued=std::find(slot->waiting.begin(),slot->waiting.end(),ticket);if(queued!=slot->waiting.end())slot->waiting.erase(queued);}
+      slot->idle.notify_all();
      }
     }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
     {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
