@@ -144,10 +144,7 @@ public:
   item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
   item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=payload;
-  auto pending=outbox.Pending();auto existing=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&x){return x.id==item.id;});
-  if(existing==pending.end()){if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Outbox persistence failed before send");}
-  else if(existing->sequence!=item.sequence||existing->type!=item.type||existing->schemaVersion!=item.schemaVersion||existing->partitionKey!=item.partitionKey||existing->destinationPeer!=item.destinationPeer||existing->destinationTopic!=item.destinationTopic||existing->payload!=item.payload)
-   return EventResult::Failure(EventStatus::Rejected,"Retry payload conflicts with the persisted Outbox event");
+  if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
   auto sent=PublishDistributed(event,c,node,peer,topic,proof,serializer,error,std::move(principal));
   if(sent.status!=EventStatus::Accepted)return sent;
   return{EventStatus::Stored,0,"Persisted in outbox; awaiting remote processing ACK",c.sequence};
