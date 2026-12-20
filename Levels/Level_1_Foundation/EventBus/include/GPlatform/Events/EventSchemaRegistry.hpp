@@ -99,7 +99,7 @@ public:
   std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>restored;
   const bool ok=schemaJournal_->Replay([&](const JournalRecord&r){if(r.type!="SchemaDescriptor"){error="Unexpected schema catalog journal record";return false;}EventSchemaDescriptor descriptor;if(!DecodeDescriptor(r.payload,descriptor)||!descriptor.Valid()){error="Invalid schema descriptor in backup";return false;}auto key=std::make_pair(descriptor.name,descriptor.version);auto existing=restored.find(key);if(existing!=restored.end()&&EncodeDescriptor(existing->second)!=EncodeDescriptor(descriptor)){error="Conflicting schema identity in backup";return false;}restored[std::move(key)]=std::move(descriptor);return true;},error);
   if(!ok)return false;
-  for(const auto&[key,entry]:restored){auto runtime=entries_.find(std::type_index(typeid(void)));(void)runtime;(void)entry;(void)key;}
+  for(const auto&[type,versions]:entries_){(void)type;for(const auto&[version,entry]:versions){(void)version;const auto&descriptor=entry.descriptor;auto key=std::make_pair(descriptor.name,descriptor.version);auto existing=restored.find(key);if(existing!=restored.end()&&EncodeDescriptor(existing->second)!=EncodeDescriptor(descriptor)){error="Restored catalog conflicts with a registered runtime schema";return false;}restored[key]=descriptor;}}
   archived_=std::move(restored);return true;
  }
  JournalStorageMetrics StorageMetrics()const noexcept{std::scoped_lock lock(mutex_);return schemaJournal_?schemaJournal_->StorageMetrics():JournalStorageMetrics{};}
