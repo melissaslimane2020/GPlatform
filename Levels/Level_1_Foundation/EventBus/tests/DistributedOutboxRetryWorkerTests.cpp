@@ -97,7 +97,7 @@ int main(){
  {
   EventBus bus;assert(bus.ShutdownForStatus(std::chrono::milliseconds(-1))==EventShutdownStatus::InvalidTimeout);
   EventShutdownStatus callbackStatus=EventShutdownStatus::Stopped;
-  auto subscription=bus.Subscribe<int>([&](const int&){callbackStatus=bus.ShutdownForStatus(std::chrono::seconds(1));});
+  auto subscription=bus.Subscribe<int>([&](const int&){callbackStatus=bus.ShutdownForStatus(std::chrono::seconds(1));});(void)subscription;
   assert(bus.Publish(1).status==EventStatus::Delivered);assert(callbackStatus==EventShutdownStatus::ReentrantCall);
   assert(bus.ShutdownForStatus(std::chrono::seconds(2))==EventShutdownStatus::Stopped);
  }
