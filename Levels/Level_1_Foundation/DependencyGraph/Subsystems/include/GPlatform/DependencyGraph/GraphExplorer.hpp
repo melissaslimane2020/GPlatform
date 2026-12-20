@@ -41,7 +41,6 @@ public:
   const auto check=[&]()->std::optional<Error>{if(filter.options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Graph explorer query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Graph explorer query exceeded its time budget");if(visited>filter.options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer scan limit exceeded");return std::nullopt;};
   std::vector<std::string> nodes,edges;
   for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);if(Matches(node,filter)){nodes.push_back(id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));}}
-  std::vector<std::string> edges;
   const std::vector<std::string>* candidateIds=nullptr;
   if(!filter.context_key.empty())candidateIds=&snapshot.EdgeIdsByContext(filter.context_key);
   else if(!filter.source_system.empty())candidateIds=&snapshot.EdgeIdsBySource(filter.source_system);
