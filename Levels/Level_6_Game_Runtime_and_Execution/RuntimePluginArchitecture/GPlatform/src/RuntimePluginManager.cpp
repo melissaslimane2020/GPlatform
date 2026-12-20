@@ -655,6 +655,7 @@ namespace GPlatform::Runtime
         for (const auto& plugin : m_plugins)
         {
             RuntimePluginInfo info = plugin.info;
+            info.dependencies = plugin.dependencies;
             if (plugin.hostState && plugin.hostState->faultState)
             {
                 info.healthy = !plugin.hostState->faultState->faulted.load(std::memory_order_acquire);
