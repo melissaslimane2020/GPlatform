@@ -14,7 +14,7 @@ namespace GPlatform::Events {
 class EventSchemaRegistry final {
  struct Entry{EventSchemaDescriptor descriptor;std::function<bool(const void*,std::string&)>validate;};
 public:
- template<EventType T>bool Register(){EventSchemaDescriptor descriptor;if constexpr(requires{EventSchema<T>::Descriptor();})descriptor=EventSchema<T>::Descriptor();else descriptor={typeid(T).name(),"unassigned",EventSchema<T>::Version,SchemaCompatibility::Strict,DataClassification::Internal,1024*1024,false,0};return Register<T>(std::move(descriptor));}
+ template<EventType T>bool Register(){EventSchemaDescriptor descriptor;if constexpr(requires{EventSchema<T>::Descriptor();})descriptor=EventSchema<T>::Descriptor();else descriptor={"unassigned","unassigned",EventSchema<T>::Version,SchemaCompatibility::Strict,DataClassification::Internal,1024*1024,false,0};return Register<T>(std::move(descriptor));}
  template<EventType T>bool Register(EventSchemaDescriptor d){if(!d.Valid())return false;std::scoped_lock lock(mutex_);auto& versions=entries_[std::type_index(typeid(T))];if(versions.contains(d.version))return false;
   if(!versions.empty()){const auto& p=versions.rbegin()->second.descriptor;if(p.name!=d.name||p.owner!=d.owner||d.version<=p.version)return false;}
   for(const auto&[type,items]:entries_){if(type==std::type_index(typeid(T)))continue;for(const auto&[v,e]:items){(void)v;if(e.descriptor.name==d.name)return false;}}
