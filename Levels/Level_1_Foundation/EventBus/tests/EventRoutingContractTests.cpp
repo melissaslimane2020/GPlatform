@@ -2,6 +2,7 @@
 #include <cassert>
 #include <chrono>
 #include <string>
+#include <stdexcept>
 using namespace GPlatform::Events;
 struct RoutedContractEvent{int value=0;};
 struct UnregisteredRouteEvent{};
