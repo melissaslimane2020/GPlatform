@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <cstdint>
 #include <map>
@@ -44,11 +45,20 @@ inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<st
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
 inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
 inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
-inline std::optional<std::array<std::uint64_t,3>> Version(const std::string& s){
- std::array<std::uint64_t,3> v{};std::size_t b=0;
- for(std::size_t n=0;n<3;++n){auto e=s.find('.',b);if((n<2&&e==std::string::npos)||(n==2&&e!=std::string::npos))return{};auto t=s.substr(b,e==std::string::npos?s.size()-b:e-b);if(t.empty())return{};auto r=std::from_chars(t.data(),t.data()+t.size(),v[n]);if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())return{};b=e==std::string::npos?s.size():e+1;}return v;
+struct ParsedVersion {std::array<std::uint64_t,3> core{};std::vector<std::string> prerelease;};
+inline std::optional<ParsedVersion> Version(const std::string& input){
+ if(input.empty())return{};auto plus=input.find('+');auto withoutBuild=input.substr(0,plus);auto dash=withoutBuild.find('-');auto coreText=withoutBuild.substr(0,dash);ParsedVersion parsed;
+ std::size_t begin=0;for(std::size_t i=0;i<3;++i){auto end=coreText.find('.',begin);if((i<2&&end==std::string::npos)||(i==2&&end!=std::string::npos))return{};auto token=coreText.substr(begin,end==std::string::npos?coreText.size()-begin:end-begin);if(token.empty()||(token.size()>1&&token.front()=='0'))return{};auto result=std::from_chars(token.data(),token.data()+token.size(),parsed.core[i]);if(result.ec!=std::errc{}||result.ptr!=token.data()+token.size())return{};begin=end==std::string::npos?coreText.size():end+1;}
+ if(dash!=std::string::npos){auto value=withoutBuild.substr(dash+1);if(value.empty())return{};std::size_t at=0;while(at<=value.size()){auto end=value.find('.',at);auto part=value.substr(at,end==std::string::npos?value.size()-at:end-at);if(part.empty()||(part.size()>1&&part.front()=='0'&&std::all_of(part.begin(),part.end(),[](unsigned char ch){return std::isdigit(ch)!=0;})))return{};if(!std::all_of(part.begin(),part.end(),[](unsigned char ch){return std::isalnum(ch)||ch=='-';}))return{};parsed.prerelease.push_back(part);if(end==std::string::npos)break;at=end+1;}}
+ if(plus!=std::string::npos){auto metadata=input.substr(plus+1);if(metadata.empty()||!std::all_of(metadata.begin(),metadata.end(),[](unsigned char ch){return std::isalnum(ch)||ch=='-'||ch=='.'||ch=='+';}))return{};}
+ return parsed;
 }
-inline int CompareVersion(const std::string&a,const std::string&b){auto x=Version(a),y=Version(b);if(!x||!y)return 2;return *x<*y?-1:(*x>*y?1:0);}
+inline int CompareVersion(const std::string&a,const std::string&b){
+ auto x=Version(a),y=Version(b);if(!x||!y)return 2;if(x->core!=y->core)return x->core<y->core?-1:1;
+ if(x->prerelease.empty()!=y->prerelease.empty())return x->prerelease.empty()?1:-1;
+ for(std::size_t i=0;i<(std::min)(x->prerelease.size(),y->prerelease.size());++i){const auto& l=x->prerelease[i];const auto& r=y->prerelease[i];const bool ln=std::all_of(l.begin(),l.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});const bool rn=std::all_of(r.begin(),r.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});if(ln&&rn){std::uint64_t lv{},rv{};std::from_chars(l.data(),l.data()+l.size(),lv);std::from_chars(r.data(),r.data()+r.size(),rv);if(lv!=rv)return lv<rv?-1:1;}else if(ln!=rn)return ln?-1:1;else if(l!=r)return l<r?-1:1;}
+ return x->prerelease.size()==y->prerelease.size()?0:(x->prerelease.size()<y->prerelease.size()?-1:1);
+}
 inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
  for(const auto&[id,n]:nodes){
   if(!ValidId(id)||id!=n.id||n.kind.empty())return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node ID and kind must be valid",id));
