@@ -63,9 +63,9 @@ void GraphExplorerPanel::CreateControls(){
 void GraphExplorerPanel::Layout(){
  if(!window_)return;RECT client{};GetClientRect(window_,&client);const int width=client.right,height=client.bottom,margin=12,gap=8,top=12;
  MoveWindow(query_,margin,top,220,24,TRUE);MoveWindow(kind_,margin+228,top,120,24,TRUE);MoveWindow(source_,margin+356,top,145,24,TRUE);MoveWindow(edgeType_,margin+509,top,160,180,TRUE);MoveWindow(search_,margin+677,top,78,26,TRUE);MoveWindow(refresh_,margin+763,top,78,26,TRUE);
- const int bodyTop=top+36,bodyHeight=(std::max)(100,height-bodyTop-58),leftWidth=(width-3*margin)/2;
+ const int bodyTop=top+36,bodyHeight=(std::max)(100,height-bodyTop-82),leftWidth=(width-3*margin)/2;
  MoveWindow(list_,margin,bodyTop,leftWidth,bodyHeight,TRUE);MoveWindow(details_,2*margin+leftWidth,bodyTop,width-3*margin-leftWidth,bodyHeight,TRUE);
- MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(pathTarget_,margin+296,bodyTop+bodyHeight+10,150,24,TRUE);MoveWindow(pathButton_,margin+454,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(conflictsButton_,margin+548,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(diagnosticsButton_,margin+642,bodyTop+bodyHeight+8,98,28,TRUE);MoveWindow(previousPage_,margin+748,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(nextPage_,margin+836,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(status_,margin+924,bodyTop+bodyHeight+10,width-margin-924,24,TRUE);
+ MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(pathTarget_,margin+296,bodyTop+bodyHeight+10,150,24,TRUE);MoveWindow(pathButton_,margin+454,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(conflictsButton_,margin+548,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(diagnosticsButton_,margin+642,bodyTop+bodyHeight+8,98,28,TRUE);MoveWindow(previousPage_,margin+748,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(nextPage_,margin+836,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(status_,margin,bodyTop+bodyHeight+42,width-margin*2,22,TRUE);
 }
 LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lParam){
  switch(message){
@@ -94,12 +94,12 @@ void GraphExplorerPanel::Hide(){if(window_)ShowWindow(window_,SW_HIDE);}
 void GraphExplorerPanel::Shutdown()noexcept{if(window_)DestroyWindow(window_);store_=nullptr;current_.reset();previous_.reset();items_.clear();selected_.reset();}
 void GraphExplorerPanel::SetDetails(const std::wstring& value){if(details_)SetWindowTextW(details_,value.c_str());}
 void GraphExplorerPanel::Refresh(){
- if(!store_){if(status_)SetWindowTextW(status_,L"No graph store connected. Attach the live project DependencyGraph store.");SetDetails(L"Connect the project graph store to inspect nodes, relationships, source provenance, and audit history.");return;}
+ if(!store_){nextOffset_.reset();if(previousPage_)EnableWindow(previousPage_,FALSE);if(nextPage_)EnableWindow(nextPage_,FALSE);if(status_)SetWindowTextW(status_,L"No graph store connected. Attach the live project DependencyGraph store.");SetDetails(L"Connect the project graph store to inspect nodes, relationships, source provenance, and audit history.");return;}
  auto next=store_->Current();if(current_&&next&&current_->Id()!=next->Id()){previous_=current_;offset_=0;}current_=std::move(next);if(!current_)return;
  GPlatform::DependencyGraph::GraphExplorerFilter filter;filter.query=Utf8(query_);filter.kind=Utf8(kind_);filter.source_system=Utf8(source_);filter.page_size=1000;filter.offset=offset_;
  const auto type=SendMessageW(edgeType_,CB_GETCURSEL,0,0);if(type>0)filter.edge_type=static_cast<GPlatform::DependencyGraph::EdgeType>(type-1);
  auto page=GPlatform::DependencyGraph::GraphExplorerQuery::Search(*current_,filter);
- if(!page){const auto explanation=GPlatform::DependencyGraph::GraphExplorerQuery::Explain(page.Failure());std::wstringstream text;text<<L"Query failed: "<<Wide(explanation.decision)<<L"\n";for(const auto& step:explanation.chain)text<<L"Diagnostic "<<Wide(step.diagnostic_id)<<L": "<<Wide(step.statement)<<L"\n";SetDetails(text.str());return;}
+ if(!page){nextOffset_.reset();EnableWindow(nextPage_,FALSE);const auto explanation=GPlatform::DependencyGraph::GraphExplorerQuery::Explain(page.Failure());std::wstringstream text;text<<L"Query failed: "<<Wide(explanation.decision)<<L"\n";for(const auto& step:explanation.chain)text<<L"Diagnostic "<<Wide(step.diagnostic_id)<<L": "<<Wide(step.statement)<<L"\n";SetDetails(text.str());return;}
  items_.clear();selected_.reset();nextOffset_=page.Value().next_offset;EnableWindow(previousPage_,offset_>0);EnableWindow(nextPage_,nextOffset_.has_value());SendMessageW(list_,LB_RESETCONTENT,0,0);
  for(const auto& id:page.Value().node_ids){const auto* node=current_->FindNode(id);std::wstring label=L"[Node] "+Wide(id);if(node)label+=L"  ("+Wide(node->kind)+L")";SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({true,id});}
  for(const auto& id:page.Value().edge_ids){const auto* edge=current_->FindEdge(id);std::wstring label=L"[Edge] "+Wide(id);if(edge)label+=L"  "+Wide(edge->from)+L" -> "+Wide(edge->to);SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({false,id});}
