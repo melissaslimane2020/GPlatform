@@ -22,6 +22,7 @@
 #include "EventRetryPolicy.hpp"
 #include "DistributedOutboxRetryWorker.hpp"
 #include "EventSerializer.hpp"
+#include "TransactionalEventConsumer.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -66,6 +67,19 @@ public:
   state_->retryWorkers.emplace(&outbox,worker);return worker;
  }
  template<class T,class F>EventSubscription Subscribe(F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[](const void*){return true;});}
+ // At-least-once delivery backed by an application-owned atomic transaction.
+ // The adapter must atomically commit its side effect and its own durable cursor.
+ // This avoids pretending that callback + EventCheckpointStore is exactly-once.
+ template<class T>
+ EventSubscription SubscribeTransactional(std::shared_ptr<TransactionalEventConsumer<T>> consumer,
+                                          EventSubscriptionOptions options={}) {
+  if(!consumer)throw std::invalid_argument("Transactional subscription requires a consumer adapter");
+  return Subscribe<T>([consumer=std::move(consumer)](const T& event,const EventContext& context) {
+   std::string error;
+   if(!consumer->ProcessAndCommit(event,context,error))
+    throw std::runtime_error(error.empty()?"Transactional consumer did not commit":error);
+  },std::move(options));
+ }
  template<class T,class F>EventSubscription SubscribeCheckpointed(
   std::string consumerId,EventCheckpointStore&checkpoints,F&&fn,EventSubscriptionOptions options={}){
   if(consumerId.empty())throw std::invalid_argument("Checkpointed subscription requires a consumer identity");
