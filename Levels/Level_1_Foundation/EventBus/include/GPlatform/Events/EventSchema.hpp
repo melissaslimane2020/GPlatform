@@ -36,7 +36,7 @@ struct EventSchemaDescriptor {
  bool Valid()const noexcept{
   if(name.empty()||owner.empty()||name.size()>65535||owner.size()>65535||fields.size()>65536||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||
-     name=="unassigned"||(durable&&retentionDays==0))return false;
+     name=="unassigned"||owner=="unassigned"||(durable&&retentionDays==0)||(static_cast<unsigned>(classification)>=static_cast<unsigned>(DataClassification::Confidential)&&allowedConsumers.empty()))return false;
   for(std::size_t i=0;i<fields.size();++i){
    if(!fields[i].Valid()||static_cast<unsigned>(fields[i].classification)>static_cast<unsigned>(classification))return false;
    for(std::size_t j=0;j<i;++j)if(fields[i].name==fields[j].name)return false;
