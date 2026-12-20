@@ -43,7 +43,7 @@ class EventSchemaRegistry final {
   for(const auto&required:newConsumer.fields){
    if(!required.required||required.hasDefault)continue;
    const auto*old=Field(oldProducer,required.name);
-   if(!old||old->type!=required.type||!EnumSubset(*old,required))return false;
+   if(!old||old->type!=required.type||(!old->required&&!old->hasDefault)||!EnumSubset(*old,required))return false;
   }
   return true;
  }
