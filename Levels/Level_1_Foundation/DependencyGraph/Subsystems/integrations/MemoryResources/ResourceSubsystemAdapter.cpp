@@ -43,6 +43,6 @@ ResourceSubsystemAdapter::PublishAssets(GPlatform::DependencyGraph::SnapshotStor
  for(const auto& dependency:sourceGraph.genericEdges){
   Edge edge;edge.id="asset-dependency/"+key(dependency.parent)+"->"+key(dependency.dependency);edge.from=key(dependency.parent);edge.to=key(dependency.dependency);edge.type=EdgeType::Requires;edge.source={"SnapshotAssetDependencyGraph",dependency.parent.assetId,std::to_string(sourceGraph.snapshotGeneration)};edge.reason="ResourceManagementPipeline snapshot dependency topology.";edges.push_back(std::move(edge));
  }
- return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"SnapshotAssetDependencyGraph"});
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"SnapshotAssetDependencyGraph"},{"AssetRegistry"});
 }
 }
