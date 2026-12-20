@@ -77,7 +77,7 @@ Result<void>LifecycleOrchestrator::Shutdown(){
  if(!initialized_&&!registry_lease_)return finish(Result<void>::Success());
  std::optional<SubsystemError>first;
  for(auto&i:plan_.shutdown_order)if(auto d=registry_.Find(i)){bool failed=false;
-  if(running_&&d->lifecycle.stop){try{d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}}
+  if(running_&&d->lifecycle.stop){ChangeState(i,LifecycleState::Stopping);try{d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}}
   try{d->lifecycle.shutdown();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Shutdown callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}
   ChangeState(i,failed?LifecycleState::Failed:LifecycleState::Stopped);
  }
