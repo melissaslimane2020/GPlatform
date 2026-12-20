@@ -23,16 +23,15 @@ bool EventDeadLetterStore::Compact(const std::filesystem::path&backupPath,std::s
 bool EventDeadLetterStore::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
  std::scoped_lock l(mutex_);if(!journal_.RestoreFrom(backupPath,error))return false;return Load();
 }
-bool EventDeadLetterStore::ApplyRetention(std::chrono::hours maxAge,std::size_t maxEntries,std::chrono::system_clock::time_point now,std::string&error){
+bool EventDeadLetterStore::ApplyRetention(const std::filesystem::path&backupPath,std::chrono::hours maxAge,std::size_t maxEntries,std::chrono::system_clock::time_point now,std::string&error){
  error.clear();if(maxAge<=std::chrono::hours::zero()||maxEntries==0){error="Dead-letter retention requires a positive age and entry limit";return false;}
- std::scoped_lock l(mutex_);const auto cutoff=now-maxAge;
+ std::scoped_lock l(mutex_);if(!journal_.BackupTo(backupPath,error))return false;const auto cutoff=now-maxAge;
  std::vector<EventId>remove;for(const auto&letter:letters_)if(letter.failedAt<cutoff)remove.push_back(letter.id);
  std::vector<const DeadLetter*>ordered;ordered.reserve(letters_.size());for(const auto&letter:letters_)ordered.push_back(&letter);
  std::sort(ordered.begin(),ordered.end(),[](const DeadLetter*a,const DeadLetter*b){return a->failedAt==b->failedAt?a->id.value<b->id.value:a->failedAt<b->failedAt;});
  const auto excess=ordered.size()>maxEntries?ordered.size()-maxEntries:0;
  for(std::size_t i=0;i<excess;++i)if(std::find(remove.begin(),remove.end(),ordered[i]->id)==remove.end())remove.push_back(ordered[i]->id);
  for(const auto id:remove){std::vector<std::byte>b;W(b,id.value,8);if(!journal_.Append("DeadLetterErase",b)){error="Failed to persist dead-letter retention deletion";return false;}std::erase_if(letters_,[&](const DeadLetter&letter){return letter.id==id;});}
- if(!journal_.BackupTo(journal_.Path().string()+".retention-backup",error))return false;
  std::vector<JournalRecord>snapshot;snapshot.reserve(letters_.size());for(const auto&letter:letters_)snapshot.push_back({0,"DeadLetterPut",E(letter)});
  return journal_.Rewrite(snapshot,error);
 }
