@@ -1,45 +1,14 @@
 #include "GPlatform/Events/EventQueue.hpp"
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 namespace GPlatform::Events {
-EventQueue::EventQueue(EventQueuePolicy policy):policy_(policy) {
- if(!policy_.capacity) throw std::invalid_argument("Queue capacity must be positive");
- if(policy_.overflow!=QueueOverflow::RejectNewest && policy_.overflow!=QueueOverflow::DropOldest && policy_.overflow!=QueueOverflow::BlockProducer)
-  throw std::invalid_argument("Unknown queue overflow policy");
-}
-bool EventQueue::Push(std::function<void()> task) {
- if(!task) return false;
- std::unique_lock lock(mutex_);
- if(closed_){++rejected_;return false;}
- if(tasks_.size()>=policy_.capacity) {
-  switch(policy_.overflow) {
-  case QueueOverflow::RejectNewest: ++rejected_; return false;
-  case QueueOverflow::DropOldest: tasks_.pop_front(); ++dropped_; break;
-  case QueueOverflow::BlockProducer:
-   ++blockedProducers_;
-   space_.wait(lock,[&]{return closed_||tasks_.size()<policy_.capacity;});
-   if(closed_){++rejected_;return false;}
-   break;
-  }
- }
- tasks_.push_back(std::move(task)); ++accepted_;
- if(tasks_.size()>highWatermark_) highWatermark_=tasks_.size();
- ready_.notify_one(); return true;
-}
-bool EventQueue::WaitPop(std::function<void()>& task) {
- std::unique_lock lock(mutex_);
- ready_.wait(lock,[&]{return closed_||!tasks_.empty();});
- if(tasks_.empty()) return false;
- task=std::move(tasks_.front()); tasks_.pop_front(); space_.notify_one(); return true;
-}
-void EventQueue::Close(bool drain) noexcept {
- std::scoped_lock lock(mutex_);
- if(!closed_){closed_=true;if(!drain){dropped_+=tasks_.size();tasks_.clear();}}
- ready_.notify_all();space_.notify_all();
-}
-std::size_t EventQueue::Size() const noexcept {std::scoped_lock lock(mutex_);return tasks_.size();}
-EventQueueMetricsSnapshot EventQueue::Metrics() const noexcept {
- std::scoped_lock lock(mutex_);
- return {tasks_.size(),policy_.capacity,highWatermark_,accepted_,rejected_,dropped_,blockedProducers_,closed_};
-}
+EventQueue::EventQueue(EventQueuePolicy p):policy_(p){if(!p.capacity)throw std::invalid_argument("Queue capacity must be positive");if(p.overflow!=QueueOverflow::RejectNewest&&p.overflow!=QueueOverflow::DropOldest&&p.overflow!=QueueOverflow::BlockProducer)throw std::invalid_argument("Unknown queue overflow policy");}
+bool EventQueue::Push(std::function<void()>t){return PushFor(std::move(t),std::chrono::milliseconds::max())==QueuePushStatus::Accepted;}
+QueuePushStatus EventQueue::PushFor(std::function<void()>t,std::chrono::milliseconds timeout,bool critical,std::size_t*dropped){if(dropped)*dropped=0;if(!t||timeout.count()<0)return QueuePushStatus::Full;std::unique_lock lock(mutex_);if(closed_){++rejected_;return QueuePushStatus::Closed;}if(tasks_.size()>=policy_.capacity){switch(policy_.overflow){case QueueOverflow::RejectNewest:++rejected_;return QueuePushStatus::Full;case QueueOverflow::DropOldest:{auto i=std::find_if(tasks_.begin(),tasks_.end(),[](const Entry&e){return !e.critical;});if(i==tasks_.end()){++rejected_;return QueuePushStatus::Full;}tasks_.erase(i);++dropped_;if(dropped)++*dropped;break;}case QueueOverflow::BlockProducer:{++blockedProducers_;auto pred=[&]{return closed_||tasks_.size()<policy_.capacity;};bool ready=timeout==std::chrono::milliseconds::max()?(space_.wait(lock,pred),true):space_.wait_for(lock,timeout,pred);if(!ready){++rejected_;return QueuePushStatus::TimedOut;}if(closed_){++rejected_;return QueuePushStatus::Closed;}break;}}}
+ tasks_.push_back({std::move(t),critical,std::chrono::steady_clock::now()});++accepted_;highWatermark_=std::max(highWatermark_,tasks_.size());ready_.notify_one();return QueuePushStatus::Accepted;}
+bool EventQueue::WaitPop(std::function<void()>&t){std::unique_lock lock(mutex_);ready_.wait(lock,[&]{return closed_||!tasks_.empty();});if(tasks_.empty())return false;t=std::move(tasks_.front().task);tasks_.pop_front();space_.notify_all();return true;}
+std::size_t EventQueue::Close(bool drain)noexcept{std::scoped_lock lock(mutex_);std::size_t removed=0;if(!closed_){closed_=true;if(!drain){auto n=tasks_.size();std::erase_if(tasks_,[](const Entry&e){return !e.critical;});removed=n-tasks_.size();dropped_+=removed;}}ready_.notify_all();space_.notify_all();return removed;}
+std::size_t EventQueue::Size()const noexcept{std::scoped_lock lock(mutex_);return tasks_.size();}
+EventQueueMetricsSnapshot EventQueue::Metrics()const noexcept{std::scoped_lock lock(mutex_);auto critical=static_cast<std::size_t>(std::count_if(tasks_.begin(),tasks_.end(),[](const Entry&e){return e.critical;}));return{tasks_.size(),policy_.capacity,highWatermark_,critical,accepted_,rejected_,dropped_,blockedProducers_,closed_};}
 }

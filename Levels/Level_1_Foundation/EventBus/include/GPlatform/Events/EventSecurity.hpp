@@ -1,0 +1,13 @@
+#pragma once
+#include "EventContext.hpp"
+#include <cstddef>
+#include <string>
+#include <vector>
+namespace GPlatform::Events {
+enum class EventOperation {Publish,Subscribe,Deliver,Replay,Manage};
+struct EventPrincipal {std::string subject,tenantId,workspaceId;std::vector<std::byte> credential;bool authenticated=false;};
+struct EventAuthorizationRequest {EventOperation operation=EventOperation::Publish;EventPrincipal principal;std::string eventType,channel;EventContext context;};
+class EventAccessController {public:virtual ~EventAccessController()=default;virtual bool Authenticate(EventPrincipal&,std::string& reason)const=0;virtual bool Authorize(const EventAuthorizationRequest&,std::string& reason)const=0;};
+struct EventAuditRecord {EventOperation operation=EventOperation::Publish;EventId eventId{};std::string eventType,subject,source,tenantId,workspaceId,channel,outcome,reason;std::chrono::system_clock::time_point at=std::chrono::system_clock::now();};
+class EventAuditSink {public:virtual ~EventAuditSink()=default;virtual void Record(const EventAuditRecord&)noexcept=0;};
+}

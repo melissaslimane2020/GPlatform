@@ -1,7 +1,7 @@
 #pragma once
-
 #include "EventBusConfig.hpp"
 #include "EventContext.hpp"
+#include "EventHistory.hpp"
 #include "EventMetrics.hpp"
 #include "EventMiddlewarePipeline.hpp"
 #include "EventQueue.hpp"
@@ -10,467 +10,109 @@
 #include "EventSubscription.hpp"
 #include "EventSubscriptionOptions.hpp"
 #include "EventRouter.hpp"
-
+#include "EventOutbox.hpp"
+#include "EventSerializer.hpp"
 #include <algorithm>
 #include <atomic>
-#include <cstddef>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
-#include <string>
 #include <thread>
-#include <type_traits>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
 namespace GPlatform::Events {
-
-enum class EventBusState {
-    Created,
-    Running,
-    Stopping,
-    Stopped
-};
-
-struct EventBusSnapshot {
-    EventBusState state = EventBusState::Created;
-    EventMetricsSnapshot metrics{};
-    EventQueueMetricsSnapshot queueMetrics{};
-    std::size_t subscriptions = 0;
-    std::size_t queued = 0;
-};
-
-class EventBus final {
-    struct Slot {
-        std::shared_ptr<std::atomic_bool> active =
-            std::make_shared<std::atomic_bool>(true);
-        // This mutex protects admission only. It is never held while invoking
-        // user code, which prevents cross-subscription lock-order deadlocks.
-        std::shared_ptr<std::recursive_mutex> admissionGate =
-            std::make_shared<std::recursive_mutex>();
-        std::condition_variable_any idle;
-        std::size_t inFlight = 0;
-        std::function<void(const void*)> callback;
-        EventSubscriptionOptions options;
-    };
-
-    struct State {
-        mutable std::mutex mutex;
-        std::unordered_map<std::type_index, std::vector<std::shared_ptr<Slot>>> slots;
-        EventBusConfig config;
-        EventQueue queue;
-        EventMetrics metrics;
-        EventSchemaRegistry schemas;
-        EventRouter router;
-        EventMiddlewarePipeline middleware;
-        std::atomic<EventBusState> lifecycle{EventBusState::Created};
-        std::atomic_bool stopping{false};
-        std::vector<std::thread> workers;
-
-        explicit State(EventBusConfig value)
-            : config(value), queue(value.queue) {}
-    };
-
+enum class EventBusState{Created,Running,Stopping,Stopped};
+struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
+class EventBus final{
+ struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
+ struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;
+  explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
-    explicit EventBus(EventBusConfig config = {})
-        : state_(std::make_shared<State>(config)) {
-        if (!config.Valid()) {
-            throw std::invalid_argument("Invalid event bus configuration");
-        }
-
-        state_->lifecycle.store(EventBusState::Running, std::memory_order_release);
-        try {
-            for (std::size_t i = 0; i < config.workerCount; ++i) {
-                state_->workers.emplace_back([state = state_] {
-                    Worker(state);
-                });
-            }
-        } catch (...) {
-            state_->stopping.store(true, std::memory_order_release);
-            state_->queue.Close(false);
-            for (auto& worker : state_->workers) {
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
-            throw;
-        }
-    }
-
-    EventBus(const EventBus&) = delete;
-    EventBus& operator=(const EventBus&) = delete;
-
-    ~EventBus() {
-        Shutdown(true);
-    }
-
-    // Each Publish snapshots the current registrations, then invokes listeners
-    // by ascending priority while preserving registration order for ties.
-    // Subscription changes during a callback affect nested and later publishes,
-    // not the dispatch snapshot that is already in progress.
-    template<class T, class F>
-    EventSubscription Subscribe(F&& listener, EventSubscriptionOptions options = {}) {
-        using Listener = std::decay_t<F>;
-        static_assert(
-            std::is_invocable_v<Listener&, const T&>,
-            "Listener must accept const T&");
-
-        auto slot = std::make_shared<Slot>();
-        slot->options = options;
-
-        auto callback = std::make_shared<Listener>(
-            std::forward<F>(listener));
-        slot->callback = [callback](const void* event) {
-            std::invoke(*callback, *static_cast<const T*>(event));
-        };
-
-        {
-            std::scoped_lock lock(state_->mutex);
-            if (state_->stopping.load(std::memory_order_acquire)) {
-                throw std::runtime_error("Event bus is stopping");
-            }
-
-            auto& registrations = state_->slots[typeid(T)];
-            std::erase_if(registrations, [](const auto& existing) {
-                std::scoped_lock admissionLock(*existing->admissionGate);
-                return !existing->active->load(std::memory_order_acquire) &&
-                       existing->inFlight == 0;
-            });
-            registrations.push_back(slot);
-        }
-
-        return EventSubscription(slot->active, slot->admissionGate);
-    }
-
-    template<class T, class Predicate, class F>
-    EventSubscription SubscribeFiltered(
-        Predicate predicate,
-        F&& listener,
-        EventSubscriptionOptions options = {}) {
-        return Subscribe<T>(
-            [predicate = std::move(predicate),
-             callback = std::forward<F>(listener)](const T& event) mutable {
-                if (predicate(event)) {
-                    callback(event);
-                }
-            },
-            options);
-    }
-
-    // Listener order is deterministic within this publication. Concurrent
-    // publications are independent and do not imply a global completion order.
-    template<class T>
-    EventResult Publish(const T& event, EventContext context = {}) {
-        return Dispatch<T>(state_, event, context, false);
-    }
-
-    template<class T>
-    EventResult PublishAsync(
-        T event,
-        EventContext context = {},
-        std::function<void(const EventResult&)> completion = {}) {
-        auto state = state_;
-        if (state->stopping.load(std::memory_order_acquire)) {
-            return EventResult::Failure(
-                EventStatus::Stopped, "Event bus is stopping");
-        }
-
-        auto payload = std::make_shared<T>(std::move(event));
-        const bool accepted = state->queue.Push(
-            [state, payload, context = std::move(context),
-             completion = std::move(completion)]() mutable {
-                const auto result = Dispatch<T>(state, *payload, context, true);
-                if (completion) {
-                    try {
-                        completion(result);
-                    } catch (...) {
-                        state->metrics.Failed();
-                    }
-                }
-            });
-
-        if (!accepted) {
-            return EventResult::Failure(
-                EventStatus::QueueFull, "Event queue is full or closed");
-        }
-
-        state->metrics.Queued();
-        return {EventStatus::AcceptedQueued, 0, "accepted into bounded queue"};
-    }
-
-    EventMiddlewarePipeline& Middleware() noexcept {
-        return state_->middleware;
-    }
-
-    EventSchemaRegistry& Schemas() noexcept {
-        return state_->schemas;
-    }
-
-    EventRouter& Router() noexcept { return state_->router; }
-
-    EventMetricsSnapshot Metrics() const noexcept {
-        return state_->metrics.Snapshot();
-    }
-
-    EventBusSnapshot Snapshot() const {
-        EventBusSnapshot snapshot;
-        snapshot.state = state_->lifecycle.load(std::memory_order_acquire);
-        snapshot.metrics = Metrics();
-        snapshot.queueMetrics = state_->queue.Metrics();
-
-        {
-            std::scoped_lock lock(state_->mutex);
-            for (const auto& [type, registrations] : state_->slots) {
-                (void)type;
-                for (const auto& slot : registrations) {
-                    if (slot->active->load(std::memory_order_acquire)) {
-                        ++snapshot.subscriptions;
-                    }
-                }
-            }
-        }
-
-        snapshot.queued = state_->queue.Size();
-        return snapshot;
-    }
-
-    void Shutdown(bool drain = true) noexcept {
-        if (!state_ ||
-            state_->stopping.exchange(true, std::memory_order_acq_rel)) {
-            return;
-        }
-
-        state_->lifecycle.store(EventBusState::Stopping, std::memory_order_release);
-        state_->queue.Close(drain);
-
-        for (auto& worker : state_->workers) {
-            if (!worker.joinable()) {
-                continue;
-            }
-
-            if (worker.get_id() == std::this_thread::get_id()) {
-                worker.detach();
-            } else {
-                worker.join();
-            }
-        }
-        state_->workers.clear();
-
-        // Never wait for a slot's admission mutex while holding the registry
-        // mutex. A callback may attempt Subscribe while shutdown is underway;
-        // Subscribe will reject it after acquiring the registry mutex.
-        std::vector<std::shared_ptr<Slot>> slotsToDeactivate;
-        {
-            std::scoped_lock registryLock(state_->mutex);
-            for (auto& [type, registrations] : state_->slots) {
-                (void)type;
-                slotsToDeactivate.insert(
-                    slotsToDeactivate.end(),
-                    registrations.begin(),
-                    registrations.end());
-            }
-            state_->slots.clear();
-        }
-
-        for (const auto& slot : slotsToDeactivate) {
-            std::scoped_lock admissionLock(*slot->admissionGate);
-            slot->active->store(false, std::memory_order_release);
-        }
-
-        // External shutdown waits for callbacks already admitted to finish.
-        // Reentrant shutdown skips quiescence waiting to avoid waiting on its
-        // own callback; already-admitted callbacks may then finish afterwards.
-        if (callbackDepth_ == 0) {
-            for (const auto& slot : slotsToDeactivate) {
-                std::unique_lock admissionLock(*slot->admissionGate);
-                slot->idle.wait(admissionLock, [&] {
-                    return slot->inFlight == 0;
-                });
-            }
-        }
-
-        state_->lifecycle.store(EventBusState::Stopped, std::memory_order_release);
-    }
-
+ explicit EventBus(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
+ EventBus(const EventBus&)=delete;EventBus&operator=(const EventBus&)=delete;~EventBus(){Shutdown(true);}
+ template<class T,class F>EventSubscription Subscribe(F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[](const void*){return true;});}
+ template<class T,class P,class F>EventSubscription SubscribeFiltered(P predicate,F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[predicate=std::move(predicate)](const void*p)mutable{return predicate(*static_cast<const T*>(p));});}
+ template<class T>EventResult Publish(const T& e,EventContext c={},EventPrincipal p={}){c.MarkPublished();return Dispatch<T>(state_,e,c,std::move(p),false);}
+ template<class T>EventResult PublishAsync(T e,EventContext c={},std::function<void(const EventResult&)> completion={},EventPrincipal p={}){
+  auto s=state_;if(s->stopping.load())return EventResult::Failure(EventStatus::Stopped,"Event bus is stopping");c.MarkPublished();auto payload=std::make_shared<T>(std::move(e));auto seq=c.sequence;bool critical=static_cast<EventPriority>(c.priority)==EventPriority::Critical;s->pendingTasks++;
+  std::size_t dropped=0;auto pushed=s->queue.PushFor([s,payload,c=std::move(c),p=std::move(p),completion=std::move(completion)]()mutable{PendingGuard pending(s);auto r=Dispatch<T>(s,*payload,c,std::move(p),true);if(completion){CallbackDepthGuard scope;try{completion(r);}catch(...){s->metrics.Failed();}}},s->config.enqueueTimeout,critical,&dropped);
+  if(dropped){s->pendingTasks.fetch_sub(dropped);s->metrics.Cancelled(dropped);NotifyDrained(s);}
+  if(pushed!=QueuePushStatus::Accepted){s->pendingTasks--;NotifyDrained(s);auto status=pushed==QueuePushStatus::TimedOut?EventStatus::QueueTimeout:(pushed==QueuePushStatus::Closed?EventStatus::Stopped:EventStatus::QueueFull);return EventResult::Failure(status,"Event queue rejected publication");}
+  s->metrics.Queued();return{EventStatus::AcceptedQueued,0,"accepted into asynchronous queue",seq};
+ }
+ template<class T>EventResult PublishDurable(const T&e,EventContext c,EventOutbox&outbox,const EventSerializer<T>&serializer,EventPrincipal p={}){
+  c.MarkPublished();if(c.eventType.empty()){auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(d)c.eventType=d->name;}if(c.eventType.empty())return EventResult::Failure(EventStatus::ValidationFailed,"Durable publication requires a stable event type");
+  auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(state_->config.requireRegisteredSchemas&&!d)return EventResult::Failure(EventStatus::ValidationFailed,"No registered schema for durable event");
+  std::string error;if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
+  std::vector<std::byte> bytes;if(!serializer.Encode(e,bytes,error))return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Event serialization failed":error);
+  if(d&&(bytes.size()>d->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(d->classification)))return EventResult::Failure(EventStatus::ValidationFailed,"Event payload exceeds schema limit or classification is below schema policy");
+  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.channel=c.channel;item.partitionKey=c.partitionKey;item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence?c.sequence:c.id.value;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=std::move(bytes);
+  if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Event outbox could not persist the event");
+  auto r=Dispatch<T>(state_,e,c,std::move(p),false);if(r.status==EventStatus::Unauthorized){(void)outbox.Acknowledge(c.id);return r;}
+  if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return{EventStatus::Stored,r.delivered,"Delivered locally; durable acknowledgement failed and replay may redeliver",c.sequence};}
+  if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
+ }
+ EventMiddlewarePipeline& Middleware()noexcept{return state_->middleware;}EventSchemaRegistry& Schemas()noexcept{return state_->schemas;}EventRouter& Router()noexcept{return state_->router;}
+ EventMetricsSnapshot Metrics()const noexcept{return state_->metrics.Snapshot();}std::vector<EventHistoryRecord> History(const EventHistoryFilter&f={})const{return state_->history.Query(f);}
+ EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
+ bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
+  if(timeout.count()<0)return false;
+  if(dispatchDepth_>0){std::unique_lock l(state_->shutdownMutex,std::try_to_lock);if(!l.owns_lock())return false;if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}for(auto&w:state_->workers)if(w.joinable())w.detach();state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;}
+  std::unique_lock shutdown(state_->shutdownMutex);if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}
+  std::unique_lock lock(state_->drainMutex);auto done=[&]{return state_->pendingTasks.load()==0&&state_->activeDispatches.load()==0;};bool ready=timeout==std::chrono::milliseconds::max()?(state_->drained.wait(lock,done),true):state_->drained.wait_for(lock,timeout,done);if(!ready)return false;lock.unlock();
+  for(auto&w:state_->workers)if(w.joinable()){if(w.get_id()==std::this_thread::get_id())w.detach();else w.join();}state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;
+ }
+ void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
-    template<class T>
-    static EventResult Dispatch(
-        const std::shared_ptr<State>& state,
-        const T& event,
-        const EventContext& context,
-        bool allowDuringDrain) {
-        if (state->stopping.load(std::memory_order_acquire) &&
-            !allowDuringDrain) {
-            return EventResult::Failure(
-                EventStatus::Stopped, "Event bus is stopped");
-        }
-
-        if (!state->router.Allows(std::type_index(typeid(T)), context.channel)) {
-            state->metrics.Rejected();
-            return EventResult::Failure(EventStatus::Rejected, "No configured route matches the event channel");
-        }
-
-        std::string validationError;
-        try {
-            if (state->config.validateSchemas &&
-                !state->schemas.Validate(event, context.schemaVersion, validationError)) {
-                state->metrics.Rejected();
-                return EventResult::Failure(
-                    EventStatus::ValidationFailed, validationError);
-            }
-        } catch (const std::exception& exception) {
-            state->metrics.Rejected();
-            return EventResult::Failure(
-                EventStatus::ValidationFailed, exception.what());
-        } catch (...) {
-            state->metrics.Rejected();
-            return EventResult::Failure(
-                EventStatus::ValidationFailed,
-                "Schema validator threw an unknown exception");
-        }
-
-        std::vector<std::shared_ptr<Slot>> slots;
-        {
-            std::scoped_lock lock(state->mutex);
-            const auto found = state->slots.find(typeid(T));
-            if (found != state->slots.end()) {
-                slots = found->second;
-            }
-        }
-
-        // Lower enum values have higher priority. stable_sort preserves
-        // registration order among listeners with equal priority.
-        std::stable_sort(
-            slots.begin(),
-            slots.end(),
-            [](const auto& left, const auto& right) {
-                return left->options.priority < right->options.priority;
-            });
-
-        const auto terminal = [&]() {
-            EventResult result{EventStatus::NoSubscribers, 0, {}};
-            bool failed = false;
-
-            for (const auto& slot : slots) {
-                if (!slot->options.Matches(context)) continue;
-                bool admitted = false;
-                {
-                    std::scoped_lock admissionLock(*slot->admissionGate);
-                    if (slot->active->load(std::memory_order_acquire)) {
-                        // A once-listener is consumed at admission, so two
-                        // concurrent publishers cannot invoke it twice.
-                        if (slot->options.once) {
-                            slot->active->store(
-                                false, std::memory_order_release);
-                        }
-                        ++slot->inFlight;
-                        admitted = true;
-                    }
-                }
-
-                if (!admitted) {
-                    continue;
-                }
-
-                // RAII releases the in-flight count even if failure reporting
-                // itself throws (for example, while allocating an error string).
-                InFlightGuard inFlightScope(slot);
-                // User code must run outside both registry and admission locks.
-                {
-                    CallbackDepthGuard callbackScope;
-                    try {
-                        slot->callback(&event);
-                        ++result.delivered;
-                    } catch (const std::exception& exception) {
-                        failed = true;
-                        result.message = exception.what();
-                        state->metrics.Failed();
-                    } catch (...) {
-                        failed = true;
-                        result.message = "Unknown listener exception";
-                        state->metrics.Failed();
-                    }
-                }
-            }
-
-            result.status = failed
-                ? EventStatus::ListenerFailed
-                : (result.delivered
-                    ? EventStatus::Delivered
-                    : EventStatus::NoSubscribers);
-            state->metrics.Delivered(result.delivered);
-
-            {
-                std::scoped_lock registryLock(state->mutex);
-                const auto found = state->slots.find(typeid(T));
-                if (found != state->slots.end()) {
-                    std::erase_if(found->second, [](const auto& slot) {
-                        std::scoped_lock admissionLock(*slot->admissionGate);
-                        return !slot->active->load(std::memory_order_acquire) &&
-                               slot->inFlight == 0;
-                    });
-                    if (found->second.empty()) {
-                        state->slots.erase(found);
-                    }
-                }
-            }
-
-            return result;
-        };
-
-        state->metrics.Published();
-        try {
-            return state->middleware.Execute(context, terminal);
-        } catch (const std::exception& exception) {
-            state->metrics.Failed();
-            return EventResult::Failure(
-                EventStatus::ListenerFailed, exception.what());
-        } catch (...) {
-            state->metrics.Failed();
-            return EventResult::Failure(
-                EventStatus::ListenerFailed,
-                "Middleware threw an unknown exception");
-        }
-    }
-
-    struct InFlightGuard {
-        explicit InFlightGuard(const std::shared_ptr<Slot>& value)
-            : slot(value) {}
-
-        ~InFlightGuard() {
-            std::scoped_lock admissionLock(*slot->admissionGate);
-            --slot->inFlight;
-            if (slot->inFlight == 0) {
-                slot->idle.notify_all();
-            }
-        }
-
-        std::shared_ptr<Slot> slot;
-    };
-
-    struct CallbackDepthGuard {
-        CallbackDepthGuard() { ++callbackDepth_; }
-        ~CallbackDepthGuard() { --callbackDepth_; }
-    };
-
-    inline static thread_local std::size_t callbackDepth_ = 0;
-
-    static void Worker(const std::shared_ptr<State>& state) {
-        std::function<void()> task;
-        while (state->queue.WaitPop(task)) {
-            try {
-                task();
-            } catch (...) {
-                state->metrics.Failed();
-            }
-        }
-    }
-
-    std::shared_ptr<State> state_;
+ template<class T,class F,class P>EventSubscription SubscribeImpl(F&&fn,EventSubscriptionOptions o,P filter){
+  using L=std::decay_t<F>;static_assert(std::is_invocable_v<L&,const T&>);if(!o.Valid())throw std::invalid_argument("Invalid subscription options");auto d=state_->schemas.Descriptor<T>();auto type=d?d->name:typeid(T).name();
+  if(state_->config.accessController){std::string error;if(!state_->config.accessController->Authenticate(o.principal,error))throw std::runtime_error(error.empty()?"Subscriber authentication failed":error);EventAuthorizationRequest q;q.operation=EventOperation::Subscribe;q.principal=o.principal;q.eventType=type;q.channel=o.channel;q.context.tenantId=o.tenantId;q.context.workspaceId=o.workspaceId;if(!state_->config.accessController->Authorize(q,error))throw std::runtime_error(error.empty()?"Subscription is not authorized":error);}else if(state_->config.requireAuthenticatedSubscribers)throw std::runtime_error("Authenticated subscribers require an access controller");
+  auto slot=std::make_shared<Slot>();slot->options=std::move(o);auto listener=std::make_shared<L>(std::forward<F>(fn));slot->callback=[listener](const void*p){std::invoke(*listener,*static_cast<const T*>(p));};slot->filter=std::move(filter);
+  {std::scoped_lock lock(state_->mutex);if(state_->stopping.load())throw std::runtime_error("Event bus is stopping");auto&v=state_->slots[typeid(T)];std::erase_if(v,[](const auto&s){std::scoped_lock g(*s->gate);return !s->active->load()&&s->inFlight==0;});v.push_back(slot);}
+  Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});return EventSubscription(slot->active,slot->gate);
+ }
+ static bool Matches(const EventSubscriptionOptions&o,const EventContext&c){return o.Matches(c);}
+ static void Audit(const std::shared_ptr<State>&s,const EventAuditRecord&r)noexcept{if(s->config.auditSink)s->config.auditSink->Record(r);}
+ static void NotifyDrained(const std::shared_ptr<State>&s)noexcept{{std::scoped_lock lock(s->drainMutex);}s->drained.notify_all();}
+ static void Deactivate(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<Slot>> all;{std::scoped_lock lock(s->mutex);for(auto&[t,v]:s->slots){(void)t;all.insert(all.end(),v.begin(),v.end());}s->slots.clear();}for(auto&x:all){std::scoped_lock g(*x->gate);x->active->store(false);}}
+ template<class T>static EventResult Dispatch(const std::shared_ptr<State>&s,const T&e,const EventContext&original,EventPrincipal p,bool duringDrain){
+  s->activeDispatches++;DispatchGuard guard(s);DispatchDepthGuard depth;EventContext c=original;if(s->stopping.load()&&!duringDrain)return EventResult::Failure(EventStatus::Stopped,"Event bus is stopped");
+  if(!s->router.Allows(std::type_index(typeid(T)),c.channel)){s->metrics.Rejected();return EventResult::Failure(EventStatus::Rejected,"No configured route matches the event channel");}
+  if(p.subject.empty())p.subject=c.producerId;std::string error;if(!c.Validate(error,s->config.requireSource)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::ValidationFailed,error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"rejected",r.message});return r;}
+  if(s->config.accessController){if(!s->config.accessController->Authenticate(p,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::Unauthorized,error.empty()?"Producer authentication failed":error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",r.message});return r;}}
+  else if(s->config.requireAuthenticatedProducer){s->metrics.Rejected();return EventResult::Failure(EventStatus::Unauthorized,"Authenticated publishing requires an access controller");}
+  if(s->config.requireAuthenticatedProducer&&!p.authenticated)return EventResult::Failure(EventStatus::Unauthorized,"Producer identity is not authenticated");
+  auto schema=s->schemas.Descriptor<T>(c.schemaVersion);if(s->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema for this type and version");
+  if(c.eventType.empty())c.eventType=schema?schema->name:typeid(T).name();
+  if(schema&&static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification))return EventResult::Failure(EventStatus::Unauthorized,"Event classification is below the registered schema policy");
+  if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=p;q.eventType=c.eventType;q.channel=c.channel;q.context=c;if(!s->config.accessController->Authorize(q,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::Unauthorized,error.empty()?"Producer is not authorized":error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",r.message});return r;}}
+  if(s->config.validateSchemas){try{if(!s->schemas.Validate(e,c.schemaVersion,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::ValidationFailed,error);s->history.Append({c,r.status,0,r.message});return r;}}catch(const std::exception&x){return EventResult::Failure(EventStatus::ValidationFailed,x.what());}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Schema validator threw an unknown exception");}}
+  std::vector<std::shared_ptr<Slot>> slots;{std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end())slots=i->second;}std::stable_sort(slots.begin(),slots.end(),[](const auto&a,const auto&b){return a->options.priority<b->options.priority;});
+  const auto terminal=[&](){EventResult r{EventStatus::NoSubscribers,0,{}};bool failed=false,denied=false,incompatible=false;
+   for(const auto&slot:slots){if(!Matches(slot->options,c))continue;if(slot->options.schemaVersion&&!s->schemas.Compatible<T>(c.schemaVersion,slot->options.schemaVersion)){incompatible=true;continue;}
+    if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Deliver;q.principal=slot->options.principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;std::string why;if(!s->config.accessController->Authorize(q,why)){denied=true;Audit(s,{EventOperation::Deliver,c.id,c.eventType,slot->options.principal.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",why});continue;}}
+    bool admitted=false;{std::scoped_lock g(*slot->gate);if(slot->active->load()&&slot->inFlight<slot->options.maxInFlight){if(slot->options.once)slot->active->store(false);++slot->inFlight;admitted=true;}}if(!admitted)continue;InFlightGuard in(slot);
+    {CallbackDepthGuard cb;try{if(slot->filter(&e)){slot->callback(&e);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
+   }
+   r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
+   {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
+   return r;
+  };
+  s->metrics.Published();EventResult result;try{result=s->middleware.Execute(c,terminal);}catch(const std::exception&x){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,x.what());}catch(...){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,"Middleware threw an unknown exception");}
+  s->history.Append({c,result.status,result.delivered,result.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,result.Accepted()?"delivered":"failed",result.message});return result;
+ }
+ struct PendingGuard{std::shared_ptr<State>s;~PendingGuard(){s->pendingTasks--;NotifyDrained(s);}};
+ struct DispatchGuard{std::shared_ptr<State>s;~DispatchGuard(){s->activeDispatches--;NotifyDrained(s);}};
+ struct DispatchDepthGuard{DispatchDepthGuard(){++dispatchDepth_;}~DispatchDepthGuard(){--dispatchDepth_;}};
+ struct CallbackDepthGuard{CallbackDepthGuard(){++dispatchDepth_;}~CallbackDepthGuard(){--dispatchDepth_;}};
+ struct InFlightGuard{std::shared_ptr<Slot>s;~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;if(!s->inFlight)s->idle.notify_all();}};
+ inline static thread_local std::size_t dispatchDepth_=0;
+ static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}}
+ std::shared_ptr<State> state_;
 };
-
-} // namespace GPlatform::Events
+}

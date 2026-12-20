@@ -38,12 +38,16 @@ endif()
 
 option(GPLATFORM_EVENTS_BUILD_TESTS "Build GPlatform Events tests" ${GPLATFORM_BUILD_TESTS})
 option(GPLATFORM_EVENTS_BUILD_EXAMPLES "Build GPlatform Events examples" OFF)
+option(GPLATFORM_EVENTS_BUILD_BENCHMARKS "Build EventBus performance benchmarks" OFF)
 if(GPLATFORM_EVENTS_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
 if(GPLATFORM_EVENTS_BUILD_EXAMPLES)
     add_subdirectory(examples)
+endif()
+if(GPLATFORM_EVENTS_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks)
 endif()
 
 configure_package_config_file(cmake/GPlatformEventsConfig.cmake.in
