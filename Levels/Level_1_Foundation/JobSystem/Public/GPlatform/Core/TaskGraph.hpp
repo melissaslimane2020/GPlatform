@@ -117,12 +117,16 @@ namespace GPlatform::Core
             for (const auto id : order)
             {
                 auto best = std::chrono::nanoseconds::zero();
+                bool hasPredecessor = false;
                 for (const auto dependency : m_nodes[id].dependencies)
-                    if (distance[dependency] > best)
+                {
+                    if (!hasPredecessor || distance[dependency] > best)
                     {
                         best = distance[dependency];
                         previous[id] = dependency;
+                        hasPredecessor = true;
                     }
+                }
                 distance[id] = best + m_nodes[id].estimate;
             }
 
@@ -143,8 +147,10 @@ namespace GPlatform::Core
             EnsureMutable();
             if (jobs.CurrentWorkerIndex() != JobSystem::ExternalThreadIndex)
                 throw std::logic_error("TaskGraph::Execute cannot block a JobSystem worker");
-            m_executed = true;
+            // Validate before consuming the graph. A rejected cyclic graph can
+            // still be repaired by its owner and submitted again.
             const auto order = TopologicalOrder();
+            m_executed = true;
             std::vector<std::size_t> remaining(m_nodes.size());
             for (std::size_t id = 0; id < m_nodes.size(); ++id)
                 remaining[id] = m_nodes[id].dependencies.size();
@@ -161,19 +167,40 @@ namespace GPlatform::Core
                 if (ready.empty())
                     throw std::logic_error("TaskGraph has no runnable node; dependency cycle detected");
 
-                std::vector<std::future<void>> futures;
+                std::vector<std::pair<std::size_t, std::future<void>>> futures;
                 futures.reserve(ready.size());
+                std::exception_ptr submissionFailure;
                 for (const auto id : ready)
                 {
-                    futures.push_back(jobs.Submit(m_nodes[id].execute));
-                    m_nodes[id].execute = {};
+                    try
+                    {
+                        auto future = jobs.Submit(m_nodes[id].execute);
+                        m_nodes[id].execute = {};
+                        futures.emplace_back(id, std::move(future));
+                    }
+                    catch (...)
+                    {
+                        submissionFailure = std::current_exception();
+                        break;
+                    }
                 }
 
-                std::exception_ptr failure;
-                for (auto& future : futures)
-                    try { future.get(); }
-                    catch (...) { if (!failure) failure = std::current_exception(); }
-                if (failure) std::rethrow_exception(failure);
+                std::exception_ptr taskFailure;
+                std::size_t batchCompleted = 0;
+                for (auto& submitted : futures)
+                {
+                    try
+                    {
+                        submitted.second.get();
+                        ++batchCompleted;
+                    }
+                    catch (...)
+                    {
+                        if (!taskFailure) taskFailure = std::current_exception();
+                    }
+                }
+                if (submissionFailure) std::rethrow_exception(submissionFailure);
+                if (taskFailure) std::rethrow_exception(taskFailure);
 
                 for (const auto id : ready)
                 {
@@ -181,6 +208,7 @@ namespace GPlatform::Core
                     for (const auto dependent : m_nodes[id].dependents)
                         --remaining[dependent];
                 }
+                (void)batchCompleted;
                 ++report.executionBatches;
                 report.maximumBatchSize = std::max(report.maximumBatchSize, ready.size());
             }
