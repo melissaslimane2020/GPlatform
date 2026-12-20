@@ -311,7 +311,7 @@ int main() {
 
     {
         EventBus bus(EventBusConfig{
-            EventQueuePolicy{4096, QueueOverflow::RejectNewest}, 2, true});
+            EventQueuePolicy{4096, QueueOverflow::RejectNewest}, 2, true});bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<std::uint64_t> delivered{0};
         std::vector<std::thread> publishers;
 
@@ -412,6 +412,28 @@ int main() {
         assert(result.delivered == 1);
         assert(shutdownReturned.load(std::memory_order_acquire));
         assert(bus.Snapshot().state == EventBusState::Stopped);
+    }
+
+
+    {
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
+        std::atomic<bool>entered{false},release{false};
+        EventSubscriptionOptions shared;shared.consumerId="shared-consumer";shared.tenantId="tenant-a";shared.maxInFlight=1;shared.maxPendingDeliveries=0;
+        auto a=bus.Subscribe<SharedQuotaA>([&](const SharedQuotaA&){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();},shared);
+        auto b=bus.Subscribe<SharedQuotaB>([](const SharedQuotaB&){},shared);
+        std::thread first([&]{(void)bus.Publish(SharedQuotaA{});});
+        while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+        auto denied=bus.Publish(SharedQuotaB{});
+        auto metrics=bus.ConsumerMetrics("shared-consumer","tenant-a");
+        assert(metrics.inFlight==1&&metrics.admissionRejected>=1);
+        assert(denied.delivered==0&&bus.Metrics().consumerAdmissionRejected>=1);
+        release.store(true,std::memory_order_release);first.join();
+        assert(bus.Publish(SharedQuotaB{}).delivered==1);
+        metrics=bus.ConsumerMetrics("shared-consumer","tenant-a");
+        assert(metrics.delivered>=2&&metrics.inFlight==0);
+        auto conflicting=shared;conflicting.maxInFlight=2;bool rejected=false;
+        try{auto invalid=bus.Subscribe<SharedQuotaB>([](const SharedQuotaB&){},conflicting);(void)invalid;}catch(const std::invalid_argument&){rejected=true;}
+        assert(rejected);
     }
 
     return 0;
