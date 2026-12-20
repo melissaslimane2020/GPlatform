@@ -146,7 +146,7 @@ public:
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.MetadataBytes()>schema->maxContextBytes)return EventResult::Failure(EventStatus::ValidationFailed,"Event context exceeds registered schema metadata budget");if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
   if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields,true);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
-  if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;if(schema)q.schemaOwner=schema->owner;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
+  if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);if(state_->config.requireAuthenticatedProducer&&!principal.authenticated)return EventResult::Failure(EventStatus::Unauthorized,"Producer identity is not authenticated");EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;if(schema)q.schemaOwner=schema->owner;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
   else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
   if(state_->config.validateSchemas&&!state_->schemas.Validate(event,c.schemaVersion,error))return EventResult::Failure(EventStatus::ValidationFailed,error);
   std::vector<std::byte>payload;try{if(!serializer.Encode(event,payload,error))return EventResult::Failure(EventStatus::ValidationFailed,error);}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Event serializer threw an exception");}
@@ -182,7 +182,7 @@ public:
   if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields,true);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){
-   if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);
+   if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);if(state_->config.requireAuthenticatedProducer&&!principal.authenticated)return EventResult::Failure(EventStatus::Unauthorized,"Producer identity is not authenticated");
    EventAuthorizationRequest request;request.operation=EventOperation::Publish;request.principal=principal;request.eventType=c.eventType;request.channel=c.channel;if(schema)request.schemaOwner=schema->owner;request.context=c;
    if(!state_->config.accessController->Authorize(request,error))return EventResult::Failure(EventStatus::Unauthorized,error);
   }else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
@@ -311,7 +311,7 @@ public:
   if(c.eventType.empty())return{};std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);if(!state_->router.Explain(std::type_index(typeid(T)),c,static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential),routeFields,true).allowed)return{};
   std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
   if(state_->config.accessController){
-    if(!state_->config.accessController->Authenticate(principal,error))return{};
+    if(!state_->config.accessController->Authenticate(principal,error))return{};if(state_->config.requireAuthenticatedProducer&&!principal.authenticated)return{};
     EventAuthorizationRequest request;request.operation=EventOperation::Publish;request.principal=principal;
     request.eventType=c.eventType;request.channel=c.channel;if(schema)request.schemaOwner=schema->owner;request.context=c;
     if(!state_->config.accessController->Authorize(request,error))return{};
