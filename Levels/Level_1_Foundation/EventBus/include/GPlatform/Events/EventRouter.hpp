@@ -28,12 +28,12 @@ struct EventRouteDecision{bool allowed=false;std::uint64_t ruleVersion=0;std::st
 class EventRouter final {
 public:
  void Add(std::type_index type,std::string channel){
-  if(channel.empty()||channel.size()>256)throw std::invalid_argument("Invalid event channel");
+  if(channel.empty()||channel.size()>256||channel.find(char{})!=std::string::npos)throw std::invalid_argument("Invalid event channel");
   std::scoped_lock lock(mutex_);auto&v=routes_[type];if(std::find(v.begin(),v.end(),channel)==v.end())v.push_back(std::move(channel));
  }
  bool AddRule(std::type_index type,EventRouteRule rule){
-  if(rule.channel.empty()||rule.channel.size()>256||!rule.version||(rule.tenantId.size()>256||rule.workspaceId.size()>256||rule.projectId.size()>256||rule.partitionPrefix.size()>512)||(rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion)||rule.allowedFields.size()>4096)return false;
-  std::size_t fieldBytes=0;for(std::size_t i=0;i<rule.allowedFields.size();++i){const auto&field=rule.allowedFields[i];if(field.empty()||field.size()>65535||field.size()>1024u*1024u-fieldBytes)return false;fieldBytes+=field.size();for(std::size_t j=0;j<i;++j)if(field==rule.allowedFields[j])return false;}
+  if(rule.channel.empty()||rule.channel.size()>256||rule.channel.find(char{})!=std::string::npos||!rule.version||(rule.tenantId.size()>256||rule.workspaceId.size()>256||rule.projectId.size()>256||rule.partitionPrefix.size()>512)||rule.tenantId.find(char{})!=std::string::npos||rule.workspaceId.find(char{})!=std::string::npos||rule.projectId.find(char{})!=std::string::npos||rule.partitionPrefix.find(char{})!=std::string::npos)||(rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion)||rule.allowedFields.size()>4096)return false;
+  std::size_t fieldBytes=0;for(std::size_t i=0;i<rule.allowedFields.size();++i){const auto&field=rule.allowedFields[i];if(field.empty()||field.size()>65535||field.find(char{})!=std::string::npos||field.size()>1024u*1024u-fieldBytes)return false;fieldBytes+=field.size();for(std::size_t j=0;j<i;++j)if(field==rule.allowedFields[j])return false;}
   std::scoped_lock lock(mutex_);auto active=activeRuleVersion_.find(type);if(active!=activeRuleVersion_.end()&&rule.version<active->second)return false;auto&v=rules_[type];
   auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix&&r.minSchemaVersion==rule.minSchemaVersion&&r.maxSchemaVersion==rule.maxSchemaVersion&&r.allowedFields==rule.allowedFields;});
   if(i!=v.end())return false;const auto version=rule.version;v.push_back(std::move(rule));activeRuleVersion_[type]=std::max(activeRuleVersion_[type],version);return true;
