@@ -149,6 +149,46 @@ int main() {
 
     {
         EventBus bus;
+        std::atomic<int>calls{0};
+        std::atomic<bool>firstEntered{false},releaseFirst{false};
+        EventSubscriptionOptions options;
+        options.maxInFlight=1;
+        options.maxPendingDeliveries=1;
+        options.admissionTimeout=2s;
+        options.slowCallbackThreshold=1ms;
+        auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
+            const int n=calls.fetch_add(1);
+            if(n==0){firstEntered.store(true,std::memory_order_release);while(!releaseFirst.load(std::memory_order_acquire))std::this_thread::yield();}
+        },options);
+        std::thread first([&]{(void)bus.Publish(ConcurrentEvent{});});
+        while(!firstEntered.load(std::memory_order_acquire))std::this_thread::yield();
+        std::atomic<bool>secondDone{false};
+        std::thread second([&]{auto result=bus.Publish(ConcurrentEvent{});assert(result.delivered==1);secondDone.store(true,std::memory_order_release);});
+        std::this_thread::sleep_for(20ms);
+        assert(!secondDone.load(std::memory_order_acquire));
+        releaseFirst.store(true,std::memory_order_release);
+        first.join();second.join();
+        assert(calls.load()==2);
+        assert(bus.Metrics().slowCallbacks>=1);
+    }
+
+    {
+        EventBus bus;
+        std::atomic<bool>entered{false},release{false};
+        EventSubscriptionOptions options;options.maxInFlight=1;
+        auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
+            entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();
+        },options);
+        std::thread first([&]{(void)bus.Publish(ConcurrentEvent{});});
+        while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+        auto rejected=bus.Publish(ConcurrentEvent{});
+        assert(rejected.delivered==0);
+        assert(bus.Metrics().consumerAdmissionRejected>=1);
+        release.store(true,std::memory_order_release);first.join();
+    }
+
+    {
+        EventBus bus;
         std::atomic<int> onceCalls{0};
         auto once = bus.Subscribe<ConcurrentEvent>(
             [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },
