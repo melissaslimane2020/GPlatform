@@ -4,7 +4,7 @@ GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
 PlatformSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::DependencyGraph::Context& context) {
  using namespace GPlatform::DependencyGraph;
  if(context.platform.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Platform context must identify a target platform"));
- Node n;n.id="platform/"+context.platform;n.kind="platform";n.label=context.platform;n.version="1.0.0";
+ Node n;n.id="platform/"+context.platform;n.kind="platform";n.label=context.platform;
  n.source={"PlatformContext",context.platform,context.architecture};
  n.properties["architecture"]=context.architecture;n.properties["build_configuration"]=context.build_configuration;
  n.properties["runtime_environment"]=context.runtime_environment;
