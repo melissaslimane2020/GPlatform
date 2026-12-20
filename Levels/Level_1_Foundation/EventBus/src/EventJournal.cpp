@@ -187,5 +187,50 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
 #endif
  }catch(const std::exception&e){error=e.what();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
 }
+bool EventJournal::BackupTo(const std::filesystem::path& backupPath,std::string& error)const{
+ error.clear();std::scoped_lock lock(mutex_);
+ if(backupPath.empty()||backupPath==file_){error="Backup path must be non-empty and different from the journal";return false;}
+ std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}
+ if(std::filesystem::exists(backupPath,ec)){error="Backup destination already exists";return false;}
+ std::filesystem::copy_file(file_,backupPath,std::filesystem::copy_options::none,ec);if(ec){error="Journal backup copy failed: "+ec.message();return false;}
+#ifdef _WIN32
+ HANDLE handle=CreateFileW(backupPath.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(handle==INVALID_HANDLE_VALUE){error="Cannot open journal backup for durable flush";return false;}const BOOL flushed=FlushFileBuffers(handle);CloseHandle(handle);if(!flushed){error="Cannot durably flush journal backup";return false;}
+#else
+ const int fd=::open(backupPath.c_str(),O_RDWR);if(fd<0){error="Cannot open journal backup for durable flush";return false;}const int flushed=::fsync(fd);::close(fd);if(flushed!=0){error="Cannot durably flush journal backup";return false;}
+ auto parent=backupPath.parent_path();if(parent.empty())parent=".";const int dir=::open(parent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+ |O_DIRECTORY
+#endif
+ );if(dir<0){error="Cannot open backup directory for durable flush";return false;}const int dirFlushed=::fsync(dir);::close(dir);if(dirFlushed!=0){error="Cannot durably flush backup directory";return false;}
+#endif
+ return true;
+}
+bool EventJournal::RestoreFrom(const std::filesystem::path& backupPath,std::string& error){
+ error.clear();std::scoped_lock lock(mutex_);
+ if(backupPath.empty()||backupPath==file_){error="Restore source must be a separate backup file";return false;}
+ auto scan=Scan(backupPath,{});if(!scan.valid||scan.incompleteTail){error="Backup journal validation failed: "+scan.error;return false;}
+ auto temporary=file_;temporary+=std::string(".restore.")+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+ std::error_code ec;std::filesystem::copy_file(backupPath,temporary,std::filesystem::copy_options::none,ec);if(ec){error="Cannot stage journal restore: "+ec.message();return false;}
+#ifdef _WIN32
+ HANDLE staged=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(staged==INVALID_HANDLE_VALUE){std::filesystem::remove(temporary,ec);error="Cannot open staged journal restore";return false;}const BOOL flushed=FlushFileBuffers(staged);CloseHandle(staged);if(!flushed){std::filesystem::remove(temporary,ec);error="Cannot flush staged journal restore";return false;}
+ if(!MoveFileExW(temporary.c_str(),file_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){std::filesystem::remove(temporary,ec);error="Atomic journal restore failed: "+std::to_string(GetLastError());return false;}
+#else
+ const int fd=::open(temporary.c_str(),O_RDWR);if(fd<0){std::filesystem::remove(temporary,ec);error="Cannot open staged journal restore";return false;}const int flushed=::fsync(fd);::close(fd);if(flushed!=0){std::filesystem::remove(temporary,ec);error="Cannot flush staged journal restore";return false;}
+ if(::rename(temporary.c_str(),file_.c_str())!=0){std::filesystem::remove(temporary,ec);error="Atomic journal restore failed";return false;}
+ auto parent=file_.parent_path();if(parent.empty())parent=".";const int dir=::open(parent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+ |O_DIRECTORY
+#endif
+ );if(dir<0){healthy_=false;error="Journal restored but directory could not be opened for durability sync";return false;}const int dirFlushed=::fsync(dir);::close(dir);if(dirFlushed!=0){healthy_=false;error="Journal restored but directory durability is uncertain";return false;}
+#endif
+ lastSequence_=scan.lastSequence;healthy_=true;return true;
+}
+JournalStorageMetrics EventJournal::StorageMetrics()const noexcept{
+ JournalStorageMetrics metrics;std::error_code ec;metrics.fileBytes=std::filesystem::file_size(file_,ec);if(ec)metrics.fileBytes=0;
+ const auto modified=std::filesystem::last_write_time(file_,ec);if(!ec){const auto systemTime=std::chrono::time_point_cast<std::chrono::milliseconds>(modified-std::filesystem::file_time_type::clock::now()+std::chrono::system_clock::now());metrics.fileModifiedAtUnixMs=systemTime.time_since_epoch().count();}
+ return metrics;
+}
 std::uint64_t EventJournal::LastSequence()const noexcept{std::scoped_lock lock(mutex_);return lastSequence_;}
 } // namespace GPlatform::Events
