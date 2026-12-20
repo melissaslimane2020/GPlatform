@@ -155,7 +155,7 @@ int main() {
         std::atomic<bool>firstEntered{false},releaseFirst{false};
         std::mutex orderMutex;std::vector<int>order;
         EventSubscriptionOptions options;
-        options.maxInFlight=1;
+        options.consumerId="slow-consumer";options.maxInFlight=1;
         options.maxPendingDeliveries=2;
         options.admissionTimeout=2s;
         options.slowCallbackThreshold=1ms;
@@ -176,7 +176,7 @@ int main() {
         first.join();second.join();third.join();
         assert(calls.load()==3);
         assert((order==std::vector<int>{2,3}));
-        assert(bus.Metrics().slowCallbacks>=1);
+        assert(bus.Metrics().slowCallbacks>=1);assert(bus.ConsumerMetrics("slow-consumer").slowCallbacks>=1);
     }
 
     {
