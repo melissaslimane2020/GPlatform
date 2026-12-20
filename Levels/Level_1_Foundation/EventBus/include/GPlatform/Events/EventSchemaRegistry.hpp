@@ -84,6 +84,25 @@ public:
   }}
   return true;
  }
+ // Schema descriptors are immutable compatibility history. Compaction removes journal
+ // duplication but deliberately retains every published version.
+ bool CompactPersistence(const std::filesystem::path&backupPath,std::string&error){
+  std::scoped_lock lock(mutex_);if(!schemaJournal_){error="Schema persistence is not enabled";return false;}
+  if(!schemaJournal_->BackupTo(backupPath,error))return false;
+  std::vector<JournalRecord>snapshot;snapshot.reserve(archived_.size());
+  for(const auto&[key,descriptor]:archived_){(void)key;auto bytes=EncodeDescriptor(descriptor);if(bytes.empty()){error="Could not encode archived schema descriptor";return false;}snapshot.push_back({0,"SchemaDescriptor",std::move(bytes)});}
+  return schemaJournal_->Rewrite(snapshot,error);
+ }
+ bool RestorePersistenceBackup(const std::filesystem::path&backupPath,std::string&error){
+  std::scoped_lock lock(mutex_);if(!schemaJournal_){error="Schema persistence is not enabled";return false;}
+  if(!schemaJournal_->RestoreFrom(backupPath,error))return false;
+  std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>restored;
+  const bool ok=schemaJournal_->Replay([&](const JournalRecord&r){if(r.type!="SchemaDescriptor"){error="Unexpected schema catalog journal record";return false;}EventSchemaDescriptor descriptor;if(!DecodeDescriptor(r.payload,descriptor)||!descriptor.Valid()){error="Invalid schema descriptor in backup";return false;}auto key=std::make_pair(descriptor.name,descriptor.version);auto existing=restored.find(key);if(existing!=restored.end()&&EncodeDescriptor(existing->second)!=EncodeDescriptor(descriptor)){error="Conflicting schema identity in backup";return false;}restored[std::move(key)]=std::move(descriptor);return true;},error);
+  if(!ok)return false;
+  for(const auto&[key,entry]:restored){auto runtime=entries_.find(std::type_index(typeid(void)));(void)runtime;(void)entry;(void)key;}
+  archived_=std::move(restored);return true;
+ }
+ JournalStorageMetrics StorageMetrics()const noexcept{std::scoped_lock lock(mutex_);return schemaJournal_?schemaJournal_->StorageMetrics():JournalStorageMetrics{};}
  template<EventType T>bool Register(){
   EventSchemaDescriptor descriptor;
   if constexpr(requires{EventSchema<T>::Descriptor();})descriptor=EventSchema<T>::Descriptor();
