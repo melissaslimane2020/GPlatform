@@ -3,3 +3,6 @@
 #include "GraphAnalyzer.hpp"
 #include "DependencyResolver.hpp"
 #include "ConstraintEvaluator.hpp"
+
+#include "CycleAnalyzer.hpp"
+#include "VersionRange.hpp"
