@@ -1,5 +1,6 @@
 #pragma once
 #include "Graph.hpp"
+#include "VersionRange.hpp"
 #include <algorithm>
 #include <charconv>
 #include <map>
@@ -10,7 +11,7 @@
 namespace GPlatform::DependencyGraph {
 enum class ProviderPreference { HighestVersion, LowestVersion, LexicographicId };
 struct CapabilityRequirement {
- std::string capability, minimum_version, maximum_version, requester;
+ std::string capability, minimum_version, maximum_version, requester, version_range;
  bool optional{false};
 };
 struct ResolutionPolicy {
@@ -35,6 +36,7 @@ struct ResolutionResult {
 class DependencyResolver final {
  struct Pending { CapabilityRequirement requirement; };
  static bool VersionAllowed(const Node& n,const CapabilityRequirement& r) {
+  if(!r.version_range.empty()){auto range=VersionRange::Parse(r.version_range);if(!range||!range->Contains(n.version))return false;}
   if(!r.minimum_version.empty()){int c=detail::CompareVersion(n.version,r.minimum_version);if(c==2||c<0)return false;}
   if(!r.maximum_version.empty()){int c=detail::CompareVersion(n.version,r.maximum_version);if(c==2||c>0)return false;}
   return true;
