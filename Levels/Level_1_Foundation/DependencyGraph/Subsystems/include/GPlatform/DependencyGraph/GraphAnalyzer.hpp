@@ -11,7 +11,7 @@ struct DependencyPath { std::vector<std::string> nodes; std::vector<std::string>
 struct GraphDifference {
  std::vector<std::string> added_nodes, removed_nodes, changed_nodes;
  std::vector<std::string> added_edges, removed_edges, changed_edges;
- bool Empty() const noexcept { return added_nodes.empty()&&removed_nodes.empty()&&changed_nodes.empty()&&added_edges.empty()&&removed_edges.empty()&&changed_edges.empty(); }
+ bool context_changed{false};\n bool Empty() const noexcept { return !context_changed&&added_nodes.empty()&&removed_nodes.empty()&&changed_nodes.empty()&&added_edges.empty()&&removed_edges.empty()&&changed_edges.empty(); }
 };
 struct ImpactReport {
  std::string subject;
@@ -31,7 +31,7 @@ public:
   std::set<std::string> seen; std::queue<std::string> q;
   for(auto e:OrderedEdges(s,id,false,types)) if(seen.insert(e->from).second) q.push(e->from);
   while(!q.empty()){auto n=q.front();q.pop();for(auto e:OrderedEdges(s,n,false,types))if(seen.insert(e->from).second)q.push(e->from);}
-  return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
+  return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
  static Result<std::vector<std::string>> Descendants(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {
   if(!s.FindNode(id)) return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
@@ -69,10 +69,10 @@ public:
   return Result<ImpactReport>::Success(std::move(r));
  }
  static GraphDifference Compare(const Snapshot& a,const Snapshot& b) {
-  GraphDifference d;
-  for(const auto&[id,n]:a.Nodes()){auto p=b.FindNode(id);if(!p)d.removed_nodes.push_back(id);else if(n.kind!=p->kind||n.label!=p->label||n.version!=p->version||n.source.system!=p->source.system||n.source.record_id!=p->source.record_id||n.source.revision!=p->source.revision||n.properties!=p->properties||n.constraints.size()!=p->constraints.size())d.changed_nodes.push_back(id);}
+  GraphDifference d;\n  const auto& ac=a.GetContext();const auto& bc=b.GetContext();d.context_changed=ac.project!=bc.project||ac.platform!=bc.platform||ac.architecture!=bc.architecture||ac.build_configuration!=bc.build_configuration||ac.runtime_environment!=bc.runtime_environment||ac.features!=bc.features||ac.properties!=bc.properties;
+  for(const auto&[id,n]:a.Nodes()){auto p=b.FindNode(id);if(!p)d.removed_nodes.push_back(id);else if(n.kind!=p->kind||n.label!=p->label||n.version!=p->version||n.source.system!=p->source.system||n.source.record_id!=p->source.record_id||n.source.revision!=p->source.revision||n.properties!=p->properties||n.constraints.size()!=p->constraints.size()||!std::equal(n.constraints.begin(),n.constraints.end(),p->constraints.begin(),p->constraints.end(),[](const Constraint&x,const Constraint&y){return x.id==y.id&&x.type==y.type&&x.expected==y.expected&&x.target_node==y.target_node&&x.explanation==y.explanation;}))d.changed_nodes.push_back(id);}
   for(const auto&[id,n]:b.Nodes())if(!a.FindNode(id))d.added_nodes.push_back(id);
-  for(const auto&[id,e]:a.Edges()){auto p=b.FindEdge(id);if(!p)d.removed_edges.push_back(id);else if(e.from!=p->from||e.to!=p->to||e.type!=p->type||e.reason!=p->reason||e.properties!=p->properties)d.changed_edges.push_back(id);}
+  for(const auto&[id,e]:a.Edges()){auto p=b.FindEdge(id);if(!p)d.removed_edges.push_back(id);else if(e.from!=p->from||e.to!=p->to||e.type!=p->type||e.reason!=p->reason||e.properties!=p->properties||e.constraints.size()!=p->constraints.size()||!std::equal(e.constraints.begin(),e.constraints.end(),p->constraints.begin(),p->constraints.end(),[](const Constraint&x,const Constraint&y){return x.id==y.id&&x.type==y.type&&x.expected==y.expected&&x.target_node==y.target_node&&x.explanation==y.explanation;}))d.changed_edges.push_back(id);}
   for(const auto&[id,e]:b.Edges())if(!a.FindEdge(id))d.added_edges.push_back(id);
   return d;
  }
