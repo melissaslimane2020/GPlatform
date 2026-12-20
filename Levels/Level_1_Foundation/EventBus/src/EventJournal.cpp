@@ -75,7 +75,7 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>std::numeric_limits<std::uint32_t>::max())return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  if(!healthy_||lastSequence_==std::numeric_limits<std::uint64_t>::max())return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
  if(faultInjector_&&faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;
- std::error_code ec;const auto oldSize=std::filesystem::exists(file_)?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ std::error_code ec;const bool existed=std::filesystem::exists(file_);const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  Put(out,Magic,4);Put(out,Version,2);Put(out,type.size(),2);Put(out,payload.size(),4);Put(out,seq,8);Put(out,crc,4);
@@ -83,15 +83,17 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  out.flush();const bool writeOk=static_cast<bool>(out);out.close();const bool closeOk=static_cast<bool>(out);
  if(!writeOk||!closeOk){std::filesystem::resize_file(file_,oldSize,ec);if(!ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
  bool durable=!(faultInjector_&&faultInjector_(JournalFaultPoint::AfterWriteBeforeFlush));
-#ifdef _WIN32
- if(!durable){auto scan=Scan(file_,{});if(scan.valid&&!scan.incompleteTail&&scan.lastSequence==seq){lastSequence_=seq;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
-#endif
- if(durable){
+if(durable){
 #ifdef _WIN32
  HANDLE handle=CreateFileW(file_.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(handle==INVALID_HANDLE_VALUE)durable=false;else{durable=FlushFileBuffers(handle)!=0;CloseHandle(handle);}
 #else
  const int fd=::open(file_.c_str(),O_RDWR);if(fd<0)durable=false;else{durable=::fsync(fd)==0;::close(fd);}
+ if(durable&&!existed){auto parent=file_.parent_path();if(parent.empty())parent=".";int dir=::open(parent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+ |O_DIRECTORY
+#endif
+ );if(dir<0)durable=false;else{durable=::fsync(dir)==0;::close(dir);}}
 #endif
  }
  if(!durable){auto scan=Scan(file_,{});if(scan.valid&&!scan.incompleteTail&&scan.lastSequence==seq){lastSequence_=seq;healthy_=true;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
