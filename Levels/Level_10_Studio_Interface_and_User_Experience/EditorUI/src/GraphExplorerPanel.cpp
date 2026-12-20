@@ -5,7 +5,7 @@
 namespace GPlatform::Editor {
 namespace {
 constexpr wchar_t WindowClassName[]=L"GPlatform.DependencyGraphExplorer";
-constexpr int QueryId=1,KindId=2,SourceId=3,EdgeTypeId=4,SearchId=5,ListId=6,DetailsId=7,ImpactId=8,CompareId=9,RefreshId=10,StatusId=11,PathTargetId=12,PathId=13,ConflictsId=14,DiagnosticsId=15;
+constexpr int QueryId=1,KindId=2,SourceId=3,EdgeTypeId=4,SearchId=5,ListId=6,DetailsId=7,ImpactId=8,CompareId=9,RefreshId=10,StatusId=11,PathTargetId=12,PathId=13,ConflictsId=14,DiagnosticsId=15,PreviousPageId=16,NextPageId=17;
 HWND Control(DWORD ex,const wchar_t* klass,const wchar_t* text,DWORD style,int x,int y,int w,int h,HWND parent,int id,HINSTANCE instance){
  return CreateWindowExW(ex,klass,text,style,x,y,w,h,parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance,nullptr);
 
@@ -56,6 +56,8 @@ void GraphExplorerPanel::CreateControls(){
  pathButton_=Control(0,L"BUTTON",L"Find paths",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,90,28,window_,PathId,instance_);
  conflictsButton_=Control(0,L"BUTTON",L"Conflicts",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,90,28,window_,ConflictsId,instance_);
  diagnosticsButton_=Control(0,L"BUTTON",L"Diagnostics",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,100,28,window_,DiagnosticsId,instance_);
+ previousPage_=Control(0,L"BUTTON",L"Previous",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,82,28,window_,PreviousPageId,instance_);
+ nextPage_=Control(0,L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,82,28,window_,NextPageId,instance_);
  status_=Control(0,L"STATIC",L"No graph store connected.",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,800,22,window_,StatusId,instance_);
 }
 void GraphExplorerPanel::Layout(){
@@ -63,7 +65,7 @@ void GraphExplorerPanel::Layout(){
  MoveWindow(query_,margin,top,220,24,TRUE);MoveWindow(kind_,margin+228,top,120,24,TRUE);MoveWindow(source_,margin+356,top,145,24,TRUE);MoveWindow(edgeType_,margin+509,top,160,180,TRUE);MoveWindow(search_,margin+677,top,78,26,TRUE);MoveWindow(refresh_,margin+763,top,78,26,TRUE);
  const int bodyTop=top+36,bodyHeight=(std::max)(100,height-bodyTop-58),leftWidth=(width-3*margin)/2;
  MoveWindow(list_,margin,bodyTop,leftWidth,bodyHeight,TRUE);MoveWindow(details_,2*margin+leftWidth,bodyTop,width-3*margin-leftWidth,bodyHeight,TRUE);
- MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(pathTarget_,margin+296,bodyTop+bodyHeight+10,150,24,TRUE);MoveWindow(pathButton_,margin+454,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(conflictsButton_,margin+548,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(diagnosticsButton_,margin+642,bodyTop+bodyHeight+8,98,28,TRUE);MoveWindow(status_,margin+748,bodyTop+bodyHeight+10,width-margin-748,24,TRUE);
+ MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(pathTarget_,margin+296,bodyTop+bodyHeight+10,150,24,TRUE);MoveWindow(pathButton_,margin+454,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(conflictsButton_,margin+548,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(diagnosticsButton_,margin+642,bodyTop+bodyHeight+8,98,28,TRUE);MoveWindow(previousPage_,margin+748,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(nextPage_,margin+836,bodyTop+bodyHeight+8,82,28,TRUE);MoveWindow(status_,margin+924,bodyTop+bodyHeight+10,width-margin-924,24,TRUE);
 }
 LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lParam){
  switch(message){
@@ -71,7 +73,10 @@ LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lPar
  case WM_SIZE:Layout();return 0;
  case WM_COMMAND:
   switch(LOWORD(wParam)){
-   case SearchId:case RefreshId:Refresh();return 0;
+   case SearchId:offset_=0;Refresh();return 0;
+   case RefreshId:Refresh();return 0;
+   case PreviousPageId:offset_=offset_>1000?offset_-1000:0;Refresh();return 0;
+   case NextPageId:if(nextOffset_){offset_=*nextOffset_;Refresh();}return 0;
    case ListId:if(HIWORD(wParam)==LBN_SELCHANGE)SelectCurrent();return 0;
    case ImpactId:ShowImpact();return 0;
    case CompareId:ShowComparison();return 0;
@@ -83,22 +88,22 @@ LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lPar
  }
  return DefWindowProcW(window_,message,wParam,lParam);
 }
-void GraphExplorerPanel::AttachStore(GPlatform::DependencyGraph::SnapshotStore& store){store_=&store;current_.reset();previous_.reset();Refresh();}
+void GraphExplorerPanel::AttachStore(GPlatform::DependencyGraph::SnapshotStore& store){store_=&store;current_.reset();previous_.reset();offset_=0;nextOffset_.reset();Refresh();}
 void GraphExplorerPanel::Show(){if(!window_)return;Refresh();ShowWindow(window_,SW_SHOW);SetForegroundWindow(window_);}
 void GraphExplorerPanel::Hide(){if(window_)ShowWindow(window_,SW_HIDE);}
 void GraphExplorerPanel::Shutdown()noexcept{if(window_)DestroyWindow(window_);store_=nullptr;current_.reset();previous_.reset();items_.clear();selected_.reset();}
 void GraphExplorerPanel::SetDetails(const std::wstring& value){if(details_)SetWindowTextW(details_,value.c_str());}
 void GraphExplorerPanel::Refresh(){
  if(!store_){if(status_)SetWindowTextW(status_,L"No graph store connected. Attach the live project DependencyGraph store.");SetDetails(L"Connect the project graph store to inspect nodes, relationships, source provenance, and audit history.");return;}
- auto next=store_->Current();if(current_&&next&&current_->Id()!=next->Id())previous_=current_;current_=std::move(next);if(!current_)return;
- GPlatform::DependencyGraph::GraphExplorerFilter filter;filter.query=Utf8(query_);filter.kind=Utf8(kind_);filter.source_system=Utf8(source_);filter.page_size=1000;
+ auto next=store_->Current();if(current_&&next&&current_->Id()!=next->Id()){previous_=current_;offset_=0;}current_=std::move(next);if(!current_)return;
+ GPlatform::DependencyGraph::GraphExplorerFilter filter;filter.query=Utf8(query_);filter.kind=Utf8(kind_);filter.source_system=Utf8(source_);filter.page_size=1000;filter.offset=offset_;
  const auto type=SendMessageW(edgeType_,CB_GETCURSEL,0,0);if(type>0)filter.edge_type=static_cast<GPlatform::DependencyGraph::EdgeType>(type-1);
  auto page=GPlatform::DependencyGraph::GraphExplorerQuery::Search(*current_,filter);
  if(!page){const auto explanation=GPlatform::DependencyGraph::GraphExplorerQuery::Explain(page.Failure());std::wstringstream text;text<<L"Query failed: "<<Wide(explanation.decision)<<L"\n";for(const auto& step:explanation.chain)text<<L"Diagnostic "<<Wide(step.diagnostic_id)<<L": "<<Wide(step.statement)<<L"\n";SetDetails(text.str());return;}
- items_.clear();selected_.reset();SendMessageW(list_,LB_RESETCONTENT,0,0);
+ items_.clear();selected_.reset();nextOffset_=page.Value().next_offset;EnableWindow(previousPage_,offset_>0);EnableWindow(nextPage_,nextOffset_.has_value());SendMessageW(list_,LB_RESETCONTENT,0,0);
  for(const auto& id:page.Value().node_ids){const auto* node=current_->FindNode(id);std::wstring label=L"[Node] "+Wide(id);if(node)label+=L"  ("+Wide(node->kind)+L")";SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({true,id});}
  for(const auto& id:page.Value().edge_ids){const auto* edge=current_->FindEdge(id);std::wstring label=L"[Edge] "+Wide(id);if(edge)label+=L"  "+Wide(edge->from)+L" -> "+Wide(edge->to);SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({false,id});}
- std::wstringstream summary;summary<<L"Snapshot "<<current_->Revision()<<L" | "<<page.Value().total_nodes<<L" nodes | "<<page.Value().total_edges<<L" relationships";
+ std::wstringstream summary;summary<<L"Snapshot "<<current_->Revision()<<L" | page offset "<<offset_<<L" | "<<page.Value().total_nodes<<L" nodes | "<<page.Value().total_edges<<L" relationships";
  if(auto audit=store_->AuditTrail()){const auto entries=audit->Entries();if(!entries.empty())summary<<L" | Last audit actor: "<<Wide(entries.back().actor)<<L" ("<<Wide(entries.back().action)<<L")";}
  SetWindowTextW(status_,summary.str().c_str());SetDetails(L"Select a node or relationship to inspect its properties, provenance, constraints, and neighboring elements.");
 }
