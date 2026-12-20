@@ -4,7 +4,7 @@ add_library(GPlatformSubsystemAdapters STATIC
     MemoryResources/ResourceSubsystemAdapter.cpp RendererSubsystemAdapter.cpp PlatformSubsystemAdapter.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation/AudioSubsystemAdapter.cpp
 )
-target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatformRuntime GPlatformPlayerHost GPlatformAudio GPlatformLevel1MemoryResources GPlatformD3D11RuntimeRenderer)
+target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatform::Level1::DependencyGraph GPlatformRuntime GPlatformPlayerHost GPlatformAudio GPlatformLevel1MemoryResources GPlatformD3D11RuntimeRenderer)
 target_include_directories(GPlatformSubsystemAdapters PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/MemoryResources
