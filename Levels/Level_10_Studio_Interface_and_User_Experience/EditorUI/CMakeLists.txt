@@ -2,6 +2,7 @@ add_library(GPlatformEditorUI STATIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src/CreatorStudioWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ConfigurationEditorAdapter.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/EditorPanels.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/GraphExplorerPanel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidExportProcessBridge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidPerformanceWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/AndroidShaderCompilerWindow.cpp"
@@ -18,7 +19,7 @@ target_include_directories(GPlatformEditorUI
 target_compile_definitions(GPlatformEditorUI PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 target_link_libraries(GPlatformEditorUI
-    PUBLIC GPlatformRuntime GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration
+    PUBLIC GPlatformRuntime GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration GPlatform::Subsystems
     PRIVATE comctl32 comdlg32 user32 gdi32 ole32 shell32
 )
 
