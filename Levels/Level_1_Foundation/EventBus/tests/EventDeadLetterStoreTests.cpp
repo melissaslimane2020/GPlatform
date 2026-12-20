@@ -28,7 +28,7 @@ int main(){
   assert(admin.Retry(a,[](const DeadLetter&){return true;}));
   assert(admin.Size()==3&&admin.RedriveHistory(a).size()==4);
   assert(admin.Erase(b));assert(admin.Size()==2);
-  assert(admin.AuditSnapshot(0,100).size()>=8);
+  assert(admin.AuditSnapshot(0,100).size()>=8);auto auditPage=admin.AuditSnapshot(2,3);assert(auditPage.size()==3);
  }
  {
   EventDeadLetterStore recovered(adminPath);
