@@ -21,6 +21,8 @@ public:
  bool CommitSent(const std::string&,const std::string&,std::uint64_t);
  std::uint64_t LastReceivedSequence(const std::string&,const std::string&)const;
  bool CommitReceived(const std::string&,const std::string&,std::uint64_t);
+ // Administrative removal is safe only after revoking the peer credential/session.
+ bool ForgetPeer(const std::string&);
 private:
  struct Scope{std::string peer,partition,consumer;bool operator<(const Scope&o)const noexcept{return peer<o.peer||(peer==o.peer&&(partition<o.partition||(partition==o.partition&&consumer<o.consumer)));}};
  struct Entry{std::uint64_t sequence=0;};bool Load();mutable std::mutex mutex_;EventJournal journal_;std::map<Scope,std::uint64_t>last_;std::map<Scope,std::map<std::uint64_t,Entry>>processed_;std::map<std::pair<std::string,std::string>,std::uint64_t>sent_,received_;
