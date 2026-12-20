@@ -15,6 +15,14 @@ public:
  bool SupportsAuthenticatedIntegrity() const noexcept override { return true; }
  std::shared_ptr<const AuthenticatedStoreToken> AuthenticatedToken() const noexcept override { return nullptr; }
 };
+class TokenLaunderingStore final : public ConfigurationStore, public AuthenticatedConfigurationStoreCapability {
+ std::shared_ptr<const AuthenticatedStoreToken> token_;
+public:
+ explicit TokenLaunderingStore(std::shared_ptr<const AuthenticatedStoreToken> token) : token_(std::move(token)) {}
+ ConfigurationResult<ConfigurationSnapshot> Load() override { return ConfigurationSnapshot{}; }
+ ConfigurationResult<void> Save(const ConfigurationSnapshot&) override { return {}; }
+ std::shared_ptr<const AuthenticatedStoreToken> AuthenticatedToken() const noexcept override { return token_; }
+};
 class TestProtector final:public ConfigurationSecretProtector {
 public:
  ConfigurationResult<std::string> Protect(const std::string& value) override {
@@ -50,6 +58,10 @@ int main(){
  std::filesystem::remove(snapshotPath,ec);std::filesystem::remove(snapshotPath.string()+".bak",ec);
  auto fileStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>(),authenticator);
  assert(IsTrustedAuthenticatedConfigurationStore(fileStore.get()));
+ const auto* fileCapability=dynamic_cast<const AuthenticatedConfigurationStoreCapability*>(fileStore.get());
+ assert(fileCapability);
+ TokenLaunderingStore laundering(fileCapability->AuthenticatedToken());
+ assert(!IsTrustedAuthenticatedConfigurationStore(&laundering));
  ConfigurationSnapshot snapshot;snapshot.revision=1;snapshot.format_version=1;snapshot.values.emplace("renderer.backend","vulkan");
  assert(fileStore->Save(snapshot));auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
  snapshot.revision=2;snapshot.values["renderer.backend"]="software";assert(fileStore->Save(snapshot));
