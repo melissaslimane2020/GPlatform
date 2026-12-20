@@ -151,7 +151,7 @@ void GraphExplorerPanel::ShowConflicts(){
  SetDetails(out.str());
 }
 void GraphExplorerPanel::ShowDiagnostics(){
- if(!current_)return;const auto auditResult=store_?store_->ReadAuditTrail(principal_):GPlatform::DependencyGraph::Result<std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>>::Failure(GPlatform::DependencyGraph::detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidState,"Graph store is unavailable"));if(!auditResult){SetDetails(Wide(auditResult.Failure().message));return;}const auto audit=auditResult.Value();
+ if(!current_)return;const auto auditResult=store_->ReadAuditTrail(principal_);if(!auditResult){SetDetails(Wide(auditResult.Failure().message));return;}const auto audit=auditResult.Value();
  GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=1000;
  const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get(),options);if(!diagnostics){SetDetails(Wide(diagnostics.Failure().message));return;}
  std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.Value().size()<<L"\n\n";
