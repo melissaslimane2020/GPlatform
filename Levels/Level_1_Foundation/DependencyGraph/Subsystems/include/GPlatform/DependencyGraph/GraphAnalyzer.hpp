@@ -86,11 +86,38 @@ public:
    }std::sort(g.begin(),g.end());groups.push_back(std::move(g));
   }return Result<std::vector<std::vector<std::string>>>::Success(std::move(groups));
  }
+ static Result<DependencyPath> FindPath(const Snapshot& s,const std::string& from,const std::string& to,const std::set<EdgeType>& types={},const AnalysisOptions& options={}) {
+  if(!s.FindNode(from)||!s.FindNode(to))return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::NotFound,"Path endpoint not found",!s.FindNode(from)?from:to));
+  if(options.max_visited_nodes==0||options.timeout.count()<=0)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Path analysis limits must be positive",from));
+  DependencyPath result;if(from==to){result.nodes.push_back(from);return Result<DependencyPath>::Success(std::move(result));}
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;
+  std::queue<std::string> queue;std::set<std::string> visited{from};std::map<std::string,std::pair<std::string,std::string>> parent;std::map<std::string,std::size_t> depth{{from,0}};queue.push(from);std::size_t scanned=0;
+  while(!queue.empty()){
+   if(options.cancellation.IsCancellationRequested())return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::Cancelled,"Path search was cancelled",from));
+   if(std::chrono::steady_clock::now()>=deadline)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::Timeout,"Path search exceeded its time budget",from));
+   const auto node=queue.front();queue.pop();
+   for(const auto& edgeId:s.OutgoingIds(node)){
+    if(++scanned>options.max_visited_nodes)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path search edge-scan limit exceeded",from));
+    const auto* edge=s.FindEdge(edgeId);if(!edge||!Includes(types,edge->type)||!visited.insert(edge->to).second)continue;
+    const auto nextDepth=depth[node]+1;if(nextDepth>options.max_depth)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path search depth limit exceeded",from));
+    parent.emplace(edge->to,std::make_pair(node,edge->id));depth.emplace(edge->to,nextDepth);
+    if(edge->to==to){
+     std::vector<std::string> nodes{to},edges;auto current=to;
+     while(current!=from){const auto& step=parent.at(current);edges.push_back(step.second);current=step.first;nodes.push_back(current);}
+     std::reverse(nodes.begin(),nodes.end());std::reverse(edges.begin(),edges.end());result.nodes=std::move(nodes);result.edges=std::move(edges);
+     for(const auto& id:result.edges)result.reasons.push_back(s.FindEdge(id)->reason);
+     return Result<DependencyPath>::Success(std::move(result));
+    }
+    queue.push(edge->to);
+   }
+  }
+  return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::NotFound,"No path exists between the requested nodes",from,{to}));
+ }
  static Result<ImpactReport> AnalyzeImpact(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {
   auto direct=OrderedEdges(s,id,false,types);auto ancestors=Ancestors(s,id,types);
   if(!ancestors)return Result<ImpactReport>::Failure(ancestors.Failure());
   ImpactReport r;r.subject=id;for(auto e:direct)r.directly_related.push_back(e->from);r.transitively_affected=ancestors.Value();
-  for(const auto& consumer:r.transitively_affected){auto p=Paths(s,consumer,id,types,1);if(p&& !p.Value().empty())r.evidence_paths.push_back(p.Value().front());}
+  for(const auto& consumer:r.transitively_affected){auto p=FindPath(s,consumer,id,types);if(p)r.evidence_paths.push_back(std::move(p.Value()));}
   return Result<ImpactReport>::Success(std::move(r));
  }
  static GraphDifference Compare(const Snapshot& a,const Snapshot& b) {
