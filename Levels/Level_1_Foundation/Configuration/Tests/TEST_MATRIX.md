@@ -29,3 +29,13 @@ This matrix is the authoritative classification of every checked-in test source 
 - Files under `Legacy/Archive` are not part of the product's test inventory, cannot be used as evidence of modern behavior, and must not be added to active targets without migration to current public APIs and a matrix update.
 - The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
 - A new test source must be classified here in the same change that adds or removes its CMake target.
+
+## Android instrumentation suite (outside CTest)
+
+The exported Android application template has a device-side instrumentation suite at
+`Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate/app/src/androidTest/java/com/gplatform/configuration/ConfigurationSecretBridgeInstrumentedTest.java`.
+It exercises the packaged `ConfigurationSecretBridge` against the real `AndroidKeyStore` and covers AES-GCM round-trip, plaintext input-buffer clearing, ciphertext tampering, unknown/missing aliases, and deletion of a required key. It is intentionally not counted among the CTest executables above.
+
+Run it on an attached Android device or emulator with:
+`./gradlew :app:connectedDebugAndroidTest`
+from the Android application template root. A successful compile or a JVM-only CTest run does not establish that this instrumentation suite passed. This suite currently tests the Java Keystore bridge directly; JNI initialization and native ProtectSecret/UnprotectSecret round-tripping still require a dedicated native instrumentation assertion.
