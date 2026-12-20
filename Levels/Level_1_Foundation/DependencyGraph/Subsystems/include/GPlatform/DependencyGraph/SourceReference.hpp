@@ -30,8 +30,13 @@ struct SourceReference {
   for(const auto index:digits)if(!std::isdigit(static_cast<unsigned char>(captured_at_utc[index])))return false;
   if(captured_at_utc[4]!='-'||captured_at_utc[7]!='-'||captured_at_utc[10]!='T'||captured_at_utc[13]!=':'||captured_at_utc[16]!=':'||captured_at_utc[19]!='Z')return false;
   const auto number=[&](std::size_t at){return (captured_at_utc[at]-'0')*10+(captured_at_utc[at+1]-'0');};
+  const int year=(captured_at_utc[0]-'0')*1000+(captured_at_utc[1]-'0')*100+(captured_at_utc[2]-'0')*10+(captured_at_utc[3]-'0');
   const int month=number(5),day=number(8),hour=number(11),minute=number(14),second=number(17);
-  return month>=1&&month<=12&&day>=1&&day<=31&&hour<=23&&minute<=59&&second<=59;
+  if(month<1||month>12||hour>23||minute>59||second>59)return false;
+  constexpr int monthDays[]={31,28,31,30,31,30,31,31,30,31,30,31};
+  const bool leap=(year%4==0&&year%100!=0)||year%400==0;
+  const int maximumDay=monthDays[month-1]+(month==2&&leap?1:0);
+  return day>=1&&day<=maximumDay;
  }
  bool HasFetchableReference()const noexcept{
   const auto separator=entity_uri.find("://");
