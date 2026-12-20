@@ -18,11 +18,12 @@
 #include <utility>
 #include <vector>
 #include "SourceReference.hpp"
+#include "Diagnostic.hpp"
 #include "GraphIndexes.hpp"
 
 namespace GPlatform::DependencyGraph {
-enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState };
-struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; std::vector<std::string> related; };
+enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState, Cancelled, Timeout, ResourceLimitExceeded };
+struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; std::vector<std::string> related; std::vector<Diagnostic> diagnostics; };
 template<class T> class Result {
  std::optional<T> value_; std::optional<Error> error_;
 public:
@@ -48,7 +49,25 @@ struct Edge {std::string id,from,to;EdgeType type{EdgeType::Requires};Source sou
 struct Context {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;std::map<std::string,std::string> properties;std::set<std::string> capabilities;};
 
 namespace detail {
-inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<std::string> related={}){return{c,std::move(m),std::move(s),std::move(related)};}
+inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<std::string> related={}){
+ Error error;error.code=c;error.message=std::move(m);error.subject=std::move(s);error.related=std::move(related);
+ Diagnostic diagnostic;diagnostic.code="dependency-graph.error."+std::to_string(static_cast<unsigned>(c));diagnostic.id=Diagnostic::StableId(diagnostic.code,error.subject);diagnostic.message=error.message;diagnostic.subject_id=error.subject;diagnostic.evidence_ids=error.related;diagnostic.severity=DiagnosticSeverity::Error;error.diagnostics.push_back(std::move(diagnostic));return error;
+}
+inline bool ValidMetadata(const std::map<std::string,std::string>& properties){
+ for(const auto&[key,value]:properties){
+  if(!ValidId(key)||key.size()>256||value.size()>16384)return false;
+  if(std::any_of(value.begin(),value.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;}))return false;
+ }
+ return true;
+}
+inline bool ValidConstraintShape(const Constraint& constraint){
+ switch(constraint.type){
+  case ConstraintType::RequiresFeature:case ConstraintType::PlatformEquals:case ConstraintType::ArchitectureEquals:case ConstraintType::BuildConfigurationEquals:case ConstraintType::ProjectEquals:case ConstraintType::RuntimeEnvironmentEquals:case ConstraintType::RequiresCapability:case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:return !constraint.expected.empty();
+  case ConstraintType::PropertyEquals:return ValidId(constraint.property_key);
+  case ConstraintType::RequiresNode:case ConstraintType::ConflictsWithNode:return ValidId(constraint.target_node);
+ }
+ return false;
+}
 inline std::string NewStoreIdentity(){static std::atomic<std::uint64_t> sequence{0};std::random_device random;const auto entropy=(static_cast<std::uint64_t>(random())<<32)^random();const auto tick=static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());return std::to_string(entropy)+"-"+std::to_string(tick)+"-"+std::to_string(sequence.fetch_add(1,std::memory_order_relaxed));}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256&&!std::isspace(static_cast<unsigned char>(s.front()))&&!std::isspace(static_cast<unsigned char>(s.back()))&&std::none_of(s.begin(),s.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;});}
 inline bool ValidSource(const Source& s){return !s.Empty()&&s.Valid();}
@@ -70,11 +89,14 @@ inline int CompareVersion(const std::string&a,const std::string&b){
 }
 inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
  for(const auto&[id,n]:nodes){
-  if(!ValidId(id)||id!=n.id||n.kind.empty())return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node ID and kind must be valid",id));
+  if(!ValidId(id)||id!=n.id||!ValidId(n.kind))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.id and Node.kind must be valid",id));
+  if(!n.version.empty()&&!Version(n.version))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.version must be a valid semantic version",id));
+  if(!ValidMetadata(n.properties))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.properties contains an invalid key or value",id));
   if(!ValidSource(n.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node provenance is incomplete, revoked, or invalidated",id));
   std::set<std::string> ids;
   for(const auto&x:n.constraints){
-   if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Constraint IDs must be unique and valid",id));
+   if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.constraints[].id must be unique and valid",id,{x.id}));
+   if(!ValidConstraintShape(x))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.constraints[] has an invalid required field for its constraint type",id,{x.id}));
    if(!Active(x.scope,c))continue;
    switch(x.type){
    case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Required feature is disabled: "+x.expected,id));break;
@@ -103,7 +125,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  for(const auto&[id,e]:edges){
   std::set<std::string> constraintIds;
   for(const auto& x:e.constraints){
-   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge constraint IDs must be unique and valid",id));
+   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge.constraints[].id must be unique and valid",id,{x.id}));
+   if(!ValidConstraintShape(x))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge.constraints[] has an invalid required field for its constraint type",id,{x.id}));
    if(!Active(x.scope,c))continue;
    const auto* target=nodes.contains(e.to)?&nodes.at(e.to):nullptr;
    switch(x.type){
