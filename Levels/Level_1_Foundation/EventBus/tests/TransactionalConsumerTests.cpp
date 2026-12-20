@@ -16,7 +16,7 @@ public:
 int main(){
  EventBus bus;
  auto consumer=std::make_shared<AtomicConsumer>();
- auto subscription=bus.SubscribeTransactional<int>(consumer);
+ auto subscription=bus.SubscribeTransactional<int>(consumer);assert(subscription.IsActive());
  EventContext context;context.sequence=41;
  auto result=bus.Publish<int>(7,context);
  assert(result.status==EventStatus::Delivered);
