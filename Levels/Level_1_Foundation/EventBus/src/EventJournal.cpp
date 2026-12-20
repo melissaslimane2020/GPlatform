@@ -135,7 +135,7 @@ if(durable){
 JournalAppendStatus EventJournal::LastAppendStatus()const noexcept{std::scoped_lock lock(mutex_);return lastAppendStatus_;}
 JournalRecoveryReport EventJournal::LastRecoveryReport()const{std::scoped_lock lock(mutex_);return recoveryReport_;}
 bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error)const{
- if(!visitor){error="Replay visitor is empty";return false;}auto scan=Scan(file_,visitor);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
+ if(!visitor){error="Replay visitor is empty";return false;}std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
 }
 std::uint64_t EventJournal::LastSequence()const noexcept{std::scoped_lock lock(mutex_);return lastSequence_;}
 } // namespace GPlatform::Events
