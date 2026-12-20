@@ -18,7 +18,7 @@
 | FBI-10 | Deferred by Design | نطاق Profile محصور في Global/Project/User/Organization؛ طبقات Resolver الأوسع لا تعني أن Profile يغطيها. |
 | FBI-11 | Not in Scope | الوحدة توفر Memory/File stores محلية؛ التخزين المركزي والمزامنة متعددة الأجهزة مسؤولية provider خارجي غير منفذ هنا. |
 | FBI-12 | Partially Implemented | أضيف EngineRuntime GPlatformConfigurationAdapter لربط ConfigStore القديم بخدمة Foundation عبر Principal-aware Read/Write/Apply، وأضيف EditorUI ConfigurationEditorAdapter للبحث والتصفية والقراءة والتعديل وكشف الأسرار ومعاينة Profiles وسجل التدقيق، وربط بـEditorPanels واختبارات تكامل. لا تزال واجهة Win32 المرئية نفسها تحتاج لوحة إعدادات فعلية، كما لم تُنفذ بعد adapters مستقلة لمستهلكي Project وRendering وDependencyGraph وAndroid lifecycle. |
-| FBI-13 | Not Implemented | لا يوجد Android instrumentation test مثبت للجسر الحقيقي وKeystore ضمن الاختبارات النشطة. |
+| FBI-13 | Partially Implemented | أضيف Android instrumentation suite في مشروع AndroidApplicationTemplate لاختبار ConfigurationSecretBridge مباشرةً مع AndroidKeyStore الحقيقي: AES-GCM round-trip، مسح buffer الإدخال، tampering، alias غير معروف/مفقود، وحذف المفتاح. لم يُثبت بعد تشغيل الاختبار على جهاز/محاكي، كما أن اختبار عبور JNI بين ProtectSecret/UnprotectSecret والجسر لم يُضف بعد؛ لذلك لا يُعلن اكتمال المسار الأصلي. |
 | FBI-14 | Deferred | Windows وAndroid فقط؛ Linux/macOS مرفوضتان صراحةً من CMake حتى تكتمل backends واختباراتها. |
 | FBI-15 | Legacy Fixtures | ملفات `.cfg` الأربع fixtures ترحيل key=value وليست Typed Profiles إنتاجية. |
 | FBI-16 | Implemented (Documentation Split) | فصل رؤية المنتج عن العقود الفنية والقرارات؛ ترقيم العناوين التقنية غير رقمي لتجنب تكرار التسلسل. |
