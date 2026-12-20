@@ -107,14 +107,17 @@ public:
     lastFailure="No provider satisfies capability '"+req.capability+"' requested by '"+req.requester+"'.";result.diagnostics.push_back(lastFailure);return false;
    }
    for(const Node* provider:providers){
-    const auto assigned=assignments.find(req.capability);
-    if((assigned!=assignments.end()&&assigned->second!=provider->id)||Conflicts(s,selected,provider->id))continue;
-    auto savedSelected=selected;auto savedExpanded=expanded;auto savedPending=pending;auto savedAssignments=assignments;
-    auto oldDecisionCount=result.decisions.size(),oldOmitted=result.omitted_optional.size(),oldDiag=result.diagnostics.size();
-    selected.insert(provider->id);assignments[req.capability]=provider->id;
-    result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
-    add_dependencies(provider->id);
-    if(!HasConflict(s,selected)&&self(self,index+1))return true;
+     const auto assigned=assignments.find(req.capability);
+     const bool alreadyAssigned=assigned!=assignments.end();
+     if((alreadyAssigned&&assigned->second!=provider->id)||(!alreadyAssigned&&Conflicts(s,selected,provider->id)))continue;
+     auto savedSelected=selected;auto savedExpanded=expanded;auto savedPending=pending;auto savedAssignments=assignments;
+     auto oldDecisionCount=result.decisions.size(),oldOmitted=result.omitted_optional.size(),oldDiag=result.diagnostics.size();
+     if(!alreadyAssigned){
+      selected.insert(provider->id);assignments[req.capability]=provider->id;
+      result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
+      add_dependencies(provider->id);
+     }
+     if(!HasConflict(s,selected)&&self(self,index+1))return true;
     selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);assignments=std::move(savedAssignments);
     result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);
     if(result.explored_states>request.policy.maximum_search_states)break;
