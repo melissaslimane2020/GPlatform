@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include "SourceReference.hpp"
+#include "SourceTrust.hpp"
 #include "Diagnostic.hpp"
 #include "GraphIndexes.hpp"
 
@@ -207,6 +208,9 @@ struct GraphEvent {
  std::vector<std::string> changed_node_ids,removed_node_ids,changed_edge_ids,removed_edge_ids;
  bool context_changed{false};
 };
+class GraphAuditTrail;
+std::shared_ptr<GraphAuditTrail> CreateGraphAuditTrail();
+void RecordGraphAudit(const std::shared_ptr<GraphAuditTrail>&,const GraphEvent&,const std::string&,bool);
 class GraphEventBus final {
  struct Pending {GraphEvent event;std::vector<std::uint64_t> targets;std::set<std::uint64_t> delivered;std::map<std::uint64_t,std::size_t> attempts;};
  struct State {mutable std::mutex mutex;std::map<std::uint64_t,std::function<void(const GraphEvent&)>> callbacks;std::vector<Pending> pending;std::vector<GraphEvent> history;std::uint64_t next_id{1};};
@@ -233,27 +237,36 @@ public:
 };
 class Transaction;
 class SnapshotStore final {
- mutable std::mutex mutex_;std::string store_id_;SnapshotPtr current_;GraphEventBus events_;
- Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>);
+ mutable std::mutex mutex_;std::string store_id_;SnapshotPtr current_;GraphEventBus events_;std::shared_ptr<GraphAuditTrail> audit_;
+ Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>,std::string,bool);
  friend class Transaction;
 public:
- SnapshotStore():store_id_(detail::NewStoreIdentity()),current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-0",0,{}, {}, {}))){}
+ SnapshotStore():store_id_(detail::NewStoreIdentity()),current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-0",0,{}, {}, {}))),audit_(CreateGraphAuditTrail()){}
  SnapshotStore(const SnapshotStore&)=delete;SnapshotStore&operator=(const SnapshotStore&)=delete;
  SnapshotPtr Current()const{std::lock_guard l(mutex_);return current_;}
  const std::string& StoreId()const noexcept{return store_id_;}
  GraphEventBus& Events()noexcept{return events_;}const GraphEventBus& Events()const noexcept{return events_;}
+ std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{return audit_;}
  Transaction BeginTransaction();
 };
 class Transaction final {
- SnapshotStore* store_{};SnapshotPtr base_;Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;bool finished_{};
+ SnapshotStore* store_{};SnapshotPtr base_;Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;std::string actor_{"local-system"};bool approval_requested_{},finished_{};
  Transaction(SnapshotStore&s,SnapshotPtr b):store_(&s),base_(std::move(b)),context_(base_->GetContext()),nodes_(base_->Nodes()),edges_(base_->Edges()){}
  friend class SnapshotStore;
 public:
  Transaction(const Transaction&)=delete;Transaction&operator=(const Transaction&)=delete;
- Transaction(Transaction&&o)noexcept:store_(std::exchange(o.store_,nullptr)),base_(std::move(o.base_)),context_(std::move(o.context_)),nodes_(std::move(o.nodes_)),edges_(std::move(o.edges_)),finished_(std::exchange(o.finished_,true)){}
- Transaction&operator=(Transaction&&o)noexcept{if(this!=&o){Rollback();store_=std::exchange(o.store_,nullptr);base_=std::move(o.base_);context_=std::move(o.context_);nodes_=std::move(o.nodes_);edges_=std::move(o.edges_);finished_=std::exchange(o.finished_,true);}return *this;}
+ Transaction(Transaction&&o)noexcept:store_(std::exchange(o.store_,nullptr)),base_(std::move(o.base_)),context_(std::move(o.context_)),nodes_(std::move(o.nodes_)),edges_(std::move(o.edges_)),actor_(std::move(o.actor_)),approval_requested_(o.approval_requested_),finished_(std::exchange(o.finished_,true)){}
+ Transaction&operator=(Transaction&&o)noexcept{if(this!=&o){Rollback();store_=std::exchange(o.store_,nullptr);base_=std::move(o.base_);context_=std::move(o.context_);nodes_=std::move(o.nodes_);edges_=std::move(o.edges_);actor_=std::move(o.actor_);approval_requested_=o.approval_requested_;finished_=std::exchange(o.finished_,true);}return *this;}
  bool IsOpen()const noexcept{return store_&&!finished_;}std::uint64_t BaseRevision()const noexcept{return base_?base_->Revision():0;}
  const Context& DraftContext()const noexcept{return context_;}const std::map<std::string,Node>& DraftNodes()const noexcept{return nodes_;}const std::map<std::string,Edge>& DraftEdges()const noexcept{return edges_;}
+ Result<void> SetActor(std::string actor){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!detail::ValidId(actor))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Audit actor identity is invalid"));actor_=std::move(actor);return Result<void>::Success();}
+ Result<void> RequestApproval(const GraphPrincipal& principal,const SourceTrustPolicy& policy){
+  if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));
+  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Approve))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Principal lacks graph approval permission",principal.id));
+  for(const auto&[id,node]:nodes_)if(!policy.CanApprove(node.source,principal))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Node source is not trusted enough for approval",id));
+  for(const auto&[id,edge]:edges_)if(!policy.CanApprove(edge.source,principal))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Edge source is not trusted enough for approval",id));
+  actor_=principal.id;approval_requested_=true;return Result<void>::Success();
+ }
  Result<void> SetContext(Context c){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));context_=std::move(c);return Result<void>::Success();}
  Result<void> AddNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!detail::ValidId(n.id)||n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node ID and kind required",n.id));auto id=n.id;if(!nodes_.emplace(id,std::move(n)).second)return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Node exists",id));return Result<void>::Success();}
  Result<void> UpdateNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(n.id);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",n.id));if(n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node kind required",n.id));i->second=std::move(n);return Result<void>::Success();}
@@ -265,10 +278,10 @@ public:
  Result<void> RemoveEdge(const std::string&id){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!edges_.erase(id))return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Edge not found",id));return Result<void>::Success();}
  Result<void> AddConstraint(const std::string&node,Constraint c){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(node);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Constraint owner missing",node));if(!detail::ValidId(c.id))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Constraint ID required",node));if(std::any_of(i->second.constraints.begin(),i->second.constraints.end(),[&](const auto&x){return x.id==c.id;}))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Constraint exists",c.id));i->second.constraints.push_back(std::move(c));return Result<void>::Success();}
  Result<void> RemoveConstraint(const std::string&node,const std::string&id){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(node);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",node));auto count=i->second.constraints.size();std::erase_if(i->second.constraints,[&](const auto&x){return x.id==id;});if(count==i->second.constraints.size())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Constraint not found",id));return Result<void>::Success();}
- Result<SnapshotPtr> Commit(){if(!IsOpen())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto r=store_->Publish(base_,context_,nodes_,edges_);if(r||r.Failure().code==ErrorCode::RevisionConflict){finished_=true;store_=nullptr;}return r;}
+ Result<SnapshotPtr> Commit(){if(!IsOpen())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto r=store_->Publish(base_,context_,nodes_,edges_,actor_,approval_requested_);if(r||r.Failure().code==ErrorCode::RevisionConflict){finished_=true;store_=nullptr;}return r;}
  void Rollback()noexcept{if(finished_)return;nodes_.clear();edges_.clear();finished_=true;store_=nullptr;}
 };
-inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e){
+inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e,std::string actor,bool approved){
  auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());SnapshotPtr previous,next;
  {std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));previous=current_;auto rev=current_->Revision()+1;next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;}
  GraphEvent event;event.id=next->Id()+":committed";event.previous_snapshot_id=previous->Id();event.snapshot_id=next->Id();event.revision=next->Revision();event.logical_time=next->Revision();event.context=next->GetContext();
@@ -294,6 +307,7 @@ inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context
  }
  for(const auto&[id,edge]:previous->Edges())if(!next->FindEdge(id)){event.removed_edge_ids.push_back(id);addSource(edge.source);}
  if(!event.sources.empty())event.source=event.sources.front();
+ RecordGraphAudit(audit_,event,actor,approved);
  try{events_.Publish(std::move(event));}catch(...){/* Event delivery must never turn an already-published snapshot into a reported commit failure. */}return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
