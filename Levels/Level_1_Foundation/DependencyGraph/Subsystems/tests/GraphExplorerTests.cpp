@@ -15,6 +15,7 @@ int main(){
  GraphExplorerFilter cancelledFilter;cancelledFilter.options.cancellation.Cancel();auto cancelledSearch=GraphExplorerQuery::Search(*snapshot.Value(),cancelledFilter);assert(!cancelledSearch&&cancelledSearch.Failure().code==ErrorCode::Cancelled);
  GraphExplorerFilter limitedFilter;limitedFilter.options.max_visited_nodes=1;auto limitedSearch=GraphExplorerQuery::Search(*snapshot.Value(),limitedFilter);assert(!limitedSearch&&limitedSearch.Failure().code==ErrorCode::ResourceLimitExceeded);
  auto conflictTx=store.BeginTransaction();Edge conflict;conflict.id="mesh-conflicts-texture";conflict.from="mesh";conflict.to="texture";conflict.type=EdgeType::ConflictsWith;conflict.source={"explorer-source","conflict","1"};assert(conflictTx.AddEdge(conflict));auto conflictSnapshot=conflictTx.Commit();assert(conflictSnapshot);assert(GraphExplorerQuery::Conflicts(*conflictSnapshot.Value()).size()==1);
+ AnalysisOptions pathOptions;auto paths=GraphExplorerQuery::Paths(*snapshot.Value(),"application","texture",pathOptions);assert(paths&&paths.Value().size()==1&&paths.Value()[0].edges.size()==2);
  auto diagnostics=GraphExplorerQuery::Diagnostics(*snapshot.Value());assert(!diagnostics.empty());
  auto missing=GraphExplorerQuery::Details(*snapshot.Value(),"missing");assert(!missing&&missing.Failure().code==ErrorCode::NotFound);
  return 0;
