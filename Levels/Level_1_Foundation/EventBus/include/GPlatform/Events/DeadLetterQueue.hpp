@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <utility>
 namespace GPlatform::Events {
 struct DeadLetter {
  EventId id;
