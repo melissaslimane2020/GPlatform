@@ -23,7 +23,7 @@
 #include "GraphIndexes.hpp"
 
 namespace GPlatform::DependencyGraph {
-enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState, Cancelled, Timeout, ResourceLimitExceeded };
+enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState, Cancelled, Timeout, ResourceLimitExceeded, PermissionDenied };
 struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; std::vector<std::string> related; std::vector<Diagnostic> diagnostics; };
 template<class T> class Result {
  std::optional<T> value_; std::optional<Error> error_;
@@ -275,7 +275,22 @@ class SnapshotStore final {
 public:
  SnapshotStore():store_id_(detail::NewStoreIdentity()),current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-0",0,{}, {}, {}))),audit_(CreateGraphAuditTrail()){}
  SnapshotStore(const SnapshotStore&)=delete;SnapshotStore&operator=(const SnapshotStore&)=delete;
+ // Trusted in-process access. User-facing consumers should use Read or Export with an authenticated principal.
  SnapshotPtr Current()const{std::lock_guard l(mutex_);return current_;}
+ Result<SnapshotPtr> Read(const GraphPrincipal& principal,const SourceTrustPolicy& policy)const{
+  if(!principal.Has(GraphPermission::Read))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Principal lacks graph read permission",principal.id));
+  SnapshotPtr snapshot;{std::lock_guard lock(mutex_);snapshot=current_;}
+  for(const auto&[id,node]:snapshot->Nodes())if(!policy.CanRead(node.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies reading a graph node",id));
+  for(const auto&[id,edge]:snapshot->Edges())if(!policy.CanRead(edge.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies reading a graph relationship",id));
+  return Result<SnapshotPtr>::Success(std::move(snapshot));
+ }
+ Result<SnapshotPtr> Export(const GraphPrincipal& principal,const SourceTrustPolicy& policy)const{
+  if(!principal.Has(GraphPermission::Export))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Principal lacks graph export permission",principal.id));
+  SnapshotPtr snapshot;{std::lock_guard lock(mutex_);snapshot=current_;}
+  for(const auto&[id,node]:snapshot->Nodes())if(!policy.CanExport(node.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies exporting a graph node",id));
+  for(const auto&[id,edge]:snapshot->Edges())if(!policy.CanExport(edge.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies exporting a graph relationship",id));
+  return Result<SnapshotPtr>::Success(std::move(snapshot));
+ }
  const std::string& StoreId()const noexcept{return store_id_;}
  GraphEventBus& Events()noexcept{return events_;}const GraphEventBus& Events()const noexcept{return events_;}
  std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{return audit_;}
