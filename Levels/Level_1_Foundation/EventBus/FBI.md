@@ -289,7 +289,7 @@
    - الأحداث Confidential/Restricted تتطلب schema مسجلاً وallowlist صريحاً، ولا تقبل classification أقل من سياسة schema.
    - EventHistory ينقح metadata وسبب الفشل للأحداث Confidential، وينقح نطاق المستأجر/المشروع/القناة للأحداث Restricted. EventAuditSink يطبق تنقيحاً مماثلاً بحسب classification. لا تخزن EventHistory payload bytes.
    - أضيف DeleteDurableEvent مع تحقق المصادقة والتفويض وسياسة DeleteOnRequest. DeleteAfterRetention يخزن expiresAtUnixMs داخل Outbox v5؛ وتستخدم مدد الاحتفاظ الخاصة بالحقول أقصر فترة معلنة. Pending/Replay/Size تطبق الانتهاء تلقائياً حسب ساعة النظام، ويعيد EventOutbox كتابة journal ذرياً لحذف payloads المنتهية والمؤكدة مع الاحتفاظ بـ ID tombstones؛ كما ينفذ compaction عند بدء الاستعادة قبل إظهار pending items.
-   - **قيد معلن:** payload المشفر في Outbox لا يخضع تلقائياً لتنقيح field-by-field أو تشفير at-rest. الـserializer مسؤول عن صيغة payload، ويلزم توفير طبقة تخزين مشفرة إذا كانت متطلبات النشر تفرض تشفير journal.
+   - **قيد معلن:** payload المخزن في Outbox لا يخضع تلقائياً لتنقيح field-by-field أو تشفير at-rest. الـserializer مسؤول عن صيغة payload، ويلزم توفير طبقة تخزين مشفرة إذا كانت متطلبات النشر تفرض تشفير journal.
 
 2. **EventRouter**
    - أضيف EventRouteRule بإصدار monotonic ونطاق channel/tenant/workspace/project/partition prefix/schema version/allowed fields.
@@ -348,3 +348,9 @@
 - أضيفت اختبارات لرفض channel-only route في المسارات الحساسة، وعدم الرجوع إلى إصدار route أقدم بعد حذف الإصدار النشط، واشتراك local fallback صريح، وميزانيات metadata، وقيود quotas المشتركة، وauto-expiry/compaction، واستمرار Background تحت ضخ Critical.
 - لا يوجد حتى الآن تشفير at-rest مدمج للـOutbox؛ يظل الـserializer/طبقة التخزين مسؤولين عن ذلك. كما لا توجد إسقاطات field-by-field للـpayload؛ يصنف الحدث كله وفق أعلى classification لحقوله.
 
+
+- أضيفت حجوزات async لكل consumer قبل إدخال المهمة إلى EventQueue العام؛ تتشارك الحصة نفسها مع synchronous admission waiters، ويُحسب in-flight منفصلاً عن pending في ConsumerMetrics. يقتصر التنفيذ async المتزامن على callback واحد لكل consumer، وتعود ConsumerOverloaded عند الامتلاء بدلاً من حجز worker thread. عند امتلاء نطاق واحد مع وجود نطاقات أخرى متاحة، يستمر fan-out للنطاقات المتاحة وتظهر نتيجة partial delivered مع ConsumerOverloaded.
+- أصبح EventOutbox::Acknowledge idempotent ويجري compaction فور تثبيت ACK؛ إذا فشل compaction لا يُدّعى اكتمال إزالة الحمولة، ويمكن إعادة المحاولة عبر Acknowledge أو CompactRetention أو صيانة Pending/Size. DeleteDurableEvent لا يعلن نجاح الحذف قبل نجاح compaction.
+- Pending()/Replay() واجهتا تخزين منخفضتا المستوى وتكشفان payload bytes غير المنتهية؛ يجب معاملتهما كواجهات privileged وعدم تقديمهما كواجهة تصدير للمستخدم النهائي دون authorization من التطبيق.
+- اختبارات إضافية مضافة إلى CMake: async worker isolation وpartial fan-out، حد async queue لكل consumer، FIFO shared quotas عبر أنواع الأحداث، EventOutbox compaction مع بقاء payload الحي وحذف payload المؤكد، والتحقق من حذف payload بعد DeleteDurableEvent.
+- **التحقق لهذه الدفعة:** لم يُنفذ بناء GPlatformLevel1EventBus أو CTest بعد التغييرات الحالية؛ الاختبارات المذكورة مضافة إلى المصدر فقط ولا أزعم نجاح تشغيلها. لم يتم تشغيل أي GitHub Actions أو workflow.
