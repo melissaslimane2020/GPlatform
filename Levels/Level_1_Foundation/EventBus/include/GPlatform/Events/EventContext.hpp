@@ -10,9 +10,9 @@ struct EventContext {
  EventId id=NextEventId();std::chrono::system_clock::time_point createdAt=std::chrono::system_clock::now();
  std::chrono::steady_clock::time_point publishedAt{};std::chrono::system_clock::time_point publishedAtUtc{};
  std::uint64_t correlationId=0,traceId=0;EventId causationId{};std::uint64_t sequence=0;std::uint32_t schemaVersion=1;
- std::string eventType,source,producerId,channel,tenantId,workspaceId,projectId,partitionKey,idempotencyKey;
+ std::string eventType,source,producerId,channel,tenantId,workspaceId,partitionKey,idempotencyKey;
  std::string traceIdHex,spanId,parentSpanId;std::uint8_t traceFlags=0,priority=static_cast<std::uint8_t>(EventPriority::Normal);
- DataClassification classification=DataClassification::Internal;
+ DataClassification classification=DataClassification::Internal;std::string projectId;
  bool Validate(std::string& error,bool requireSource=false)const{
   if(!id){error="event id is required";return false;}if(!schemaVersion){error="schema version must be positive";return false;}
   if(requireSource&&source.empty()){error="event source is required";return false;}
