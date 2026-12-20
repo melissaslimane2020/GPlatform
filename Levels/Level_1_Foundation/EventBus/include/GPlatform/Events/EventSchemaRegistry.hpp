@@ -1,7 +1,11 @@
 #pragma once
 #include "EventSchema.hpp"
+#include "EventJournal.hpp"
 #include <algorithm>
 #include <functional>
+#include <filesystem>
+#include <memory>
+#include <span>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -44,6 +48,27 @@ class EventSchemaRegistry final {
   return true;
  }
 public:
+ // Attach a dedicated durable, versioned schema catalog. Existing registered
+ // descriptors are flushed into it; historical descriptors are loaded first.
+ bool EnablePersistence(const std::filesystem::path&path,std::string&error){
+  if(path.empty()){error="Schema catalog path is empty";return false;}
+  std::scoped_lock lock(mutex_);if(schemaJournal_){error="Schema persistence is already enabled";return false;}
+  try{schemaJournal_=std::make_unique<EventJournal>(path);}catch(const std::exception&e){error=e.what();return false;}
+  bool valid=true;const bool replayed=schemaJournal_->Replay([&](const JournalRecord&r){
+   if(r.type!="SchemaDescriptor"){error="Unexpected schema catalog journal record";valid=false;return false;}
+   EventSchemaDescriptor d;if(!DecodeDescriptor(r.payload,d)||!d.Valid()){error="Invalid persisted event schema descriptor";valid=false;return false;}
+   auto key=std::make_pair(d.name,d.version);auto i=archived_.find(key);
+   if(i!=archived_.end()&&EncodeDescriptor(i->second)!=EncodeDescriptor(d)){error="Conflicting persisted schema identity";valid=false;return false;}
+   archived_[std::move(key)]=std::move(d);return true;
+  },error);
+  if(!replayed||!valid){schemaJournal_.reset();archived_.clear();return false;}
+  for(const auto&[type,versions]:entries_){(void)type;for(const auto&[version,entry]:versions){
+   (void)version;const auto&d=entry.descriptor;auto key=std::make_pair(d.name,d.version);
+   auto old=archived_.find(key);if(old!=archived_.end()){if(EncodeDescriptor(old->second)!=EncodeDescriptor(d)){error="Runtime schema conflicts with persisted catalog";schemaJournal_.reset();return false;}continue;}
+   auto bytes=EncodeDescriptor(d);if(schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed){error="Could not durably persist registered schema";schemaJournal_.reset();return false;}archived_.emplace(std::move(key),d);
+  }}
+  return true;
+ }
  template<EventType T>bool Register(){
   EventSchemaDescriptor descriptor;
   if constexpr(requires{EventSchema<T>::Descriptor();})descriptor=EventSchema<T>::Descriptor();
@@ -62,6 +87,11 @@ public:
    if(d.compatibility==SchemaCompatibility::Full&&(!CanReadOlder(d,p)||!CanReadNewer(p,d)))return false;
   }
   for(const auto&[type,items]:entries_){if(type==std::type_index(typeid(T)))continue;for(const auto&[v,e]:items){(void)v;if(e.descriptor.name==d.name)return false;}}
+  if(schemaJournal_){
+   auto key=std::make_pair(d.name,d.version);auto old=archived_.find(key);
+   if(old!=archived_.end()){if(EncodeDescriptor(old->second)!=EncodeDescriptor(d))return false;}
+   else{auto bytes=EncodeDescriptor(d);if(schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed)return false;archived_.emplace(std::move(key),d);}
+  }
   Entry e{std::move(d),[](const void*p,std::string&error){return EventSchema<T>::Validate(*static_cast<const T*>(p),error);}};
   versions.emplace(e.descriptor.version,std::move(e));return true;
  }
@@ -83,7 +113,10 @@ public:
  }
  template<class T>std::optional<EventSchemaDescriptor>Descriptor(std::uint32_t v=EventSchema<T>::Version)const{return Find<T>(v);}
  std::optional<EventSchemaDescriptor>Find(std::string_view name)const{
-  std::scoped_lock lock(mutex_);for(const auto&[type,versions]:entries_){(void)type;if(!versions.empty()&&versions.rbegin()->second.descriptor.name==name)return versions.rbegin()->second.descriptor;}return{};
+  std::scoped_lock lock(mutex_);std::optional<EventSchemaDescriptor>found;
+  for(const auto&[type,versions]:entries_){(void)type;if(!versions.empty()&&versions.rbegin()->second.descriptor.name==name)found=versions.rbegin()->second.descriptor;}
+  for(const auto&[key,d]:archived_){(void)key;if(d.name==name&&(!found||d.version>found->version))found=d;}
+  return found;
  }
  std::vector<EventSchemaDescriptor>Snapshot()const{
   std::scoped_lock lock(mutex_);std::vector<EventSchemaDescriptor>out;
@@ -91,9 +124,10 @@ public:
   std::sort(out.begin(),out.end(),[](const auto&a,const auto&b){return a.name<b.name;});return out;
  }
  std::vector<EventSchemaDescriptor>SnapshotAll()const{
-  std::scoped_lock lock(mutex_);std::vector<EventSchemaDescriptor>out;
-  for(const auto&[type,versions]:entries_){(void)type;for(const auto&[version,entry]:versions){(void)version;out.push_back(entry.descriptor);}}
-  std::sort(out.begin(),out.end(),[](const auto&a,const auto&b){return a.name<b.name||(a.name==b.name&&a.version<b.version);});return out;
+  std::scoped_lock lock(mutex_);std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>all=archived_;
+  for(const auto&[type,versions]:entries_){(void)type;for(const auto&[version,entry]:versions){(void)version;all[{entry.descriptor.name,entry.descriptor.version}]=entry.descriptor;}}
+  std::vector<EventSchemaDescriptor>out;for(auto&[key,d]:all){(void)key;out.push_back(std::move(d));}
+  return out;
  }
  template<class T>bool Compatible(std::uint32_t producer,std::uint32_t consumer)const{
   if(producer==consumer)return true;std::scoped_lock lock(mutex_);
@@ -102,7 +136,27 @@ public:
   return producer>consumer?CanReadNewer(c->second.descriptor,p->second.descriptor):CanReadOlder(c->second.descriptor,p->second.descriptor);
  }
 private:
+ static void Put(std::vector<std::byte>&out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.push_back(static_cast<std::byte>((value>>(i*8))&255));}
+ static bool PutString(std::vector<std::byte>&out,const std::string&value){if(value.size()>65535)return false;Put(out,value.size(),4);for(unsigned char ch:value)out.push_back(static_cast<std::byte>(ch));return true;}
+ static bool Get(std::span<const std::byte>in,std::size_t&pos,std::uint64_t&value,unsigned bytes){if(pos+bytes>in.size())return false;value=0;for(unsigned i=0;i<bytes;++i)value|=static_cast<std::uint64_t>(std::to_integer<unsigned char>(in[pos++]))<<(8*i);return true;}
+ static bool GetString(std::span<const std::byte>in,std::size_t&pos,std::string&value){std::uint64_t n;if(!Get(in,pos,n,4)||n>65535||n>in.size()-pos)return false;value.assign(reinterpret_cast<const char*>(in.data()+pos),static_cast<std::size_t>(n));pos+=static_cast<std::size_t>(n);return true;}
+ static std::vector<std::byte>EncodeDescriptor(const EventSchemaDescriptor&d){
+  std::vector<std::byte>out;if(!PutString(out,d.name)||!PutString(out,d.owner))return{};
+  Put(out,d.version,4);Put(out,static_cast<unsigned>(d.compatibility),1);Put(out,static_cast<unsigned>(d.classification),1);Put(out,d.maxPayloadBytes,8);Put(out,d.durable?1:0,1);Put(out,d.retentionDays,4);Put(out,d.fields.size(),4);
+  for(const auto&f:d.fields){if(!PutString(out,f.name)||!PutString(out,f.type)||!PutString(out,f.defaultValue)||!PutString(out,f.minimum)||!PutString(out,f.maximum))return{};Put(out,f.required?1:0,1);Put(out,f.hasDefault?1:0,1);Put(out,f.enumValues.size(),4);for(const auto&v:f.enumValues)if(!PutString(out,v))return{};}
+  return out;
+ }
+ static bool DecodeDescriptor(std::span<const std::byte>in,EventSchemaDescriptor&d){
+  std::size_t p=0;std::uint64_t version,compat,classification,maxBytes,durable,retention,count;
+  if(!GetString(in,p,d.name)||!GetString(in,p,d.owner)||!Get(in,p,version,4)||!Get(in,p,compat,1)||!Get(in,p,classification,1)||!Get(in,p,maxBytes,8)||!Get(in,p,durable,1)||!Get(in,p,retention,4)||!Get(in,p,count,4)||count>65536)return false;
+  d.version=static_cast<std::uint32_t>(version);d.compatibility=static_cast<SchemaCompatibility>(compat);d.classification=static_cast<DataClassification>(classification);d.maxPayloadBytes=static_cast<std::size_t>(maxBytes);d.durable=durable!=0;d.retentionDays=static_cast<std::uint32_t>(retention);
+  d.fields.clear();d.fields.reserve(static_cast<std::size_t>(count));
+  for(std::uint64_t i=0;i<count;++i){EventSchemaField f;std::uint64_t required,hasDefault,enums;if(!GetString(in,p,f.name)||!GetString(in,p,f.type)||!GetString(in,p,f.defaultValue)||!GetString(in,p,f.minimum)||!GetString(in,p,f.maximum)||!Get(in,p,required,1)||!Get(in,p,hasDefault,1)||!Get(in,p,enums,4)||enums>65536)return false;f.required=required!=0;f.hasDefault=hasDefault!=0;for(std::uint64_t j=0;j<enums;++j){std::string v;if(!GetString(in,p,v))return false;f.enumValues.push_back(std::move(v));}d.fields.push_back(std::move(f));}
+  return p==in.size();
+ }
  mutable std::mutex mutex_;
  std::unordered_map<std::type_index,std::map<std::uint32_t,Entry>>entries_;
+ std::unique_ptr<EventJournal>schemaJournal_;
+ std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>archived_;
 };
 } // namespace GPlatform::Events
