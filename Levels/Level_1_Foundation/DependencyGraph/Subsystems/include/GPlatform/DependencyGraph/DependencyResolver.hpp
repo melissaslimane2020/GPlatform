@@ -93,10 +93,11 @@ public:
     lastFailure="No provider satisfies capability '"+req.capability+"' requested by '"+req.requester+"'.";result.diagnostics.push_back(lastFailure);return false;
    }
    for(const Node* provider:providers){
-    if(Conflicts(s,selected,provider->id))continue;
-    auto savedSelected=selected;auto savedExpanded=expanded;auto savedPending=pending;
+    const auto assigned=assignments.find(req.capability);
+    if((assigned!=assignments.end()&&assigned->second!=provider->id)||Conflicts(s,selected,provider->id))continue;
+    auto savedSelected=selected;auto savedExpanded=expanded;auto savedPending=pending;auto savedAssignments=assignments;
     auto oldDecisionCount=result.decisions.size(),oldOmitted=result.omitted_optional.size(),oldDiag=result.diagnostics.size();
-    selected.insert(provider->id);
+    selected.insert(provider->id);assignments[req.capability]=provider->id;
     result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
     add_dependencies(provider->id);
     if(!HasConflict(s,selected)&&self(self,index+1))return true;
