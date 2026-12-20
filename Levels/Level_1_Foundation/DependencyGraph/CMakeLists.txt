@@ -7,7 +7,7 @@ add_subdirectory(Subsystems)
 add_library(GPlatformLevel1DependencyGraph INTERFACE)
 add_library(GPlatform::Level1::DependencyGraph ALIAS GPlatformLevel1DependencyGraph)
 set_target_properties(GPlatformLevel1DependencyGraph PROPERTIES EXPORT_NAME DependencyGraph)
-target_link_libraries(GPlatformLevel1DependencyGraph INTERFACE GPlatformSubsystems)
+target_link_libraries(GPlatformLevel1DependencyGraph INTERFACE $<BUILD_INTERFACE:GPlatformSubsystems> $<INSTALL_INTERFACE:GPlatform::Subsystems>)
 
 configure_package_config_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GPlatformDependencyGraphConfig.cmake.in
