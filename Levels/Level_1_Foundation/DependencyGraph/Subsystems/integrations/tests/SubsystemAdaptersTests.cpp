@@ -209,6 +209,21 @@ int main()
     }
     {
         DependencyGraph::SnapshotStore graph;
+        Resources::SnapshotAssetDependencyGraph assetGraph;
+        assetGraph.snapshotGeneration = 9;
+        Resources::SnapshotGenericDependencyIdentity mesh{"mesh", "mesh-asset", {}};
+        Resources::SnapshotGenericDependencyIdentity texture{"texture", "texture-asset", "albedo"};
+        assetGraph.root = mesh;
+        assetGraph.genericNodes = {mesh, texture};
+        assetGraph.genericEdges.push_back({mesh, texture});
+        auto snapshot = ResourceSubsystemAdapter::PublishAssets(graph, assetGraph);
+        assert(snapshot);
+        assert(snapshot.Value()->FindNode("asset/4:mesh/10:mesh-asset/0:"));
+        assert(snapshot.Value()->FindNode("asset/7:texture/13:texture-asset/6:albedo"));
+        assert(snapshot.Value()->Outgoing("asset/4:mesh/10:mesh-asset/0:").size() == 1);
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
         Renderer::D3D11RuntimeRenderer renderer;
         auto snapshot = RendererSubsystemAdapter::Publish(graph, renderer);
         assert(snapshot && snapshot.Value()->FindNode("renderer/d3d11-runtime")->properties.at("ready") == "false");
