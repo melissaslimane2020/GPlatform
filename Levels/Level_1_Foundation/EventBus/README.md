@@ -643,14 +643,14 @@ auto node = std::make_shared<Distributed::Node>(
 
 EventRouter::AddRule(type, EventRouteRule) installs a monotonic route-policy version. Rules can constrain channel, tenant, workspace, project, partition prefix, schema-version range and allowed schema fields. Only the active highest rule version is evaluated; stale versions cannot roll back the active policy. RemoveRule of the active version leaves older rules inactive rather than silently restoring them.
 
-Distributed publish APIs require an explicit matching route. Context-free Allows(type, channel) fails closed if scoped rules exist. Local dispatch retains an explicit configurable fallback through SetAllowUnregisteredLocal(false) for deny-by-default deployments. Project scope is validated in EventContext, carried in distributed envelope v2, and persisted in Outbox v5.
+Distributed publish APIs require an explicit matching route. Confidential and Restricted local events also require an explicit matching route regardless of the local fallback setting. Context-free Allows(type, channel) fails closed if scoped rules exist. Local Public/Internal dispatch retains a configurable fallback through SetAllowUnregisteredLocal(false) for deny-by-default deployments. EventRouter::Explain returns the active rule version and a concrete match/rejection reason. Project scope is validated in EventContext, carried in distributed envelope v2, and persisted in Outbox v5.
 
 ### Subscription lifecycle and per-consumer quotas
 
 - Pause blocks new callback admissions; Resume reopens admission.
 - Reset prevents new admissions but does not wait for already admitted callbacks.
 - WaitForIdle(timeout) waits for admitted callbacks and bounded admission waiters. ResetAndWait(timeout) closes admission then waits. Calling it from the same subscription callback returns false rather than deadlocking.
-- maxInFlight bounds simultaneous callbacks per consumer. maxPendingDeliveries bounds publishers waiting for that consumer, and admissionTimeout bounds their wait. Admission overflow/timeout is counted in consumerAdmissionRejected.
+- maxInFlight bounds simultaneous callbacks per consumer. maxPendingDeliveries bounds publishers waiting for that consumer in a FIFO admission queue, and admissionTimeout bounds their wait. Admission overflow/timeout is counted in consumerAdmissionRejected.
 - Each subscription has an independent retryPolicy. Callback failures are retried within that budget and backoff; slowCallbackThreshold records slow consumer callbacks in slowCallbacks. Callback execution itself cannot be forcibly interrupted by C++; admissionTimeout is an admission wait timeout, not a preemption mechanism.
 
 ### Priority aging
