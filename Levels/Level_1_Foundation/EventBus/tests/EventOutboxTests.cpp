@@ -32,6 +32,27 @@ int main(){
  auto compactPath=std::filesystem::temp_directory_path()/"gplatform-outbox-compaction.journal";std::filesystem::remove(compactPath,ec);const std::string deletedPayload="DELETE-THIS-PAYLOAD",livePayload="KEEP-THIS-PAYLOAD";{EventOutbox compacting(compactPath);OutboxEvent deleted;deleted.id={9010};deleted.type="retention.deleted";deleted.payload.assign(reinterpret_cast<const std::byte*>(deletedPayload.data()),reinterpret_cast<const std::byte*>(deletedPayload.data()+deletedPayload.size()));OutboxEvent live;live.id={9011};live.type="retention.live";live.payload.assign(reinterpret_cast<const std::byte*>(livePayload.data()),reinterpret_cast<const std::byte*>(livePayload.data()+livePayload.size()));assert(compacting.Append(deleted)&&compacting.Append(live));const auto beforeAck=std::filesystem::file_size(compactPath);assert(compacting.Acknowledge(deleted.id));assert(std::filesystem::file_size(compactPath)>beforeAck);assert(compacting.MaintenanceMetrics().compactions==0);assert(compacting.CompactRetention(error));auto remaining=compacting.Pending();assert(remaining.size()==1&&remaining[0].id==live.id&&remaining[0].payload.size()==livePayload.size());}
  {EventOutbox recovered(compactPath);auto remaining=recovered.Pending();assert(remaining.size()==1&&remaining[0].id.value==9011);assert(!recovered.Append(OutboxEvent{.id={9010},.type="retention.deleted"}));}std::ifstream compactFile(compactPath,std::ios::binary);std::string compactBytes((std::istreambuf_iterator<char>(compactFile)),{});assert(compactBytes.find(deletedPayload)==std::string::npos&&compactBytes.find(livePayload)!=std::string::npos);compactFile.close();std::filesystem::remove(compactPath,ec);
 
+ // Idempotency keys are scoped to this Outbox journal and retained for seven days.
+ // ACK timestamps survive compaction/restart; an expired identity is pruned only
+ // by a successful durable rewrite before the same EventId can be accepted again.
+ auto idempotencyPath=std::filesystem::temp_directory_path()/"gplatform-outbox-idempotency-retention.journal";std::filesystem::remove(idempotencyPath,ec);const EventId retainedId{9200};
+ {
+  EventOutbox scoped(idempotencyPath);OutboxEvent item;item.id=retainedId;item.type="idempotency.retention";assert(scoped.Append(item));assert(scoped.Acknowledge(retainedId));assert(!scoped.Append(item));assert(scoped.CompactRetention(error));
+ }
+ {
+  EventOutbox recovered(idempotencyPath);OutboxEvent duplicate;duplicate.id=retainedId;duplicate.type="idempotency.retention";assert(!recovered.Append(duplicate));
+ }
+ {
+  EventJournal journal(idempotencyPath);std::vector<std::byte>expiredAck;Put(expiredAck,retainedId.value,8);Put(expiredAck,static_cast<std::uint64_t>(now-EventOutbox::IdempotencyRetentionMs-1),8);assert(journal.Append("OutboxAck",expiredAck));
+ }
+ {
+  EventOutbox recovered(idempotencyPath);OutboxEvent reusable;reusable.id=retainedId;reusable.type="idempotency.retention";assert(recovered.Append(reusable));assert(recovered.Size()==1);
+ }
+ {
+  EventOutbox recovered(idempotencyPath);OutboxEvent reused;reused.id=retainedId;reused.type="idempotency.retention";assert(recovered.Size()==1);assert(recovered.Append(reused));
+ }
+ std::filesystem::remove(idempotencyPath,ec);
+
  // Recovery replays ACK records without triggering a synchronous snapshot rewrite.
  auto startupPath=std::filesystem::temp_directory_path()/"gplatform-outbox-startup-no-compaction.journal";std::filesystem::remove(startupPath,ec);
  {
