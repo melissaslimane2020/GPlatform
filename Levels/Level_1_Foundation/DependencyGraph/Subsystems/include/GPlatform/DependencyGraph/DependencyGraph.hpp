@@ -11,3 +11,5 @@
 #include "SnapshotRepository.hpp"
 #include "IncrementalAnalyzer.hpp"
 #include "GraphEvents.hpp"
+#include "GraphSchema.hpp"
+#include "Explanation.hpp"
