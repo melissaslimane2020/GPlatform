@@ -18,6 +18,7 @@ foreach(test_name IN ITEMS
  DistributedOutboxRetryWorkerTests
  DistributedOutboxSenderTests
  TransactionalConsumerTests
+ EventSchemaRegistryPersistenceTests
 )
  add_executable(${test_name} ${test_name}.cpp)
  target_link_libraries(${test_name} PRIVATE GPlatform::Events)
