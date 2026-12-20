@@ -400,7 +400,7 @@ private:
   return EventSubscription(slot->active,
    [weak](bool active){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);s->active->store(active,std::memory_order_release);if(!active)s->paused.store(false,std::memory_order_release);s->idle.notify_all();}},
    [weak](bool paused){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);if(s->active->load(std::memory_order_acquire)){s->paused.store(paused,std::memory_order_release);s->idle.notify_all();}}},
-   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting.empty();};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
+   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(std::find(EventBus::callbackStack_.begin(),EventBus::callbackStack_.end(),s.get())!=EventBus::callbackStack_.end())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting.empty();};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
   );
  }
  static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
@@ -464,8 +464,8 @@ private:
  struct DispatchDepthGuard{DispatchDepthGuard(){++dispatchDepth_;}~DispatchDepthGuard(){--dispatchDepth_;}};
  struct CallbackDepthGuard{CallbackDepthGuard(){++dispatchDepth_;}~CallbackDepthGuard(){--dispatchDepth_;}};
  struct InFlightGuard{std::shared_ptr<Slot>s;~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;s->idle.notify_all();}};
- struct CallbackSlotGuard{const Slot*previous;explicit CallbackSlotGuard(const Slot*s):previous(callbackSlot_){callbackSlot_=s;}~CallbackSlotGuard(){callbackSlot_=previous;}};
- inline static thread_local std::size_t dispatchDepth_=0;inline static thread_local const Slot*callbackSlot_=nullptr;
+ struct CallbackSlotGuard{explicit CallbackSlotGuard(const Slot*s){callbackStack_.push_back(s);}~CallbackSlotGuard(){callbackStack_.pop_back();}};
+ inline static thread_local std::size_t dispatchDepth_=0;inline static thread_local std::vector<const Slot*>callbackStack_;
  static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}}
  std::shared_ptr<State> state_;
 };
