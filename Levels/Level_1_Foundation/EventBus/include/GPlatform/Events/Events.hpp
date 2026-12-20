@@ -30,6 +30,8 @@
 #include "AdvancedEventBus.hpp"
 #include "AsyncEventQueue.hpp"
 #include "DistributedEventNode.hpp"
+#include "Distributed/DistributedEventAcknowledgement.hpp"
+#include "Distributed/PeerStateStore.hpp"
 #include "Distributed/DistributedEventEnvelope.hpp"
 #include "Version.hpp"
 }

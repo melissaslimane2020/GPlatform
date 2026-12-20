@@ -18,6 +18,7 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventOutbox.cpp
     src/EventCheckpointStore.cpp
     src/Distributed/DistributedEventProtocol.cpp
+    src/Distributed/PeerStateStore.cpp
 )
 add_library(GPlatform::Level1::EventBus ALIAS GPlatformLevel1EventBus)
 add_library(GPlatformEvents ALIAS GPlatformLevel1EventBus)
