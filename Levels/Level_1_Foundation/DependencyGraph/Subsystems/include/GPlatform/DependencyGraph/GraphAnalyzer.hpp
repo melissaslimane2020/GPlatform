@@ -137,7 +137,7 @@ public:
    if(seen.size()>options.max_results)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Result limit exceeded",id));
    for(const auto* edge:snapshot.Incoming(node))if((types.empty()||types.contains(edge->type))&&seen.insert(edge->from).second)queue.push({edge->from,depth+1});
   }
-  return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
+  return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
  static Result<std::vector<std::string>> Descendants(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types,const AnalysisOptions& options){
   if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
