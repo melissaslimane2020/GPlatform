@@ -34,6 +34,9 @@ struct ConfigurationAuthorizationRequest {
 class ConfigurationPolicy {
 public:
     virtual ~ConfigurationPolicy() = default;
+    // Production bootstrap accepts only providers that explicitly attest to deny-by-default semantics.
+    // The default is false so legacy/custom providers fail closed until reviewed and opted in.
+    virtual bool IsFailClosed() const noexcept { return false; }
     virtual bool Authorize(const ConfigurationAuthorizationRequest& request) const noexcept = 0;
 };
 
@@ -52,6 +55,8 @@ public:
 
     explicit RoleBasedConfigurationPolicy(std::vector<Rule> rules)
         : rules_(std::move(rules)) {}
+
+    bool IsFailClosed() const noexcept override { return true; }
 
     bool Authorize(const ConfigurationAuthorizationRequest& request) const noexcept override {
         if (request.principal.subject.empty()) return false;
