@@ -57,6 +57,7 @@ public:
  }
  std::vector<std::string> Routes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);return i==routes_.end()?std::vector<std::string>{}:i->second;}
  std::vector<EventRouteRule> Rules(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);return i==rules_.end()?std::vector<EventRouteRule>{}:i->second;}
+ bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;for(const auto&rule:i->second){if(!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;return std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();});}return false;}
 private:
  mutable std::mutex mutex_;bool allowUnregisteredLocal_=true;
  std::unordered_map<std::type_index,std::vector<std::string>>routes_;
