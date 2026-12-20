@@ -42,6 +42,9 @@ public:
  template<class F,class...A>auto TrySubmit(JobPriority p,F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
   return TrySubmit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);
  }
+ template<class F,class...A>auto TrySubmit(JobAffinity af,F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
+  return TrySubmit(af,JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);
+ }
  template<class F,class...A>auto TrySubmit(JobAffinity af,JobPriority p,F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
   using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
   auto bound=std::bind(std::forward<F>(f),std::forward<A>(a)...);
