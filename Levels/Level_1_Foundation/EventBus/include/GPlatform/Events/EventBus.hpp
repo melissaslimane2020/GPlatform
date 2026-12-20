@@ -471,7 +471,7 @@ private:
      }
      if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
    }
-   r.status=failed?EventStatus::ListenerFailed:(admissionRejected?EventStatus::ConsumerOverloaded:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers))));if(admissionRejected)r.message=r.delivered?"Some consumer scopes rejected admission; delivered count is partial":"Consumer admission quota reached";s->metrics.Delivered(r.delivered);
+   r.status=failed?EventStatus::ListenerFailed:(admissionRejected?EventStatus::ConsumerOverloaded:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers))));if(admissionRejected&&!failed)r.message=r.delivered?"Some consumer scopes rejected admission; delivered count is partial":"Consumer admission quota reached";s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
    return r;
   };
