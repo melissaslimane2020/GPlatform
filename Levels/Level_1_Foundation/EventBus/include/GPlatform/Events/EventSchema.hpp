@@ -17,7 +17,7 @@ struct EventSchemaField {
  std::vector<std::string> enumValues;
  std::string minimum;
  std::string maximum;
- bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536;}
+ bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536&&std::all_of(enumValues.begin(),enumValues.end(),[](const auto&v){return v.size()<=65535;});
 };
 struct EventSchemaDescriptor {
  std::string name,owner;
