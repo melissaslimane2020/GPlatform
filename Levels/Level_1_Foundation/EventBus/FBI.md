@@ -287,29 +287,29 @@
    - تمت إضافة serialization extension متوافق رجعياً لكتالوج SchemaRegistry؛ السجلات القديمة تقرأ بإعدادات metadata الافتراضية، لكن أي سجل قديم Confidential لا يملك allowlist يرفض عند التحقق بدلاً من منحه صلاحية ضمنية.
    - أصبح owner متاحاً لقرارات access controller في publish/subscribe/delivery/delete.
    - الأحداث Confidential/Restricted تتطلب schema مسجلاً وallowlist صريحاً، ولا تقبل classification أقل من سياسة schema.
-   - EventHistory ينقح metadata للأحداث Confidential، وينقح نطاق المستأجر/المشروع/القناة للأحداث Restricted. لا تخزن EventHistory payload bytes.
-   - أضيف DeleteDurableEvent مع تحقق المصادقة والتفويض وسياسة DeleteOnRequest. DeleteAfterRetention يخزن expiresAtUnixMs داخل Outbox v5؛ وتستخدم مدد الاحتفاظ الخاصة بالحقول أقصر فترة معلنة.
+   - EventHistory ينقح metadata وسبب الفشل للأحداث Confidential، وينقح نطاق المستأجر/المشروع/القناة للأحداث Restricted. EventAuditSink يطبق تنقيحاً مماثلاً بحسب classification. لا تخزن EventHistory payload bytes.
+   - أضيف DeleteDurableEvent مع تحقق المصادقة والتفويض وسياسة DeleteOnRequest. DeleteAfterRetention يخزن expiresAtUnixMs داخل Outbox v5؛ وتستخدم مدد الاحتفاظ الخاصة بالحقول أقصر فترة معلنة. Pending/Replay/Size تطبق الانتهاء تلقائياً حسب ساعة النظام، ويعيد EventOutbox كتابة journal ذرياً لحذف payloads المنتهية والمؤكدة مع الاحتفاظ بـ ID tombstones؛ كما ينفذ compaction عند بدء الاستعادة قبل إظهار pending items.
    - **قيد معلن:** payload المشفر في Outbox لا يخضع تلقائياً لتنقيح field-by-field أو تشفير at-rest. الـserializer مسؤول عن صيغة payload، ويلزم توفير طبقة تخزين مشفرة إذا كانت متطلبات النشر تفرض تشفير journal.
 
 2. **EventRouter**
    - أضيف EventRouteRule بإصدار monotonic ونطاق channel/tenant/workspace/project/partition prefix/schema version/allowed fields.
    - يطبق Router أحدث إصدار نشط فقط؛ لا يؤدي حذف قواعد الإصدار النشط إلى الرجوع الصامت لإصدار أقدم.
-   - أضيف EventRouter::Explain لإرجاع قرار المطابقة، رقم الإصدار النشط وسبب الرفض؛ كما يفشل field allowlist مغلقاً إذا لم تتوفر schema fields.
+   - أضيف EventRouter::Explain لإرجاع قرار المطابقة، رقم الإصدار النشط وسبب الرفض؛ وعندما يحتوي المخطط حقولاً، فإن allowedFields الفارغة أو غير المكتملة ترفض المطابقة. أما المخططات التي لا تحتوي حقولاً فلا تتطلب allowlist حقول.
    - أصبحت الأحداث Confidential/Restricted تحتاج route صريحاً حتى في المسار المحلي، وليس فقط في النشر الموزع.
    - المسارات الموزعة تتطلب route صريحاً مطابقاً. فحص channel القديم لا يستطيع تجاوز قواعد scope.
-   - أضيف SetAllowUnregisteredLocal(false) لتفعيل deny-by-default للمسارات المحلية غير المسجلة، مع إبقاء opt-in المحلي الافتراضي للتوافق.
+   - أصبح deny-by-default هو السلوك الافتراضي للمسارات المحلية غير المسجلة. يجب على التطبيقات المحلية العامة/الداخلية تفعيل SetAllowUnregisteredLocal(true) صراحةً؛ ولا يتجاوز هذا الخيار متطلبات المسار الصريح للأحداث Confidential/Restricted أو الإرسال/الاستقبال الموزع. كما أن Add(type, channel) legacy لا يجيز المسارات الحساسة أو الموزعة.
 
 3. **EventSubscription/EventBus**
    - أضيف Pause وResume وWaitForIdle وResetAndWait.
    - Reset يغلق القبول الجديد ولا ينتظر callbacks السابقة؛ ResetAndWait يغلق القبول ثم ينتظر callbacks والمنتظرين المقبولين.
    - استدعاء ResetAndWait من callback نفسه يعيد false بدلاً من deadlock.
-   - أضيف maxPendingDeliveries وadmissionTimeout بجانب maxInFlight لتحديد عدد ناشري الأحداث المنتظرين لكل consumer، مع FIFO ticket admission. القيم الافتراضية: maxInFlight=16 وmaxPendingDeliveries=128 وadmissionTimeout=250ms.
-   - أضيف retryPolicy مستقل لكل subscription، وقياس slowCallbackThreshold، ومؤشرا slowCallbacks وconsumerAdmissionRejected.
+   - أضيف maxPendingDeliveries وadmissionTimeout بجانب maxInFlight لتحديد عدد ناشري الأحداث المنتظرين. كل consumer مسمى يشترك في حصة in-flight وطابور FIFO واحد عبر أنواع الأحداث ضمن tenant/workspace/project نفسه؛ ويجب أن تتطابق إعدادات الحصص بين اشتراكاته. الاشتراكات بلا consumerId تملك حصصاً مستقلة. القيم الافتراضية: maxInFlight=16 وmaxPendingDeliveries=128 وadmissionTimeout=250ms.
+   - أضيف retryPolicy مستقل لكل subscription، وقياس slowCallbackThreshold، ومؤشرا slowCallbacks وconsumerAdmissionRejected. أضيف EventBus::ConsumerMetrics لعرض in-flight/pending/delivered/failed/rejected/slow callbacks لكل consumer scope، مع حدود إعدادات maxInFlight/maxPendingDeliveries.
    - **حد التنفيذ:** admissionTimeout يحدد مدة انتظار توفر حصة callback، وليس آلية لإيقاف callback عالق بالقوة. كما أن pending quota تحجز ناشري الأحداث المنتظرين في مسار dispatch؛ لا تنشئ queue worker منفصلاً لكل consumer.
 
 4. **EventQueue**
    - أصبحت queue تحمل المستويات الخمسة للأولوية.
-   - أضيف weighted aging بترقية مستوى فعلي كل 250ms، مع أقدمية FIFO عند التعادل، كي لا تبقى عناصر Background/Low خلف تيار Critical مستمر.
+   - أضيف weighted aging بترقية مستوى فعلي كل 250ms، مع أقدمية FIFO عند التعادل، كي لا تبقى عناصر Background/Low خلف تيار Critical مستمر. اختبار EventQueueTests يعيد ضخ Critical باستمرار ويتحقق من اختيار Background الأقدم بعد بلوغ ميزانية الترقية.
    - تستمر سياسة DropOldest والإغلاق غير المصرف في حماية Critical.
 
 5. **الاختبارات**
@@ -334,4 +334,17 @@
 - أضيفت اختبارات توضح أن confidential local event لا يمر دون route صريح، وأن route field allowlist يرفض schema غير المعروفة، وأن admission waiters تخدم FIFO، وأن انتظار إلغاء الاشتراك المتداخل لا يسبب deadlock.
 - تحقق محلي معزول: أُنشئت harnesses مستقلة لواجهات وسلوك EventQueue وEventRouter وEventSubscription، وجُمعت بـ C++20 مع -Wall -Wextra -Wpedantic -Werror؛ نجحت سيناريوهات queue القديمة والجديدة وroute/field allowlist وsubscription lifecycle في هذه harnesses. هذه فحوصات مكونات معزولة وليست بناء GPlatformLevel1EventBus الكامل ولا CTest للمستودع.
 - لا يزال بناء المستودع الكامل واختبارات EventBus المتكاملة غير منفذة؛ تعذر clone لأن DNS لم يتمكن من حل github.com. لم يتم استخدام workflows.
+
+
+
+### تحديث تنفيذي إضافي — 2026-12-20
+
+- أضيف maxContextBytes لكل EventSchemaDescriptor (افتراضي 16 KiB وحد أقصى 1 MiB) مع حفظه في كتالوج SchemaRegistry عبر marker جديد وقراءة marker القديم بإعداد افتراضي متوافق. يفرض EventContext سقف metadata إجمالياً 64 KiB، ويفرض EventBus ميزانية المخطط قبل dispatch/serialization/durable storage.
+- حُدّدت أسماء schema المنشورة بحد 512 بايت لتتوافق مع EventContext.eventType، مع رفض embedded NUL في اسم العقد والمالك وأسماء/أنواع الحقول وقائمة المستهلكين.
+- أصبح كل مسار distributed send/receive يتطلب EventRouteRule إصدارياً ذا tenant rule وtenant context؛ لا يمكن لمسار Add(type, channel) القديم تجاوز هذا الشرط. كما أن allowedFields الفارغة ترفض أي schema تحتوي حقولاً.
+- أضيفت ميزانيات مشتركة لكل consumer scope عبر event types، مع FIFO tickets مشتركة، وحدود pending وin-flight، ورفض اختلاف quota declarations لنفس الهوية. أضيفت ConsumerMetrics للتشخيص.
+- تم إصلاح إزالة route rule لتجنب استخدام مرجع vector بعد حذف map entry.
+- أضيف EventJournal::Rewrite بكتابة snapshot إلى ملف مؤقت ثم استبداله ذرياً مع flush لملف/دليل النظام. يستخدمه EventOutbox لإزالة payloads المؤكدة والمنتهية من الملف النشط مع الاحتفاظ بمعرّفاتها لمنع إعادة استخدام EventId. هذه إزالة من الملف المنطقي الحالي وليست ضمان secure overwrite لقطاعات SSD أو backups.
+- أضيفت اختبارات لرفض channel-only route في المسارات الحساسة، وعدم الرجوع إلى إصدار route أقدم بعد حذف الإصدار النشط، واشتراك local fallback صريح، وميزانيات metadata، وقيود quotas المشتركة، وauto-expiry/compaction، واستمرار Background تحت ضخ Critical.
+- لا يوجد حتى الآن تشفير at-rest مدمج للـOutbox؛ يظل الـserializer/طبقة التخزين مسؤولين عن ذلك. كما لا توجد إسقاطات field-by-field للـpayload؛ يصنف الحدث كله وفق أعلى classification لحقوله.
 
