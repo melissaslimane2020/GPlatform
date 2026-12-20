@@ -461,6 +461,20 @@ int main()
     Require(graphRoot.Get() == 21 && graphLeft.Get() == 21);
     Require(typedGraphOrder.load(std::memory_order_acquire) == 2);
 
+    // Equal and zero duration estimates must still preserve the complete critical path.
+    GPlatform::Core::TaskGraph zeroEstimateGraph;
+    auto zeroRoot = zeroEstimateGraph.AddTask("zero-root", [] {});
+    auto zeroMiddle = zeroEstimateGraph.AddTask("zero-middle", [] {});
+    auto zeroLeaf = zeroEstimateGraph.AddTask("zero-leaf", [] {});
+    zeroEstimateGraph.AddDependency(zeroRoot, zeroMiddle);
+    zeroEstimateGraph.AddDependency(zeroMiddle, zeroLeaf);
+    const auto zeroCriticalPath = zeroEstimateGraph.CriticalPath();
+    Require(zeroCriticalPath.taskNames ==
+        std::vector<std::string>({"zero-root", "zero-middle", "zero-leaf"}));
+    Require(zeroCriticalPath.estimatedDuration == std::chrono::nanoseconds::zero());
+    Require(zeroEstimateGraph.RemoveDependency(zeroMiddle, zeroLeaf));
+    Require(!zeroEstimateGraph.RemoveDependency(zeroMiddle, zeroLeaf));
+
     GPlatform::Core::TaskGraph cyclicTypedGraph;
     auto cycleA = cyclicTypedGraph.AddTask("cycle-a", [] {});
     auto cycleB = cyclicTypedGraph.AddTask("cycle-b", [] {});
