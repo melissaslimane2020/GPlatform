@@ -197,6 +197,7 @@ namespace GPlatform::Scene
             return true;
         }
 
+        [[nodiscard]] const std::vector<std::string>& RegisteredSceneIds() const noexcept { return m_sceneIds; }
         [[nodiscard]] std::size_t SceneCount() const noexcept { return m_sceneIds.size(); }
         [[nodiscard]] const std::string& LastError() const noexcept { return m_lastError; }
 
