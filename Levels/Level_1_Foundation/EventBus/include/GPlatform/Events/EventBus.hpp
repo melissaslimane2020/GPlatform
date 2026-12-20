@@ -310,7 +310,7 @@ public:
   auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);if((static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)||(schema&&static_cast<unsigned>(schema->classification)>=static_cast<unsigned>(DataClassification::Confidential)))&&!state_->config.accessController)return{};
   if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return{};
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
-  if(schema){if(c.MetadataBytes()>schema->maxContextBytes)return{};if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
+  if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.MetadataBytes()>schema->maxContextBytes)return{};if(c.eventType!=schema->name)return{};}
   if(c.eventType.empty())return{};std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);if(!state_->router.Explain(std::type_index(typeid(T)),c,static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential),routeFields,true).allowed)return{};
   std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
   if(state_->config.accessController){
