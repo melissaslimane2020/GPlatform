@@ -1,6 +1,9 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <random>
 #include <cctype>
 #include <charconv>
 #include <cstdint>
@@ -43,6 +46,7 @@ struct Context {std::string project,platform,architecture,build_configuration,ru
 
 namespace detail {
 inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<std::string> related={}){return{c,std::move(m),std::move(s),std::move(related)};}
+inline std::string NewStoreIdentity(){static std::atomic<std::uint64_t> sequence{0};std::random_device random;const auto entropy=(static_cast<std::uint64_t>(random())<<32)^random();const auto tick=static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());return std::to_string(entropy)+"-"+std::to_string(tick)+"-"+std::to_string(sequence.fetch_add(1,std::memory_order_relaxed));}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
 inline bool ValidSource(const Source& s){if(s.Empty())return true;if(!s.CompleteIdentity())return false;if(s.trust==SourceTrust::Revoked||s.status==SourceStatus::Invalidated)return false;if((s.trust==SourceTrust::Verified||s.trust==SourceTrust::Trusted)&&!s.Verifiable())return false;return true;}
 inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
@@ -155,7 +159,7 @@ class SnapshotStore final {
  Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>);
  friend class Transaction;
 public:
- SnapshotStore():current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-0",0,{}, {}, {}))){}
+ SnapshotStore():store_id_(detail::NewStoreIdentity()),current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-0",0,{}, {}, {}))){}
  SnapshotStore(const SnapshotStore&)=delete;SnapshotStore&operator=(const SnapshotStore&)=delete;
  SnapshotPtr Current()const{std::lock_guard l(mutex_);return current_;}
  Transaction BeginTransaction();
@@ -185,7 +189,7 @@ public:
 inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e){
  auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());
  std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));
- auto rev=current_->Revision()+1;auto next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;return Result<SnapshotPtr>::Success(std::move(next));
+ auto rev=current_->Revision()+1;auto next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
 }
