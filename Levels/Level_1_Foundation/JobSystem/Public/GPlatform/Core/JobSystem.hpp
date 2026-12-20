@@ -11,6 +11,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -35,10 +36,22 @@ public:
   auto task=std::make_shared<std::packaged_task<R()>>([this,bound=std::move(bound),id,p]()mutable->R{try{if constexpr(std::is_void_v<R>){std::invoke(bound);return;}else return std::invoke(bound);}catch(...){ReportFailure(id,p,std::current_exception());throw;}});
   auto future=task->get_future();Enqueue(QueuedJob{[task]{(*task)();},af.workerMask,p});return future;
  }
+ template<class F,class...A>auto TrySubmit(F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
+  return TrySubmit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto TrySubmit(JobPriority p,F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
+  return TrySubmit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto TrySubmit(JobAffinity af,JobPriority p,F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
+  using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
+  auto bound=std::bind(std::forward<F>(f),std::forward<A>(a)...);
+  auto task=std::make_shared<std::packaged_task<R()>>([this,bound=std::move(bound),id,p]()mutable->R{try{if constexpr(std::is_void_v<R>){std::invoke(bound);return;}else return std::invoke(bound);}catch(...){ReportFailure(id,p,std::current_exception());throw;}});
+  auto future=task->get_future();if(!TryEnqueue(QueuedJob{[task]{(*task)();},af.workerMask,p}))return std::nullopt;return std::optional<std::future<R>>(std::move(future));
+ }
 private:
  struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
- void Enqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
+ void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
  std::atomic<std::uint64_t>m_nextJobId{1};mutable std::mutex m_mutex;std::mutex m_lifecycleMutex;std::condition_variable m_condition,m_spaceCondition;
  bool m_accepting{false},m_stopping{false};std::vector<std::unique_ptr<WorkerQueue>>m_queues;std::vector<std::thread>m_workers;std::array<std::atomic<bool>,32>m_workerExited{};
