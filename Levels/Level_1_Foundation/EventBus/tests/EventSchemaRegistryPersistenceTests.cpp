@@ -13,7 +13,7 @@ static EventSchemaField Field(std::string name,std::string type,bool required,bo
 static EventSchemaDescriptor V1(){EventSchemaDescriptor d;d.name="catalog.event";d.owner="EventBusTests";d.version=1;d.classification=DataClassification::Confidential;d.fields={Field("id","int",true),Field("label","string",false)};d.fields[1].classification=DataClassification::Confidential;d.fields[1].retentionDays=7;d.durable=true;d.retentionDays=30;d.deletionPolicy=EventDeletionPolicy::DeleteAfterRetention;d.allowedConsumers={"consumer-a"};d.maxContextBytes=512;return d;}
 static EventSchemaDescriptor V2(){auto d=V1();d.version=2;d.compatibility=SchemaCompatibility::Backward;d.fields.push_back(Field("origin","string",false,true));return d;}
 int main(){
- auto underclassified=V1();underclassified.classification=DataClassification::Internal;assert(!underclassified.Valid());auto malformed=V1();malformed.fields[0].name=std::string("bad\\0field",9);assert(!malformed.Valid());
+ auto underclassified=V1();underclassified.classification=DataClassification::Internal;assert(!underclassified.Valid());auto malformed=V1();malformed.fields[0].name.push_back(static_cast<char>(0));assert(!malformed.Valid());
  const auto path=std::filesystem::temp_directory_path()/"gplatform-schema-catalog.journal";std::error_code ec;std::filesystem::remove(path,ec);
  {
   EventSchemaRegistry registry;assert(registry.Register<CatalogEvent>(V1()));std::string error;assert(registry.EnablePersistence(path,error));
