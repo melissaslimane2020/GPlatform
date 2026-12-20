@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <stop_token>
 namespace GPlatform::Events::Distributed {
 struct TcpTransportConfig {
  std::string host; std::uint16_t port=0; std::size_t maxFrameBytes=16u*1024u*1024u;
@@ -19,6 +20,7 @@ public:
  ~TcpTransport()override;
  TcpTransport(const TcpTransport&)=delete;TcpTransport&operator=(const TcpTransport&)=delete;
  bool Send(std::span<const std::byte>,std::string&)override;
+ bool Send(std::span<const std::byte>,std::string&,std::stop_token,std::chrono::steady_clock::time_point)override;
  bool Receive(std::vector<std::byte>&,std::string&)override;
  void Close()noexcept override;
 private:
