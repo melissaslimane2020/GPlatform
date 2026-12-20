@@ -41,19 +41,22 @@ public:
   const auto check=[&]()->std::optional<Error>{if(filter.options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Graph explorer query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Graph explorer query exceeded its time budget");if(visited>filter.options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer scan limit exceeded");return std::nullopt;};
   std::vector<std::string> nodes,edges;
   for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);if(Matches(node,filter)){nodes.push_back(id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));}}
-  std::vector<const Edge*> candidates;
-  if(!filter.context_key.empty())candidates=snapshot.EdgesByContext(filter.context_key);
-  else if(!filter.source_system.empty())candidates=snapshot.EdgesBySource(filter.source_system);
-  else if(filter.edge_type)candidates=snapshot.OutgoingByType(*filter.edge_type);
-  else for(const auto&[_,edge]:snapshot.Edges())candidates.push_back(&edge);
-  if(candidates.size()>filter.options.max_visited_nodes-visited)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer edge scan limit exceeded"));
-  for(const auto* edge:candidates){
-   ++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);
-   if(filter.edge_type&&edge->type!=*filter.edge_type)continue;
-   if(!filter.source_system.empty()&&edge->source.system!=filter.source_system)continue;
-   if(!filter.query.empty()&&edge->id.find(filter.query)==std::string::npos&&edge->from.find(filter.query)==std::string::npos&&edge->to.find(filter.query)==std::string::npos&&edge->reason.find(filter.query)==std::string::npos)continue;
-   edges.push_back(edge->id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));
-  }
+  std::vector<std::string> edges;
+  const std::vector<std::string>* candidateIds=nullptr;
+  if(!filter.context_key.empty())candidateIds=&snapshot.EdgeIdsByContext(filter.context_key);
+  else if(!filter.source_system.empty())candidateIds=&snapshot.EdgeIdsBySource(filter.source_system);
+  else if(filter.edge_type)candidateIds=&snapshot.EdgeIdsByType(*filter.edge_type);
+  if(candidateIds&&candidateIds->size()>filter.options.max_visited_nodes-visited)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer edge scan limit exceeded"));
+  const auto inspect=[&](const Edge& edge)->std::optional<Error>{
+   ++visited;if(auto error=check())return error;
+   if(filter.edge_type&&edge.type!=*filter.edge_type)return std::nullopt;
+   if(!filter.source_system.empty()&&edge.source.system!=filter.source_system)return std::nullopt;
+   if(!filter.query.empty()&&edge.id.find(filter.query)==std::string::npos&&edge.from.find(filter.query)==std::string::npos&&edge.to.find(filter.query)==std::string::npos&&edge.reason.find(filter.query)==std::string::npos)return std::nullopt;
+   edges.push_back(edge.id);if(nodes.size()+edges.size()>filter.options.max_results)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded");
+   return std::nullopt;
+  };
+  if(candidateIds){for(const auto& id:*candidateIds){const auto* edge=snapshot.FindEdge(id);if(edge)if(auto error=inspect(*edge))return Result<GraphExplorerPage>::Failure(*error);}}
+  else for(const auto&[_,edge]:snapshot.Edges())if(auto error=inspect(edge))return Result<GraphExplorerPage>::Failure(*error);
   GraphExplorerPage page;page.snapshot_id=snapshot.Id();page.revision=snapshot.Revision();page.total_nodes=nodes.size();page.total_edges=edges.size();
   const auto maximum=(std::max)(nodes.size(),edges.size());const auto end=filter.offset>=maximum?maximum:filter.offset+(std::min)(filter.page_size,maximum-filter.offset);
   const auto nodeEnd=(std::min)(end,nodes.size()),edgeEnd=(std::min)(end,edges.size());
