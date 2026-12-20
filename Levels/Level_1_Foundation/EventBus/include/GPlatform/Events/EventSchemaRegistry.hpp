@@ -2,6 +2,8 @@
 #include "EventSchema.hpp"
 #include "EventJournal.hpp"
 #include <algorithm>
+#include <cstdlib>
+#include <exception>
 #include <functional>
 #include <filesystem>
 #include <memory>
@@ -21,10 +23,18 @@ class EventSchemaRegistry final {
   auto i=std::find_if(d.fields.begin(),d.fields.end(),[&](const auto&f){return f.name==name;});
   return i==d.fields.end()?nullptr:&*i;
  }
+ static bool Numeric(const std::string&text,long double&value){
+  if(text.empty())return false;char*end=nullptr;value=std::strtold(text.c_str(),&end);return end==text.c_str()+text.size();
+ }
  static bool EnumSubset(const EventSchemaField&producer,const EventSchemaField&consumer){
-  if(consumer.enumValues.empty())return true;
-  if(producer.enumValues.empty())return false;
-  return std::all_of(producer.enumValues.begin(),producer.enumValues.end(),[&](const auto&v){return std::find(consumer.enumValues.begin(),consumer.enumValues.end(),v)!=consumer.enumValues.end();});
+  if(!consumer.enumValues.empty()){
+   if(producer.enumValues.empty())return false;
+   if(!std::all_of(producer.enumValues.begin(),producer.enumValues.end(),[&](const auto&v){return std::find(consumer.enumValues.begin(),consumer.enumValues.end(),v)!=consumer.enumValues.end();}))return false;
+  }
+  long double producerBound=0,consumerBound=0;
+  if(!consumer.minimum.empty()&&(!Numeric(producer.minimum,producerBound)||!Numeric(consumer.minimum,consumerBound)||producerBound<consumerBound))return false;
+  if(!consumer.maximum.empty()&&(!Numeric(producer.maximum,producerBound)||!Numeric(consumer.maximum,consumerBound)||producerBound>consumerBound))return false;
+  return true;
  }
  // New consumer reading old producer payloads (backward compatibility).
  static bool CanReadOlder(const EventSchemaDescriptor&newConsumer,const EventSchemaDescriptor&oldProducer){
@@ -92,7 +102,7 @@ public:
   if(schemaJournal_){
    auto key=std::make_pair(d.name,d.version);auto old=archived_.find(key);
    if(old!=archived_.end()){if(EncodeDescriptor(old->second)!=EncodeDescriptor(d))return false;}
-   else{auto bytes=EncodeDescriptor(d);if(schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed)return false;archived_.emplace(std::move(key),d);}
+   else{auto bytes=EncodeDescriptor(d);if(bytes.empty()||schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed)return false;archived_.emplace(std::move(key),d);}
   }
   Entry e{std::move(d),[](const void*p,std::string&error){return EventSchema<T>::Validate(*static_cast<const T*>(p),error);}};
   typeNames_[std::type_index(typeid(T))]=e.descriptor.name;versions.emplace(e.descriptor.version,std::move(e));return true;
