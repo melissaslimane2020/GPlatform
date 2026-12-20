@@ -31,6 +31,6 @@ private:
  void Run()noexcept; static std::int64_t UnixMillis()noexcept;
  EventOutbox&outbox_;Sender sender_;EventRetryPolicy policy_;std::chrono::milliseconds ackTimeout_,pollInterval_;Exhausted exhausted_;
  static Sender AdaptLegacySender(LegacySender);
- mutable std::mutex mutex_;std::mutex joinMutex_;std::condition_variable changed_;std::thread worker_;std::stop_source stopSource_;DistributedOutboxRetrySnapshot metrics_{};
+ mutable std::mutex mutex_;std::mutex joinMutex_;std::condition_variable changed_;std::thread worker_;std::thread::id workerId_{};std::stop_source stopSource_;DistributedOutboxRetrySnapshot metrics_{};
 };
 }
