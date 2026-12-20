@@ -2,4 +2,23 @@
 #include <cassert>
 #include <filesystem>
 using namespace GPlatform::Events;
-int main(){auto p=std::filesystem::temp_directory_path()/"gplatform-outbox.bin";std::error_code ec;std::filesystem::remove(p,ec);auto id=NextEventId();OutboxEvent e;e.id=id;e.type="asset.imported";e.schemaVersion=2;e.source="pipeline";e.payload={std::byte{1},std::byte{2}};{EventOutbox o(p);assert(o.Append(e)&&o.Append(e)&&o.Size()==1);auto x=e;x.payload.push_back(std::byte{3});assert(!o.Append(x));}{EventOutbox o(p);auto v=o.Pending();assert(v.size()==1&&v[0].id==id&&v[0].payload.size()==2);assert(o.Acknowledge(id)&&!o.Acknowledge(id)&&!o.Append(e));}{EventOutbox o(p);assert(o.Size()==0);}std::filesystem::remove(p,ec);}
+namespace {
+void Put(std::vector<std::byte>&out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.push_back(static_cast<std::byte>((value>>(i*8))&255));}
+void PutString(std::vector<std::byte>&out,const std::string&value){Put(out,value.size(),4);for(unsigned char c:value)out.push_back(static_cast<std::byte>(c));}
+std::vector<std::byte> LegacyV2Record(EventId id){std::vector<std::byte>out;Put(out,0x32425047,4);Put(out,id.value,8);Put(out,2,4);Put(out,10,8);Put(out,0,8);Put(out,5,8);Put(out,100,8);Put(out,110,8);Put(out,0,1);Put(out,1,1);Put(out,1,1);PutString(out,"legacy.event");PutString(out,"legacy-source");PutString(out,"producer");PutString(out,"tenant");PutString(out,"workspace");PutString(out,"legacy");PutString(out,"partition");PutString(out,"idem");PutString(out,"trace");PutString(out,"span");PutString(out,"parent");Put(out,2,4);out.push_back(std::byte{1});out.push_back(std::byte{2});return out;}
+}
+int main(){
+ auto path=std::filesystem::temp_directory_path()/"gplatform-outbox.bin";std::error_code ec;std::filesystem::remove(path,ec);auto id=NextEventId();OutboxEvent event;event.id=id;event.type="asset.imported";event.schemaVersion=2;event.source="pipeline";event.payload={std::byte{1},std::byte{2}};
+ {
+  EventOutbox outbox(path);bool inserted=false;assert(outbox.Append(event,&inserted)&&inserted);assert(outbox.Append(event)&&outbox.Size()==1);assert(outbox.RecordAttempt(id,1000,1100,1200));bool duplicateInserted=true;assert(outbox.Append(event,&duplicateInserted)&&!duplicateInserted);auto conflicting=event;conflicting.payload.push_back(std::byte{3});assert(!outbox.Append(conflicting));
+ }
+ {
+  EventOutbox outbox(path);auto pending=outbox.Pending();assert(pending.size()==1&&pending[0].id==id&&pending[0].payload.size()==2);assert(pending[0].retryAttempts==1&&pending[0].lastAttemptAtUnixMs==1000&&pending[0].ackDeadlineUnixMs==1100&&pending[0].nextAttemptAtUnixMs==1200);assert(outbox.Acknowledge(id)&&!outbox.Acknowledge(id)&&!outbox.Append(event));
+ }
+ {EventOutbox outbox(path);assert(outbox.Size()==0);}
+ std::filesystem::remove(path,ec);
+ auto legacyPath=std::filesystem::temp_directory_path()/"gplatform-outbox-legacy-v2.journal";std::filesystem::remove(legacyPath,ec);const EventId legacyId{9001};
+ {EventJournal journal(legacyPath);const auto bytes=LegacyV2Record(legacyId);assert(journal.Append("OutboxPut",bytes));}
+ {EventOutbox recovered(legacyPath);const auto pending=recovered.Pending();assert(pending.size()==1&&pending[0].id==legacyId&&pending[0].type=="legacy.event");assert(pending[0].destinationPeer.empty()&&pending[0].retryAttempts==0&&pending[0].nextAttemptAtUnixMs==0);}
+ std::filesystem::remove(legacyPath,ec);
+}
