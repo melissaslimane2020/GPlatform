@@ -1,0 +1,27 @@
+#pragma once
+#include "EventOutbox.hpp"
+#include "EventRetryPolicy.hpp"
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
+namespace GPlatform::Events {
+struct DistributedOutboxRetrySnapshot { std::uint64_t attempts=0,sent=0,sendFailures=0,exhausted=0,quarantined=0,storageFailures=0; bool running=false,stopping=false; };
+class DistributedOutboxRetryWorker final {
+public:
+ using Sender=std::function<bool(const OutboxEvent&,std::string&)>;
+ using Exhausted=std::function<bool(const OutboxEvent&,std::string&)>;
+ DistributedOutboxRetryWorker(EventOutbox&,Sender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
+ ~DistributedOutboxRetryWorker();
+ DistributedOutboxRetryWorker(const DistributedOutboxRetryWorker&)=delete;
+ DistributedOutboxRetryWorker&operator=(const DistributedOutboxRetryWorker&)=delete;
+ void Stop()noexcept; void Wake()noexcept; DistributedOutboxRetrySnapshot Snapshot()const noexcept;
+private:
+ void Run()noexcept; static std::int64_t UnixMillis()noexcept;
+ EventOutbox&outbox_;Sender sender_;EventRetryPolicy policy_;std::chrono::milliseconds ackTimeout_,pollInterval_;Exhausted exhausted_;
+ mutable std::mutex mutex_;std::condition_variable changed_;std::thread worker_;std::atomic_bool stopping_{false};DistributedOutboxRetrySnapshot metrics_{};
+};
+}
