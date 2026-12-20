@@ -10,6 +10,7 @@
 #include <utility>
 namespace GPlatform::Events::Distributed {
 enum class PeerEventDecision { New, Duplicate, Stale, Conflict };
+struct PeerStateRetentionMetrics{std::size_t processedScopes=0,topics=0,eventIdentities=0,retainedBytes=0;};
 class PeerStateStore final {
 public:
  explicit PeerStateStore(std::filesystem::path);
@@ -40,6 +41,7 @@ public:
  bool CanAddTopicLocked(const std::string&,const std::string&,bool sent)const;
  bool Compact(const std::filesystem::path& backupPath,std::string& error);
  bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
+ PeerStateRetentionMetrics RetentionMetrics(const std::string&peer)const;
  JournalStorageMetrics StorageMetrics()const noexcept;
 private:
  struct Scope{std::string peer,partition,consumer;bool operator<(const Scope&o)const noexcept{return peer<o.peer||(peer==o.peer&&(partition<o.partition||(partition==o.partition&&consumer<o.consumer)));}};
