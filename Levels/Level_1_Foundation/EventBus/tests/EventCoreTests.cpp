@@ -9,7 +9,7 @@ using namespace GPlatform::Events;
 struct Ping{int value=0;};
 struct Checked{int value=0;};
 struct AsyncFailure{};
-struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};struct LimitedAsyncEvent{};
+struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};struct LimitedAsyncEvent{};struct QueuedAsyncEvent{};
 template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"tests.checked","EventBusTests",Version};}static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
  EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});bus.Router().SetAllowUnregisteredLocal(true);
@@ -60,6 +60,21 @@ int main(){
   auto limitedMetrics=bus.ConsumerMetrics("limited-async-consumer");assert(limitedMetrics.inFlight==1&&limitedMetrics.pending==0);
   release.store(true,std::memory_order_release);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(future.get().status==EventStatus::Delivered);(void)sub;
+ }
+
+ {
+  EventBus queuedBus(EventBusConfig{EventQueuePolicy{8,QueueOverflow::RejectNewest},1,true});queuedBus.Router().SetAllowUnregisteredLocal(true);
+  std::atomic<bool>entered{false},release{false};std::atomic<int>calls{0};std::promise<EventResult>firstDone,secondDone;auto firstFuture=firstDone.get_future();auto secondFuture=secondDone.get_future();
+  EventSubscriptionOptions options;options.consumerId="queued-async-consumer";options.maxPendingDeliveries=2;
+  auto subscription=queuedBus.Subscribe<QueuedAsyncEvent>([&](const QueuedAsyncEvent&){if(++calls==1){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();}},options);
+  assert(queuedBus.PublishAsync(QueuedAsyncEvent{},{},[&](const EventResult&r){firstDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+  while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+  assert(queuedBus.PublishAsync(QueuedAsyncEvent{},{},[&](const EventResult&r){secondDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+  auto queuedMetrics=queuedBus.ConsumerMetrics("queued-async-consumer");assert(queuedMetrics.inFlight==1&&queuedMetrics.pending==1);
+  assert(queuedBus.PublishAsync(QueuedAsyncEvent{}).status==EventStatus::ConsumerOverloaded);
+  release.store(true,std::memory_order_release);assert(firstFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(secondFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  assert(firstFuture.get().status==EventStatus::Delivered&&secondFuture.get().status==EventStatus::Delivered&&calls==2);
+  (void)subscription;queuedBus.Shutdown();
  }
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
