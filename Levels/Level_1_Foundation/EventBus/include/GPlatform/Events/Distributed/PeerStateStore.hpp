@@ -1,6 +1,7 @@
 #pragma once
 #include "../EventJournal.hpp"
 #include "../EventId.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
