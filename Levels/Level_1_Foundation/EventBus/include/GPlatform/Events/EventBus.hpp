@@ -91,17 +91,18 @@ public:
   static_assert(std::is_invocable_v<L&,const T&>||std::is_invocable_v<L&,const T&,const EventContext&>);
   options.consumerId=consumerId;
   auto listener=std::make_shared<L>(std::forward<F>(fn));
+  auto checkpointHandle=checkpoints.GetHandle();
   auto serial=std::make_shared<std::mutex>();
-  return SubscribeImpl<T>([listener,&checkpoints,consumerId,serial](const T&event,const EventContext&context){
+  return SubscribeImpl<T>([listener,checkpointHandle=std::move(checkpointHandle),consumerId,serial](const T&event,const EventContext&context){
     if(!context.sequence)throw std::runtime_error("Checkpointed delivery requires a non-zero event sequence");
     std::scoped_lock lock(*serial);
     const CheckpointKey checkpointKey{consumerId,context.eventType,context.tenantId,context.workspaceId,context.projectId,context.channel,context.partitionKey};
     if(!checkpointKey.Valid())throw std::runtime_error("Checkpointed delivery requires a valid consumer, event type, and stream scope");
-    const auto checkpoint=checkpoints.Get(checkpointKey);
+    const auto checkpoint=checkpointHandle.Get(checkpointKey);
     if(checkpoint&&context.sequence<=*checkpoint)return;
     if constexpr(std::is_invocable_v<L&,const T&,const EventContext&>)std::invoke(*listener,event,context);
     else std::invoke(*listener,event);
-    if(!checkpoints.Commit(checkpointKey,context.sequence))
+    if(!checkpointHandle.Commit(checkpointKey,context.sequence))
       throw std::runtime_error("Consumer checkpoint could not be committed after delivery");
   },std::move(options),[](const void*){return true;});
  }
