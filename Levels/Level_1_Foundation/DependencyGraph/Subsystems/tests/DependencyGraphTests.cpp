@@ -12,7 +12,7 @@ int main(){
  auto paths=GraphAnalyzer::Paths(*snap.Value(),"renderer","mesh");assert(paths&&paths.Value().size()==1&&paths.Value()[0].edges[0]=="build"&&paths.Value()[0].reasons[0]=="build");
  auto impact=GraphAnalyzer::AnalyzeImpact(*snap.Value(),"mesh");assert(impact&&impact.Value().transitively_affected.size()==1&&impact.Value().transitively_affected[0]=="renderer");
  auto diff=GraphAnalyzer::Compare(*old,*snap.Value());assert(diff.added_nodes.size()==2&&diff.added_edges.size()==1&&diff.context_changed);
- auto topo=GraphAnalyzer::TopologicalOrder(*snap.Value());assert(topo&&topo.Value().size()==2);
+ auto topo=GraphAnalyzer::TopologicalOrder(*snap.Value());assert(topo&&topo.Value().size()==2&&topo.Value()[0]=="mesh"&&topo.Value()[1]=="renderer");
  auto components=GraphAnalyzer::WeakComponents(*snap.Value());assert(components&&components.Value().size()==1);
  auto dangling=s.BeginTransaction();assert(dangling.AddEdge(E("dangling","renderer","missing",EdgeType::Requires)));auto bad=dangling.Commit();assert(!bad&&bad.Failure().code==ErrorCode::DanglingReference&&s.Current()->Revision()==1);
  auto stale=s.BeginTransaction();auto winner=s.BeginTransaction();assert(winner.AddNode(N("audio","service")));assert(winner.Commit());assert(stale.AddNode(N("stale")));auto race=stale.Commit();assert(!race&&race.Failure().code==ErrorCode::RevisionConflict&&!s.Current()->FindNode("stale"));
