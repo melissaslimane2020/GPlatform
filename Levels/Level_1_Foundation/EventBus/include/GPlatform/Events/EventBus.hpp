@@ -413,7 +413,8 @@ public:
  EventShutdownStatus ShutdownForStatus(std::chrono::milliseconds timeout,bool drain=true)noexcept{
   if(timeout.count()<0)return EventShutdownStatus::InvalidTimeout;
   const auto started=std::chrono::steady_clock::now();
-  const auto deadline=timeout==std::chrono::milliseconds::max()?std::chrono::steady_clock::time_point::max():started+timeout;
+  const auto maxTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-started);
+  const auto deadline=timeout==std::chrono::milliseconds::max()||timeout>=maxTimeout?std::chrono::steady_clock::time_point::max():started+timeout;
   std::unique_lock<std::timed_mutex> shutdown(state_->shutdownMutex,std::defer_lock);
   if(deadline==std::chrono::steady_clock::time_point::max())shutdown.lock();
   else if(!shutdown.try_lock_until(deadline))return EventShutdownStatus::TimedOut;
