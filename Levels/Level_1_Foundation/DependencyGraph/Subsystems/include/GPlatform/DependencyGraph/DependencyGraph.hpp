@@ -9,3 +9,4 @@
 #include "GraphFingerprint.hpp"
 #include "GraphIngestion.hpp"
 #include "SnapshotRepository.hpp"
+#include "IncrementalAnalyzer.hpp"
