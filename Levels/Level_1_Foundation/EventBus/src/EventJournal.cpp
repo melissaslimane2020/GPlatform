@@ -51,7 +51,8 @@ ScanResult Scan(const std::filesystem::path& path,const std::function<bool(const
   if(in.gcount()!=static_cast<std::streamsize>(record.type.size())){r.valid=false;r.error="Journal changed or became unreadable while reading record type";return r;}
   if(payloadLen){in.read(reinterpret_cast<char*>(record.payload.data()),static_cast<std::streamsize>(payloadLen));if(in.gcount()!=static_cast<std::streamsize>(payloadLen)){r.valid=false;r.error="Journal changed or became unreadable while reading payload";return r;}}
   const auto buffered=record.type.size()+record.payload.size();r.peakBufferedBytes=std::max(r.peakBufferedBytes,buffered);
-  std::array<std::byte,8> sequenceBytes{};for(unsigned i=0;i<sequenceBytes.size();++i)sequenceBytes[i]=static_cast<std::byte>((record.sequence>>(i*8))&0xff);\n  auto crc=Crc32Update(0xffffffffu,sequenceBytes);
+  std::array<std::byte,8> sequenceBytes{};for(unsigned i=0;i<sequenceBytes.size();++i)sequenceBytes[i]=static_cast<std::byte>((record.sequence>>(i*8))&0xff);
+  auto crc=Crc32Update(0xffffffffu,sequenceBytes);
   crc=Crc32Update(crc,std::as_bytes(std::span(record.type.data(),record.type.size())));
   crc=Crc32Update(crc,record.payload);crc=~crc;
   if(crc!=storedCrc){r.valid=false;r.error="Journal checksum mismatch (corruption is not auto-repaired)";return r;}
