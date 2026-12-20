@@ -110,8 +110,10 @@ public:
   if(i==entries_.end()||i->second.empty())return{};return i->second.rbegin()->second.descriptor;
  }
  template<class T>std::optional<EventSchemaDescriptor>Find(std::uint32_t v)const{
-  std::scoped_lock lock(mutex_);auto i=entries_.find(std::type_index(typeid(T)));if(i==entries_.end())return{};
-  auto x=i->second.find(v);return x==i->second.end()?std::optional<EventSchemaDescriptor>{}:x->second.descriptor;
+  std::scoped_lock lock(mutex_);auto type=std::type_index(typeid(T));auto i=entries_.find(type);
+  if(i!=entries_.end()){auto x=i->second.find(v);if(x!=i->second.end())return x->second.descriptor;}
+  auto name=typeNames_.find(type);if(name==typeNames_.end())return{};
+  auto archived=archived_.find({name->second,v});return archived==archived_.end()?std::optional<EventSchemaDescriptor>{}:archived->second;
  }
  template<class T>std::optional<EventSchemaDescriptor>Descriptor(std::uint32_t v=EventSchema<T>::Version)const{return Find<T>(v);}
  std::optional<EventSchemaDescriptor>Find(std::string_view name)const{
@@ -122,7 +124,7 @@ public:
  }
  std::vector<EventSchemaDescriptor>Snapshot()const{
   auto all=SnapshotAll();std::map<std::string,EventSchemaDescriptor>latest;
-  for(auto&d:all){auto i=latest.find(d.name);if(i==latest.end()||d.version>i->second.version)latest[d.name]=std::move(d);}
+  for(const auto&d:all){auto i=latest.find(d.name);if(i==latest.end()||d.version>i->second.version)latest[d.name]=d;}
   std::vector<EventSchemaDescriptor>out;for(auto&[name,d]:latest){(void)name;out.push_back(std::move(d));}return out;
  }
  std::vector<EventSchemaDescriptor>SnapshotAll()const{
