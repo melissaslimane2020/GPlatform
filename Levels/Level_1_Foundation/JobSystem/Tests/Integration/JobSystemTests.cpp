@@ -107,7 +107,7 @@ int main()
     Require(priorityOrder == std::vector<int>({1, 2, 3, 4, 5}));
     Require(priorityJobs.Shutdown().completed);
 
-    // Job groups own an independent submission scope, batch, counters and close state.
+    // A continuous stream of critical work must not starve a queued background job.\n    GPlatform::Core::JobSystem fairnessJobs;\n    Require(fairnessJobs.Start(1));\n    std::promise<void> fairnessGate;\n    auto fairnessRelease = fairnessGate.get_future().share();\n    std::promise<void> fairnessStarted;\n    auto fairnessStartedFuture = fairnessStarted.get_future();\n    auto fairnessBlocker = fairnessJobs.Submit([fairnessRelease, &fairnessStarted]\n    { fairnessStarted.set_value(); fairnessRelease.wait(); });\n    fairnessStartedFuture.wait();\n    std::vector<std::future<void>> criticalBurst;\n    criticalBurst.reserve(32);\n    for (int index = 0; index < 32; ++index)\n        criticalBurst.push_back(fairnessJobs.Submit(GPlatform::Core::JobPriority::Critical, [] {}));\n    std::atomic<bool> backgroundExecuted{false};\n    auto backgroundJob = fairnessJobs.Submit(GPlatform::Core::JobPriority::Background, [&]\n    { backgroundExecuted.store(true, std::memory_order_release); });\n    fairnessGate.set_value();\n    fairnessBlocker.get();\n    backgroundJob.get();\n    Require(backgroundExecuted.load(std::memory_order_acquire));\n    for (auto& job : criticalBurst) job.get();\n    Require(fairnessJobs.Shutdown().completed);\n\n    // Job groups own an independent submission scope, batch, counters and close state.
     GPlatform::Core::JobGroup group(jobs);
     std::atomic<int> groupedCompleted{0};
     std::vector<std::function<void(std::stop_token)>> batchTasks;
