@@ -310,7 +310,7 @@ public:
   if(state_->config.accessController){
     if(!state_->config.accessController->Authenticate(principal,error))return{};
     EventAuthorizationRequest request;request.operation=EventOperation::Publish;request.principal=principal;
-    request.eventType=c.eventType;request.channel=c.channel;request.context=c;
+    request.eventType=c.eventType;request.channel=c.channel;if(schema)request.schemaOwner=schema->owner;request.context=c;
     if(!state_->config.accessController->Authorize(request,error))return{};
   }else if(state_->config.requireAuthenticatedProducer)return{};
   std::vector<std::byte>bytes;
@@ -418,7 +418,7 @@ private:
   else if(s->config.requireAuthenticatedProducer){s->metrics.Rejected();return EventResult::Failure(EventStatus::Unauthorized,"Authenticated publishing requires an access controller");}
   if(s->config.requireAuthenticatedProducer&&!p.authenticated)return EventResult::Failure(EventStatus::Unauthorized,"Producer identity is not authenticated");
   auto schema=s->schemas.Descriptor<T>(c.schemaVersion);if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"Confidential events require a registered schema and consumer policy");if(s->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema for this type and version");
-  if(c.eventType.empty())c.eventType=schema?schema->name:typeid(T).name();
+  if(c.eventType.empty())c.eventType=schema?schema->name:typeid(T).name();if(schema&&c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its registered schema owner contract");
   if(schema&&static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification))return EventResult::Failure(EventStatus::Unauthorized,"Event classification is below the registered schema policy");
   if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=p;q.eventType=c.eventType;q.channel=c.channel;if(schema)q.schemaOwner=schema->owner;q.context=c;if(!s->config.accessController->Authorize(q,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::Unauthorized,error.empty()?"Producer is not authorized":error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",r.message});return r;}}
   if(s->config.validateSchemas){try{if(!s->schemas.Validate(e,c.schemaVersion,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::ValidationFailed,error);s->history.Append({c,r.status,0,r.message});return r;}}catch(const std::exception&x){return EventResult::Failure(EventStatus::ValidationFailed,x.what());}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Schema validator threw an unknown exception");}}
