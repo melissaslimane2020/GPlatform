@@ -143,7 +143,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
 class Snapshot final {
  std::string id_;std::uint64_t revision_{};Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;
  Snapshot(std::string id,std::uint64_t rev,Context c,std::map<std::string,Node> n,std::map<std::string,Edge> e):id_(std::move(id)),revision_(rev),context_(std::move(c)),nodes_(std::move(n)),edges_(std::move(e)){}
- friend class SnapshotStore;\n friend class SnapshotRepository;
+ friend class SnapshotStore;
+ friend class SnapshotRepository;
 public:
  const std::string& Id()const noexcept{return id_;}std::uint64_t Revision()const noexcept{return revision_;}
  const Context& GetContext()const noexcept{return context_;}const auto& Nodes()const noexcept{return nodes_;}const auto& Edges()const noexcept{return edges_;}
