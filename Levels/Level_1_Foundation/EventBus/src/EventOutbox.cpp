@@ -1,4 +1,5 @@
 #include "GPlatform/Events/EventOutbox.hpp"
+#include <limits>
 #include <stdexcept>
 #include <utility>
 namespace GPlatform::Events {namespace {
