@@ -96,6 +96,7 @@ int main() {
 
         // Reset closes admission immediately without waiting for user code
         // that was already admitted by an earlier publication.
+        assert(!subscription.WaitForIdle(1ms));
         subscription.Reset();
         assert(!subscription.IsActive());
         assert(!callbackReturned.load(std::memory_order_acquire));
@@ -103,6 +104,14 @@ int main() {
         publisher.join();
         assert(callbackReturned.load(std::memory_order_acquire));
         assert(bus.Publish(OrderedEvent{}).status == EventStatus::NoSubscribers);
+    }
+
+    {
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
+        EventSubscription* self=nullptr;bool selfWaitResult=true;
+        auto subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){selfWaitResult=self->ResetAndWait(10ms);});
+        self=&subscription;assert(bus.Publish(OrderedEvent{}).status==EventStatus::Delivered);
+        assert(!selfWaitResult&&!subscription.IsActive());
     }
 
     {
