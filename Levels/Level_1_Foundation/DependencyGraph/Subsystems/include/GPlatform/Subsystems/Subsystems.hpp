@@ -83,6 +83,7 @@ class LifecycleOrchestrator {
  void DispatchNotifications();
 public:
  explicit LifecycleOrchestrator(SubsystemRegistry&r):registry_(r){}
+ ~LifecycleOrchestrator() noexcept;
  Result<DependencyPlan> Initialize(std::string_view platform={},const std::set<std::string>&capabilities={});
  Result<void> Start();
  Result<void> Stop();
