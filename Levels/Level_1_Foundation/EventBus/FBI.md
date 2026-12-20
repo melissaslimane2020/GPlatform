@@ -294,6 +294,8 @@
 2. **EventRouter**
    - أضيف EventRouteRule بإصدار monotonic ونطاق channel/tenant/workspace/project/partition prefix/schema version/allowed fields.
    - يطبق Router أحدث إصدار نشط فقط؛ لا يؤدي حذف قواعد الإصدار النشط إلى الرجوع الصامت لإصدار أقدم.
+   - أضيف EventRouter::Explain لإرجاع قرار المطابقة، رقم الإصدار النشط وسبب الرفض؛ كما يفشل field allowlist مغلقاً إذا لم تتوفر schema fields.
+   - أصبحت الأحداث Confidential/Restricted تحتاج route صريحاً حتى في المسار المحلي، وليس فقط في النشر الموزع.
    - المسارات الموزعة تتطلب route صريحاً مطابقاً. فحص channel القديم لا يستطيع تجاوز قواعد scope.
    - أضيف SetAllowUnregisteredLocal(false) لتفعيل deny-by-default للمسارات المحلية غير المسجلة، مع إبقاء opt-in المحلي الافتراضي للتوافق.
 
@@ -301,7 +303,7 @@
    - أضيف Pause وResume وWaitForIdle وResetAndWait.
    - Reset يغلق القبول الجديد ولا ينتظر callbacks السابقة؛ ResetAndWait يغلق القبول ثم ينتظر callbacks والمنتظرين المقبولين.
    - استدعاء ResetAndWait من callback نفسه يعيد false بدلاً من deadlock.
-   - أضيف maxPendingDeliveries وadmissionTimeout بجانب maxInFlight لتحديد عدد ناشري الأحداث المنتظرين لكل consumer.
+   - أضيف maxPendingDeliveries وadmissionTimeout بجانب maxInFlight لتحديد عدد ناشري الأحداث المنتظرين لكل consumer، مع FIFO ticket admission. القيم الافتراضية: maxInFlight=16 وmaxPendingDeliveries=128 وadmissionTimeout=250ms.
    - أضيف retryPolicy مستقل لكل subscription، وقياس slowCallbackThreshold، ومؤشرا slowCallbacks وconsumerAdmissionRejected.
    - **حد التنفيذ:** admissionTimeout يحدد مدة انتظار توفر حصة callback، وليس آلية لإيقاف callback عالق بالقوة. كما أن pending quota تحجز ناشري الأحداث المنتظرين في مسار dispatch؛ لا تنشئ queue worker منفصلاً لكل consumer.
 
@@ -322,4 +324,14 @@
 - لم يتم تشغيل أو إعادة تشغيل أو تحفيز أي GitHub Actions أو workflow.
 - يجب قبل الإغلاق الكامل تشغيل الهدف GPlatformLevel1EventBus ومجموعة CTest على Linux وWindows، مع التحقق من التوافق مع جميع المستويات التي تستخدم EventSchemaDescriptor/EventContext/EventSubscriptionOptions كـaggregate initializers.
 - يلزم أيضاً قرار معماري مستقل لتشفير Outbox journal at-rest إذا كانت تصنيفات Confidential/Restricted تتطلب تشفيراً إلزامياً، واختبارات load/retention/authorization ضد هذا التخزين.
+
+
+
+### مراجعة تكامل إضافية
+
+- تم الحفاظ على ترتيب الحقول القديمة في EventContext وEventSchemaField وEventSchemaDescriptor وEventSubscriptionOptions وOutboxEvent وDistributed EventEnvelope؛ أضيفت الحقول الجديدة في نهاية التراكيب لتقليل كسر aggregate initializers القديمة.
+- تم تفعيل Outbox v5 وDistributed envelope v2 مع قراءة صيغ Outbox v2/v3/v4 وenvelope v1.
+- أضيفت اختبارات توضح أن confidential local event لا يمر دون route صريح، وأن route field allowlist يرفض schema غير المعروفة، وأن admission waiters تخدم FIFO، وأن انتظار إلغاء الاشتراك المتداخل لا يسبب deadlock.
+- تحقق محلي معزول: نُسخت مصادر EventQueue وEventRouter وEventSubscription المحدثة إلى harness مستقل، وتم تجميعها بـ C++20 مع -Wall -Wextra -Wpedantic -Werror؛ اختبارات queue القديمة والجديدة واختبار route/field allowlist واختبار lifecycle للـsubscription نجحت في ذلك harness. هذا ليس بناء GPlatformLevel1EventBus الكامل ولا CTest للمستودع.
+- لا يزال بناء المستودع الكامل واختبارات EventBus المتكاملة غير منفذة؛ تعذر clone لأن DNS لم يتمكن من حل github.com. لم يتم استخدام workflows.
 
