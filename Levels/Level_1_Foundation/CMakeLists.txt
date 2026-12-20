@@ -23,6 +23,7 @@ target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformLevel1Configuration
     GPlatformLevel1LoggingDiagnostics
     GPlatformLevel1TracingProfiling
+    GPlatform::Subsystems
     GPlatformLevel1DependencyGraph
 )
 
