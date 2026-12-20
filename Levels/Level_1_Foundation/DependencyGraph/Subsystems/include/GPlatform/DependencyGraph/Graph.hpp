@@ -147,6 +147,7 @@ class Snapshot final {
  Snapshot(std::string id,std::uint64_t rev,Context c,std::map<std::string,Node> n,std::map<std::string,Edge> e):id_(std::move(id)),revision_(rev),context_(std::move(c)),nodes_(std::move(n)),edges_(std::move(e)){}
  friend class SnapshotStore;
  friend class SnapshotRepository;
+ friend class CycleAnalyzer;
 public:
  const std::string& Id()const noexcept{return id_;}std::uint64_t Revision()const noexcept{return revision_;}
  const Context& GetContext()const noexcept{return context_;}const auto& Nodes()const noexcept{return nodes_;}const auto& Edges()const noexcept{return edges_;}
@@ -208,6 +209,7 @@ public:
  Transaction(Transaction&&o)noexcept:store_(std::exchange(o.store_,nullptr)),base_(std::move(o.base_)),context_(std::move(o.context_)),nodes_(std::move(o.nodes_)),edges_(std::move(o.edges_)),finished_(std::exchange(o.finished_,true)){}
  Transaction&operator=(Transaction&&o)noexcept{if(this!=&o){Rollback();store_=std::exchange(o.store_,nullptr);base_=std::move(o.base_);context_=std::move(o.context_);nodes_=std::move(o.nodes_);edges_=std::move(o.edges_);finished_=std::exchange(o.finished_,true);}return *this;}
  bool IsOpen()const noexcept{return store_&&!finished_;}std::uint64_t BaseRevision()const noexcept{return base_?base_->Revision():0;}
+ const Context& DraftContext()const noexcept{return context_;}const std::map<std::string,Node>& DraftNodes()const noexcept{return nodes_;}const std::map<std::string,Edge>& DraftEdges()const noexcept{return edges_;}
  Result<void> SetContext(Context c){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));context_=std::move(c);return Result<void>::Success();}
  Result<void> AddNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!detail::ValidId(n.id)||n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node ID and kind required",n.id));auto id=n.id;if(!nodes_.emplace(id,std::move(n)).second)return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Node exists",id));return Result<void>::Success();}
  Result<void> UpdateNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(n.id);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",n.id));if(n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node kind required",n.id));i->second=std::move(n);return Result<void>::Success();}
