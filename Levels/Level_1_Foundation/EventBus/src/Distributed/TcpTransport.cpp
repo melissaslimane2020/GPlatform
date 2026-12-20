@@ -4,6 +4,8 @@
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <condition_variable>
+#include <stop_token>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -67,7 +69,7 @@ void TcpTransport::CloseSocket(Socket value)noexcept{if(value==InvalidSocket)ret
 #endif
 }
 void TcpTransport::Drop(Socket expected)noexcept{Socket current=expected;if(socket_.compare_exchange_strong(current,InvalidSocket,std::memory_order_acq_rel))CloseSocket(expected);}
-void TcpTransport::Close()noexcept{std::scoped_lock lock(connectMutex_);closed_.store(true,std::memory_order_release);Socket current=socket_.exchange(InvalidSocket,std::memory_order_acq_rel);CloseSocket(current);}
+void TcpTransport::Close()noexcept{closed_.store(true,std::memory_order_release);Socket current=socket_.exchange(InvalidSocket,std::memory_order_acq_rel);CloseSocket(current);}
 TcpTransport::Socket TcpTransport::EnsureConnected(std::string&error){std::scoped_lock lock(connectMutex_);if(closed_.load(std::memory_order_acquire)){error="TCP transport is closed";return InvalidSocket;}auto current=socket_.load(std::memory_order_acquire);if(current!=InvalidSocket)return current;
  addrinfo hints{};hints.ai_family=AF_UNSPEC;hints.ai_socktype=SOCK_STREAM;hints.ai_protocol=IPPROTO_TCP;addrinfo*addresses=nullptr;const auto service=std::to_string(config_.port);int resolved=getaddrinfo(config_.host.c_str(),service.c_str(),&hints,&addresses);if(resolved!=0){
 #ifdef _WIN32
@@ -146,7 +148,7 @@ TcpTransport::Socket TcpTransport::EnsureConnected(std::string&error){std::scope
 #endif
  }
  connected=candidate;break;}
- freeaddrinfo(addresses);if(connected==Bad){error="Unable to connect to "+config_.host+":"+service;return InvalidSocket;}const auto result=FromNative(connected);socket_.store(result,std::memory_order_release);return result;
+ freeaddrinfo(addresses);if(connected==Bad){error="Unable to connect to "+config_.host+":"+service;return InvalidSocket;}const auto result=FromNative(connected);if(closed_.load(std::memory_order_acquire)){CloseSocket(result);error="TCP transport was cancelled while connecting";return InvalidSocket;}Socket expected=InvalidSocket;if(!socket_.compare_exchange_strong(expected,result,std::memory_order_acq_rel)){CloseSocket(result);if(expected!=InvalidSocket)return expected;error="TCP transport was cancelled while publishing the connection";return InvalidSocket;}if(closed_.load(std::memory_order_acquire)){Drop(result);error="TCP transport was cancelled while connecting";return InvalidSocket;}return result;
 }
 bool TcpTransport::SendAll(Socket socket,const std::byte*data,std::size_t size,std::string&error){Native s=ToNative(socket);std::size_t offset=0;while(offset<size){
 #ifdef _WIN32
@@ -171,4 +173,20 @@ bool TcpTransport::ReceiveAll(Socket socket,std::byte*data,std::size_t size,std:
 bool TcpTransport::Send(std::span<const std::byte>frame,std::string&error){if(frame.empty()||frame.size()>config_.maxFrameBytes||frame.size()>std::numeric_limits<std::uint32_t>::max()){error="TCP frame is empty or exceeds configured bounds";return false;}std::scoped_lock serial(sendMutex_);std::array<std::byte,4>header{static_cast<std::byte>((frame.size()>>24)&255),static_cast<std::byte>((frame.size()>>16)&255),static_cast<std::byte>((frame.size()>>8)&255),static_cast<std::byte>(frame.size()&255)};
  for(int attempt=0;attempt<2;++attempt){auto s=EnsureConnected(error);if(s==InvalidSocket)return false;if(SendAll(s,header.data(),header.size(),error)&&SendAll(s,frame.data(),frame.size(),error))return true;Drop(s);}return false;}
 bool TcpTransport::Receive(std::vector<std::byte>&frame,std::string&error){std::scoped_lock serial(receiveMutex_);for(int attempt=0;attempt<2;++attempt){auto s=EnsureConnected(error);if(s==InvalidSocket)return false;std::array<std::byte,4>header{};if(!ReceiveAll(s,header.data(),header.size(),error)){Drop(s);continue;}const auto size=(static_cast<std::uint32_t>(std::to_integer<unsigned char>(header[0]))<<24)|(static_cast<std::uint32_t>(std::to_integer<unsigned char>(header[1]))<<16)|(static_cast<std::uint32_t>(std::to_integer<unsigned char>(header[2]))<<8)|static_cast<std::uint32_t>(std::to_integer<unsigned char>(header[3]));if(size==0||size>config_.maxFrameBytes){error="Inbound TCP frame length exceeds configured bounds";Drop(s);return false;}frame.resize(size);if(ReceiveAll(s,frame.data(),frame.size(),error))return true;frame.clear();Drop(s);}return false;}
+
+bool TcpTransport::Send(std::span<const std::byte>frame,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){
+ if(stop.stop_requested()||std::chrono::steady_clock::now()>=deadline){error="TCP send cancelled or deadline expired";return false;}
+ std::stop_callback cancellation(stop,[this]{Close();});
+ std::mutex timerMutex;std::condition_variable_any timerChanged;
+ std::jthread deadlineCloser([this,deadline,&timerMutex,&timerChanged](std::stop_token timerStop){
+  std::unique_lock lock(timerMutex);
+  const bool interrupted=timerChanged.wait_until(lock,timerStop,deadline,[]{return false;});
+  (void)interrupted;
+  if(!timerStop.stop_requested())Close();
+ });
+ const bool sent=Send(frame,error);
+ deadlineCloser.request_stop();timerChanged.notify_all();
+ if(stop.stop_requested()||std::chrono::steady_clock::now()>deadline){if(error.empty())error="TCP send cancelled or exceeded its deadline";return false;}
+ return sent;
+}
 }
