@@ -1,3 +1,11 @@
 #pragma once
-#include "GPlatform/Subsystems/Subsystems.hpp"
-namespace GPlatform::Subsystems::Integrations { class SceneSubsystemAdapter { public: static Result<void> Register(SubsystemRegistry&r,SubsystemDescriptor d){return r.Register(std::move(d));} }; }
+#include "DomainGraphAdapter.hpp"
+#include "GPlatform/Scene/Scene.hpp"
+namespace GPlatform::Subsystems::Integrations {
+class SceneSubsystemAdapter final {
+public:
+ static GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr> Publish(
+  GPlatform::DependencyGraph::SnapshotStore&,const Scene::Scene&);
+ static Result<void> Register(SubsystemRegistry& r,SubsystemDescriptor d){return r.Register(std::move(d));}
+};
+}
