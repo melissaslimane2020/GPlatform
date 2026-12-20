@@ -298,7 +298,7 @@ public:
   std::lock_guard lock(mutex_);return Result<std::shared_ptr<const GraphAuditTrail>>::Success(audit_);
  }
  // Trusted in-process access. User-facing consumers should use ReadAuditTrail.
- std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{std::lock_guard lock(mutex_);return audit_;}
+ std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{return audit_;}
  Transaction BeginTransaction();
 };
 class Transaction final {
