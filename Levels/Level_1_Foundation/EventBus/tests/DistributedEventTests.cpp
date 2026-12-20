@@ -65,7 +65,7 @@ int main(){
   {
    PeerStateStore recovered(quotaPath);
    assert(recovered.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{1},1)==PeerEventDecision::Stale);
-   assert(recovered.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{PeerStateStore::MaxRememberedEventsPerScope+1},PeerStateStore::MaxRememberedEventsPerScope+1)==PeerEventDecision::Duplicate);
+   assert(recovered.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{PeerStateStore::MaxRememberedEventsPerScope+1},PeerStateStore::MaxRememberedEventsPerScope+1)==PeerEventDecision::Duplicate);assert(recovered.LastSequence("bounded-peer","bounded-partition","bounded-consumer")==PeerStateStore::MaxRememberedEventsPerScope+1);
    assert(recovered.RetentionMetrics("scope-peer").processedScopes==PeerStateStore::MaxScopesPerPeer);
    assert(!recovered.CommitProcessed("scope-peer","partition-after-restart","consumer",EventId{1},2));
    assert(!recovered.CommitSent("topic-peer","topic-after-restart",9999));
