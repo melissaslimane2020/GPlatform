@@ -70,13 +70,16 @@ int main(){
  assert(!service.QueryAudit(deniedPrincipal));
  ConfigurationPrincipal noSubject=operatorPrincipal;noSubject.subject.clear();noSubject.correlation_id="request-no-subject";
  assert(!service.Set(key,"missing-principal-subject",noSubject));
+ assert(!service.SetSecret(secretPath,ConfigurationValue("legacy-secret-bypass"),"operator"));
+ assert(!service.GetSecret(secretPath,"operator"));
+ assert(!service.EraseSecret(secretPath,"operator"));
  assert(!service.GetSecret(secretPath,deniedPrincipal));
  assert(!service.EraseSecret(secretPath,deniedPrincipal));
  assert(service.EraseSecret(secretPath,operatorPrincipal));
  assert(!service.GetSecret(secretPath,operatorPrincipal));
  auto secretAuthorizationEvents=service.QueryAudit(operatorPrincipal);assert(secretAuthorizationEvents);
- assert(secretAuthorizationEvents.Value().size()==22);
+ assert(secretAuthorizationEvents.Value().size()==25);
  auto secretAuthorizationExport=service.ExportAudit(operatorPrincipal);assert(secretAuthorizationExport);
- assert(secretAuthorizationExport.Value().find("do-not-log-this")==std::string::npos);
+ assert(secretAuthorizationExport.Value().find("do-not-log-this")==std::string::npos&&secretAuthorizationExport.Value().find("legacy-secret-bypass")==std::string::npos);
  std::filesystem::remove(path,ec);std::filesystem::remove(importFile,ec);std::filesystem::remove(secretImportFile,ec);return 0;
 }
