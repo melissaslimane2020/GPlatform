@@ -41,4 +41,36 @@ int main(){
  {EventJournal repaired(tailPath);auto report=repaired.LastRecoveryReport();assert(report.repaired&&report.lastValidSequence==1&&std::filesystem::exists(report.backupPath));assert(repaired.LastSequence()==1);assert(repaired.Append("AfterRepair",{}));std::filesystem::remove(report.backupPath,ec);}
  std::filesystem::remove(tailPath,ec);
 
+ // Streaming replay of a large journal retains at most one bounded record buffer.
+ const auto largePath=std::filesystem::temp_directory_path()/"gplatform-event-journal-large.bin";
+ std::filesystem::remove(largePath,ec);
+ {
+  EventJournal journal(largePath);std::vector<std::byte> chunk(1024*1024,std::byte{0x5a});
+  for(int i=0;i<32;++i)assert(journal.Append("LargeRecord",chunk));
+ }
+ {
+  EventJournal journal(largePath);std::size_t count=0;std::string error;
+  assert(journal.Replay([&](const JournalRecord& record){assert(record.payload.size()==1024*1024);++count;return true;},error));
+  assert(count==32);assert(journal.LastReplayPeakBufferedBytes()<=EventJournal::MaxRecordPayloadBytes+std::string("LargeRecord").size());
+  assert(journal.LastReplayPeakBufferedBytes()==1024*1024+std::string("LargeRecord").size());
+ }
+ std::filesystem::remove(largePath,ec);
+ // A declared oversized record is corruption, not a repairable torn tail.
+ const auto oversizedPath=std::filesystem::temp_directory_path()/"gplatform-event-journal-oversized.bin";
+ std::filesystem::remove(oversizedPath,ec);
+ {std::ofstream out(oversizedPath,std::ios::binary);auto put=[&](std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.put(static_cast<char>((value>>(i*8))&0xff));};put(0x4A455047,4);put(1,2);put(1,2);put(static_cast<std::uint64_t>(EventJournal::MaxRecordPayloadBytes)+1,4);put(1,8);put(0,4);out.put('X');}
+ bool oversizedRejected=false;try{EventJournal rejected(oversizedPath);}catch(const std::runtime_error&){oversizedRejected=true;}assert(oversizedRejected);std::filesystem::remove(oversizedPath,ec);
+ // A sparse file beyond the global journal limit is rejected before any record allocation.
+ const auto hugePath=std::filesystem::temp_directory_path()/"gplatform-event-journal-too-large.bin";
+ std::filesystem::remove(hugePath,ec);
+ {std::ofstream out(hugePath,std::ios::binary);out.put('\0');}
+ std::filesystem::resize_file(hugePath,EventJournal::MaxFileBytes+1,ec);assert(!ec);
+ bool hugeRejected=false;try{EventJournal rejected(hugePath);}catch(const std::runtime_error&){hugeRejected=true;}assert(hugeRejected);std::filesystem::remove(hugePath,ec);
+ // Corruption inside a complete record is rejected and never auto-repaired.
+ const auto corruptPath=std::filesystem::temp_directory_path()/"gplatform-event-journal-corrupt.bin";
+ std::filesystem::remove(corruptPath,ec);
+ {EventJournal journal(corruptPath);assert(journal.Append("CorruptMe",{}));}
+ {std::fstream file(corruptPath,std::ios::binary|std::ios::in|std::ios::out);file.seekp(24);file.put('X');}
+ bool corruptRejected=false;try{EventJournal rejected(corruptPath);}catch(const std::runtime_error&){corruptRejected=true;}assert(corruptRejected);std::filesystem::remove(corruptPath,ec);
+
 }
