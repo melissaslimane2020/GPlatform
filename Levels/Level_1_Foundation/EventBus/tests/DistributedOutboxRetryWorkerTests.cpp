@@ -93,5 +93,13 @@ int main(){
   assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(300));
   releasePromise.set_value();assert(bus.ShutdownForStatus(std::chrono::seconds(2))==EventShutdownStatus::Stopped);assert(bus.Snapshot().state==EventBusState::Stopped);
  }
+
+ {
+  EventBus bus;assert(bus.ShutdownForStatus(std::chrono::milliseconds(-1))==EventShutdownStatus::InvalidTimeout);
+  EventShutdownStatus callbackStatus=EventShutdownStatus::Stopped;
+  auto subscription=bus.Subscribe<int>([&](const int&){callbackStatus=bus.ShutdownForStatus(std::chrono::seconds(1));});
+  assert(bus.Publish(1).status==EventStatus::Delivered);assert(callbackStatus==EventShutdownStatus::ReentrantCall);
+  assert(bus.ShutdownForStatus(std::chrono::seconds(2))==EventShutdownStatus::Stopped);
+ }
  std::filesystem::remove(path,ec);
 }
