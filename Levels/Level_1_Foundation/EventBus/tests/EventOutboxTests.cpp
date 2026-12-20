@@ -53,6 +53,18 @@ int main(){
   EventOutbox recovered(expiredIdempotencyPath);OutboxEvent reused;reused.id=retainedId;reused.type="idempotency.retention";assert(recovered.Size()==1);assert(recovered.Append(reused));
  }
  std::filesystem::remove(expiredIdempotencyPath,ec);
+ auto legacyTombstonePath=std::filesystem::temp_directory_path()/"gplatform-outbox-legacy-tombstone.journal";std::filesystem::remove(legacyTombstonePath,ec);
+ {
+  EventJournal journal(legacyTombstonePath);std::vector<std::byte>legacyTombstone;Put(legacyTombstone,retainedId.value,8);assert(journal.Append("OutboxTombstone",legacyTombstone));
+ }
+ {
+  EventOutbox migrated(legacyTombstonePath);OutboxEvent duplicate;duplicate.id=retainedId;duplicate.type="idempotency.retention";assert(!migrated.Append(duplicate));
+ }
+ {
+  EventOutbox migratedAgain(legacyTombstonePath);OutboxEvent duplicate;duplicate.id=retainedId;duplicate.type="idempotency.retention";assert(!migratedAgain.Append(duplicate));
+ }
+ std::filesystem::remove(legacyTombstonePath,ec);
+
  std::filesystem::remove(idempotencyPath,ec);
 
  // Recovery replays ACK records without triggering a synchronous snapshot rewrite.
