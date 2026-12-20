@@ -39,16 +39,16 @@ struct EventSchemaDescriptor {
   if(name.empty()||owner.empty()||name.size()>512||owner.size()>65535||name.find('\0')!=std::string::npos||owner.find('\0')!=std::string::npos||fields.size()>8192||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||maxContextBytes==0||maxContextBytes>1024*1024||
      name=="unassigned"||owner=="unassigned"||(durable&&retentionDays==0)||(static_cast<unsigned>(classification)>=static_cast<unsigned>(DataClassification::Confidential)&&allowedConsumers.empty()))return false;
-  std::size_t metadataBytes=name.size()+owner.size();
+  std::size_t metadataBytes=name.size()+owner.size();if(!account(64))return false;
   const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};
   for(std::size_t i=0;i<fields.size();++i){
    const auto&field=fields[i];
    if(!field.Valid()||static_cast<unsigned>(field.classification)>static_cast<unsigned>(classification)||(field.retentionDays&&deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention)||field.enumValues.size()>4096)return false;
-   if(!account(field.name.size())||!account(field.type.size())||!account(field.defaultValue.size())||!account(field.minimum.size())||!account(field.maximum.size()))return false;
-   for(const auto&value:field.enumValues)if(!account(value.size()))return false;
+   if(!account(31)||!account(field.name.size())||!account(field.type.size())||!account(field.defaultValue.size())||!account(field.minimum.size())||!account(field.maximum.size()))return false;
+   for(const auto&value:field.enumValues)if(!account(4)||!account(value.size()))return false;
    for(std::size_t j=0;j<i;++j)if(field.name==fields[j].name)return false;
   }
-  for(std::size_t i=0;i<allowedConsumers.size();++i){if(allowedConsumers[i].empty()||allowedConsumers[i].size()>256||allowedConsumers[i].find('\0')!=std::string::npos||!account(allowedConsumers[i].size()))return false;for(std::size_t j=0;j<i;++j)if(allowedConsumers[i]==allowedConsumers[j])return false;}
+  for(std::size_t i=0;i<allowedConsumers.size();++i){if(allowedConsumers[i].empty()||allowedConsumers[i].size()>256||allowedConsumers[i].find('\0')!=std::string::npos||!account(4)||!account(allowedConsumers[i].size()))return false;for(std::size_t j=0;j<i;++j)if(allowedConsumers[i]==allowedConsumers[j])return false;}
   if(deletionPolicy==EventDeletionPolicy::DeleteAfterRetention&&retentionDays==0)return false;
   return true;
  }
