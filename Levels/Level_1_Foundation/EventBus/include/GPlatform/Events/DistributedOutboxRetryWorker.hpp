@@ -17,8 +17,10 @@ public:
  using Sender=std::function<bool(const OutboxEvent&,std::string&,std::stop_token,std::chrono::steady_clock::time_point)>;
  using LegacySender=std::function<bool(const OutboxEvent&,std::string&)>;
  using Exhausted=std::function<bool(const OutboxEvent&,std::string&)>;
- DistributedOutboxRetryWorker(EventOutbox&,Sender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
- DistributedOutboxRetryWorker(EventOutbox&,LegacySender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
+ [[deprecated("Use the shared-ownership constructor")]] DistributedOutboxRetryWorker(EventOutbox&,Sender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
+ [[deprecated("Use the shared-ownership constructor")]] DistributedOutboxRetryWorker(EventOutbox&,LegacySender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
+ DistributedOutboxRetryWorker(std::shared_ptr<EventOutbox>,std::shared_ptr<void> senderLifetime,Sender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
+ DistributedOutboxRetryWorker(std::shared_ptr<EventOutbox>,std::shared_ptr<void> senderLifetime,LegacySender,EventRetryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),Exhausted={},std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50));
  ~DistributedOutboxRetryWorker();
  DistributedOutboxRetryWorker(const DistributedOutboxRetryWorker&)=delete;
  DistributedOutboxRetryWorker&operator=(const DistributedOutboxRetryWorker&)=delete;
@@ -29,7 +31,7 @@ public:
  DistributedOutboxRetrySnapshot Snapshot()const noexcept;
 private:
  void Run()noexcept; static std::int64_t UnixMillis()noexcept;
- EventOutbox&outbox_;Sender sender_;EventRetryPolicy policy_;std::chrono::milliseconds ackTimeout_,pollInterval_;Exhausted exhausted_;
+ std::shared_ptr<EventOutbox> outbox_;std::shared_ptr<void> senderLifetime_;Sender sender_;EventRetryPolicy policy_;std::chrono::milliseconds ackTimeout_,pollInterval_;Exhausted exhausted_;
  static Sender AdaptLegacySender(LegacySender);
  mutable std::mutex mutex_;std::timed_mutex joinMutex_;std::condition_variable changed_;std::thread worker_;std::thread::id workerId_{};std::stop_source stopSource_;DistributedOutboxRetrySnapshot metrics_{};
 };
