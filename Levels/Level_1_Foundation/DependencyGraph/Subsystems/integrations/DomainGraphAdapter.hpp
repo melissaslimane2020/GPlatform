@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/DependencyGraph/Graph.hpp"
+#include "GPlatform/Subsystems/Subsystems.hpp"
 #include <optional>
 #include <string>
 #include <vector>
