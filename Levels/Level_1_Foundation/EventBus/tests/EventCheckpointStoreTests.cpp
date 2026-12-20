@@ -28,7 +28,7 @@ int main(){
   EventCheckpointStore store(p);for(std::uint64_t i=13;i<40;++i)assert(store.Commit("legacy.consumer",i));
   const auto before=std::filesystem::file_size(p);const auto backup=p.string()+".backup";std::filesystem::remove(backup,ec);std::string maintenanceError;
   assert(store.Compact(backup,maintenanceError));assert(std::filesystem::exists(backup));assert(std::filesystem::file_size(p)<before);
-  assert(store.Get("legacy.consumer")==39);assert(store.RestoreBackup(backup,maintenanceError));assert(store.Get("legacy.consumer")==39);assert(store.StorageMetrics().fileBytes==std::filesystem::file_size(p));std::filesystem::remove(backup,ec);
+  assert(store.Get("legacy.consumer")==39);{EventCheckpointStore compacted(p);assert(compacted.Get("legacy.consumer")==39);assert(compacted.Get(intStream)==100);}assert(store.RestoreBackup(backup,maintenanceError));assert(store.Get("legacy.consumer")==39);assert(store.StorageMetrics().fileBytes==std::filesystem::file_size(p));std::filesystem::remove(backup,ec);
  }
  std::filesystem::remove(p,ec);
 
