@@ -52,7 +52,7 @@ void ChildReceiveAndCommit(int fd,const std::filesystem::path&peerPath,bool send
  if(!node.Receive("sender","events",{},payload,error,&header)||header.sequence!=1)_exit(20);
  auto decision=store->Inspect("sender","partition","consumer",EventId{501},1);
  if(sendAck){if(decision!=Distributed::PeerEventDecision::Duplicate)_exit(21);}
- else{if(decision!=Distributed::PeerEventDecision::New)_exit(22);if(!store->CommitProcessed("sender","partition","consumer",EventId{501},1))_exit(23);if(!node.CommitReceivedSequence("sender","events",1))_exit(24);}
+ else{if(decision!=Distributed::PeerEventDecision::New)_exit(22);if(!node.CommitProcessedFrame("sender","events","partition","consumer",EventId{501},1))_exit(23);}
  if(sendAck){
   usleep(120000);
   Distributed::ProcessingAcknowledgement ack{EventId{501},1,"receiver","partition","consumer",Distributed::AcknowledgementKind::Duplicate};
