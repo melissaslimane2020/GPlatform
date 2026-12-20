@@ -2,42 +2,6 @@
 #include <exception>
 #include <memory>
 #include <utility>
-namespace GPlatform::Events {
-EventDeliveryReceipt EventDeliveryExecutor::Submit(EventId id, std::string type,
-        Delivery delivery, EventRetryPolicy policy, Completion completion) {
-    if (!id || type.empty() || !delivery || !policy.Valid()) return {};
-    struct AttemptState {
-        EventDeliveryExecutor* owner;
-        EventId id;
-        std::string type;
-        Delivery delivery;
-        EventRetryPolicy policy;
-        Completion completion;
-        std::uint32_t attempts=0;
-        std::function<void()> run;
-    };
-    auto state=std::make_shared<AttemptState>(AttemptState{
-        this,id,std::move(type),std::move(delivery),policy,std::move(completion),0,{}});
-    state->run=[state]() {
-        ++state->attempts;
-        EventResult result;
-        try { result=state->delivery(); }
-        catch(const std::exception& e) { result=EventResult::Failure(EventStatus::ListenerFailed,e.what()); }
-        catch(...) { result=EventResult::Failure(EventStatus::ListenerFailed,"Delivery callback threw an unknown exception"); }
-        if(result.Accepted()) {
-            if(state->completion) { try { state->completion(result,state->attempts); } catch(...) {} }
-            return;
-        }
-        if(state->attempts < state->policy.maxAttempts) {
-            const auto delay=state->policy.DelayForJittered(state->attempts, state->id.value);
-            if(state->owner->scheduler_.Schedule(delay,state->run)!=0) return;
-            result.message += (result.message.empty()?"":"; ");
-            result.message += "retry scheduler rejected the next attempt";
-        }
-        (void)state->owner->failures_.Handle(state->id,state->type,result,state->attempts);
-        if(state->completion) { try { state->completion(result,state->attempts); } catch(...) {} }
-    };
-    const auto task=scheduler_.Schedule(std::chrono::milliseconds{0},state->run);
-    return {task,id,task?1u:0u};
-}
-} // namespace GPlatform::Events
+namespace GPlatform::Events {EventDeliveryReceipt EventDeliveryExecutor::Submit(EventId id,std::string type,Delivery delivery,EventRetryPolicy policy,Completion completion,std::vector<std::byte>payload){if(!id||type.empty()||!delivery||!policy.Valid()||!scheduler_)return{};
+ struct State{std::shared_ptr<EventRetryScheduler>scheduler;EventFailureHandler*failures;EventId id;std::string type;Delivery delivery;EventRetryPolicy policy;Completion completion;std::vector<std::byte>payload;std::uint32_t attempts=0;std::function<void()>run;};
+ auto s=std::make_shared<State>(State{scheduler_,&failures_,id,std::move(type),std::move(delivery),policy,std::move(completion),std::move(payload),0,{}});std::weak_ptr<State>w=s;s->run=[w](){auto x=w.lock();if(!x)return;++x->attempts;EventResult r;try{r=x->delivery();}catch(const std::exception&e){r=EventResult::Failure(EventStatus::ListenerFailed,e.what());}catch(...){r=EventResult::Failure(EventStatus::ListenerFailed,"Delivery callback threw");}if(r.Accepted()){if(x->completion)try{x->completion(r,x->attempts);}catch(...){}return;}if(x->attempts<x->policy.maxAttempts){auto id=x->scheduler->Schedule(x->policy.DelayFor(x->attempts,x->id.value),[x]{x->run();});if(id)return;r.message+="; retry scheduler rejected attempt";}(void)x->failures->Handle(x->id,x->type,r,x->attempts,x->payload);if(x->completion)try{x->completion(r,x->attempts);}catch(...){}};auto task=scheduler_->Schedule(std::chrono::milliseconds{0},[s]{s->run();});return{task,id,task?1u:0u};}}

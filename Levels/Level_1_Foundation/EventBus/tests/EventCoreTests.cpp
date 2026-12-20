@@ -32,6 +32,6 @@ int main(){
  bus.Shutdown(true);assert(bus.Snapshot().state==EventBusState::Stopped);
  EventRetryPolicy retry;assert(retry.Valid());assert(retry.DelayFor(2)>=retry.DelayFor(1));
  DeadLetterQueue dlq(2);assert(dlq.Push(DeadLetter{NextEventId(),"Ping","listener failure",1}));assert(dlq.Size()==1);
- std::vector<std::byte> payload{std::byte{1},std::byte{2}},frame;Distributed::FrameHeader h;assert(Distributed::EncodeFrame(h,payload,frame,128));
+ std::vector<std::byte> payload{std::byte{1},std::byte{2}},frame;Distributed::FrameHeader h;h.sequence=1;assert(Distributed::EncodeFrame(h,payload,frame,128));
  Distributed::FrameHeader decoded;std::span<const std::byte> view;assert(Distributed::DecodeFrame(frame,decoded,view,128));assert(view.size()==2);
 }

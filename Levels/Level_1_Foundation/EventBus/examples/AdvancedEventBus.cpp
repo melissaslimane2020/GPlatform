@@ -1,0 +1,9 @@
+#include <GPlatform/Events/Events.hpp>
+#include <chrono>
+#include <future>
+#include <iostream>
+#include <typeindex>
+using namespace GPlatform::Events;
+struct AssetChanged{std::uint64_t assetId=0,revision=0;};
+template<>struct GPlatform::Events::EventSchema<AssetChanged>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"gplatform.asset.changed","GPlatform.Asset",Version,SchemaCompatibility::Backward,DataClassification::Internal,4096,false,0};}static bool Validate(const AssetChanged&e,std::string&error){if(!e.assetId||!e.revision){error="asset identity and revision are required";return false;}return true;}};
+int main(){EventBusConfig cfg;cfg.queue={256,QueueOverflow::RejectNewest};cfg.workerCount=2;EventBus bus(cfg);if(!bus.Schemas().Register<AssetChanged>())return 1;bus.Router().Add(typeid(AssetChanged),"project.assets");EventSubscriptionOptions o;o.channel="project.assets";o.tenantId="workspace-42";o.schemaVersion=1;std::uint64_t observed=0;auto sub=bus.Subscribe<AssetChanged>([&](const auto&e){observed=e.revision;},o);EventContext c;c.eventType="gplatform.asset.changed";c.source="editor.asset-browser";c.channel="project.assets";c.tenantId="workspace-42";c.workspaceId="workspace-42";auto r=bus.Publish(AssetChanged{1001,7},c);if(r.status!=EventStatus::Delivered||observed!=7)return 2;std::promise<EventResult>done;auto future=done.get_future();if(bus.PublishAsync(AssetChanged{1001,8},c,[&](const EventResult&x){done.set_value(x);}).status!=EventStatus::AcceptedQueued)return 3;if(future.wait_for(std::chrono::seconds(2))!=std::future_status::ready||future.get().status!=EventStatus::Delivered)return 4;EventHistoryFilter f;f.eventType="gplatform.asset.changed";f.tenantId="workspace-42";std::cout<<"events="<<bus.History(f).size()<<" revision="<<observed<<"\n";bus.Shutdown(true);return 0;}

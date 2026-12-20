@@ -1,0 +1,8 @@
+add_executable(GPlatformEventBusBenchmarks EventBusBenchmarks.cpp)
+target_link_libraries(GPlatformEventBusBenchmarks PRIVATE GPlatform::Events)
+target_compile_features(GPlatformEventBusBenchmarks PRIVATE cxx_std_20)
+if(MSVC)
+ target_compile_options(GPlatformEventBusBenchmarks PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+ target_compile_options(GPlatformEventBusBenchmarks PRIVATE -Wall -Wextra -Wpedantic)
+endif()

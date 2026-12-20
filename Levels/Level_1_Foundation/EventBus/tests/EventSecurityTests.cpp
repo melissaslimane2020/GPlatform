@@ -1,0 +1,9 @@
+#include <GPlatform/Events/Events.hpp>
+#include <cassert>
+#include <memory>
+#include <mutex>
+using namespace GPlatform::Events;
+struct SecureEvent{int value=0;};
+class Policy final:public EventAccessController{public:bool Authenticate(EventPrincipal&p,std::string&e)const override{if(p.subject.empty()||p.credential.size()!=1||p.credential[0]!=std::byte{0x5a}){e="invalid credential";return false;}p.authenticated=true;return true;}bool Authorize(const EventAuthorizationRequest&r,std::string&e)const override{if(!r.principal.authenticated){e="authentication required";return false;}if(!r.context.tenantId.empty()&&!r.principal.tenantId.empty()&&r.context.tenantId!=r.principal.tenantId){e="tenant boundary violation";return false;}return true;}};
+class Audit final:public EventAuditSink{public:void Record(const EventAuditRecord&r)noexcept override{std::scoped_lock l(m);items.push_back(r);}std::mutex m;std::vector<EventAuditRecord>items;};
+int main(){auto p=std::make_shared<Policy>();auto a=std::make_shared<Audit>();EventBusConfig c;c.accessController=p;c.auditSink=a;c.requireSource=true;c.requireAuthenticatedProducer=true;EventBus b(c);int n=0;EventSubscriptionOptions o;o.tenantId="t1";o.principal={"sub","t1",{}, {std::byte{0x5a}},false};auto s=b.Subscribe<SecureEvent>([&](auto const&e){n+=e.value;},o);EventContext x;x.source="runtime";x.eventType="secure.event";x.tenantId="t1";EventPrincipal producer{"producer","t1",{}, {std::byte{0x5a}},false};assert(b.Publish(SecureEvent{2},x,producer).status==EventStatus::Delivered&&n==2);EventContext anon=x;assert(b.Publish(SecureEvent{1},anon,{}).status==EventStatus::Unauthorized);EventContext cross=x;cross.tenantId="t2";assert(b.Publish(SecureEvent{1},cross,producer).status==EventStatus::Unauthorized);{std::scoped_lock l(a->m);assert(a->items.size()>=3);}b.Shutdown();}

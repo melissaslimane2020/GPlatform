@@ -4,6 +4,15 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 namespace GPlatform::Events {
 namespace {
 constexpr std::uint32_t Magic=0x4A455047;
@@ -23,10 +32,23 @@ bool EventJournal::Append(std::string type,std::span<const std::byte> payload,st
  if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>std::numeric_limits<std::uint32_t>::max())return false;
  std::scoped_lock lock(mutex_);if(lastSequence_==std::numeric_limits<std::uint64_t>::max())return false;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
+ const bool existed=std::filesystem::exists(file_);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return false;
  Put(out,Magic,4);Put(out,Version,2);Put(out,type.size(),2);Put(out,payload.size(),4);Put(out,seq,8);Put(out,crc,4);
  out.write(type.data(),static_cast<std::streamsize>(type.size()));if(!payload.empty())out.write(reinterpret_cast<const char*>(payload.data()),static_cast<std::streamsize>(payload.size()));
- out.flush();if(!out)return false;lastSequence_=seq;if(sequence)*sequence=seq;return true;
+ out.flush();if(!out)return false;out.close();if(!out)return false;lastSequence_=seq;
+#ifdef _WIN32
+ HANDLE handle=CreateFileW(file_.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(handle==INVALID_HANDLE_VALUE)return false;const BOOL flushed=FlushFileBuffers(handle);CloseHandle(handle);if(!flushed)return false;
+#else
+ const int fd=::open(file_.c_str(),O_RDWR);if(fd<0)return false;const int flushed=::fsync(fd);::close(fd);if(flushed!=0)return false;
+ if(!existed){auto parent=file_.parent_path();if(parent.empty())parent=".";int dir=::open(parent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+ |O_DIRECTORY
+#endif
+ );if(dir>=0){const int dirFlushed=::fsync(dir);::close(dir);if(dirFlushed!=0)return false;}}
+#endif
+ if(sequence)*sequence=seq;return true;
 }
 bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error)const{
  if(!visitor){error="Replay visitor is empty";return false;}std::scoped_lock lock(mutex_);std::ifstream in(file_,std::ios::binary);
