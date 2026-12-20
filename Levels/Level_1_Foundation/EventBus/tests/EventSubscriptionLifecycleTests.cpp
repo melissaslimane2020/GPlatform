@@ -19,7 +19,7 @@ struct SharedQuotaA{};struct SharedQuotaB{};
 
 int main() {
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::vector<int> order;
         auto normal = bus.Subscribe<OrderedEvent>(
             [&](const OrderedEvent&) { order.push_back(4); });
@@ -40,7 +40,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int calls = 0;
         auto original = bus.Subscribe<OrderedEvent>(
             [&](const OrderedEvent&) { ++calls; });
@@ -76,7 +76,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<bool> callbackEntered{false};
         std::atomic<bool> allowCallbackReturn{false};
         std::atomic<bool> callbackReturned{false};
@@ -106,7 +106,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int calls=0;
         auto subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){++calls;});
         assert(subscription.Pause());
@@ -122,7 +122,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<bool>entered{false},release{false};
         auto subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){
             entered.store(true,std::memory_order_release);
@@ -140,7 +140,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         EventSubscription subscription;
         bool selfWaitResult=true;
         subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){selfWaitResult=subscription.ResetAndWait(100ms);});
@@ -150,7 +150,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<int>calls{0};
         std::atomic<bool>firstEntered{false},releaseFirst{false};
         std::mutex orderMutex;std::vector<int>order;
@@ -180,7 +180,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int attempts=0;
         EventSubscriptionOptions options;
         options.retryPolicy=EventRetryPolicy{2,0ms,0ms,1.0,0.0};
@@ -193,7 +193,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<bool>entered{false},release{false};
         EventSubscriptionOptions options;options.maxInFlight=1;
         auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
@@ -208,7 +208,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         EventSubscription outer;
         bool nestedWaitResult=true;
         auto inner=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){nestedWaitResult=outer.ResetAndWait(100ms);});
@@ -218,7 +218,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<int> onceCalls{0};
         auto once = bus.Subscribe<ConcurrentEvent>(
             [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },
@@ -240,7 +240,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::vector<int> calls;
         EventSubscription late;
         auto first = bus.Subscribe<ReentrantEvent>(
@@ -261,7 +261,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int laterCalls = 0;
         EventSubscription later;
         auto first = bus.Subscribe<OrderedEvent>(
@@ -276,7 +276,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int selfCalls = 0;
         EventSubscription self;
         self = bus.Subscribe<ReentrantEvent>(
@@ -292,7 +292,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         int healthyCalls = 0;
         auto failing = bus.Subscribe<OrderedEvent>(
             [](const OrderedEvent&) {
@@ -346,7 +346,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<bool> callbackEntered{false};
         std::atomic<bool> callbackRejectedSubscribe{false};
         std::atomic<bool> allowCallbackReturn{false};
@@ -399,7 +399,7 @@ int main() {
     }
 
     {
-        EventBus bus;
+        EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
         std::atomic<bool> shutdownReturned{false};
         auto subscription = bus.Subscribe<ShutdownEvent>(
             [&](const ShutdownEvent&) {
