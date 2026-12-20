@@ -56,7 +56,7 @@ public:
     continue;
    }
    item.edge.from=from.second.front();item.edge.to=to.second.front();
-   const auto edgeId=item.edge.id;auto updated=store.Current()->FindEdge(edgeId)?tx.UpdateEdge(std::move(item.edge)):tx.AddEdge(std::move(item.edge));if(!updated)return Result<IngestionReport>::Failure(updated.Failure());++report.accepted_edges;
+   const auto edgeId=item.edge.id;const bool sourceWasReplaced=batch.replace_edge_sources.contains(item.edge.source.system);auto updated=(!sourceWasReplaced&&baseSnapshot->FindEdge(edgeId))?tx.UpdateEdge(std::move(item.edge)):tx.AddEdge(std::move(item.edge));if(!updated)return Result<IngestionReport>::Failure(updated.Failure());++report.accepted_edges;
   }
   auto committed=tx.Commit();if(!committed)return Result<IngestionReport>::Failure(committed.Failure());report.snapshot=committed.Value();return Result<IngestionReport>::Success(std::move(report));
  }
