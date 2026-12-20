@@ -14,7 +14,7 @@ int main(){
  EventRouter versioned;EventRouteRule v1;v1.version=1;v1.channel="events";v1.tenantId="tenant-a";assert(versioned.AddRule(typeid(RoutedContractEvent),v1));
  EventContext routeContext;routeContext.channel="events";routeContext.tenantId="tenant-a";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));assert(!versioned.Allows(typeid(RoutedContractEvent),"events"));
  EventRouteRule v2=v1;v2.version=2;v2.tenantId="tenant-b";assert(versioned.AddRule(typeid(RoutedContractEvent),v2));
- assert(!versioned.Allows(typeid(RoutedContractEvent),routeContext,true));routeContext.tenantId="tenant-b";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));
+ assert(!versioned.Allows(typeid(RoutedContractEvent),routeContext,true));auto deniedRoute=versioned.Explain(typeid(RoutedContractEvent),routeContext,true);assert(!deniedRoute.allowed&&deniedRoute.ruleVersion==2&&!deniedRoute.reason.empty());routeContext.tenantId="tenant-b";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));auto allowedRoute=versioned.Explain(typeid(RoutedContractEvent),routeContext,true);assert(allowedRoute.allowed&&allowedRoute.ruleVersion==2);
  assert(!versioned.AddRule(typeid(RoutedContractEvent),v1));
  EventBus bus;assert(bus.Schemas().Register<RoutedContractEvent>());
  auto descriptor=bus.Schemas().Find<RoutedContractEvent>();assert(descriptor&&descriptor->version==3&&descriptor->durable);
