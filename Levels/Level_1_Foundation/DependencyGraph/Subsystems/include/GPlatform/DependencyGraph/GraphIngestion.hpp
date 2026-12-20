@@ -34,7 +34,7 @@ public:
     return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion node identity or provenance is invalid",node.id));
    knownNodes.insert(node.id);if(batch.replace_node_sources.contains(node.source.system))node.properties["ingestion.active"]="true";const auto key=Key(node.source.system,node.source.record_id);
    auto& ids=index[key];if(std::find(ids.begin(),ids.end(),node.id)==ids.end())ids.push_back(node.id);
-   if(store.Current()->FindNode(node.id)){auto updated=tx.UpdateNode(node);if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}
+   if(baseSnapshot->FindNode(node.id)){auto updated=tx.UpdateNode(node);if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}
    else {auto added=tx.AddNode(node);if(!added)return Result<IngestionReport>::Failure(added.Failure());}
    ++report.accepted_nodes;
   }
