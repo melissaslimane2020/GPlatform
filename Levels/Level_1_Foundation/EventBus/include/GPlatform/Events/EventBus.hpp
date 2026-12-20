@@ -51,7 +51,7 @@ class EventBus final{
  struct ConsumerBudget{std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0,asyncInFlight=0,asyncQueued=0,maxInFlight=16,maxAsyncInFlight=1,maxPendingDeliveries=128;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::atomic<std::uint64_t>delivered{0},failed{0},admissionRejected{0},slowCallbacks{0};};
  struct AsyncReservationLease{std::vector<std::shared_ptr<ConsumerBudget>>budgets;~AsyncReservationLease(){for(auto&budget:budgets){std::scoped_lock lock(*budget->gate);if(budget->asyncQueued)--budget->asyncQueued;budget->idle.notify_all();}}};
  struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<ConsumerBudget> budget;std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
- struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;std::unordered_map<std::string,std::weak_ptr<ConsumerBudget>>consumerBudgets;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
+ struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;std::unordered_map<std::string,std::weak_ptr<ConsumerBudget>>consumerBudgets;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex;std::timed_mutex shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::atomic<std::size_t> workersExited{0};std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
  explicit EventBus(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
@@ -60,6 +60,18 @@ public:
  // Sender must route using persisted destinations and use bounded transport timeouts.
  std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
   EventOutbox&outbox,DistributedOutboxRetryWorker::Sender sender,EventRetryPolicy policy={},
+  std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
+  DistributedOutboxRetryWorker::Exhausted exhausted={},
+  std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50)){
+  std::scoped_lock lock(state_->retryWorkersMutex);
+  if(state_->stopping.load(std::memory_order_acquire))return{};
+  auto existing=state_->retryWorkers.find(&outbox);
+  if(existing!=state_->retryWorkers.end())return existing->second;
+  auto worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,std::move(sender),policy,ackTimeout,std::move(exhausted),pollInterval);
+  state_->retryWorkers.emplace(&outbox,worker);return worker;
+ }
+ std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
+  EventOutbox&outbox,DistributedOutboxRetryWorker::LegacySender sender,EventRetryPolicy policy={},
   std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
   DistributedOutboxRetryWorker::Exhausted exhausted={},
   std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50)){
@@ -392,10 +404,27 @@ public:
  EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
  bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
   if(timeout.count()<0)return false;
-  if(dispatchDepth_>0){std::unique_lock l(state_->shutdownMutex,std::try_to_lock);if(!l.owns_lock())return false;if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}StopRetryWorkers(state_);for(auto&w:state_->workers)if(w.joinable())w.detach();state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;}
-  std::unique_lock shutdown(state_->shutdownMutex);if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}StopRetryWorkers(state_);
-  std::unique_lock lock(state_->drainMutex);auto done=[&]{return state_->pendingTasks.load()==0&&state_->activeDispatches.load()==0;};bool ready=timeout==std::chrono::milliseconds::max()?(state_->drained.wait(lock,done),true):state_->drained.wait_for(lock,timeout,done);if(!ready)return false;lock.unlock();
-  for(auto&w:state_->workers)if(w.joinable()){if(w.get_id()==std::this_thread::get_id())w.detach();else w.join();}state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;
+  const auto started=std::chrono::steady_clock::now();
+  const auto deadline=timeout==std::chrono::milliseconds::max()?std::chrono::steady_clock::time_point::max():started+timeout;
+  std::unique_lock<std::timed_mutex> shutdown(state_->shutdownMutex,std::defer_lock);
+  if(deadline==std::chrono::steady_clock::time_point::max())shutdown.lock();
+  else if(!shutdown.try_lock_until(deadline))return false;
+  if(!state_->stopping.exchange(true,std::memory_order_acq_rel)){
+   state_->lifecycle=EventBusState::Stopping;
+   const auto cancelled=state_->queue.Close(drain);
+   if(cancelled){state_->pendingTasks-=cancelled;state_->metrics.Cancelled(cancelled);NotifyDrained(state_);}
+  }
+  if(dispatchDepth_>0){RequestStopRetryWorkers(state_);return false;}
+  if(!StopRetryWorkersUntil(state_,deadline))return false;
+  std::unique_lock lock(state_->drainMutex);
+  const auto done=[&]{return state_->pendingTasks.load(std::memory_order_acquire)==0&&state_->activeDispatches.load(std::memory_order_acquire)==0&&state_->workersExited.load(std::memory_order_acquire)>=state_->workers.size();};
+  bool ready=false;
+  if(deadline==std::chrono::steady_clock::time_point::max()){state_->drained.wait(lock,done);ready=true;}
+  else ready=state_->drained.wait_until(lock,deadline,done);
+  if(!ready)return false;
+  lock.unlock();
+  for(auto&w:state_->workers)if(w.joinable())w.join();
+  state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;
  }
  void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
@@ -424,7 +453,23 @@ private:
    [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(std::find(EventBus::callbackStack_.begin(),EventBus::callbackStack_.end(),s.get())!=EventBus::callbackStack_.end())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting.empty();};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
   );
  }
- static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
+ static void RequestStopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;if(worker)worker->RequestStop();}}
+ static bool StopRetryWorkersUntil(const std::shared_ptr<State>&s,std::chrono::steady_clock::time_point deadline)noexcept{
+  std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;
+  {std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;if(worker)workers.push_back(worker);}}
+  for(auto&worker:workers)worker->RequestStop();
+  for(auto&worker:workers){
+   std::chrono::milliseconds remaining=std::chrono::milliseconds::max();
+   if(deadline!=std::chrono::steady_clock::time_point::max()){
+    const auto now=std::chrono::steady_clock::now();if(now>=deadline)return false;
+    const auto left=deadline-now;remaining=std::chrono::duration_cast<std::chrono::milliseconds>(left);
+    if(std::chrono::duration_cast<std::chrono::steady_clock::duration>(remaining)<left)remaining+=std::chrono::milliseconds(1);
+   }
+   if(!worker->StopFor(remaining))return false;
+  }
+  {std::scoped_lock lock(s->retryWorkersMutex);s->retryWorkers.clear();}
+  return true;
+ }
  static void WakeRetryWorker(const std::shared_ptr<State>&s,EventOutbox&outbox)noexcept{std::shared_ptr<DistributedOutboxRetryWorker> worker;{std::scoped_lock lock(s->retryWorkersMutex);auto i=s->retryWorkers.find(&outbox);if(i!=s->retryWorkers.end())worker=i->second;}if(worker)worker->Wake();}
  static std::string ConsumerBudgetKey(const EventSubscriptionOptions&o){std::string key;const auto append=[&](const std::string&v){key+=std::to_string(v.size());key.push_back(':');key+=v;};append(o.consumerId);append(o.tenantId);append(o.workspaceId);append(o.projectId);return key;}
  static bool Matches(const EventSubscriptionOptions&o,const EventContext&c){return o.Matches(c);}
@@ -499,7 +544,7 @@ private:
  struct InFlightGuard{std::shared_ptr<Slot>s;bool asynchronous=false;InFlightGuard(std::shared_ptr<Slot>slot,bool async):s(std::move(slot)),asynchronous(async){}~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;if(s->budget&&s->budget->inFlight)--s->budget->inFlight;if(asynchronous&&s->budget&&s->budget->asyncInFlight)--s->budget->asyncInFlight;s->idle.notify_all();if(s->budget)s->budget->idle.notify_all();}};
  struct CallbackSlotGuard{explicit CallbackSlotGuard(const Slot*s){callbackStack_.push_back(s);}~CallbackSlotGuard(){callbackStack_.pop_back();}};
  inline static thread_local std::size_t dispatchDepth_=0;inline static thread_local std::vector<const Slot*>callbackStack_;
- static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}}
+ static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}s->workersExited.fetch_add(1,std::memory_order_acq_rel);NotifyDrained(s);}
  std::shared_ptr<State> state_;
 };
 }
