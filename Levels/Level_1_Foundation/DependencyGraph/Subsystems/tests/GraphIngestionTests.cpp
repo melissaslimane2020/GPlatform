@@ -4,10 +4,11 @@ using namespace GPlatform::DependencyGraph;
 static Node N(const char* id,const char* record){Node n;n.id=id;n.kind="asset";n.source.system="asset-index";n.source.record_id=record;n.source.revision="r1";return n;}
 int main(){
  SnapshotStore store;IngestionBatch duplicateIds;duplicateIds.nodes={N("same","a"),N("same","b")};auto duplicateResult=GraphIngestion::Ingest(store,duplicateIds);assert(!duplicateResult&&duplicateResult.Failure().code==ErrorCode::AlreadyExists);
+ IngestionBatch missingProvenance;Node anonymous;anonymous.id="anonymous";anonymous.kind="asset";missingProvenance.nodes.push_back(anonymous);auto provenanceFailure=GraphIngestion::Ingest(store,missingProvenance);assert(!provenanceFailure&&provenanceFailure.Failure().code==ErrorCode::InvalidArgument);
  IngestionBatch batch;batch.nodes={N("one","1"),N("two","2"),N("duplicate-a","3"),N("duplicate-b","3")};
  IngestionEdge good;good.edge.id="one-two";good.edge.type=EdgeType::Uses;good.edge.source.system="asset-index";good.edge.source.record_id="1";good.edge.source.revision="r1";good.from={"asset-index","1"};good.to={"asset-index","2"};
- IngestionEdge missing;missing.edge.id="missing";missing.edge.type=EdgeType::Uses;missing.from={"asset-index","1"};missing.to={"asset-index","absent"};
- IngestionEdge ambiguous;ambiguous.edge.id="ambiguous";ambiguous.edge.type=EdgeType::Uses;ambiguous.from={"asset-index","1"};ambiguous.to={"asset-index","3"};
+ IngestionEdge missing;missing.edge.id="missing";missing.edge.type=EdgeType::Uses;missing.edge.source={"asset-index","1","r1"};missing.from={"asset-index","1"};missing.to={"asset-index","absent"};
+ IngestionEdge ambiguous;ambiguous.edge.id="ambiguous";ambiguous.edge.type=EdgeType::Uses;ambiguous.edge.source={"asset-index","1","r1"};ambiguous.from={"asset-index","1"};ambiguous.to={"asset-index","3"};
  batch.edges={good,missing,ambiguous};auto report=GraphIngestion::Ingest(store,batch);assert(report);
  assert(report.Value().accepted_edges==1&&report.Value().unresolved_edges==1&&report.Value().ambiguous_edges==1);
  assert(report.Value().snapshot->FindEdge("one-two")&&!report.Value().snapshot->FindEdge("missing"));
