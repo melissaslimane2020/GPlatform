@@ -52,8 +52,17 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    if(!outbox_.RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
    const auto sendDeadline=std::chrono::steady_clock::now()+ackTimeout_;
+   std::stop_source attemptCancellation;
+   std::stop_callback busCancellation(stop,[&attemptCancellation]{attemptCancellation.request_stop();});
+   std::mutex deadlineMutex;std::condition_variable_any deadlineChanged;
+   std::jthread deadlineWatcher([&](std::stop_token watcherStop){
+    std::unique_lock lock(deadlineMutex);
+    const bool interrupted=deadlineChanged.wait_until(lock,watcherStop,sendDeadline,[]{return false;});
+    if(!interrupted&&!watcherStop.stop_requested())attemptCancellation.request_stop();
+   });
    std::string error;bool sent=false;
-   try{if(!stop.stop_requested())sent=sender_(item,error,stop,sendDeadline);}catch(const std::exception&e){error=e.what();}catch(...){error="Distributed sender threw an unknown exception";}
+   try{if(!attemptCancellation.stop_requested())sent=sender_(item,error,attemptCancellation.get_token(),sendDeadline);}catch(const std::exception&e){error=e.what();}catch(...){error="Distributed sender threw an unknown exception";}
+   deadlineWatcher.request_stop();deadlineChanged.notify_all();
    if(stop.stop_requested())break;
    if(std::chrono::steady_clock::now()>=sendDeadline){sent=false;if(error.empty())error="Distributed sender exceeded its deadline";}
    if(sent){std::scoped_lock lock(mutex_);++metrics_.sent;}
