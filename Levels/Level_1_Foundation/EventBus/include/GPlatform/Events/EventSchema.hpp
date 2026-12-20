@@ -20,7 +20,7 @@ struct EventSchemaField {
  std::string maximum;
  DataClassification classification=DataClassification::Internal;
  std::uint32_t retentionDays=0;
- bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536&&static_cast<unsigned>(classification)<=3&&std::all_of(enumValues.begin(),enumValues.end(),[](const auto&v){return v.size()<=65535;});}
+ bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536&&static_cast<unsigned>(classification)<=3&&name.find('\0')==std::string::npos&&type.find('\0')==std::string::npos&&defaultValue.find('\0')==std::string::npos&&minimum.find('\0')==std::string::npos&&maximum.find('\0')==std::string::npos&&std::all_of(enumValues.begin(),enumValues.end(),[](const auto&v){return v.size()<=65535&&v.find('\0')==std::string::npos;});}
 };
 struct EventSchemaDescriptor {
  std::string name,owner;
