@@ -30,6 +30,8 @@ struct EventSchemaDescriptor {
  std::size_t maxPayloadBytes=1024*1024;
  bool durable=false;
  std::uint32_t retentionDays=0;
+ EventDeletionPolicy deletionPolicy=EventDeletionPolicy::Retain;
+ std::vector<std::string> allowedConsumers;
  std::vector<EventSchemaField> fields;
  bool Valid()const noexcept{
   if(name.empty()||owner.empty()||name.size()>65535||owner.size()>65535||fields.size()>65536||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
