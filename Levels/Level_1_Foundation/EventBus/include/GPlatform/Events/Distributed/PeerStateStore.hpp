@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 namespace GPlatform::Events::Distributed {
 enum class PeerEventDecision { New, Duplicate, Stale, Conflict };
 class PeerStateStore final {
