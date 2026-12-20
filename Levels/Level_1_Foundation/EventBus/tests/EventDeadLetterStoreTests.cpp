@@ -52,5 +52,21 @@ int main(){
  }
  std::filesystem::remove(quotaPath,ec);std::filesystem::remove(quotaPath.string()+".redrive",ec);
 
+ // The configured retention policy is directly executable and creates a recovery backup.
+ auto configuredPath=std::filesystem::temp_directory_path()/"gplatform-deadletters-configured-retention.bin";std::filesystem::remove(configuredPath,ec);std::filesystem::remove(configuredPath.string()+".redrive",ec);
+ {
+  DeadLetterStoreOptions policy;policy.retention=std::chrono::hours(24);policy.maxEntries=8;
+  EventDeadLetterStore configured(configuredPath,policy);
+  const auto expiredId=NextEventId(),liveId=NextEventId();
+  assert(configured.Put(DeadLetter{expiredId,"PolicyEvent","older than policy",1,now-std::chrono::hours(48)}));
+  assert(configured.Put(DeadLetter{liveId,"PolicyEvent","within policy",1,now-std::chrono::hours(2)}));
+  const auto backup=configuredPath.string()+".policy-backup";std::filesystem::remove(backup,ec);
+  std::string error;assert(configured.ApplyConfiguredRetention(backup,now,error));
+  assert(configured.Size()==1&&configured.Snapshot().front().id==liveId);
+  assert(std::filesystem::exists(backup));
+  std::filesystem::remove(backup,ec);
+ }
+ std::filesystem::remove(configuredPath,ec);std::filesystem::remove(configuredPath.string()+".redrive",ec);
+
  std::filesystem::remove(p,ec);std::filesystem::remove(p.string()+".redrive",ec);
 }
