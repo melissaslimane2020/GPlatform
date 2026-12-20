@@ -637,7 +637,7 @@ auto node = std::make_shared<Distributed::Node>(
 - DeleteOnRequest is enforced through EventBus::DeleteDurableEvent, which requires authentication and a successful EventOperation::Delete authorization decision. DeleteAfterRetention stores an expiry timestamp in Outbox v5 records; field-level retention uses the strictest declared period. EventOutbox::Pending(), Replay(), and Size() perform wall-clock expiry maintenance; expired payloads are hidden immediately and the Outbox journal is atomically rewritten to remove acknowledged/expired payload records while retaining compact idempotency tombstones. Startup also compacts the journal before exposing pending events. RetentionCompactionHealthy() reports whether logical compaction succeeded. This is logical file-level removal, not guaranteed physical overwrite of SSD blocks or deletion from external backups/snapshots.
 - Outbox v2/v3/v4 records remain readable; v5 adds project scope and expiry. Distributed envelope v1 remains readable; v2 carries project scope.
 
-**Storage boundary:** field classifications are policy metadata; the EventSerializer contract still owns payload encoding. EventHistory never stores payload bytes, but the Outbox journal stores serialized payload bytes as supplied by the serializer. This change does not claim automatic field-by-field payload encryption or redaction at rest; applications that require encrypted journals must provide an encrypted storage/filesystem layer.
+**Storage boundary:** field classifications are policy metadata; the EventSerializer contract still owns payload encoding. EventHistory never stores payload bytes, but the Outbox journal stores serialized payload bytes as supplied by the serializer. EventOutbox compacts acknowledged and expired payload records out of its active journal on expiry and startup while retaining ID tombstones; this is logical file-level removal, not guaranteed physical overwrite of SSD blocks or removal from backups/snapshots. This change does not claim automatic field-by-field payload encryption or redaction at rest; applications that require encrypted journals must provide an encrypted storage/filesystem layer.
 
 ### Versioned scoped routing
 
@@ -655,7 +655,7 @@ Distributed publish APIs require an explicit matching route. Confidential and Re
 
 ### Priority aging
 
-PublishAsync now passes all five EventPriority levels to EventQueue. The queue uses weighted aging: every 250 ms a queued entry is promoted by one effective priority level, capped at Critical; equal effective priorities are served oldest-first. This prevents a continuously replenished critical stream from starving old Background/Low work. DropOldest and non-draining close continue to protect Critical entries.
+PublishAsync now passes all five EventPriority levels to EventQueue. The queue uses weighted aging: every 250 ms a queued entry is promoted by one effective priority level, capped at Critical; equal effective priorities are served oldest-first. EventQueueTests continuously replenish Critical work while proving an older Background entry is eventually selected. This prevents a continuously replenished critical stream from starving old Background/Low work. DropOldest and non-draining close continue to protect Critical entries.
 
 ### Regression coverage added
 
