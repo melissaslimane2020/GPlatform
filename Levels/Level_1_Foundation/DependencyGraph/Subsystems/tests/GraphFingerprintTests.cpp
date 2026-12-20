@@ -9,5 +9,9 @@ int main(){
  assert(b.AddConstraint("node",C("render-feature","render")));assert(b.AddConstraint("node",C("mesh-feature","mesh")));
  auto sa=a.Commit();auto sb=b.Commit();assert(sa&&sb);assert(sa.Value()->Id()!=sb.Value()->Id());
  assert(GraphFingerprint::Compute(*sa.Value())==GraphFingerprint::Compute(*sb.Value()));assert(GraphAnalyzer::Compare(*sa.Value(),*sb.Value()).Empty());
+ ResolutionPolicy defaultPolicy;ResolutionPolicy withoutOptional=defaultPolicy;withoutOptional.include_optional=false;
+ assert(GraphFingerprint::Compute(*sa.Value(),defaultPolicy)!=GraphFingerprint::Compute(*sa.Value(),withoutOptional));
+ ResolutionPolicy preferredA;preferredA.preferred_sources={"source-a","source-b"};ResolutionPolicy preferredB;preferredB.preferred_sources={"source-b","source-a"};
+ assert(GraphFingerprint::Compute(*sa.Value(),preferredA)!=GraphFingerprint::Compute(*sa.Value(),preferredB));
  return 0;
 }
