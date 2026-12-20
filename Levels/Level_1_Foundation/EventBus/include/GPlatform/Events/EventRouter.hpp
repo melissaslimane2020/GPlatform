@@ -31,7 +31,8 @@ public:
   std::scoped_lock lock(mutex_);auto&v=routes_[type];if(std::find(v.begin(),v.end(),channel)==v.end())v.push_back(std::move(channel));
  }
  bool AddRule(std::type_index type,EventRouteRule rule){
-  if(rule.channel.empty()||!rule.version|| (rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion))return false;
+  if(rule.channel.empty()||rule.channel.size()>256||!rule.version||(rule.tenantId.size()>256||rule.workspaceId.size()>256||rule.projectId.size()>256||rule.partitionPrefix.size()>512)||(rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion)||rule.allowedFields.size()>65536)return false;
+  for(std::size_t i=0;i<rule.allowedFields.size();++i){if(rule.allowedFields[i].empty()||rule.allowedFields[i].size()>65535)return false;for(std::size_t j=0;j<i;++j)if(rule.allowedFields[i]==rule.allowedFields[j])return false;}
   std::scoped_lock lock(mutex_);auto active=activeRuleVersion_.find(type);if(active!=activeRuleVersion_.end()&&rule.version<active->second)return false;auto&v=rules_[type];
   auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix&&r.minSchemaVersion==rule.minSchemaVersion&&r.maxSchemaVersion==rule.maxSchemaVersion&&r.allowedFields==rule.allowedFields;});
   if(i!=v.end())return false;const auto version=rule.version;v.push_back(std::move(rule));activeRuleVersion_[type]=std::max(activeRuleVersion_[type],version);return true;
@@ -51,14 +52,14 @@ public:
   if(r!=rules_.end()){
    auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return{false,0,"scoped route policy has no active version"};
    bool matched=false,fieldDenied=false;
-   for(const auto&rule:r->second){if(rule.version!=active->second||!rule.Matches(context))continue;matched=true;
+   for(const auto&rule:r->second){if(rule.version!=active->second||!rule.Matches(context))continue;if(requireExplicit&&(context.tenantId.empty()||rule.tenantId.empty()))continue;matched=true;
     if(checkFields&&!schemaFields.empty()&&(rule.allowedFields.empty()||!std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))){fieldDenied=true;continue;}
     return{true,rule.version,"matched scoped route policy"};
    }
    if(fieldDenied)return{false,active->second,"matched route excludes one or more schema fields"};
    return{false,active->second,matched?"route policy rejected event":"no active route matches channel and scope"};
   }
-  auto i=routes_.find(type);if(i!=routes_.end()){
+  auto i=routes_.find(type);if(i!=routes_.end()){if(requireExplicit)return{false,0,"distributed or sensitive delivery requires a versioned tenant-scoped route rule"};
    const bool allowed=!context.channel.empty()&&std::find(i->second.begin(),i->second.end(),context.channel)!=i->second.end();
    return{allowed,0,allowed?"matched legacy channel route":"channel is not registered for event type"};
   }
