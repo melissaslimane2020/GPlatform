@@ -28,9 +28,14 @@ bool PeerStateStore::ContainsPeer(const std::string&peer)const{std::scoped_lock 
 bool PeerStateStore::Compact(const std::filesystem::path&backupPath,std::string&error){
  std::scoped_lock lock(mutex_);if(!journal_.BackupTo(backupPath,error))return false;std::vector<JournalRecord>snapshot;
  snapshot.reserve(processed_.size()+sent_.size()+received_.size());
- for(const auto&[scope,events]:processed_)for(const auto&[id,entry]:events){std::vector<std::byte>b;if(!PutString(b,scope.peer)||!PutString(b,scope.partition,true)||!PutString(b,scope.consumer))return false;Put(b,id,8);Put(b,entry.sequence,8);snapshot.push_back({0,"PeerProcessed",std::move(b)});}
- for(const auto&[key,seq]:sent_){std::vector<std::byte>b;if(!PutString(b,key.first)||!PutString(b,key.second))return false;Put(b,seq,8);snapshot.push_back({0,"PeerSent",std::move(b)});}
- for(const auto&[key,seq]:received_){std::vector<std::byte>b;if(!PutString(b,key.first)||!PutString(b,key.second,true))return false;Put(b,seq,8);snapshot.push_back({0,"PeerReceived",std::move(b)});}
+ for(const auto&[scope,events]:processed_){
+  std::vector<std::pair<std::uint64_t,std::uint64_t>>ordered;ordered.reserve(events.size());
+  for(const auto&[id,entry]:events)ordered.emplace_back(entry.sequence,id);
+  std::sort(ordered.begin(),ordered.end());
+  for(const auto&[seq,id]:ordered){std::vector<std::byte>payload;if(!PutString(payload,scope.peer)||!PutString(payload,scope.partition,true)||!PutString(payload,scope.consumer))return false;Put(payload,id,8);Put(payload,seq,8);snapshot.push_back({0,"PeerProcessed",std::move(payload)});}
+ }
+ for(const auto&[key,seq]:sent_){std::vector<std::byte>payload;if(!PutString(payload,key.first)||!PutString(payload,key.second))return false;Put(payload,seq,8);snapshot.push_back({0,"PeerSent",std::move(payload)});}
+ for(const auto&[key,seq]:received_){std::vector<std::byte>payload;if(!PutString(payload,key.first)||!PutString(payload,key.second,true))return false;Put(payload,seq,8);snapshot.push_back({0,"PeerReceived",std::move(payload)});}
  return journal_.Rewrite(snapshot,error);
 }
 bool PeerStateStore::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
