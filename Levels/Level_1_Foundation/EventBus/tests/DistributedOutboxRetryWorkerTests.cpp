@@ -1,9 +1,11 @@
 #include <GPlatform/Events/DistributedOutboxRetryWorker.hpp>
+#include <GPlatform/Events/EventBus.hpp>
 #include <atomic>
 #include <cassert>
 #include <filesystem>
 #include <limits>
 #include <thread>
+#include <future>
 using namespace GPlatform::Events;
 int main(){
  auto path=std::filesystem::temp_directory_path()/"gplatform-distributed-outbox-retry-test.journal";std::error_code ec;std::filesystem::remove(path,ec);
@@ -62,6 +64,34 @@ int main(){
   callbackMayStop.store(true);
   for(int i=0;i<200&&worker->Snapshot().running;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
   assert(worker->Snapshot().stopping&&!worker->Snapshot().running);worker.reset();assert(outbox.Size()==1);
+ }
+
+ {
+  EventOutbox outbox(path);OutboxEvent blocked;blocked.id={81};blocked.type="blocked.sender";blocked.sequence=5;assert(outbox.Append(blocked));
+  EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
+  std::promise<void>enteredPromise,releasePromise;auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after stop request";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  const auto started=std::chrono::steady_clock::now();assert(!worker.StopFor(std::chrono::milliseconds(25)));
+  assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(250));
+  releasePromise.set_value();assert(worker.StopFor(std::chrono::seconds(2)));assert(!worker.Snapshot().running);
+ }
+ {
+  EventOutbox outbox(path);OutboxEvent cancellable;cancellable.id={82};cancellable.type="cooperative.sender";cancellable.sequence=6;assert(outbox.Append(cancellable));
+  EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
+  std::promise<void>enteredPromise;auto entered=enteredPromise.get_future();
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){enteredPromise.set_value();while(!stop.stop_requested()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(1));error="cooperative cancellation observed";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(worker.StopFor(std::chrono::seconds(1)));assert(!worker.Snapshot().running);
+ }
+ {
+  EventOutbox outbox(path);OutboxEvent blocked;blocked.id={83};blocked.type="eventbus.shutdown.deadline";blocked.sequence=7;assert(outbox.Append(blocked));
+  EventBus bus;EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
+  std::promise<void>enteredPromise,releasePromise;auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();
+  auto retry=bus.StartDistributedOutboxRetry(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after bounded bus shutdown";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  assert(retry&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  const auto started=std::chrono::steady_clock::now();assert(!bus.ShutdownFor(std::chrono::milliseconds(30)));
+  assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(300));
+  releasePromise.set_value();assert(bus.ShutdownFor(std::chrono::seconds(2)));assert(bus.Snapshot().state==EventBusState::Stopped);
  }
  std::filesystem::remove(path,ec);
 }
