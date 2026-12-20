@@ -9,6 +9,7 @@
 #include "EventSchemaRegistry.hpp"
 #include "EventSubscription.hpp"
 #include "EventSubscriptionOptions.hpp"
+#include "EventRouter.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -64,6 +65,7 @@ class EventBus final {
         EventQueue queue;
         EventMetrics metrics;
         EventSchemaRegistry schemas;
+        EventRouter router;
         EventMiddlewarePipeline middleware;
         std::atomic<EventBusState> lifecycle{EventBusState::Created};
         std::atomic_bool stopping{false};
@@ -186,7 +188,7 @@ public:
         }
 
         state->metrics.Queued();
-        return {EventStatus::Delivered, 0, "queued"};
+        return {EventStatus::AcceptedQueued, 0, "accepted into bounded queue"};
     }
 
     EventMiddlewarePipeline& Middleware() noexcept {
@@ -196,6 +198,8 @@ public:
     EventSchemaRegistry& Schemas() noexcept {
         return state_->schemas;
     }
+
+    EventRouter& Router() noexcept { return state_->router; }
 
     EventMetricsSnapshot Metrics() const noexcept {
         return state_->metrics.Snapshot();
@@ -294,6 +298,11 @@ private:
                 EventStatus::Stopped, "Event bus is stopped");
         }
 
+        if (!state->router.Allows(std::type_index(typeid(T)), context.channel)) {
+            state->metrics.Rejected();
+            return EventResult::Failure(EventStatus::Rejected, "No configured route matches the event channel");
+        }
+
         std::string validationError;
         try {
             if (state->config.validateSchemas &&
@@ -336,6 +345,7 @@ private:
             bool failed = false;
 
             for (const auto& slot : slots) {
+                if (!slot->options.Matches(context)) continue;
                 bool admitted = false;
                 {
                     std::scoped_lock admissionLock(*slot->admissionGate);

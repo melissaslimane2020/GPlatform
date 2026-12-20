@@ -29,7 +29,7 @@ EventDeliveryReceipt EventDeliveryExecutor::Submit(EventId id, std::string type,
             return;
         }
         if(state->attempts < state->policy.maxAttempts) {
-            const auto delay=state->policy.DelayFor(state->attempts);
+            const auto delay=state->policy.DelayForJittered(state->attempts, state->id.value);
             if(state->owner->scheduler_.Schedule(delay,state->run)!=0) return;
             result.message += (result.message.empty()?"":"; ");
             result.message += "retry scheduler rejected the next attempt";
