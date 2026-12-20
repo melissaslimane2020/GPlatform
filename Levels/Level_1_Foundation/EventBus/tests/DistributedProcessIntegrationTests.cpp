@@ -18,7 +18,7 @@ bool Transfer(int fd,void*data,std::size_t size,bool sendMode){
  auto*p=static_cast<unsigned char*>(data);std::size_t done=0;
  while(done<size){ssize_t n=0;if(sendMode)n=static_cast<ssize_t>(::send(fd,p+done,size-done,MSG_NOSIGNAL));else n=static_cast<ssize_t>(::recv(fd,p+done,size-done,0));if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;
 }
-bool PipeTransfer(int fd,void*data,std::size_t size,bool writeMode){auto*p=static_cast<unsigned char*>(data);std::size_t done=0;while(done<size){ssize_t n=writeMode?::write(fd,p+done,size-done):::read(fd,p+done,size-done);if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;}
+bool PipeTransfer(int fd,void*data,std::size_t size,bool writeMode){auto*p=static_cast<unsigned char*>(data);std::size_t done=0;while(done<size){ssize_t n=0;if(writeMode)n=static_cast<ssize_t>(::write(fd,p+done,size-done));else n=static_cast<ssize_t>(::read(fd,p+done,size-done));if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;}
 class SocketTransport final:public Distributed::Transport{
 public:explicit SocketTransport(int fd):fd_(fd){}~SocketTransport()override{Close();}
  bool Send(std::span<const std::byte> frame,std::string&error)override{if(!Transfer(fd_,const_cast<std::byte*>(frame.data()),frame.size(),true)){error="socket send failed";return false;}return true;}
