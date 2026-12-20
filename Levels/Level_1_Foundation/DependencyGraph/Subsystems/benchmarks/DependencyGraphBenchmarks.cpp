@@ -9,7 +9,7 @@ using namespace GPlatform::DependencyGraph;
 using Clock=std::chrono::steady_clock;
 static long long Micros(Clock::time_point start){return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-start).count();}
 int main(){
- std::cout<<"nodes,edges,commit_us,adjacency_10000_us,ancestors_us,parallel_40000_us,estimated_model_bytes\n";
+ std::cout<<"nodes,edges,commit_us,adjacency_10000_us,ancestors_us,parallel_40000_us,approximate_snapshot_bytes\n";
  for(const std::size_t count:{1000u,10000u,50000u}){
   SnapshotStore store;auto tx=store.BeginTransaction();for(std::size_t i=0;i<count;++i){Node n;n.id="node-"+std::to_string(i);n.kind="benchmark";n.source={"graph-benchmark",n.id,"1"};if(!tx.AddNode(std::move(n)))return 2;}
   std::size_t edgeCount=0;for(std::size_t i=1;i<count;++i)for(std::size_t offset=1;offset<=2&&offset<=i;++offset){Edge e;e.id="edge-"+std::to_string(i)+"-"+std::to_string(i-offset);e.from="node-"+std::to_string(i);e.to="node-"+std::to_string(i-offset);e.type=EdgeType::Requires;e.source={"graph-benchmark",e.id,"1"};if(!tx.AddEdge(std::move(e)))return 3;++edgeCount;}
