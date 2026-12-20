@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/DependencyGraph/Graph.hpp"
+#include "GPlatform/DependencyGraph/GraphIngestion.hpp"
 #include "GPlatform/Subsystems/Subsystems.hpp"
 #include <optional>
 #include <string>
@@ -15,30 +16,24 @@ public:
   using namespace GPlatform::DependencyGraph;
   if(node.id.empty()||node.kind.empty())
    return GraphResult::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Domain adapter requires a stable ID and kind",node.id));
-  auto tx=store.BeginTransaction();
-  if(context){auto c=tx.SetContext(std::move(*context));if(!c)return GraphResult::Failure(c.Failure());}
-  auto add=tx.AddNode(std::move(node));if(!add)return GraphResult::Failure(add.Failure());
-  return tx.Commit();
+  IngestionBatch batch;batch.nodes.push_back(std::move(node));batch.context=std::move(context);
+  auto ingested=GraphIngestion::Ingest(store,batch);if(!ingested)return GraphResult::Failure(ingested.Failure());return GraphResult::Success(ingested.Value().snapshot);
  }
  static GraphResult PublishBatch(GPlatform::DependencyGraph::SnapshotStore& store,
   std::vector<GPlatform::DependencyGraph::Node> nodes,
   std::optional<GPlatform::DependencyGraph::Context> context = std::nullopt) {
   using namespace GPlatform::DependencyGraph;
-  auto tx=store.BeginTransaction();
-  if(context){auto c=tx.SetContext(std::move(*context));if(!c)return GraphResult::Failure(c.Failure());}
-  for(auto& node:nodes){if(node.id.empty()||node.kind.empty())return GraphResult::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Domain adapter requires stable node IDs and kinds",node.id));auto add=tx.AddNode(std::move(node));if(!add)return GraphResult::Failure(add.Failure());}
-  return tx.Commit();
+  IngestionBatch batch;batch.nodes=std::move(nodes);batch.context=std::move(context);
+  auto ingested=GraphIngestion::Ingest(store,batch);if(!ingested)return GraphResult::Failure(ingested.Failure());return GraphResult::Success(ingested.Value().snapshot);
  }
  static GraphResult PublishBatch(GPlatform::DependencyGraph::SnapshotStore& store,
   std::vector<GPlatform::DependencyGraph::Node> nodes,
   std::vector<GPlatform::DependencyGraph::Edge> edges,
   std::optional<GPlatform::DependencyGraph::Context> context = std::nullopt) {
   using namespace GPlatform::DependencyGraph;
-  auto tx=store.BeginTransaction();
-  if(context){auto c=tx.SetContext(std::move(*context));if(!c)return GraphResult::Failure(c.Failure());}
-  for(auto& node:nodes){if(node.id.empty()||node.kind.empty())return GraphResult::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Domain adapter requires stable node IDs and kinds",node.id));auto add=tx.AddNode(std::move(node));if(!add)return GraphResult::Failure(add.Failure());}
-  for(auto& edge:edges){auto add=tx.AddEdge(std::move(edge));if(!add)return GraphResult::Failure(add.Failure());}
-  return tx.Commit();
+  IngestionBatch batch;batch.nodes=std::move(nodes);batch.context=std::move(context);batch.edges.reserve(edges.size());
+  for(auto& edge:edges){IngestionEdge item;item.from_node=edge.from;item.to_node=edge.to;item.edge=std::move(edge);batch.edges.push_back(std::move(item));}
+  auto ingested=GraphIngestion::Ingest(store,batch);if(!ingested)return GraphResult::Failure(ingested.Failure());return GraphResult::Success(ingested.Value().snapshot);
  }
  static GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr> PublishEdge(
   GPlatform::DependencyGraph::SnapshotStore& store,GPlatform::DependencyGraph::Edge edge) {
