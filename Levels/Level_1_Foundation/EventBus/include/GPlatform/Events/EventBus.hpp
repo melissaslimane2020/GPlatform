@@ -387,7 +387,8 @@ private:
  static bool SetRetentionExpiry(const EventSchemaDescriptor*schema,std::int64_t created,std::int64_t&expiry)noexcept{
   expiry=0;if(!schema||schema->deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention)return true;
   if(!schema->retentionDays||created<0)return false;
-  constexpr std::uint64_t dayMs=86400000;const auto delta=static_cast<std::uint64_t>(schema->retentionDays)*dayMs;
+  std::uint32_t retentionDays=schema->retentionDays;for(const auto&field:schema->fields)if(field.retentionDays)retentionDays=std::min(retentionDays,field.retentionDays);
+  constexpr std::uint64_t dayMs=86400000;const auto delta=static_cast<std::uint64_t>(retentionDays)*dayMs;
   if(delta>static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()-created))return false;
   expiry=created+static_cast<std::int64_t>(delta);return true;
  }
