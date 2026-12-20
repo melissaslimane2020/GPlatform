@@ -10,7 +10,7 @@ This matrix is the authoritative classification of every checked-in test source 
 | `Security/ConfigurationPlatformPathTests.cpp` | Modern Active | `GPlatformConfigurationPlatformPathTests`; safe private-directory creation and symlink traversal rejection |
 | `Unit/ConfigurationApplyCancellationTests.cpp` | Modern Active | `GPlatformConfigurationApplyCancellationTests`; cooperative apply deadline token and rollback |
 | `Security/ConfigurationAuditStoreTests.cpp` | Modern Active | `GPlatformConfigurationAuditStoreTests`; durable append, query, export and retention |
-| `Security/ConfigurationAuthorizationAuditTests.cpp` | Modern Active | `GPlatformConfigurationAuthorizationAuditTests`; deny-by-default RBAC, tenant isolation, value-free audit and revision-bound profile import |
+| `Security/ConfigurationAuthorizationAuditTests.cpp` | Modern Active | `GPlatformConfigurationAuthorizationAuditTests`; deny-by-default RBAC, production rejection of unattested permissive policies, tenant isolation, value-free audit and revision-bound profile import |
 | `Security/ConfigurationAuthenticatorTests.cpp` | Modern Active | `GPlatformConfigurationAuthenticatorTests`; HMAC known vector, metadata binding and rehashed payload tamper rejection |
 | `Security/ConfigurationBackupRepositoryTests.cpp` | Modern Active | `GPlatformConfigurationBackupRepositoryTests`; versioned snapshots, retention, selective restore and revision binding |
 | `Compatibility/ConfigurationFormatMigrationTests.cpp` | Legacy Compatibility Active | `GPlatformCompatibilityFormatMigrationTests`; verifies supported old on-disk formats are read by the modern store |
