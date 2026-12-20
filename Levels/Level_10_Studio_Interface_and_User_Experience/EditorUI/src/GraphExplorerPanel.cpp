@@ -9,28 +9,6 @@ constexpr int QueryId=1,KindId=2,SourceId=3,EdgeTypeId=4,SearchId=5,ListId=6,Det
 HWND Control(DWORD ex,const wchar_t* klass,const wchar_t* text,DWORD style,int x,int y,int w,int h,HWND parent,int id,HINSTANCE instance){
  return CreateWindowExW(ex,klass,text,style,x,y,w,h,parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance,nullptr);
 
-void GraphExplorerPanel::ShowPaths(){
- if(!selected_||!selected_->node||!current_){SetDetails(L"Select a source node before finding paths.");return;}
- const auto target=Utf8(pathTarget_);if(target.empty()){SetDetails(L"Enter a target node ID.");return;}
- GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=256;
- auto paths=GPlatform::DependencyGraph::GraphExplorerQuery::Paths(*current_,selected_->id,target,options,64);
- if(!paths){SetDetails(Wide(paths.Failure().message));return;}
- std::wstringstream out;out<<L"DEPENDENCY PATHS: "<<Wide(selected_->id)<<L" -> "<<Wide(target)<<L"\nPaths found: "<<paths.Value().size()<<L"\n\n";
- for(std::size_t i=0;i<paths.Value().size();++i){out<<L"Path "<<(i+1)<<L": ";for(std::size_t j=0;j<paths.Value()[i].nodes.size();++j){if(j)out<<L" -> ";out<<Wide(paths.Value()[i].nodes[j]);}out<<L"\n";}
- SetDetails(out.str());
-}
-void GraphExplorerPanel::ShowConflicts(){
- if(!current_)return;const auto conflicts=GPlatform::DependencyGraph::GraphExplorerQuery::Conflicts(*current_);std::wstringstream out;out<<L"CONFLICTS\nFound: "<<conflicts.size()<<L"\n\n";
- for(const auto& conflict:conflicts)out<<Wide(conflict.left_id)<<L" conflicts with "<<Wide(conflict.right_id)<<L"\nRelation: "<<Wide(conflict.relation_id)<<L"\n"<<Wide(conflict.reason)<<L"\n\n";
- SetDetails(out.str());
-}
-void GraphExplorerPanel::ShowDiagnostics(){
- if(!current_)return;const auto audit=store_?store_->AuditTrail():std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>{};
- const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get());std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.size()<<L"\n\n";
- for(const auto& diagnostic:diagnostics){out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";}
- if(diagnostics.empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
- SetDetails(out.str());
-}
 
 }
 std::wstring Wide(const std::string& value){
@@ -147,4 +125,28 @@ void GraphExplorerPanel::ShowComparison(){
  if(!previous_||!current_){SetDetails(L"No previous snapshot is available yet. Refresh after a graph change to compare revisions.");return;}
  const auto diff=GPlatform::DependencyGraph::GraphExplorerQuery::Compare(*previous_,*current_);std::wstringstream out;out<<L"SNAPSHOT COMPARISON\nFrom revision "<<previous_->Revision()<<L" to "<<current_->Revision()<<L"\nAdded nodes: "<<diff.added_nodes.size()<<L"\nRemoved nodes: "<<diff.removed_nodes.size()<<L"\nChanged nodes: "<<diff.changed_nodes.size()<<L"\nAdded relationships: "<<diff.added_edges.size()<<L"\nRemoved relationships: "<<diff.removed_edges.size()<<L"\nChanged relationships: "<<diff.changed_edges.size()<<L"\nContext changed: "<<(diff.context_changed?L"yes":L"no")<<L"\n";SetDetails(out.str());
 }
+
+void GraphExplorerPanel::ShowPaths(){
+ if(!selected_||!selected_->node||!current_){SetDetails(L"Select a source node before finding paths.");return;}
+ const auto target=Utf8(pathTarget_);if(target.empty()){SetDetails(L"Enter a target node ID.");return;}
+ GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=256;
+ auto paths=GPlatform::DependencyGraph::GraphExplorerQuery::Paths(*current_,selected_->id,target,options,64);
+ if(!paths){SetDetails(Wide(paths.Failure().message));return;}
+ std::wstringstream out;out<<L"DEPENDENCY PATHS: "<<Wide(selected_->id)<<L" -> "<<Wide(target)<<L"\nPaths found: "<<paths.Value().size()<<L"\n\n";
+ for(std::size_t i=0;i<paths.Value().size();++i){out<<L"Path "<<(i+1)<<L": ";for(std::size_t j=0;j<paths.Value()[i].nodes.size();++j){if(j)out<<L" -> ";out<<Wide(paths.Value()[i].nodes[j]);}out<<L"\n";}
+ SetDetails(out.str());
+}
+void GraphExplorerPanel::ShowConflicts(){
+ if(!current_)return;const auto conflicts=GPlatform::DependencyGraph::GraphExplorerQuery::Conflicts(*current_);std::wstringstream out;out<<L"CONFLICTS\nFound: "<<conflicts.size()<<L"\n\n";
+ for(const auto& conflict:conflicts)out<<Wide(conflict.left_id)<<L" conflicts with "<<Wide(conflict.right_id)<<L"\nRelation: "<<Wide(conflict.relation_id)<<L"\n"<<Wide(conflict.reason)<<L"\n\n";
+ SetDetails(out.str());
+}
+void GraphExplorerPanel::ShowDiagnostics(){
+ if(!current_)return;const auto audit=store_?store_->AuditTrail():std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>{};
+ const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get());std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.size()<<L"\n\n";
+ for(const auto& diagnostic:diagnostics){out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";}
+ if(diagnostics.empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
+ SetDetails(out.str());
+}
+
 }
