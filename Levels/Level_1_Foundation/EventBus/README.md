@@ -568,8 +568,10 @@ transportConfig.port = 7400;
 transportConfig.maxFrameBytes = 16u * 1024u * 1024u;
 transportConfig.ioTimeout = std::chrono::seconds(3);
 auto transport = std::make_shared<Distributed::TcpTransport>(transportConfig);
+Distributed::Config nodeConfig;
+nodeConfig.maxFrameBytes = transportConfig.maxFrameBytes;
 auto node = std::make_shared<Distributed::Node>(
-    Distributed::Config{}, transport, securityProvider);
+    nodeConfig, transport, securityProvider);
 ```
 
 ناقل TCP ليس تطبيق TLS: خيارات keepalive هي آلية liveness على مستوى نظام التشغيل وليست heartbeat على مستوى بروتوكول التطبيق، كما أن TCP لا يشفر البيانات بمفرده. يجب أن تستخدم بيئات الإنتاج `SecurityProvider` يطبق حماية تشفيرية موثقة ومصادقة سليمة للإطارات، أو تمرر الاتصال عبر نفق TLS موثوق يتحقق من الشهادات. الدوال الافتراضية `ProtectFrame` و`VerifyFrame` تفشل مغلقة؛ أما Provider ينسخ البايتات كما هي فلا يوفر تشفيراً ولا يجوز اعتباره طبقة أمان.
