@@ -89,9 +89,10 @@ ConfigurationResult<void> ConfigurationService::EnableProductionMode() {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
     if (!policy_provider_ || !policy_provider_->IsFailClosed() || !audit_store_ || !audit_store_->IsDurable() ||
-        (store_&&store_->RequiresAuthenticatedIntegrity()&&(!store_->SupportsAuthenticatedIntegrity()||!backup_repository_)) ||
-        (backup_repository_&&!backup_repository_->SupportsAuthenticatedIntegrity())) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
-        "Production mode requires an explicitly fail-closed policy provider and a persistent audit store");
+        !store_ || !store_->HasTrustedAuthenticatedIntegrityCapability() ||
+        !backup_repository_ || !backup_repository_->SupportsAuthenticatedIntegrity())
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Production mode requires fail-closed policy, durable audit, authenticated primary storage, and authenticated backup storage");
     auto valid = schema_.ValidateProductionContract();
     if (!valid) return valid;
     production_mode_ = true;
