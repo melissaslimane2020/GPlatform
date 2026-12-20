@@ -42,15 +42,17 @@ int main(){
  {
   EventOutbox recovered(idempotencyPath);OutboxEvent duplicate;duplicate.id=retainedId;duplicate.type="idempotency.retention";assert(!recovered.Append(duplicate));
  }
+ auto expiredIdempotencyPath=std::filesystem::temp_directory_path()/"gplatform-outbox-expired-idempotency.journal";std::filesystem::remove(expiredIdempotencyPath,ec);
  {
-  EventJournal journal(idempotencyPath);std::vector<std::byte>expiredAck;Put(expiredAck,retainedId.value,8);Put(expiredAck,static_cast<std::uint64_t>(now-EventOutbox::IdempotencyRetentionMs-1),8);assert(journal.Append("OutboxAck",expiredAck));
+  EventJournal journal(expiredIdempotencyPath);std::vector<std::byte>expiredTombstone;Put(expiredTombstone,retainedId.value,8);Put(expiredTombstone,static_cast<std::uint64_t>(now-EventOutbox::IdempotencyRetentionMs-1),8);assert(journal.Append("OutboxTombstone",expiredTombstone));
  }
  {
-  EventOutbox recovered(idempotencyPath);OutboxEvent reusable;reusable.id=retainedId;reusable.type="idempotency.retention";assert(recovered.Append(reusable));assert(recovered.Size()==1);
+  EventOutbox recovered(expiredIdempotencyPath);OutboxEvent reusable;reusable.id=retainedId;reusable.type="idempotency.retention";assert(recovered.Append(reusable));assert(recovered.Size()==1);
  }
  {
-  EventOutbox recovered(idempotencyPath);OutboxEvent reused;reused.id=retainedId;reused.type="idempotency.retention";assert(recovered.Size()==1);assert(recovered.Append(reused));
+  EventOutbox recovered(expiredIdempotencyPath);OutboxEvent reused;reused.id=retainedId;reused.type="idempotency.retention";assert(recovered.Size()==1);assert(recovered.Append(reused));
  }
+ std::filesystem::remove(expiredIdempotencyPath,ec);
  std::filesystem::remove(idempotencyPath,ec);
 
  // Recovery replays ACK records without triggering a synchronous snapshot rewrite.
