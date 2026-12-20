@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <condition_variable>
+#include <vector>
 #include <string>
 #include <stop_token>
 namespace GPlatform::Events::Distributed {
@@ -29,5 +31,6 @@ private:
  bool SendAll(Socket,const std::byte*,std::size_t,std::string&); bool ReceiveAll(Socket,std::byte*,std::size_t,std::string&);
  TcpTransportConfig config_;std::atomic<Socket>socket_{InvalidSocket};std::atomic_bool closed_{false};
  std::mutex connectMutex_,sendMutex_,receiveMutex_;
+ std::mutex lifecycleMutex_; std::condition_variable lifecycleChanged_; std::size_t activeOperations_=0; std::vector<Socket> retiredSockets_;
 };
 }
