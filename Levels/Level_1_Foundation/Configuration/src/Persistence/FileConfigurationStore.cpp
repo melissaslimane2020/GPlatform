@@ -859,8 +859,11 @@ public:
     bool SupportsAuthenticatedIntegrity() const noexcept override {
         return authenticator_&&authenticator_->IsInitialized();
     }
-    const AuthenticatedStoreToken* AuthenticatedToken() const noexcept override {
-        return authenticated_store_token_.get();
+    std::shared_ptr<const AuthenticatedStoreToken> AuthenticatedToken() const noexcept override {
+        return authenticated_store_token_;
+    }
+    void AttachAuthenticatedToken(std::shared_ptr<const AuthenticatedStoreToken> token) {
+        authenticated_store_token_ = std::move(token);
     }
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
@@ -1203,15 +1206,23 @@ std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path, ConfigurationSaveFaultInjector faultInjector,
     std::shared_ptr<ConfigurationSecretProtector> secretProtector,
     std::shared_ptr<ConfigurationAuthenticator> authenticator) {
-    std::shared_ptr<const AuthenticatedStoreToken> token;
-    if (authenticator && authenticator->IsInitialized())
-        token = std::shared_ptr<const AuthenticatedStoreToken>(new AuthenticatedStoreToken());
-    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
-        std::move(secretProtector), std::move(authenticator), std::move(token));
+    const bool authenticated = authenticator && authenticator->IsInitialized();
+    auto store = std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
+        std::move(secretProtector), std::move(authenticator), nullptr);
+    if (authenticated) {
+        auto token = std::shared_ptr<const AuthenticatedStoreToken>(
+            new AuthenticatedStoreToken(std::weak_ptr<const ConfigurationStore>(store)));
+        store->AttachAuthenticatedToken(std::move(token));
+    }
+    return store;
 }
 bool IsTrustedAuthenticatedConfigurationStore(const ConfigurationStore* store) noexcept {
     const auto* capability = dynamic_cast<const AuthenticatedConfigurationStoreCapability*>(store);
-    return capability && capability->AuthenticatedToken() != nullptr;
+    if (!capability || !store) return false;
+    const auto token = capability->AuthenticatedToken();
+    if (!token) return false;
+    const auto owner = token->owner_.lock();
+    return owner && owner.get() == store;
 }
 
 } // namespace GPlatform::Configuration
