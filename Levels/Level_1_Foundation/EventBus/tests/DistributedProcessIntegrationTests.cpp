@@ -23,7 +23,11 @@ bool Transfer(int fd,void*data,std::size_t size,bool sendMode){
 }
 bool PipeTransfer(int fd,void*data,std::size_t size,bool writeMode){auto*p=static_cast<unsigned char*>(data);std::size_t done=0;while(done<size){ssize_t n=0;if(writeMode)n=static_cast<ssize_t>(::write(fd,p+done,size-done));else n=static_cast<ssize_t>(::read(fd,p+done,size-done));if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;}
 class SocketTransport final:public Distributed::Transport{
-public:explicit SocketTransport(int fd):fd_(fd){}~SocketTransport()override{Close();}
+public:explicit SocketTransport(int fd):fd_(fd){
+#ifdef SO_NOSIGPIPE
+  int enabled=1;(void)::setsockopt(fd_,SOL_SOCKET,SO_NOSIGPIPE,&enabled,sizeof(enabled));
+#endif
+ }~SocketTransport()override{Close();}
  bool Send(std::span<const std::byte> frame,std::string&error)override{if(!Transfer(fd_,const_cast<std::byte*>(frame.data()),frame.size(),true)){error="socket send failed";return false;}return true;}
  bool Receive(std::vector<std::byte>&frame,std::string&error)override{
   std::array<std::byte,24> header{};if(!Transfer(fd_,header.data(),header.size(),false)){error="socket header read failed";return false;}
