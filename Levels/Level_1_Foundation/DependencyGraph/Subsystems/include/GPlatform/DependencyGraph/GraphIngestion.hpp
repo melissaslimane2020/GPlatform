@@ -9,7 +9,7 @@ namespace GPlatform::DependencyGraph {
 enum class ReferenceResolutionState { Resolved, Unresolved, Ambiguous, Invalid };
 struct ExternalReference { std::string system, record_id; };
 struct IngestionEdge { Edge edge; ExternalReference from, to; std::string from_node, to_node; };
-struct IngestionBatch { std::vector<Node> nodes; std::vector<IngestionEdge> edges; std::optional<Context> context; std::set<std::string> replace_edge_sources; };
+struct IngestionBatch { std::vector<Node> nodes; std::vector<IngestionEdge> edges; std::optional<Context> context; std::set<std::string> replace_edge_sources, replace_node_sources; };
 struct IngestionIssue {
  ReferenceResolutionState state{ReferenceResolutionState::Invalid};
  std::string edge_id, system, record_id, message;
@@ -26,13 +26,13 @@ public:
  static Result<IngestionReport> Ingest(SnapshotStore& store,const IngestionBatch& batch){
   auto tx=store.BeginTransaction();IngestionReport report;std::map<std::string,std::vector<std::string>> index;std::set<std::string> knownNodes;
   if(batch.context){auto contextResult=tx.SetContext(*batch.context);if(!contextResult)return Result<IngestionReport>::Failure(contextResult.Failure());}
-  const auto baseSnapshot=store.Current();for(const auto&[id,_]:baseSnapshot->Nodes())knownNodes.insert(id);
+  const auto baseSnapshot=store.Current();for(const auto&[id,node]:baseSnapshot->Nodes()){knownNodes.insert(id);if(batch.replace_node_sources.contains(node.source.system)){auto stale=node;stale.properties["ingestion.active"]="false";auto updated=tx.UpdateNode(std::move(stale));if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}}
   if(!batch.replace_edge_sources.empty())for(const auto&[id,edge]:baseSnapshot->Edges())if(batch.replace_edge_sources.contains(edge.source.system)){auto removed=tx.RemoveEdge(id);if(!removed)return Result<IngestionReport>::Failure(removed.Failure());}
   for(const auto&[id,node]:store.Current()->Nodes())if(!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);
-  for(const auto& node:batch.nodes){
+  for(auto node:batch.nodes){
    if(!detail::ValidId(node.id)||node.kind.empty()||!detail::ValidSource(node.source)||(!node.source.Empty()&&!node.source.CompleteIdentity()))
     return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion node identity or provenance is invalid",node.id));
-   knownNodes.insert(node.id);const auto key=Key(node.source.system,node.source.record_id);
+   knownNodes.insert(node.id);if(batch.replace_node_sources.contains(node.source.system))node.properties["ingestion.active"]="true";const auto key=Key(node.source.system,node.source.record_id);
    auto& ids=index[key];if(std::find(ids.begin(),ids.end(),node.id)==ids.end())ids.push_back(node.id);
    if(store.Current()->FindNode(node.id)){auto updated=tx.UpdateNode(node);if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}
    else {auto added=tx.AddNode(node);if(!added)return Result<IngestionReport>::Failure(added.Failure());}
