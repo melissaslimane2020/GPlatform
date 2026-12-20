@@ -38,6 +38,7 @@ namespace GPlatform::Editor
         { m_configurationAdapter = std::make_unique<ConfigurationEditorAdapter>(service,std::move(principal)); }
         [[nodiscard]] ConfigurationEditorAdapter* GetConfigurationAdapter() noexcept { return m_configurationAdapter.get(); }
         void AttachDependencyGraphStore(GPlatform::DependencyGraph::SnapshotStore& store) { m_graphExplorerPanel.AttachStore(store); }
+        void AttachDependencyGraphStore(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::DependencyGraph::GraphPrincipal& principal,const GPlatform::DependencyGraph::SourceTrustPolicy& policy) { m_graphExplorerPanel.AttachStore(store,principal,policy); }
         [[nodiscard]] GPlatform::DependencyGraph::SnapshotStore& GetDependencyGraphStore() noexcept { return m_dependencyGraphStore; }
         void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); m_videoPreviewViewport.SetVSync(enabled); }
         [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
