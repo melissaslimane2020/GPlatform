@@ -480,7 +480,6 @@ private:
    if(deadline!=std::chrono::steady_clock::time_point::max()){
     const auto now=std::chrono::steady_clock::now();if(now>=deadline)return false;
     const auto left=deadline-now;remaining=std::chrono::duration_cast<std::chrono::milliseconds>(left);
-    if(std::chrono::duration_cast<std::chrono::steady_clock::duration>(remaining)<left)remaining+=std::chrono::milliseconds(1);
    }
    if(!worker->StopFor(remaining))return false;
   }
