@@ -21,4 +21,7 @@ int main(){
   assert(!recovered.Register<CatalogEvent>(bad));
  }
  std::filesystem::remove(path,ec);
+ // Forward compatibility means an old consumer can read the new producer's
+ // payload; the reverse direction must not be inferred from the same label.
+ {EventSchemaRegistry forward;auto one=V1();assert(forward.Register<CatalogEvent>(one));auto two=V1();two.version=2;two.compatibility=SchemaCompatibility::Forward;two.fields.push_back(Field("extra","string",false));assert(forward.Register<CatalogEvent>(two));assert(forward.Compatible<CatalogEvent>(2,1));assert(!forward.Compatible<CatalogEvent>(1,2));}
 }
