@@ -169,7 +169,10 @@ public:
     }
 
     template<class T>
-    EventResult PublishAsync(T event, EventContext context = {}) {
+    EventResult PublishAsync(
+        T event,
+        EventContext context = {},
+        std::function<void(const EventResult&)> completion = {}) {
         auto state = state_;
         if (state->stopping.load(std::memory_order_acquire)) {
             return EventResult::Failure(
@@ -178,8 +181,16 @@ public:
 
         auto payload = std::make_shared<T>(std::move(event));
         const bool accepted = state->queue.Push(
-            [state, payload, context = std::move(context)]() mutable {
-                (void)Dispatch<T>(state, *payload, context, true);
+            [state, payload, context = std::move(context),
+             completion = std::move(completion)]() mutable {
+                const auto result = Dispatch<T>(state, *payload, context, true);
+                if (completion) {
+                    try {
+                        completion(result);
+                    } catch (...) {
+                        state->metrics.Failed();
+                    }
+                }
             });
 
         if (!accepted) {
