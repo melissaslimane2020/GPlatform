@@ -39,6 +39,6 @@ Result<std::vector<std::string>> IncrementalAnalyzer::Descendants(const Snapshot
  
 }
 
-void IncrementalAnalyzer::Clear {std::lock_guard lock(mutex_);fingerprint_.clear();ancestors_cache_.clear();descendants_cache_.clear();
+void IncrementalAnalyzer::Clear() {std::lock_guard lock(mutex_);fingerprint_.clear();ancestors_cache_.clear();descendants_cache_.clear();
 }
 }
