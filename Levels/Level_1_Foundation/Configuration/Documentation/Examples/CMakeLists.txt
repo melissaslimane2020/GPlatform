@@ -2,5 +2,5 @@ add_executable(configuration_basic BasicConfiguration.cpp)
 target_link_libraries(configuration_basic PRIVATE GPlatform::Configuration)
 
 
-add_executable(configuration_secret_handling SecretHandling.cpp)
+add_library(configuration_secret_handling_example OBJECT SecretHandling.cpp)
 target_link_libraries(configuration_secret_handling PRIVATE GPlatform::Configuration)
