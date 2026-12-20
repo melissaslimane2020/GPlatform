@@ -18,7 +18,7 @@ void DistributedOutboxRetryWorker::Wake()noexcept{changed_.notify_all();}
 DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noexcept{std::scoped_lock lock(mutex_);return metrics_;}
 void DistributedOutboxRetryWorker::Run()noexcept{
  while(!stopping_.load(std::memory_order_acquire)){
-  const auto now=UnixMillis();auto pending=outbox_.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
+  const auto now=UnixMillis();(void)outbox_.Expire(now);auto pending=outbox_.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
   for(const auto&item:pending){if(stopping_.load(std::memory_order_acquire))break;if(item.nextAttemptAtUnixMs>now)continue;
    if(item.retryAttempts>=policy_.maxAttempts){
     std::string reason=item.lastError.empty()?"distributed retry budget exhausted":item.lastError;bool quarantined=false;
