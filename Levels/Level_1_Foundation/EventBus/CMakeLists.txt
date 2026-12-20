@@ -16,6 +16,8 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventDeadLetterStore.cpp
     src/DeadLetterQueue.cpp
     src/EventOutbox.cpp
+    src/DistributedOutboxRetryWorker.cpp
+    src/Distributed/TcpTransport.cpp
     src/EventCheckpointStore.cpp
     src/Distributed/DistributedEventProtocol.cpp
     src/Distributed/PeerStateStore.cpp
@@ -29,6 +31,9 @@ set_target_properties(GPlatformLevel1EventBus PROPERTIES
 )
 target_compile_features(GPlatformLevel1EventBus PUBLIC cxx_std_20)
 target_link_libraries(GPlatformLevel1EventBus PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(GPlatformLevel1EventBus PUBLIC ws2_32)
+endif()
 target_include_directories(GPlatformLevel1EventBus PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
