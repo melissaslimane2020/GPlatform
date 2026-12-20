@@ -267,6 +267,13 @@ int main() {
                        restoredSecret.Value().Reveal().ToString() == rotatedSecret,
                 "encrypted secret did not round-trip");
 
+        Require(!restored.EraseSecret(path.Value(), "untrusted"),
+                "unauthorized legacy secret deletion was accepted");
+        Require(static_cast<bool>(restored.EraseSecret(path.Value(), "security-admin")),
+                "authorized legacy secret deletion failed");
+        Require(!restored.GetSecret(path.Value(), "security-admin"),
+                "deleted secret remained readable");
+
 #if !defined(_WIN32)
         const auto symlinkTarget = testDirectory / "symlink-target.gpc";
         const auto symlinkPath = testDirectory / "symlink-settings.gpc";
