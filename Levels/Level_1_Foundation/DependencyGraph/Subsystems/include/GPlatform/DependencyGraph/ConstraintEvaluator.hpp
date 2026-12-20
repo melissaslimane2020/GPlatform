@@ -10,7 +10,8 @@ struct ConstraintDiagnostic {
 };
 class ConstraintEvaluator final {
  static void EvaluateOne(const Constraint& x,const std::string& subject,const Node* owner,const Context& c,const std::map<std::string,Node>& nodes,std::vector<ConstraintDiagnostic>& out) {
-  if(!detail::Active(x.scope,c))return;\n  auto fail=[&](ErrorCode code,const std::string& message){out.push_back({x.id,subject,message,code});};
+  if(!detail::Active(x.scope,c))return;
+  auto fail=[&](ErrorCode code,const std::string& message){out.push_back({x.id,subject,message,code});};
   switch(x.type){
    case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))fail(ErrorCode::ConstraintViolation,"Required feature is not enabled: "+x.expected);break;
    case ConstraintType::PlatformEquals:if(c.platform!=x.expected)fail(ErrorCode::ConstraintViolation,"Platform does not match: "+x.expected);break;
