@@ -1,11 +1,13 @@
 #pragma once
 #include "Explanation.hpp"
+#include "GraphAudit.hpp"
 #include "GraphAnalyzer.hpp"
 #include <optional>
 namespace GPlatform::DependencyGraph {
 struct GraphExplorerFilter {
  std::string query,kind,source_system,context_key;
  std::optional<EdgeType> edge_type;
+ AnalysisOptions options{};
  std::size_t offset{},page_size{100};
 };
 struct GraphExplorerPage {
@@ -19,6 +21,10 @@ struct GraphNodeDetails {
  Node node;
  std::vector<std::string> incoming_edge_ids,outgoing_edge_ids;
 };
+
+struct GraphConflict {
+ std::string left_id,right_id,relation_id,reason;
+};
 class GraphExplorerQuery final {
  static bool Matches(const Node& node,const GraphExplorerFilter& filter){
   if(!filter.kind.empty()&&node.kind!=filter.kind)return false;
@@ -30,18 +36,23 @@ class GraphExplorerQuery final {
 public:
  static Result<GraphExplorerPage> Search(const Snapshot& snapshot,const GraphExplorerFilter& filter={}){
   if(filter.page_size==0||filter.page_size>1000)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Explorer page_size must be between 1 and 1000"));
+  if(filter.options.max_visited_nodes==0||filter.options.max_results==0||filter.options.timeout.count()<=0)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Explorer resource limits must be positive"));
+  const auto deadline=std::chrono::steady_clock::now()+filter.options.timeout;std::size_t visited=0;
+  const auto check=[&]()->std::optional<Error>{if(filter.options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Graph explorer query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Graph explorer query exceeded its time budget");if(visited>filter.options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer scan limit exceeded");return std::nullopt;};
   std::vector<std::string> nodes,edges;
-  for(const auto&[id,node]:snapshot.Nodes())if(Matches(node,filter))nodes.push_back(id);
+  for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);if(Matches(node,filter)){nodes.push_back(id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));}}
   std::vector<const Edge*> candidates;
   if(!filter.context_key.empty())candidates=snapshot.EdgesByContext(filter.context_key);
   else if(!filter.source_system.empty())candidates=snapshot.EdgesBySource(filter.source_system);
   else if(filter.edge_type)candidates=snapshot.OutgoingByType(*filter.edge_type);
   else for(const auto&[_,edge]:snapshot.Edges())candidates.push_back(&edge);
+  if(candidates.size()>filter.options.max_visited_nodes-visited)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer edge scan limit exceeded"));
   for(const auto* edge:candidates){
+   ++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);
    if(filter.edge_type&&edge->type!=*filter.edge_type)continue;
    if(!filter.source_system.empty()&&edge->source.system!=filter.source_system)continue;
    if(!filter.query.empty()&&edge->id.find(filter.query)==std::string::npos&&edge->from.find(filter.query)==std::string::npos&&edge->to.find(filter.query)==std::string::npos&&edge->reason.find(filter.query)==std::string::npos)continue;
-   edges.push_back(edge->id);
+   edges.push_back(edge->id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));
   }
   GraphExplorerPage page;page.snapshot_id=snapshot.Id();page.revision=snapshot.Revision();page.total_nodes=nodes.size();page.total_edges=edges.size();
   const auto maximum=(std::max)(nodes.size(),edges.size());const auto end=filter.offset>=maximum?maximum:filter.offset+(std::min)(filter.page_size,maximum-filter.offset);
@@ -58,6 +69,23 @@ public:
  }
  static Result<ImpactReport> Impact(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types={}){return GraphAnalyzer::AnalyzeImpact(snapshot,id,types);}
  static GraphDifference Compare(const Snapshot& before,const Snapshot& after){return GraphAnalyzer::Compare(before,after);}
+ static Result<std::vector<DependencyPath>> Paths(const Snapshot& snapshot,const std::string& from,const std::string& to,const AnalysisOptions& options={},std::size_t limit=64,const std::set<EdgeType>& types={}){return BoundedGraphAnalyzer::Paths(snapshot,from,to,types,limit,options);}
+ static std::vector<GraphConflict> Conflicts(const Snapshot& snapshot){
+  std::vector<GraphConflict> conflicts;
+  for(const auto&[id,edge]:snapshot.Edges())if(edge.type==EdgeType::ConflictsWith)conflicts.push_back({edge.from,edge.to,id,edge.reason});
+  for(const auto&[id,node]:snapshot.Nodes())for(const auto& constraint:node.constraints)if(constraint.type==ConstraintType::ConflictsWithNode&&!constraint.target_node.empty())conflicts.push_back({id,constraint.target_node,constraint.id,constraint.explanation});
+  return conflicts;
+ }
+ static std::vector<Diagnostic> Diagnostics(const Snapshot& snapshot,const GraphAuditTrail* audit=nullptr){
+  std::vector<Diagnostic> diagnostics;
+  const auto add=[&](const std::string& code,const std::string& subject,const SourceReference& source,const std::string& message){
+   Diagnostic d;d.code=code;d.id=Diagnostic::StableId(code,subject);d.severity=source.trust==SourceTrust::Revoked?DiagnosticSeverity::Critical:DiagnosticSeverity::Warning;d.message=message;d.subject_id=subject;d.source=source;d.evidence_ids.push_back(subject);d.recommended_action="Verify the source record and its provenance before approval or export.";diagnostics.push_back(std::move(d));
+  };
+  for(const auto&[id,node]:snapshot.Nodes()){if(node.source.trust==SourceTrust::Unverified)add("source.unverified",id,node.source,"Node source has not been independently verified.");if(node.source.status==SourceStatus::Stale)add("source.stale",id,node.source,"Node source is marked stale.");if(node.source.trust==SourceTrust::Revoked)add("source.revoked",id,node.source,"Node source has been revoked.");}
+  for(const auto&[id,edge]:snapshot.Edges()){if(edge.source.trust==SourceTrust::Unverified)add("source.unverified",id,edge.source,"Relationship source has not been independently verified.");if(edge.source.status==SourceStatus::Stale)add("source.stale",id,edge.source,"Relationship source is marked stale.");if(edge.source.trust==SourceTrust::Revoked)add("source.revoked",id,edge.source,"Relationship source has been revoked.");}
+  if(audit&&!audit->Verify()){Diagnostic d;d.code="audit.chain.invalid";d.id=Diagnostic::StableId(d.code,snapshot.Id());d.severity=DiagnosticSeverity::Critical;d.message="The graph audit chain failed its integrity check.";d.subject_id=snapshot.Id();d.recommended_action="Stop approval/export and investigate the audit trail.";diagnostics.push_back(std::move(d));}
+  return diagnostics;
+ }
  static Explanation Explain(const Error& error){return DependencyGraph::Explain(error);}
 };
 }
