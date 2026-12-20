@@ -103,7 +103,7 @@ public:
  template<class T>EventResult Publish(const T& e,EventContext c={},EventPrincipal p={}){c.MarkPublished();return Dispatch<T>(state_,e,c,std::move(p),false);}
  template<class T>EventResult PublishAsync(T e,EventContext c={},std::function<void(const EventResult&)> completion={},EventPrincipal p={}){
   auto s=state_;if(s->stopping.load())return EventResult::Failure(EventStatus::Stopped,"Event bus is stopping");c.MarkPublished();auto payload=std::make_shared<T>(std::move(e));auto seq=c.sequence;s->pendingTasks++;
-  std::size_t dropped=0;auto pushed=s->queue.PushFor([s,payload,c=std::move(c),p=std::move(p),completion=std::move(completion)]()mutable{PendingGuard pending(s);auto r=Dispatch<T>(s,*payload,c,std::move(p),true);if(completion){CallbackDepthGuard scope;try{completion(r);}catch(...){s->metrics.Failed();}}},s->config.enqueueTimeout,static_cast<EventPriority>(c.priority),&dropped);
+  std::size_t dropped=0;auto pushed=s->queue.PushFor([s,payload,c=std::move(c),p=std::move(p),completion=std::move(completion)]()mutable{PendingGuard pending(s);auto r=Dispatch<T>(s,*payload,c,std::move(p),true);if(completion){CallbackDepthGuard scope;try{completion(r);}catch(...){s->metrics.Failed();}}},s->config.enqueueTimeout,queuePriority,&dropped);
   if(dropped){s->pendingTasks.fetch_sub(dropped);s->metrics.Cancelled(dropped);NotifyDrained(s);}
   if(pushed!=QueuePushStatus::Accepted){s->pendingTasks--;NotifyDrained(s);auto status=pushed==QueuePushStatus::TimedOut?EventStatus::QueueTimeout:(pushed==QueuePushStatus::Closed?EventStatus::Stopped:EventStatus::QueueFull);return EventResult::Failure(status,"Event queue rejected publication");}
   s->metrics.Queued();return{EventStatus::AcceptedQueued,0,"accepted into asynchronous queue",seq};
