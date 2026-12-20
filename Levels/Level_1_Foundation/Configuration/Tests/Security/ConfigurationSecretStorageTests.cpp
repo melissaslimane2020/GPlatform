@@ -262,10 +262,12 @@ int main() {
                     (repairedDirectoryInfo.st_mode & 0777) == 0700,
                 "loading did not repair existing configuration permissions");
 #endif
-        const auto restoredSecret = restored.GetSecret(path.Value(), "security-admin");
-        Require(restoredSecret && restoredSecret.Value().ToString() == "[REDACTED]" &&
-                       restoredSecret.Value().Reveal().ToString() == rotatedSecret,
-                "encrypted secret did not round-trip");
+        {
+            const auto restoredSecret = restored.GetSecret(path.Value(), "security-admin");
+            Require(restoredSecret && restoredSecret.Value().ToString() == "[REDACTED]" &&
+                           restoredSecret.Value().Reveal().ToString() == rotatedSecret,
+                    "encrypted secret did not round-trip");
+        }
 
         Require(!restored.EraseSecret(path.Value(), "untrusted"),
                 "unauthorized legacy secret deletion was accepted");
