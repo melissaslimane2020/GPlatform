@@ -659,7 +659,8 @@ PublishAsync now passes all five EventPriority levels to EventQueue. The queue u
 
 ### Regression coverage added
 
-- EventRoutingContractTests: scoped tenant/workspace/project/partition/schema routes, monotonic rule versions, deny-by-default, strict field allowlists, context metadata budgets, schema consumer allowlists and confidential-history redaction.
+- EventRoutingContractTests: scoped tenant/workspace/project/partition/schema routes, monotonic rule versions, deny-by-default, strict field allowlists, context metadata budgets, schema consumer allowlists, mandatory owner-aware access control and confidential-history redaction.
+- EventCoreTests: per-consumer async queue reservation, one async callback per consumer, partial fan-out under overload, immediate ConsumerOverloaded backpressure and isolation of independent consumers.
 - EventSubscriptionLifecycleTests: pause/resume, wait and reset-and-wait, self-wait deadlock protection, aggregate cross-type consumer quotas, per-consumer metrics, independent callback retries and slow-consumer metrics.
 - EventQueueTests: aged Background work overtakes newer Critical work after its aging budget.
 - EventSchemaRegistryPersistenceTests: privacy/retention metadata survives catalog recovery and classification downgrades are rejected.
