@@ -160,6 +160,22 @@ int main()
     catch (const std::logic_error&) { closedGroupRejected = true; }
     Require(closedGroupRejected);
 
+    // A worker must not block waiting for work that may require the same pool.
+    // The guard turns a one-worker nested wait into a deterministic error.
+    GPlatform::Core::JobSystem nestedGroupJobs;
+    Require(nestedGroupJobs.Start(1));
+    GPlatform::Core::JobGroup nestedGroup(nestedGroupJobs);
+    auto nestedWait = nestedGroup.Submit([&nestedGroup]
+    {
+        bool rejectedWait = false;
+        try { nestedGroup.Wait(); }
+        catch (const std::logic_error&) { rejectedWait = true; }
+        return rejectedWait;
+    });
+    Require(nestedWait.get());
+    nestedGroup.CloseAndWait();
+    Require(nestedGroupJobs.Shutdown().completed);
+
     // Failures remain observable through the future and the group-level counters.
     GPlatform::Core::JobGroup failingGroup(jobs);
     auto failedGroupedJob = failingGroup.Submit([] { throw std::runtime_error("group task failure"); });
