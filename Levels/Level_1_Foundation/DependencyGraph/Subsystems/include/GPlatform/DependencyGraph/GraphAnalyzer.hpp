@@ -99,7 +99,7 @@ public:
  static Result<std::vector<std::string>> TopologicalOrder(const Snapshot& s,const std::set<EdgeType>& types={EdgeType::Requires,EdgeType::OptionalRequires,EdgeType::BuildsOn,EdgeType::LoadsAfter,EdgeType::InitializesAfter}) {
   std::map<std::string,std::size_t> degree;std::map<std::string,std::vector<std::string>> users;
   for(const auto&[id,_]:s.Nodes())degree[id]=0;
-  for(const auto&[_,e]:s.Edges())if(Includes(types,e.type)){++degree[e.to];users[e.from].push_back(e.to);}
+  for(const auto&[_,e]:s.Edges())if(Includes(types,e.type)){++degree[e.from];users[e.to].push_back(e.from);}
   for(auto&[_,v]:users)std::sort(v.begin(),v.end());
   std::set<std::string> ready;for(const auto&[id,d]:degree)if(d==0)ready.insert(id);
   std::vector<std::string> order;while(!ready.empty()){auto id=*ready.begin();ready.erase(ready.begin());order.push_back(id);for(const auto& next:users[id])if(--degree[next]==0)ready.insert(next);}
