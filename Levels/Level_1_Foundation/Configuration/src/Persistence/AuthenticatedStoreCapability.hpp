@@ -4,12 +4,20 @@
 
 namespace GPlatform::Configuration {
 
-// Private implementation contract. This marker is not part of the installed
-// public headers and can only be issued by the file-store implementation.
+// Opaque proof object. Only the file-store factory can create one; third-party
+// providers may implement the marker interface but cannot manufacture a token.
+class AuthenticatedStoreToken final {
+    AuthenticatedStoreToken() = default;
+    friend std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
+        std::string, ConfigurationSaveFaultInjector,
+        std::shared_ptr<ConfigurationSecretProtector>,
+        std::shared_ptr<ConfigurationAuthenticator>);
+};
+
 class AuthenticatedConfigurationStoreCapability {
 public:
     virtual ~AuthenticatedConfigurationStoreCapability() = default;
-    [[nodiscard]] virtual bool HasInitializedAuthenticator() const noexcept = 0;
+    [[nodiscard]] virtual const AuthenticatedStoreToken* AuthenticatedToken() const noexcept = 0;
 };
 
 [[nodiscard]] bool IsTrustedAuthenticatedConfigurationStore(
