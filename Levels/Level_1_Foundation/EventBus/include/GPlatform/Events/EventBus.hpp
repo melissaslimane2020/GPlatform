@@ -336,7 +336,7 @@ public:
       if(outbox.Acknowledge(c.id))return EventResult{EventStatus::Delivered,1,"delivery acknowledged after retry",c.sequence};
       return EventResult::Failure(EventStatus::StorageFailed,"Delivery succeeded but durable acknowledgement is still pending");
     }
-    auto result=Dispatch<T>(state,*payload,c,principal,false,true,true);
+    auto result=Dispatch<T>(state,*payload,c,principal,false,true,false);
     if(result.status==EventStatus::Delivered){
       delivered->store(true,std::memory_order_release);
       if(outbox.Acknowledge(c.id))return result;
