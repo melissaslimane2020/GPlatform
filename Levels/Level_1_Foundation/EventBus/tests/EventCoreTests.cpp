@@ -9,7 +9,7 @@ using namespace GPlatform::Events;
 struct Ping{int value=0;};
 struct Checked{int value=0;};
 struct AsyncFailure{};
-template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
+template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"tests.checked","EventBusTests",Version};}static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
  EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});
  std::atomic<int> sum{0};
@@ -17,6 +17,7 @@ int main(){
  assert(bus.Publish(Ping{2}).delivered==1);assert(sum==2);
  auto once=bus.Subscribe<Ping>([&](const Ping&){sum+=10;},{EventPriority::High,true});
  bus.Publish(Ping{1});bus.Publish(Ping{1});assert(sum==14);
+ assert(!bus.Schemas().Register<Ping>()); // no compiler-specific typeid name is accepted as a wire identity
  assert(bus.Schemas().Register<Checked>());
  assert(bus.Publish(Checked{-1}).status==EventStatus::ValidationFailed);
  std::promise<void> delivered;auto future=delivered.get_future();
