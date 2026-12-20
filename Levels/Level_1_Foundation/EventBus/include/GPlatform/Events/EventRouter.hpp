@@ -46,7 +46,7 @@ public:
  }
  bool HasRoutes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);auto r=rules_.find(type);return(i!=routes_.end()&&!i->second.empty())||(r!=rules_.end()&&!r->second.empty());}
  bool Allows(std::type_index type,std::string_view channel)const{
-  std::scoped_lock lock(mutex_);auto i=routes_.find(type);if(i==routes_.end())return allowUnregisteredLocal_;
+  std::scoped_lock lock(mutex_);if(rules_.contains(type))return false;auto i=routes_.find(type);if(i==routes_.end())return allowUnregisteredLocal_;
   return !channel.empty()&&std::find(i->second.begin(),i->second.end(),channel)!=i->second.end();
  }
  bool Allows(std::type_index type,const EventContext&context,bool requireExplicit=false)const{
