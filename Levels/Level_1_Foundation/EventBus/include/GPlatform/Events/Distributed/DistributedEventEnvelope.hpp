@@ -11,8 +11,8 @@ struct EventEnvelope {
  EventId id{};std::uint64_t sequence=0,correlationId=0,causationId=0;
  std::uint32_t schemaVersion=1;std::int64_t createdAtUnixMs=0,publishedAtUnixMs=0;
  std::uint8_t traceFlags=0,priority=0,classification=1;
- std::string type,source,producerId,tenantId,workspaceId,projectId,channel,partitionKey,idempotencyKey,traceIdHex,spanId,parentSpanId;
- std::vector<std::byte> payload;
+ std::string type,source,producerId,tenantId,workspaceId,channel,partitionKey,idempotencyKey,traceIdHex,spanId,parentSpanId;
+ std::vector<std::byte> payload;std::string projectId;
 };
 namespace detail {
 inline void Put(std::vector<std::byte>&out,std::uint64_t v,unsigned n){for(unsigned i=0;i<n;++i)out.push_back(static_cast<std::byte>((v>>(8*i))&255));}
