@@ -83,7 +83,7 @@ public:
      if(e->type==EdgeType::Requires||e->type==EdgeType::OptionalRequires){
       const auto* target=s.FindNode(e->to);
       if(target&&target->kind=="capability"){CapabilityRequirement r;r.capability=e->to;r.requester=current;r.optional=e->type==EdgeType::OptionalRequires;if(!r.optional||request.policy.include_optional)pending.push_back({r});}
-      else if(e->type==EdgeType::Requires){if(selected.insert(e->to).second)work.push_back(e->to);}
+      else if(e->type==EdgeType::Requires||(e->type==EdgeType::OptionalRequires&&request.policy.include_optional)){if(selected.insert(e->to).second)work.push_back(e->to);}
      }
     }
    }
