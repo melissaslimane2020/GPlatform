@@ -437,7 +437,7 @@ private:
       if(slot->options.admissionTimeout==std::chrono::milliseconds::max()){slot->idle.wait(g,[&]{return canEnter(ticket);});ready=true;}
       else if(slot->options.admissionTimeout.count()>0)ready=slot->idle.wait_for(g,slot->options.admissionTimeout,[&]{return canEnter(ticket);});
       if(ready&&slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight&&!slot->waiting.empty()&&slot->waiting.front()==ticket){
-       slot->waiting.pop_front();if(slot->options.once){slot->active->store(false,std::memory_order_release);slot->idle.notify_all();}++slot->inFlight;admitted=true;
+       slot->waiting.pop_front();if(slot->options.once){slot->active->store(false,std::memory_order_release);slot->idle.notify_all();}++slot->inFlight;admitted=true;slot->idle.notify_all();
       }else{auto queued=std::find(slot->waiting.begin(),slot->waiting.end(),ticket);if(queued!=slot->waiting.end())slot->waiting.erase(queued);}
       slot->idle.notify_all();
      }
