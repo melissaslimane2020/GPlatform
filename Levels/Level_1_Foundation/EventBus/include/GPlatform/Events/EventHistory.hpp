@@ -17,7 +17,7 @@ public:
   if(classification>=static_cast<unsigned>(DataClassification::Confidential)){
    r.context.source.clear();r.context.producerId.clear();r.context.idempotencyKey.clear();
    r.context.traceIdHex.clear();r.context.spanId.clear();r.context.parentSpanId.clear();
-   r.context.correlationId=0;r.context.causationId={};r.redacted=true;
+   r.context.correlationId=0;r.context.causationId={};r.reason="redacted by event classification policy";r.redacted=true;
   }
   if(classification>=static_cast<unsigned>(DataClassification::Restricted)){
    r.context.tenantId.clear();r.context.workspaceId.clear();r.context.projectId.clear();
