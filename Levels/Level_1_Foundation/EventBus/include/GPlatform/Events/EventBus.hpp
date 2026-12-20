@@ -12,6 +12,7 @@
 #include "EventRouter.hpp"
 #include "EventOutbox.hpp"
 #include "EventDeliveryExecutor.hpp"
+#include "EventCheckpointStore.hpp"
 #include "EventRetryPolicy.hpp"
 #include "EventSerializer.hpp"
 #include <algorithm>
@@ -34,13 +35,32 @@ struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,fai
 struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
- struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
+ struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
  struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
  explicit EventBus(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
  EventBus(const EventBus&)=delete;EventBus&operator=(const EventBus&)=delete;~EventBus(){Shutdown(true);}
  template<class T,class F>EventSubscription Subscribe(F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[](const void*){return true;});}
+ template<class T,class F>EventSubscription SubscribeCheckpointed(
+  std::string consumerId,EventCheckpointStore&checkpoints,F&&fn,EventSubscriptionOptions options={}){
+  if(consumerId.empty())throw std::invalid_argument("Checkpointed subscription requires a consumer identity");
+  using L=std::decay_t<F>;
+  static_assert(std::is_invocable_v<L&,const T&>||std::is_invocable_v<L&,const T&,const EventContext&>);
+  options.consumerId=consumerId;
+  auto listener=std::make_shared<L>(std::forward<F>(fn));
+  auto serial=std::make_shared<std::mutex>();
+  return SubscribeImpl<T>([listener,&checkpoints,consumerId,serial](const T&event,const EventContext&context){
+    if(!context.sequence)throw std::runtime_error("Checkpointed delivery requires a non-zero event sequence");
+    std::scoped_lock lock(*serial);
+    const auto checkpoint=checkpoints.Get(consumerId);
+    if(checkpoint&&context.sequence<=*checkpoint)return;
+    if constexpr(std::is_invocable_v<L&,const T&,const EventContext&>)std::invoke(*listener,event,context);
+    else std::invoke(*listener,event);
+    if(!checkpoints.Commit(consumerId,context.sequence))
+      throw std::runtime_error("Consumer checkpoint could not be committed after delivery");
+  },std::move(options),[](const void*){return true;});
+ }
  template<class T,class P,class F>EventSubscription SubscribeFiltered(P predicate,F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[predicate=std::move(predicate)](const void*p)mutable{return predicate(*static_cast<const T*>(p));});}
  template<class T>EventResult Publish(const T& e,EventContext c={},EventPrincipal p={}){c.MarkPublished();return Dispatch<T>(state_,e,c,std::move(p),false);}
  template<class T>EventResult PublishAsync(T e,EventContext c={},std::function<void(const EventResult&)> completion={},EventPrincipal p={}){
@@ -151,9 +171,9 @@ public:
  void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
  template<class T,class F,class P>EventSubscription SubscribeImpl(F&&fn,EventSubscriptionOptions o,P filter){
-  using L=std::decay_t<F>;static_assert(std::is_invocable_v<L&,const T&>);if(!o.Valid())throw std::invalid_argument("Invalid subscription options");auto d=state_->schemas.Descriptor<T>();auto type=d?d->name:typeid(T).name();
+  using L=std::decay_t<F>;static_assert(std::is_invocable_v<L&,const T&>||std::is_invocable_v<L&,const T&,const EventContext&>);if(!o.Valid())throw std::invalid_argument("Invalid subscription options");auto d=state_->schemas.Descriptor<T>();auto type=d?d->name:typeid(T).name();
   if(state_->config.accessController){std::string error;if(!state_->config.accessController->Authenticate(o.principal,error))throw std::runtime_error(error.empty()?"Subscriber authentication failed":error);EventAuthorizationRequest q;q.operation=EventOperation::Subscribe;q.principal=o.principal;q.eventType=type;q.channel=o.channel;q.context.tenantId=o.tenantId;q.context.workspaceId=o.workspaceId;if(!state_->config.accessController->Authorize(q,error))throw std::runtime_error(error.empty()?"Subscription is not authorized":error);}else if(state_->config.requireAuthenticatedSubscribers)throw std::runtime_error("Authenticated subscribers require an access controller");
-  auto slot=std::make_shared<Slot>();slot->options=std::move(o);auto listener=std::make_shared<L>(std::forward<F>(fn));slot->callback=[listener](const void*p){std::invoke(*listener,*static_cast<const T*>(p));};slot->filter=std::move(filter);
+  auto slot=std::make_shared<Slot>();slot->options=std::move(o);auto listener=std::make_shared<L>(std::forward<F>(fn));slot->callback=[listener](const void*p,const EventContext&context){if constexpr(std::is_invocable_v<L&,const T&,const EventContext&>)std::invoke(*listener,*static_cast<const T*>(p),context);else std::invoke(*listener,*static_cast<const T*>(p));};slot->filter=std::move(filter);
   {std::scoped_lock lock(state_->mutex);if(state_->stopping.load())throw std::runtime_error("Event bus is stopping");auto&v=state_->slots[typeid(T)];std::erase_if(v,[](const auto&s){std::scoped_lock g(*s->gate);return !s->active->load()&&s->inFlight==0;});v.push_back(slot);}
   Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});return EventSubscription(slot->active,slot->gate);
  }
@@ -178,7 +198,7 @@ private:
    for(const auto&slot:slots){if(!Matches(slot->options,c))continue;if(slot->options.schemaVersion&&!s->schemas.Compatible<T>(c.schemaVersion,slot->options.schemaVersion)){incompatible=true;continue;}
     if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Deliver;q.principal=slot->options.principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;std::string why;if(!s->config.accessController->Authorize(q,why)){denied=true;Audit(s,{EventOperation::Deliver,c.id,c.eventType,slot->options.principal.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",why});continue;}}
     bool admitted=false;{std::scoped_lock g(*slot->gate);if(slot->active->load()&&slot->inFlight<slot->options.maxInFlight){if(slot->options.once)slot->active->store(false);++slot->inFlight;admitted=true;}}if(!admitted)continue;InFlightGuard in(slot);
-    {CallbackDepthGuard cb;try{if(slot->filter(&e)){slot->callback(&e);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
+    {CallbackDepthGuard cb;try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
    }
    r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
