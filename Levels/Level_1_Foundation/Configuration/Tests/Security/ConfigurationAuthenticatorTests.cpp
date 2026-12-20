@@ -7,12 +7,13 @@
 #include <cassert>
 #include <filesystem>
 using namespace GPlatform::Configuration;
-class SelfAttestingStore final : public ConfigurationStore {
+class SelfAttestingStore final : public ConfigurationStore, public AuthenticatedConfigurationStoreCapability {
 public:
  ConfigurationResult<ConfigurationSnapshot> Load() override { return ConfigurationSnapshot{}; }
  ConfigurationResult<void> Save(const ConfigurationSnapshot&) override { return {}; }
  bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
  bool SupportsAuthenticatedIntegrity() const noexcept override { return true; }
+ const AuthenticatedStoreToken* AuthenticatedToken() const noexcept override { return nullptr; }
 };
 class TestProtector final:public ConfigurationSecretProtector {
 public:
