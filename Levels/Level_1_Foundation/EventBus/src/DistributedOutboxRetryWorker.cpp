@@ -51,7 +51,9 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    const auto ackDeadline=now+ackTimeout_.count();const auto nextAttempt=ackDeadline+delay;
    if(!outbox_.RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
-   const auto sendDeadline=std::chrono::steady_clock::now()+ackTimeout_;
+   const auto sendStarted=std::chrono::steady_clock::now();
+   const auto maxSteadyTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-sendStarted);
+   const auto sendDeadline=ackTimeout_>=maxSteadyTimeout?std::chrono::steady_clock::time_point::max():sendStarted+std::chrono::duration_cast<std::chrono::steady_clock::duration>(ackTimeout_);
    std::stop_source attemptCancellation;
    std::stop_callback busCancellation(stop,[&attemptCancellation]{attemptCancellation.request_stop();});
    std::mutex deadlineMutex;std::condition_variable_any deadlineChanged;
