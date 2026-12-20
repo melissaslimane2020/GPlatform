@@ -20,7 +20,7 @@ class ConstraintEvaluator final {
    case ConstraintType::ProjectEquals:if(c.project!=x.expected)fail(ErrorCode::ConstraintViolation,"Project does not match: "+x.expected);break;
    case ConstraintType::RuntimeEnvironmentEquals:if(c.runtime_environment!=x.expected)fail(ErrorCode::ConstraintViolation,"Runtime environment does not match: "+x.expected);break;
    case ConstraintType::RequiresCapability:if(x.expected.empty()||!c.capabilities.contains(x.expected))fail(ErrorCode::ConstraintViolation,"Required capability is unavailable: "+x.expected);break;
-   case ConstraintType::PropertyEquals:{auto i=c.properties.find(x.target_node);if(i==c.properties.end()||i->second!=x.expected)fail(ErrorCode::ConstraintViolation,"Context property constraint failed: "+x.target_node);break;}
+   case ConstraintType::PropertyEquals:{auto i=c.properties.find(x.property_key);if(x.property_key.empty()||i==c.properties.end()||i->second!=x.expected)fail(ErrorCode::ConstraintViolation,"Context property constraint failed: "+x.property_key);break;}
    case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:{int cmp=owner?detail::CompareVersion(owner->version,x.expected):2;if(cmp==2||(x.type==ConstraintType::VersionAtLeast&&cmp<0)||(x.type==ConstraintType::VersionAtMost&&cmp>0))fail(ErrorCode::ConstraintViolation,"Version constraint failed against "+x.expected);break;}
    case ConstraintType::RequiresNode:if(!nodes.contains(x.target_node))fail(ErrorCode::DanglingReference,"Required node is missing: "+x.target_node);break;
    case ConstraintType::ConflictsWithNode:if(nodes.contains(x.target_node))fail(ErrorCode::ConstraintViolation,"Conflicting node is present: "+x.target_node);break;
