@@ -445,11 +445,11 @@ private:
      }
     }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
     {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
-     for(std::uint32_t attempt=1;attempt<=slot->options.retryPolicy.maxAttempts;++attempt){
+     for(std::uint32_t attempt=0;attempt<slot->options.retryPolicy.maxAttempts;++attempt){const auto attemptNumber=attempt+1;
       try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}r.message.clear();break;}
       catch(const std::exception&x){s->metrics.Failed();r.message=x.what();}
       catch(...){s->metrics.Failed();r.message="Unknown listener/filter exception";}
-      if(attempt<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attempt,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
+      if(attemptNumber<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attemptNumber,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
       else failed=true;
      }
      if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold)s->metrics.SlowCallback();}
