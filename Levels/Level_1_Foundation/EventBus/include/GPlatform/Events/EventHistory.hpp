@@ -13,7 +13,7 @@ class EventHistory final{
 public:
  explicit EventHistory(std::size_t capacity=4096):capacity_(capacity){}
  void Append(EventHistoryRecord r){
-  const auto classification=static_cast<unsigned>(r.context.classification);
+  if(r.reason.size()>4096)r.reason.resize(4096);const auto classification=static_cast<unsigned>(r.context.classification);
   if(classification>=static_cast<unsigned>(DataClassification::Confidential)){
    r.context.source.clear();r.context.producerId.clear();r.context.idempotencyKey.clear();
    r.context.traceIdHex.clear();r.context.spanId.clear();r.context.parentSpanId.clear();
