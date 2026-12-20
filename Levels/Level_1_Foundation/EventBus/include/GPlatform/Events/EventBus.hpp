@@ -317,7 +317,7 @@ public:
       static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))return{};
   if(state_->config.validateSchemas){try{if(!state_->schemas.Validate(event,c.schemaVersion,error))return{};}catch(...){return{};}}
   OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;
-  item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.channel=c.channel;item.partitionKey=c.partitionKey;
+  item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;item.partitionKey=c.partitionKey;
   item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;
   item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;
   item.sequence=c.sequence;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
