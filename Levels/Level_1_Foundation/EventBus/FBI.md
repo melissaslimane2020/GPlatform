@@ -1,0 +1,200 @@
+# FBI — التقرير الجنائي لنظام EventBus
+**المستودع:** `melissaslimane2020/GPlatform`  
+**الفرع المفحوص:** `main`  
+**Commit المفحوص:** `2303566a936a6967ae7e8494823ad280a31461ae`  
+**مرجع المتطلبات:** [README.md الرسمي](./README.md)  
+**نطاق التقرير:** مقارنة متطلبات README مع الشيفرة الفعلية التي أمكن فحصها داخل مجلد EventBus.  
+**طبيعة التقرير:** تدقيق فجوات ومخاطر تنفيذية، وليس ادعاءً بأن كل بند يمثل عطلاً وقع فعلاً في بيئة تشغيل.
+
+> صيغة كل ملاحظة: **الملف — اسم المشكلة — ما يجب إضافته/تصحيحه — المشكلة التي تواجه المستخدم.**  
+> الأولوية: **P0** مانع موثوقية/أمان، **P1** نقص أساسي للإنتاج، **P2** تحسين مهم، **P3** نضج وتجربة تشغيل.
+
+---
+
+## 1. الاعتمادية والتسليم الموزع
+
+- **P0 — `include/GPlatform/Events/EventOutbox.hpp` و`src/EventOutbox.cpp` — اسم المشكلة: غياب حالة إعادة المحاولة الدائمة (Durable Retry State).**  
+  الموجود: Outbox يحفظ الحدث ووجهته ويزيله عند ACK. بنية `OutboxEvent` لا تحفظ عدد المحاولات، موعد المحاولة التالية، مهلة انتظار ACK، آخر خطأ، أو وقت آخر إرسال.  
+  المطلوب: إضافة سجل append-only لتحديث حالة التسليم مع ترحيل متوافق لصيغ السجل القديمة، وعمليات ذرية منطقياً لتسجيل المحاولة والموعد والخطأ. يجب ألا تدخل بيانات المحاولة في مقارنة هوية الحدث/idempotency.  
+  **المشكلة التي تواجهك:** إذا انقطع الاتصال أو ضاع ACK، لا توجد سياسة retry موزعة ذات حالة محفوظة يمكن استئنافها بدقة بعد إعادة تشغيل المرسل.
+
+- **P0 — `include/GPlatform/Events/EventBus.hpp` — اسم المشكلة: إعادة تشغيل Outbox يدوية وليست دورة تسليم مستمرة.**  
+  الموجود: `ReplayDistributedOutbox` يعيد إرسال العناصر المعلقة عند استدعائه؛ لا يظهر عامل دائم يراقب ACK timeout ويعيد جدولة الأحداث تلقائياً.  
+  المطلوب: عامل Retry مستقل قابل للإيقاف والتصريف، يلتقط العناصر المستحقة، يمنع جدولة الحدث مرتين، يطبق backoff/jitter وحدود المحاولات، ويستيقظ عند ACK أو تغيير الحالة.  
+  **المشكلة التي تواجهك:** قد يبقى الحدث محفوظاً في Outbox إلى أجل غير معلوم ما لم يستدعِ التطبيق replay بنفسه.
+
+- **P0 — `include/GPlatform/Events/Distributed/DistributedEventTransport.hpp` — اسم المشكلة: لا يوجد ناقل إنتاجي ملموس ضمن واجهة النقل المفحوصة.**  
+  الموجود: واجهة مجردة بثلاث عمليات `Send/Receive/Close` فقط.  
+  المطلوب: توفير Adapter نقل فعلي مدعوم ومختبر (مثل TCP/TLS أو ناقل معتمد)، مع framing streaming، مهلات اتصال وقراءة وكتابة، reconnect، heartbeat، كشف انقطاع الاتصال، إغلاق آمن، وحدود buffers. لا يكفي Mock أو FailingTransport.  
+  **المشكلة التي تواجهك:** لا يمكن تشغيل الاتصال الموزع فعلياً اعتماداً على هذه الواجهة وحدها؛ يجب أن يكتب التطبيق ناقله الخاص.
+
+- **P1 — `include/GPlatform/Events/Distributed/DistributedEventNode.hpp` — اسم المشكلة: حالة التسلسل وإعادة التشغيل داخل Node غير دائمة.**  
+  الموجود: خرائط `sent_` و`received_` داخل الذاكرة، مع حد أقصى لعدد حالات النظير.  
+  المطلوب: ربط حواجز replay/sequence بحالة دائمة أو بمخزن النظير، وتحديد سلوك استعادة الجلسة بعد إعادة تشغيل العملية وتغيير الاتصال، مع تنظيف/انتهاء صلاحية حالات الأقران.  
+  **المشكلة التي تواجهك:** قد تختلف قرارات قبول/رفض الإطارات بعد إعادة تشغيل Node، ولا توجد دورة حياة دائمة موحدة لحالة جلسة النقل.
+
+- **P1 — `include/GPlatform/Events/EventBus.hpp` و`include/GPlatform/Events/EventCheckpointStore.hpp` و`include/GPlatform/Events/Distributed/PeerStateStore.hpp` — اسم المشكلة: فجوة ذرية بين callback وcheckpoint وحالة النظير.**  
+  الموجود: تنفيذ callback ثم تثبيت checkpoint وحالة النظير ثم إرسال ACK؛ هذه عمليات منفصلة وليست معاملة واحدة.  
+  المطلوب: توثيق ضمان at-least-once كما هو، وتوفير عقد idempotent consumer أو Transactional Consumer Adapter يربط أثر المستهلك وتقدمه ضمن معاملة يملكها المستهلك. أضف اختبارات قتل العملية بين كل حد من حدود الخطوات.  
+  **المشكلة التي تواجهك:** قد ينفذ الأثر الخارجي ثم يفشل حفظ checkpoint، فيعاد الحدث وينفذ الأثر مرة أخرى.
+
+- **P1 — `tests/DistributedReliabilityTests.cpp` — اسم المشكلة: اختبارات الاعتمادية لا تثبت دورة اتصال بين عمليتين حقيقيتين.**  
+  الموجود: الاختبار يستخدم `FailingTransport` ويختبر مخزن النظير وOutbox وDLQ على مستوى وحدات.  
+  المطلوب: اختبارات تكامل بمرسل ومستقبل منفصلين، مع فصل الشبكة، ضياع ACK، تأخير ACK، إعادة تشغيل كل طرف، تكرار الإطار، frame تالف، reconnect، وإثبات أن الحدث لا يحذف قبل ACK صالح.  
+  **المشكلة التي تواجهك:** نجاح اختبارات الوحدات لا يضمن أن التسليم الموزع سيصمد أمام أعطال الاتصال والعمليات الحقيقية.
+
+- **P1 — `src/EventJournal.cpp` — اسم المشكلة: نتيجة Append غير محسومة عند فشل fsync.**  
+  الموجود: يتم تحديث `lastSequence_` بعد كتابة الملف وقبل التأكد من نجاح `fsync/FlushFileBuffers`. قد تعيد الدالة `false` بعد أن تكون bytes قد وصلت إلى الملف، بينما الذاكرة تعاملت مع التسلسل على أنه مستهلك.  
+  المطلوب: تعريف نتيجة كتابة غير ملتبسة (committed / not committed / durability uncertain)، وإجراء recovery/refresh للحالة عند فشل flush، واختبار فشل flush بعد الكتابة وقبلها. لا تعِد استخدام sequence أو تسمح بإلحاق سجل متعارض.  
+  **المشكلة التي تواجهك:** قد يظهر فشل حفظ رغم وجود السجل فعلياً، ثم تختلف حالة العملية عن الحالة بعد إعادة التشغيل.
+
+- **P1 — `src/EventJournal.cpp` و`include/GPlatform/Events/EventJournal.hpp` — اسم المشكلة: لا توجد معالجة استرداد لذيل سجل ممزق أو تالف.**  
+  الموجود: Replay يفشل عند header أو payload مبتور أو CRC غير صحيح، ما يمنع تحميل السجل كله.  
+  المطلوب: سياسة recovery صريحة تميز التلف في الذيل الناتج عن انقطاع الكتابة عن التلف داخل سجل سابق؛ يمكن قص الذيل غير المكتمل فقط بعد تحقق آمن وتقرير recovery، مع عدم تخطي فساد داخلي بصمت. أضف أدوات فحص وإصلاح ونسخ احتياطي.  
+  **المشكلة التي تواجهك:** سجل تالف جزئياً قد يمنع EventOutbox أو DLQ أو PeerStateStore من البدء، حتى لو كانت السجلات السابقة سليمة.
+
+- **P1 — `src/EventJournal.cpp` و`include/GPlatform/Events/EventJournal.hpp` — اسم المشكلة: نمو السجل بلا تدوير أو compaction.**  
+  الموجود: سجل append-only وإعادة تشغيله بقراءة السجلات المتتابعة.  
+  المطلوب: segment rotation، compaction/checkpoint، سياسة retention، قياس مساحة القرص، حد أدنى للمساحة الحرة، واستعادة من snapshot مع المحافظة على ترتيب sequence وسلامة النسخ.  
+  **المشكلة التي تواجهك:** زيادة زمن الإقلاع وحجم التخزين واستهلاك القرص تدريجياً في الاستخدام الطويل.
+
+## 2. عقود الأحداث والمخططات
+
+- **P1 — `include/GPlatform/Events/EventSchemaRegistry.hpp` — اسم المشكلة: سجل المخططات محلي داخل الذاكرة ولا يملك مخزناً مستديماً.**  
+  الموجود: التسجيل والبحث وSnapshot ضمن خرائط داخلية.  
+  المطلوب: Schema Registry مستديم أو مصدر مركزي versioned، مع تحميل الإصدارات التاريخية عند بدء التشغيل، ونسخ مخطط قابلة للتصدير والمراجعة.  
+  **المشكلة التي تواجهك:** بعد إعادة تشغيل التطبيق أو تشغيل عقدة أخرى قد لا تتوفر نفس تعريفات المخططات التي اعتمدت عليها الأحداث المخزنة.
+
+- **P1 — `include/GPlatform/Events/EventSchemaRegistry.hpp` و`include/GPlatform/Events/EventSchema.hpp` — اسم المشكلة: فحص التوافق ليس مقارنة بنيوية كاملة للمخطط.**  
+  الموجود: قرار التوافق يعتمد على قيمة `SchemaCompatibility` المسجلة للإصدار الأعلى، وليس على مقارنة موثقة للحقول والأنواع والقيود والقيم الافتراضية.  
+  المطلوب: Compatibility checker يفحص التغييرات البنيوية (إضافة/حذف/تغيير نوع حقل، required/optional، enum، constraints)، ويمنع breaking changes غير المصرح بها، مع اختبارات producer/consumer عبر الإصدارات.  
+  **المشكلة التي تواجهك:** قد يقبل النظام إصداراً معلناً متوافقاً بينما لا يستطيع مستهلك قديم قراءة الحمولة الجديدة بشكل صحيح.
+
+- **P1 — `include/GPlatform/Events/EventSchemaRegistry.hpp` — اسم المشكلة: هوية النوع مرتبطة بـ typeid داخل العملية.**  
+  الموجود: التسجيل والربط الداخلي مبنيان على `std::type_index(typeid(T))`.  
+  المطلوب: جعل الاسم المؤهل المستقر + namespace + schema version هو الهوية العابرة للعمليات، مع منع الاعتماد على `typeid(T).name()` كاسم عقد دائم، ودعم mapping صريح بين النوع المحلي والعقد المنشور.  
+  **المشكلة التي تواجهك:** اختلاف أسماء الأنواع بين compiler أو plugin أو إصدار بناء قد يؤدي إلى فقدان التطابق أو صعوبة التوافق بين المكونات.
+
+- **P2 — `include/GPlatform/Events/EventSchema.hpp` و`include/GPlatform/Events/EventContext.hpp` — اسم المشكلة: حوكمة مالك العقد وحقول الخصوصية والاحتفاظ تحتاج إنفاذاً وقت التشغيل.**  
+  المطلوب: ربط كل schema بمالك واضح، وتصنيف حقولها، وقيود الحجم، وسياسة retention/deletion، ومستهلكين مسموحين؛ ثم تطبيق تلك السياسة في النشر والتخزين والتصدير والتشخيص.  
+  **المشكلة التي تواجهك:** قد تنشر المكونات بيانات زائدة أو حساسة دون ضوابط موحدة يسهل تدقيقها.
+
+## 3. التوجيه والعزل وإدارة الاشتراكات
+
+- **P1 — `include/GPlatform/Events/EventRouter.hpp` — اسم المشكلة: التوجيه محدود إلى type + channel ولا يطبق سياسات النطاق.**  
+  الموجود: قائمة قنوات نصية دقيقة لكل `type_index`.  
+  المطلوب: قواعد versioned للتوجيه والتصفية حسب tenant/workspace/project/partition والحقول المسموح بها في schema، مع توضيح سبب المطابقة واختبار عزل المستأجرين.  
+  **المشكلة التي تواجهك:** لا يمكن بناء توجيه مؤسسي دقيق بحسب المشروع أو المستأجر اعتماداً على القناة وحدها.
+
+- **P1 — `include/GPlatform/Events/EventRouter.hpp` — اسم المشكلة: السماح الافتراضي عند عدم وجود route.**  
+  الموجود: `Allows` تعيد true عندما لا توجد قواعد مسجلة لنوع الحدث.  
+  المطلوب: سياسة صريحة قابلة للضبط: deny-by-default في المسارات المقيدة/الموزعة، مع opt-in واضح للأنواع المحلية العامة. أضف اختبارات تمنع تجاوز allowlist بسبب غياب route.  
+  **المشكلة التي تواجهك:** قد يمر حدث موزع لنوع لم تُعرّف له قاعدة توجيه، خلافاً لتوقع المطور أن عدم التسجيل يعني المنع.
+
+- **P1 — `include/GPlatform/Events/EventSubscription.hpp` و`include/GPlatform/Events/EventBus.hpp` — اسم المشكلة: Reset لا ينتظر انتهاء callbacks المقبولة مسبقاً.**  
+  الموجود: التعليق البرمجي يصرح بأن callback الذي تم قبوله قبل Reset قد يستمر بعده؛ لا توجد واجهة Pause/Resume/WaitForIdle في EventSubscription.  
+  المطلوب: توفير `Pause` و`Resume` و`ResetAndWait/WaitForIdle(timeout)` مع منع deadlock عند إلغاء الاشتراك من داخل callback، وتوثيق الفرق بين منع callbacks جديدة وانتظار callbacks الحالية.  
+  **المشكلة التي تواجهك:** قد يُدمّر المالك كائناً أو مورداً بينما callback سابق ما زال يستخدمه بعد إلغاء الاشتراك.
+
+- **P1 — `include/GPlatform/Events/EventSubscriptionOptions.hpp` و`include/GPlatform/Events/EventBus.hpp` — اسم المشكلة: غياب حصص وقيود مستقلة لكل مستهلك.**  
+  المطلوب: حد أقصى للتزامن والمهام والطابور لكل consumer، timeout، سياسة retry مستقلة، وقياس slow-consumer؛ لا تجعل مستهلكاً واحداً يستهلك موارد الناقل كله.  
+  **المشكلة التي تواجهك:** مستهلك بطيء أو عالق قد يضغط على بقية المكونات ويؤخر أحداثها.
+
+- **P2 — `include/GPlatform/Events/EventBus.hpp` و`include/GPlatform/Events/EventQueue.hpp` — اسم المشكلة: عدالة الأولويات وحماية الأولوية المنخفضة غير مثبتتين.**  
+  الموجود: تمييز critical وقياسات criticalDepth، لكن يجب إثبات سياسة منع starvation عبر جميع مستويات الأولوية.  
+  المطلوب: جدولة عادلة/weighted aging أو quotas معلنة، واختبارات حمل مختلطة طويلة تثبت ألا تجوع الأحداث الأقل أولوية.  
+  **المشكلة التي تواجهك:** تدفق أحداث حرجة مستمر قد يؤخر أحداثاً عادية إلى أجل غير معلوم.
+
+## 4. الفشل وDead Letter وإعادة المعالجة
+
+- **P1 — `include/GPlatform/Events/DeadLetterQueue.hpp` و`include/GPlatform/Events/EventDeadLetterStore.hpp` و`src/EventDeadLetterStore.cpp` — اسم المشكلة: سجل DLQ لا يحمل حوكمة إعادة المعالجة.**  
+  الموجود في نموذج DeadLetter: معرف ونوع وسبب وعدد محاولات ووقت وحمولة.  
+  المطلوب: إضافة هوية من أعاد المعالجة، وقت وسبب redrive، آخر نتيجة، مصدر العزل، سياسة retry المستخدمة، حالة العنصر، وربط سجل audit. يجب أن تكون إعادة المعالجة عملية ذات صلاحية وتأكيد ونتيجة قابلة للتدقيق.  
+  **المشكلة التي تواجهك:** لا تستطيع معرفة من أعاد حدثاً معزولاً، ولماذا، وكم مرة، وما نتيجة كل محاولة.
+
+- **P1 — `src/EventDeadLetterStore.cpp` — اسم المشكلة: Retry في DLQ ليس مسار redrive متكاملاً.**  
+  الموجود: callback يعيد نتيجة bool، دون عقد ظاهر لجدولة retry أو إعادة الحدث إلى Outbox/Queue مع هوية محاولة وحالة قابلة للاستعادة.  
+  المطلوب: Redrive service يطبق authorization، dry-run/preview، batch limits، rate limits، retry policy، منع التكرار، وربطاً واضحاً بمخزن الحدث الأصلي.  
+  **المشكلة التي تواجهك:** إعادة الأحداث يدوياً قد تكون غير قابلة للتتبع أو تسبب تكراراً غير مقصود أو ضغطاً مفاجئاً على النظام.
+
+- **P2 — `include/GPlatform/Events/EventDeliveryExecutor.hpp` و`src/EventDeliveryExecutor.cpp` و`include/GPlatform/Events/EventRetryPolicy.hpp` — اسم المشكلة: Retry المحلي منفصل عن Retry الموزع.**  
+  الموجود: Scheduler لإعادة callback المحلي؛ لا توجد حالة مشتركة مع Outbox ACK timeout.  
+  المطلوب: فصل سياستي retry بوضوح لكن توحيد إعداداتهما ومقاييسهما وعقود الإنهاء، مع حدود محاولات قابلة للتهيئة لكل consumer ولكل peer.  
+  **المشكلة التي تواجهك:** قد يعمل retry المحلي بينما لا يعاد إرسال الحدث الموزع، أو لا تتطابق سياسة الفشل بين المسارين.
+
+## 5. الأمان والخصوصية والتدقيق
+
+- **P1 — `include/GPlatform/Events/EventBusConfig.hpp` و`include/GPlatform/Events/EventSecurity.hpp` و`include/GPlatform/Events/EventBus.hpp` — اسم المشكلة: التدقيق الأمني اختياري ولا يظهر كشرط قبول.**  
+  الموجود: `auditSink` مؤشر اختياري في الإعدادات وواجهة `EventAuditSink`، بينما المصادقة/التفويض يمكن فرضهما بإعدادات أخرى.  
+  المطلوب: سياسة توضح العمليات التي يجب تسجيلها، وتفرض audit sink في البيئات الإنتاجية الحساسة، وتسجل قرارات السماح والرفض وإدارة الاشتراكات وreplay وredrive دون كشف credentials أو payload الحساسة. تحقق من كل call site واختبر فشل التسجيل وفق سياسة fail-open/fail-closed محددة.  
+  **المشكلة التي تواجهك:** قد تُنفذ عمليات حساسة دون أثر تدقيقي كافٍ لمعرفة من قام بها ولماذا.
+
+- **P1 — `include/GPlatform/Events/Distributed/DistributedEventSecurity.hpp` و`include/GPlatform/Events/Distributed/DistributedEventTransport.hpp` — اسم المشكلة: أمن النقل الفعلي غير مثبت من الواجهة المجردة.**  
+  المطلوب: إثبات تشفير النقل وإدارة الشهادات/المفاتيح وتدويرها والتحقق من هوية النظير وحماية replay في Adapter فعلي؛ لا تعتبر `SecurityProvider` وحده دليلاً على TLS أو حماية الشبكة.  
+  **المشكلة التي تواجهك:** لا يمكن اعتبار الاتصال آمناً إنتاجياً قبل وجود تنفيذ نقل يطبق الحماية ويختبرها.
+
+- **P1 — `include/GPlatform/Events/EventContext.hpp` و`include/GPlatform/Events/EventSerializer.hpp` و`include/GPlatform/Events/EventDiagnostics.hpp` — اسم المشكلة: سياسة تنقيح البيانات الحساسة تحتاج تطبيقاً شاملاً.**  
+  المطلوب: redaction حسب schema classification وحقول الحساسية في السجلات وmetrics وDLQ وevent history وdebug export، مع اختبار يمنع ظهور الأسرار والبيانات الشخصية في diagnostics.  
+  **المشكلة التي تواجهك:** قد تظهر بيانات الحمولة أو سياقها في سجلات التشخيص أو ملفات العزل دون قصد.
+
+## 6. القياس والتشخيص وتجربة المطور
+
+- **P1 — `include/GPlatform/Events/EventMetrics.hpp` — اسم المشكلة: المقاييس الأساسية لا تكفي لمراقبة نظام إنتاجي.**  
+  الموجود: published/delivered/failed/rejected/queued/cancelled فقط.  
+  المطلوب: latency histograms للانتظار والتسليم والمعالجة، queue age، retry counts، ACK latency، DLQ size/reasons، consumer lag، duplicate/stale/out-of-order، transport reconnect/errors، storage/fsync latency، memory/disk pressure.  
+  **المشكلة التي تواجهك:** ترى أن هناك فشلاً أو طابوراً، لكن لا تعرف أين يتراكم التأخير ولا أي مستهلك أو نظير هو السبب.
+
+- **P1 — `include/GPlatform/Events/EventDiagnostics.hpp` و`include/GPlatform/Events/EventBusSnapshot.hpp` — اسم المشكلة: التشخيص الحالي ملخص نصي وليس Event Explorer.**  
+  الموجود: `Describe` يعرض الحالة وعدد الاشتراكات والطابور وبعض العدادات.  
+  المطلوب: واجهة استعلام منظمة قابلة للربط بلوحة، مع بحث eventId/correlationId/traceId/consumer/peer، وتسلسل lifecycle timeline وأسباب الرفض وإعادة المحاولة.  
+  **المشكلة التي تواجهك:** يصعب تتبع حدث بعينه من لحظة نشره حتى المعالجة أو الفشل.
+
+- **P2 — `include/GPlatform/Events/EventHistory.hpp` و`include/GPlatform/Events/EventDiagnostics.hpp` — اسم المشكلة: تاريخ الأحداث ليس بديلاً عن سجل تتبع كامل.**  
+  المطلوب: ربط history بالمخازن المستديمة عند الحاجة، وتحديد retention وحدود الذاكرة، وتمييز البيانات الحية عن المستعادة، وتوفير trace/span linkage عبر كل مراحل النقل.  
+  **المشكلة التي تواجهك:** قد يختفي أثر الحدث من history المحدود أو لا تتوفر رحلة الحدث كاملة بعد إعادة التشغيل.
+
+## 7. دورة الحياة والتكامل والجودة
+
+- **P1 — `include/GPlatform/Events/EventBus.hpp` و`src/EventBus.cpp` — اسم المشكلة: عقد الإغلاق والتصريف يحتاج اختبارات سباقات وفشل شاملة.**  
+  الموجود: حالات lifecycle وworkers وShutdown/Drain ضمن الناقل.  
+  المطلوب: اختبارات concurrent publish مقابل shutdown، timeout أثناء drain، callback عالق، تكرار Shutdown، فشل إنشاء worker، إغلاق transport والمخازن، والتأكد من عدم فقد مهمة سبق قبولها وفق الضمان المعلن.  
+  **المشكلة التي تواجهك:** قد يختلف سلوك إيقاف التطبيق حسب توقيت وصول الأحداث أو انتهاء callbacks.
+
+- **P1 — `Levels/Level_1_Foundation/EventBus/tests/CMakeLists.txt` — اسم المشكلة: غياب اختبارات عقود التكامل مع مستويات GPlatform الأحد عشر.**  
+  الموجود: مجموعة اختبارات خاصة بوحدة EventBus.  
+  المطلوب: contract tests مستقلة لكل مستوى: تعريف مالك الحدث، schema compatibility، tenant/workspace isolation، lifecycle، versioning، ونتيجة التسليم. أضف اختبارات تمنع المستويات من نشر أنواع أو حقول غير معتمدة.  
+  **المشكلة التي تواجهك:** قد تنجح اختبارات EventBus الداخلية بينما يفشل الربط الفعلي مع Level آخر أو تتباين عقود الأحداث بين المستويات.
+
+- **P1 — `Levels/Level_1_Foundation/EventBus/tests/` — اسم المشكلة: تغطية Fault Injection والاختبارات طويلة الأمد غير مثبتة من قائمة الاختبارات.**  
+  المطلوب: إضافة اختبارات سباقات زمنية وcrash points وdisk-full وpermission-denied وcorrupt journal وslow consumer وqueue saturation وmemory soak وlong-run recovery، مع قياس الموارد.  
+  **المشكلة التي تواجهك:** تظهر أعطال نادرة فقط تحت الضغط أو بعد ساعات من التشغيل ولا تكشفها اختبارات callback التقليدية.
+
+- **P2 — `Levels/Level_1_Foundation/EventBus/benchmarks/` و`CMakeLists.txt` — اسم المشكلة: أهداف الأداء غير مرتبطة بنتائج benchmark قابلة لإعادة الإنتاج.**  
+  الموجود: خيار بناء benchmarks في CMake، لكن لا يكفي وجود الخيار لإثبات وجود قياسات منشورة.  
+  المطلوب: benchmark scenarios موحدة للـ sync/async، أحجام payload، عدد المستهلكين، contention، queue pressure، serialization، journal fsync، وdistributed round-trip؛ وثّق الجهاز والمترجم والإعدادات وp50/p95/p99.  
+  **المشكلة التي تواجهك:** لا تستطيع معرفة إن كان التغيير حسّن الأداء أو أضر به، ولا مقارنة الأداء بين الإصدارات بطريقة موثوقة.
+
+- **P2 — `Levels/Level_1_Foundation/EventBus/README.md` وملفات `examples/` — اسم المشكلة: فجوة بين API الموثق وطريقة التشغيل الفعلية.**  
+  المطلوب: أمثلة قابلة للبناء لكل نمط (local sync/async، schema registration، durable local، distributed durable، checkpointed consumer، DLQ redrive، security، shutdown)، مع توضيح نتائج Publish وStored وAccepted وACK.  
+  **المشكلة التي تواجهك:** يضطر مطور المستوى المستهلك إلى تخمين ترتيب الاستدعاءات وحدود الضمانات، ما يسبب استخداماً خاطئاً للـ API.
+
+---
+
+## 8. ترتيب المعالجة المقترح
+
+1. **P0:** استكمال retry الموزع الدائم والعامل التلقائي، وإثبات ناقل فعلي آمن، وإصلاح دلالة فشل Journal Append.
+2. **P1:** recovery للسجل، حالة النظير بعد restart، اختبارات sender/receiver process crash، ومعاملة المستهلك/idempotency.
+3. **P1:** Schema Registry مستديم وفحص توافق بنيوي، deny-by-default للتوجيه المقيد، وPause/Resume/WaitForIdle للاشتراكات.
+4. **P1:** DLQ redrive governance والتدقيق الأمني والتنقيح ومقاييس latency/lag وEvent Explorer.
+5. **P1:** contract tests للمستويات الأحد عشر واختبارات fault injection طويلة الأمد.
+6. **P2:** compaction/retention، benchmarks موحدة، أمثلة تشغيل كاملة وتجربة إدارة للمطور.
+
+## 9. حدود الفحص ودرجة الإثبات
+
+- البنود التي تصف بنية ملف أو حقلاً غير موجود أو واجهة مجردة تستند إلى الملفات التي تمت قراءتها مباشرة في commit المذكور.
+- عدم ظهور Adapter نقل فعلي في الملف المشار إليه لا يثبت وحده عدم وجود Adapter في مكان آخر من المستودع؛ يجب إجراء بحث شامل في بقية المستودع قبل اعتماد هذا البند كغياب نهائي على مستوى GPlatform كله.
+- وجود خيار CMake أو اسم اختبار لا يثبت أن الاختبار نُفذ أو نجح.
+- لم يتم في هذه الجولة تشغيل CMake أو compiler أو CTest، ولم يتم تشغيل GitHub Actions.
+- هذا الملف تقرير فجوات وتوصيات إصلاح، وليس شهادة اكتمال أو ضماناً بأن كل معايير README قد تحققت.
+
+**معيار إغلاق التقرير:** لا يُغلق أي بند إلا بعد تعديل الشيفرة الفعلية، وإضافة اختبار يمنع رجوع الخلل، وتشغيل الاختبار محلياً/في بيئة موثوقة، وتسجيل النتيجة. لا تُعتبر إضافة واجهة أو تحديث توثيق وحدهما إصلاحاً.
