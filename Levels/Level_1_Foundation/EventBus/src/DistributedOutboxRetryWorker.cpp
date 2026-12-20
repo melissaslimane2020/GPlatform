@@ -55,6 +55,7 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    std::string error;bool sent=false;
    try{if(!stop.stop_requested())sent=sender_(item,error,stop,sendDeadline);}catch(const std::exception&e){error=e.what();}catch(...){error="Distributed sender threw an unknown exception";}
    if(stop.stop_requested())break;
+   if(std::chrono::steady_clock::now()>=sendDeadline){sent=false;if(error.empty())error="Distributed sender exceeded its deadline";}
    if(sent){std::scoped_lock lock(mutex_);++metrics_.sent;}
    else{
     if(error.empty())error="Distributed transport rejected the event";
