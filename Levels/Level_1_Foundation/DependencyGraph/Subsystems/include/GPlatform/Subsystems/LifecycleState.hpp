@@ -1,2 +1,5 @@
 #pragma once
-#include "GPlatform/Subsystems/Subsystems.hpp"
+namespace GPlatform::Subsystems {
+enum class LifecycleState { Registered, Initialized, Running, Stopping, Stopped, Failed, Quarantined };
+constexpr bool IsValidLifecycleTransition(LifecycleState from,LifecycleState to)noexcept { if(from==to)return true;switch(from){case LifecycleState::Registered:return to==LifecycleState::Initialized||to==LifecycleState::Failed||to==LifecycleState::Quarantined;case LifecycleState::Initialized:return to==LifecycleState::Running||to==LifecycleState::Stopping||to==LifecycleState::Stopped||to==LifecycleState::Failed||to==LifecycleState::Quarantined;case LifecycleState::Running:return to==LifecycleState::Stopping||to==LifecycleState::Failed;case LifecycleState::Stopping:return to==LifecycleState::Initialized||to==LifecycleState::Stopped||to==LifecycleState::Failed;case LifecycleState::Stopped:return to==LifecycleState::Registered||to==LifecycleState::Quarantined;case LifecycleState::Failed:return to==LifecycleState::Stopping||to==LifecycleState::Stopped||to==LifecycleState::Registered||to==LifecycleState::Quarantined;case LifecycleState::Quarantined:return to==LifecycleState::Registered;}return false;}
+}
