@@ -547,7 +547,7 @@ SubscribeCheckpointed ينفذ callback ثم يكتب checkpoint في سجل م�
 
 يمكن تمرير std::shared_ptr<PeerStateStore> إلى constructor الخاص بـ Distributed::Node. تحفظ أرقام التسلسل الصادرة قبل I/O؛ لذا قد يستهلك فشل الاتصال رقماً، لكن إعادة إرسال نفس data frame بنفس sequence تبقى مسموحة، بينما يرفض النظام sequence أقدم. هذا يمنع إعادة استخدام sequence بعد restart.
 
-في الاستقبال، Receive لا يثبت high-water mark الدائم. يجب أن يستدعي المستهلك CommitReceivedSequence(peer, topic, sequence) بعد حفظ أثر المعالجة. إذا انهارت العملية قبل هذا الاستدعاء، يسمح بإعادة التسليم. إذا كان الحدث مكرراً بعد فقد ACK، يمكن للمستهلك تصنيفه عبر PeerStateStore::Inspect ثم إعادة ACK دون تكرار الأثر.
+في الاستقبال، Receive لا يثبت high-water mark الدائم. إذا كان PeerStateStore هو سجل idempotency للمستهلك، استخدم Node::CommitProcessedFrame(peer, topic, partition, consumer, eventId, sequence) بعد اكتمال المعالجة؛ فهو يكتب هوية الحدث المعالج وحاجز sequence في سجل Journal واحد. أما إذا كان أثر العمل محفوظاً في قاعدة بيانات/نظام خارجي، فيجب أن ينفذ TransactionalEventConsumer أثر العمل وcursor داخل معاملة ذلك النظام أولاً، ثم يستدعي التطبيق CommitReceivedSequence(peer, topic, sequence). إذا انهارت العملية قبل تثبيت التقدم، يسمح بإعادة التسليم. إذا كان الحدث مكرراً بعد فقد ACK، يمكن تصنيفه عبر PeerStateStore::Inspect ثم إعادة ACK دون تكرار الأثر.
 
 ForgetPeerState / PeerStateStore::ForgetPeer يزيل حالة النظير بسجل tombstone دائم. هذا إجراء إداري فقط: يجب أولاً إبطال اعتماد النظير/جلسة الاتصال القديمة وتدوير هوية الجلسة؛ حذف حواجز replay دون إبطال الاعتماد يعيد فتح نافذة قبول الإطارات القديمة. لا ينفذ النظام انتهاء صلاحية زمنياً تلقائياً حتى لا يحذف حاجز replay صالحاً بصمت.
 
