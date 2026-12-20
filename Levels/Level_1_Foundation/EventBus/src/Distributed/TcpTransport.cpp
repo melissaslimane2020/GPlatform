@@ -82,16 +82,13 @@ bool TcpTransport::BeginOperation()noexcept{
  return true;
 }
 void TcpTransport::EndOperation()noexcept{
- std::vector<Socket> ready;
- {
-  std::lock_guard lock(lifecycleMutex_);
-  if(activeOperations_>0)--activeOperations_;
-  if(activeOperations_==0){
-   lifecycleChanged_.notify_all();
-   if(!closed_.load(std::memory_order_acquire))ready.swap(retiredSockets_);
-  }
+ std::lock_guard lock(lifecycleMutex_);
+ if(activeOperations_>0)--activeOperations_;
+ if(activeOperations_==0){
+  for(const auto value:retiredSockets_)CloseSocket(value);
+  retiredSockets_.clear();
+  lifecycleChanged_.notify_all();
  }
- for(const auto value:ready)CloseSocket(value);
 }
 void TcpTransport::Retire(Socket expected)noexcept{
  Socket current=expected;
