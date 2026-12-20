@@ -1,0 +1,13 @@
+#include "GPlatform/DependencyGraph/DependencyGraph.hpp"
+#include <cassert>
+using namespace GPlatform::DependencyGraph;
+static Node N(const char* id,const char* record){Node n;n.id=id;n.kind="asset";n.source.system="asset-index";n.source.record_id=record;n.source.revision="r1";return n;}
+int main(){
+ SnapshotStore store;IngestionBatch batch;batch.nodes={N("one","1"),N("two","2"),N("duplicate-a","3"),N("duplicate-b","3")};
+ IngestionEdge good;good.edge.id="one-two";good.edge.type=EdgeType::Uses;good.from={"asset-index","1"};good.to={"asset-index","2"};
+ IngestionEdge missing;missing.edge.id="missing";missing.edge.type=EdgeType::Uses;missing.from={"asset-index","1"};missing.to={"asset-index","absent"};
+ IngestionEdge ambiguous;ambiguous.edge.id="ambiguous";ambiguous.edge.type=EdgeType::Uses;ambiguous.from={"asset-index","1"};ambiguous.to={"asset-index","3"};
+ batch.edges={good,missing,ambiguous};auto report=GraphIngestion::Ingest(store,batch);assert(report);
+ assert(report.Value().accepted_edges==1&&report.Value().unresolved_edges==1&&report.Value().ambiguous_edges==1);
+ assert(report.Value().snapshot->FindEdge("one-two")&&!report.Value().snapshot->FindEdge("missing"));return 0;
+}
