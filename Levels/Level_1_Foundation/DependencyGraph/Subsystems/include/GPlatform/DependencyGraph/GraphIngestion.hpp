@@ -23,6 +23,7 @@ struct IngestionReport {
 class GraphIngestion final {
  static std::string Trim(std::string value);
  static void Normalize(Source& source);
+ static void Normalize(Constraint& constraint);
  static void Normalize(Node& node);
  static void Normalize(Edge& edge);
  static void Normalize(ExternalReference& reference);
