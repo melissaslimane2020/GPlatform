@@ -180,13 +180,19 @@ int main()
     // Domain adapters publish live facts from their owning subsystems.
     {
         DependencyGraph::SnapshotStore graph;
-        Scene::Scene scene;
-        scene.id = "adapter-scene";
+        Scene::SceneManager manager;
+        auto& scene = manager.NewScene();
+        assert(!scene.id.empty());
         scene.dirty = true;
-        auto snapshot = SceneSubsystemAdapter::Publish(graph, scene);
+        assert(manager.RegisterDependencyScene(scene.id));
+        assert(manager.RegisterDependencyScene("adapter-scene-dependency"));
+        assert(manager.AddSceneDependency(scene.id, "adapter-scene-dependency"));
+        auto snapshot = SceneSubsystemAdapter::Publish(graph, manager);
         assert(snapshot);
-        const auto* node = snapshot.Value()->FindNode("scene/adapter-scene");
+        const auto* node = snapshot.Value()->FindNode("scene/" + scene.id);
         assert(node && node->kind == "scene" && node->properties.at("dirty") == "true");
+        assert(snapshot.Value()->FindNode("scene/adapter-scene-dependency"));
+        assert(snapshot.Value()->Outgoing("scene/" + scene.id).size() == 1);
     }
     {
         DependencyGraph::SnapshotStore graph;
