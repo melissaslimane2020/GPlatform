@@ -27,7 +27,7 @@ struct SubsystemDependency{SubsystemId id;DependencyKind kind{DependencyKind::Re
 struct LifecycleCallbacks{std::function<Result<void>()>initialize,start;std::function<void()>stop,shutdown;};
 struct SubsystemDescriptor{SubsystemId id;SubsystemVersion version;std::string description;SubsystemPlatformConstraints platform;std::vector<SubsystemDependency>dependencies;LifecycleCallbacks lifecycle;};
 struct DependencyStage{std::vector<SubsystemId>subsystems;};
-struct DependencyPlan{std::vector<SubsystemId>startup_order,shutdown_order;std::vector<DependencyStage>stages;std::map<SubsystemId,std::vector<SubsystemId>>ordering_reasons;std::vector<std::string>diagnostics;std::uint64_t registry_revision{};};
+struct DependencyPlan{std::vector<SubsystemId>startup_order,shutdown_order;std::vector<DependencyStage>stages;std::map<SubsystemId,std::vector<SubsystemId>>ordering_reasons,dependents;std::vector<std::string>diagnostics;std::uint64_t registry_revision{};};
 struct SubsystemSnapshot{SubsystemId id;SubsystemVersion version;LifecycleState state{LifecycleState::Registered};};
 struct SubsystemMetric{SubsystemId id;std::chrono::nanoseconds initialize_time{},start_time{},stop_time{},shutdown_time{};std::uint64_t failures{};};
 struct SubsystemFailure{SubsystemId id;SubsystemError error;std::uint64_t sequence{};};
