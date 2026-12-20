@@ -65,10 +65,13 @@ public:
   for(const auto& r:request.capabilities){if(r.capability.empty())return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Capability name is empty",r.requester));if(!r.optional||request.policy.include_optional)pending.push_back({r});}
   std::set<std::string> expanded;
   auto add_dependencies=[&](const std::string& id){
-   if(!expanded.insert(id).second)return;
-   for(auto e:s.Outgoing(id)){
-    if(e->type==EdgeType::Requires)selected.insert(e->to);
-    else if(e->type==EdgeType::OptionalRequires){CapabilityRequirement r;r.capability=e->to;r.requester=id;r.optional=true;if(request.policy.include_optional)pending.push_back({r});}
+   std::vector<std::string> work{id};
+   while(!work.empty()){
+    auto current=work.back();work.pop_back();if(!expanded.insert(current).second)continue;
+    for(auto e:s.Outgoing(current)){
+     if(e->type==EdgeType::Requires){if(selected.insert(e->to).second)work.push_back(e->to);}
+     else if(e->type==EdgeType::OptionalRequires){CapabilityRequirement r;r.capability=e->to;r.requester=current;r.optional=true;if(request.policy.include_optional)pending.push_back({r});}
+    }
    }
   };
   for(const auto& id:selected)add_dependencies(id);
@@ -84,13 +87,14 @@ public:
    }
    for(const Node* provider:providers){
     if(Conflicts(s,selected,provider->id))continue;
-    bool inserted=selected.insert(provider->id).second;
-    auto oldDecisionCount=result.decisions.size(),oldPending=pending.size(),oldOmitted=result.omitted_optional.size(),oldDiag=result.diagnostics.size();
+    auto savedSelected=selected;auto savedExpanded=expanded;auto savedPending=pending;
+    auto oldDecisionCount=result.decisions.size(),oldOmitted=result.omitted_optional.size(),oldDiag=result.diagnostics.size();
+    selected.insert(provider->id);
     result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
-    if(inserted)add_dependencies(provider->id);
+    add_dependencies(provider->id);
     if(self(self,index+1))return true;
-    if(inserted){selected.erase(provider->id);expanded.erase(provider->id);}
-    result.decisions.resize(oldDecisionCount);pending.resize(oldPending);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);++backtracks;
+    selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);
+    result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);++backtracks;
     if(result.explored_states>request.policy.maximum_backtracks)break;
    }
    if(req.optional){result.omitted_optional.push_back(req.capability);result.diagnostics.push_back("Optional capability '"+req.capability+"' was omitted because every provider conflicts.");return self(self,index+1);}
