@@ -62,10 +62,10 @@ public:
   }return Result<std::vector<std::vector<std::string>>>::Success(std::move(groups));
  }
  static Result<ImpactReport> AnalyzeImpact(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {
-  auto direct=OrderedEdges(s,id,true,types);auto descendants=Descendants(s,id,types);
-  if(!descendants)return Result<ImpactReport>::Failure(descendants.Failure());
-  ImpactReport r;r.subject=id;for(auto e:direct)r.directly_related.push_back(e->to);r.transitively_affected=descendants.Value();
-  for(const auto& target:r.transitively_affected){auto p=Paths(s,id,target,types,1);if(p&& !p.Value().empty())r.evidence_paths.push_back(p.Value().front());}
+  auto direct=OrderedEdges(s,id,false,types);auto ancestors=Ancestors(s,id,types);
+  if(!ancestors)return Result<ImpactReport>::Failure(ancestors.Failure());
+  ImpactReport r;r.subject=id;for(auto e:direct)r.directly_related.push_back(e->from);r.transitively_affected=ancestors.Value();
+  for(const auto& consumer:r.transitively_affected){auto p=Paths(s,consumer,id,types,1);if(p&& !p.Value().empty())r.evidence_paths.push_back(p.Value().front());}
   return Result<ImpactReport>::Success(std::move(r));
  }
  static GraphDifference Compare(const Snapshot& a,const Snapshot& b) {
