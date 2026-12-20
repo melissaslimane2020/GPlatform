@@ -131,6 +131,7 @@ public:
  }
  template<class T>std::optional<EventSchemaDescriptor>Descriptor(std::uint32_t v=EventSchema<T>::Version)const{return Find<T>(v);}
  template<class T>bool ConsumerAllowed(std::uint32_t version,std::string_view consumer)const{auto d=Descriptor<T>(version);if(!d)return false;if(d->allowedConsumers.empty())return true;return std::find(d->allowedConsumers.begin(),d->allowedConsumers.end(),consumer)!=d->allowedConsumers.end();}
+ std::optional<EventSchemaDescriptor>Find(std::string_view name,std::uint32_t version)const{std::scoped_lock lock(mutex_);auto i=archived_.find({std::string(name),version});if(i!=archived_.end())return i->second;for(const auto&[type,versions]:entries_){(void)type;auto v=versions.find(version);if(v!=versions.end()&&v->second.descriptor.name==name)return v->second.descriptor;}return{};}
  std::optional<EventSchemaDescriptor>Find(std::string_view name)const{
   std::scoped_lock lock(mutex_);std::optional<EventSchemaDescriptor>found;
   for(const auto&[type,versions]:entries_){(void)type;if(!versions.empty()&&versions.rbegin()->second.descriptor.name==name)found=versions.rbegin()->second.descriptor;}
