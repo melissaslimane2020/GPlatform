@@ -1,6 +1,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/JobGroup.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
+#include "GPlatform/Core/TaskGraph.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -412,6 +413,37 @@ int main()
     Require(acceptedWithoutBlocking.has_value());
     Require(acceptedWithoutBlocking->get() == 29);
     Require(nestedBackpressureJobs.Shutdown().completed);
+
+    // Typed TaskGraph results, dependency ordering, and weighted critical path.
+    GPlatform::Core::TaskGraph typedGraph;
+    std::atomic<int> typedGraphOrder{0};
+    auto graphRoot = typedGraph.AddTask("root", [&]
+    {
+        typedGraphOrder.store(1, std::memory_order_release);
+        return 21;
+    }, std::chrono::milliseconds(4));
+    auto graphLeft = typedGraph.AddTask("left", [&]
+    {
+        Require(typedGraphOrder.load(std::memory_order_acquire) == 1);
+        return 21;
+    }, std::chrono::milliseconds(7));
+    auto graphJoin = typedGraph.AddTask("join", [&, graphRoot, graphLeft]
+    {
+        Require(graphRoot.Get() + graphLeft.Get() == 42);
+        typedGraphOrder.store(2, std::memory_order_release);
+    }, std::chrono::milliseconds(3));
+    typedGraph.AddDependency(graphRoot, graphLeft);
+    typedGraph.AddDependency(graphRoot, graphJoin);
+    typedGraph.AddDependency(graphLeft, graphJoin);
+    const auto criticalPath = typedGraph.CriticalPath();
+    Require(criticalPath.taskNames == std::vector<std::string>({"root", "left", "join"}));
+    Require(criticalPath.estimatedDuration == std::chrono::milliseconds(14));
+    const auto graphReport = typedGraph.Execute(jobs);
+    Require(graphReport.completedTasks == 3);
+    Require(graphReport.executionBatches == 3);
+    Require(graphReport.criticalPathEstimate == std::chrono::milliseconds(14));
+    Require(graphRoot.Get() == 21 && graphLeft.Get() == 21);
+    Require(typedGraphOrder.load(std::memory_order_acquire) == 2);
 
     return 0;
 }
