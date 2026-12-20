@@ -46,7 +46,7 @@ struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,fai
 struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
- struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
+ struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
  struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
@@ -372,7 +372,12 @@ private:
   if(state_->config.accessController){std::string error;if(!state_->config.accessController->Authenticate(o.principal,error))throw std::runtime_error(error.empty()?"Subscriber authentication failed":error);EventAuthorizationRequest q;q.operation=EventOperation::Subscribe;q.principal=o.principal;q.eventType=type;q.channel=o.channel;q.context.tenantId=o.tenantId;q.context.workspaceId=o.workspaceId;if(!state_->config.accessController->Authorize(q,error))throw std::runtime_error(error.empty()?"Subscription is not authorized":error);}else if(state_->config.requireAuthenticatedSubscribers)throw std::runtime_error("Authenticated subscribers require an access controller");
   auto slot=std::make_shared<Slot>();slot->options=std::move(o);auto listener=std::make_shared<L>(std::forward<F>(fn));slot->callback=[listener](const void*p,const EventContext&context){if constexpr(std::is_invocable_v<L&,const T&,const EventContext&>)std::invoke(*listener,*static_cast<const T*>(p),context);else std::invoke(*listener,*static_cast<const T*>(p));};slot->filter=std::move(filter);
   {std::scoped_lock lock(state_->mutex);if(state_->stopping.load())throw std::runtime_error("Event bus is stopping");auto&v=state_->slots[typeid(T)];std::erase_if(v,[](const auto&s){std::scoped_lock g(*s->gate);return !s->active->load()&&s->inFlight==0;});v.push_back(slot);}
-  Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});return EventSubscription(slot->active,slot->gate);
+  Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});std::weak_ptr<Slot> weak=slot;
+  return EventSubscription(
+   [weak](bool active){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);s->active->store(active,std::memory_order_release);if(!active)s->paused.store(false,std::memory_order_release);}},
+   [weak](bool paused){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);if(s->active->load(std::memory_order_acquire))s->paused.store(paused,std::memory_order_release);}},
+   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0;};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
+  );
  }
  static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
  static void WakeRetryWorker(const std::shared_ptr<State>&s,EventOutbox&outbox)noexcept{std::shared_ptr<DistributedOutboxRetryWorker> worker;{std::scoped_lock lock(s->retryWorkersMutex);auto i=s->retryWorkers.find(&outbox);if(i!=s->retryWorkers.end())worker=i->second;}if(worker)worker->Wake();}
@@ -396,8 +401,8 @@ private:
   const auto terminal=[&](){EventResult r{EventStatus::NoSubscribers,0,{}};bool failed=false,denied=false,incompatible=false;
    for(const auto&slot:slots){if(!Matches(slot->options,c))continue;if(slot->options.schemaVersion&&!s->schemas.Compatible<T>(c.schemaVersion,slot->options.schemaVersion)){incompatible=true;continue;}
     if(s->config.accessController){EventAuthorizationRequest q;q.operation=EventOperation::Deliver;q.principal=slot->options.principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;std::string why;if(!s->config.accessController->Authorize(q,why)){denied=true;Audit(s,{EventOperation::Deliver,c.id,c.eventType,slot->options.principal.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",why});continue;}}
-    bool admitted=false;{std::scoped_lock g(*slot->gate);if(slot->active->load()&&slot->inFlight<slot->options.maxInFlight){if(slot->options.once)slot->active->store(false);++slot->inFlight;admitted=true;}}if(!admitted)continue;InFlightGuard in(slot);
-    {CallbackDepthGuard cb;try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
+    bool admitted=false;{std::scoped_lock g(*slot->gate);if(slot->active->load()&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight){if(slot->options.once)slot->active->store(false);++slot->inFlight;admitted=true;}}if(!admitted)continue;InFlightGuard in(slot);
+    {CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
    }
    r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
@@ -411,7 +416,8 @@ private:
  struct DispatchDepthGuard{DispatchDepthGuard(){++dispatchDepth_;}~DispatchDepthGuard(){--dispatchDepth_;}};
  struct CallbackDepthGuard{CallbackDepthGuard(){++dispatchDepth_;}~CallbackDepthGuard(){--dispatchDepth_;}};
  struct InFlightGuard{std::shared_ptr<Slot>s;~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;if(!s->inFlight)s->idle.notify_all();}};
- inline static thread_local std::size_t dispatchDepth_=0;
+ struct CallbackSlotGuard{const Slot*previous;explicit CallbackSlotGuard(const Slot*s):previous(callbackSlot_){callbackSlot_=s;}~CallbackSlotGuard(){callbackSlot_=previous;}};
+ inline static thread_local std::size_t dispatchDepth_=0;inline static thread_local const Slot*callbackSlot_=nullptr;
  static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}}
  std::shared_ptr<State> state_;
 };
