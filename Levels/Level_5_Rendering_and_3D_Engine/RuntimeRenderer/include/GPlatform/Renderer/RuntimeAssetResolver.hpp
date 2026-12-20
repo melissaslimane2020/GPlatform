@@ -6,11 +6,11 @@
 #include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
 #include "GPlatform/Runtime/GameRuntime.hpp"
 
-#include <cstdint>
+#include <algorithm>\n#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
+#include <unordered_set>\n#include <vector>
 
 namespace GPlatform::Renderer
 {
@@ -22,7 +22,7 @@ namespace GPlatform::Renderer
     public:
         [[nodiscard]] bool Synchronize(Runtime::GameRuntime& runtime,
             const Scene::Scene* scene, D3D11SceneRenderer& renderer) noexcept;
-        void Reset(D3D11SceneRenderer& renderer) noexcept;
+        void Reset(D3D11SceneRenderer& renderer) noexcept;\n        [[nodiscard]] std::vector<std::string> DependencyAssetIds() const { std::vector<std::string> ids; ids.reserve(m_dependencyPublished.size()); for (const auto& item : m_dependencyPublished) ids.push_back(item.first); std::sort(ids.begin(), ids.end()); return ids; }\n        [[nodiscard]] bool IsDependencyFailed(const std::string& id) const noexcept { return m_dependencyFailed.contains(id); }
 
     private:
         [[nodiscard]] static std::string RequestKey(Resources::SnapshotAssetKind kind,
