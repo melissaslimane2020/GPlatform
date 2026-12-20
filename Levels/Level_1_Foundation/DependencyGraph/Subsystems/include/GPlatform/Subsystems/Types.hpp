@@ -17,6 +17,19 @@ namespace GPlatform::Subsystems {
 struct SubsystemId{std::string value;explicit SubsystemId(std::string v={}):value(std::move(v)){}bool valid()const noexcept{return !value.empty()&&value.size()<=128;}friend bool operator==(const SubsystemId&,const SubsystemId&)=default;friend bool operator<(const SubsystemId&a,const SubsystemId&b){return a.value<b.value;}};
 struct SubsystemVersion{std::uint32_t major{},minor{},patch{};friend auto operator<=>(const SubsystemVersion&,const SubsystemVersion&)=default;static std::optional<SubsystemVersion> Parse(std::string_view);std::string ToString()const;};
 enum class LifecycleState{Registered,Initialized,Running,Stopping,Stopped,Failed,Quarantined};
+constexpr bool IsValidLifecycleTransition(LifecycleState from,LifecycleState to)noexcept{
+ if(from==to)return true;
+ switch(from){
+  case LifecycleState::Registered:return to==LifecycleState::Initialized||to==LifecycleState::Failed||to==LifecycleState::Quarantined;
+  case LifecycleState::Initialized:return to==LifecycleState::Running||to==LifecycleState::Stopping||to==LifecycleState::Stopped||to==LifecycleState::Failed||to==LifecycleState::Quarantined;
+  case LifecycleState::Running:return to==LifecycleState::Stopping||to==LifecycleState::Failed;
+  case LifecycleState::Stopping:return to==LifecycleState::Initialized||to==LifecycleState::Stopped||to==LifecycleState::Failed;
+  case LifecycleState::Stopped:return to==LifecycleState::Registered||to==LifecycleState::Quarantined;
+  case LifecycleState::Failed:return to==LifecycleState::Stopping||to==LifecycleState::Stopped||to==LifecycleState::Registered||to==LifecycleState::Quarantined;
+  case LifecycleState::Quarantined:return to==LifecycleState::Registered;
+ }
+ return false;
+}
 enum class DependencyKind{Required,Optional};
 enum class ErrorCode{InvalidArgument,AlreadyExists,NotFound,MissingDependency,VersionMismatch,PlatformMismatch,CycleDetected,InvalidState,CallbackFailed,Busy};
 struct SubsystemError{ErrorCode code{ErrorCode::InvalidArgument};std::string message,subsystem;std::vector<std::string> recovery_failures;};
