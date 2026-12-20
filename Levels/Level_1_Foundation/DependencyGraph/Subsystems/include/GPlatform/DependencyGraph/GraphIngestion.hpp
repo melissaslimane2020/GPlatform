@@ -30,7 +30,8 @@ public:
   if(!batch.replace_edge_sources.empty())for(const auto&[id,edge]:baseSnapshot->Edges())if(batch.replace_edge_sources.contains(edge.source.system)){auto removed=tx.RemoveEdge(id);if(!removed)return Result<IngestionReport>::Failure(removed.Failure());}
   std::set<std::string> incomingNodeIds;for(const auto& node:batch.nodes)incomingNodeIds.insert(node.id);
   for(const auto&[id,node]:baseSnapshot->Nodes())if(!incomingNodeIds.contains(id)&&!batch.replace_node_sources.contains(node.source.system)&&!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);
-  for(auto node:batch.nodes){
+  std::set<std::string> processedNodeIds;for(auto node:batch.nodes){
+   if(!processedNodeIds.insert(node.id).second)return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Ingestion batch contains duplicate node identity",node.id));
    if(!detail::ValidId(node.id)||node.kind.empty()||!detail::ValidSource(node.source)||(!node.source.Empty()&&!node.source.CompleteIdentity()))
     return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion node identity or provenance is invalid",node.id));
    knownNodes.insert(node.id);if(batch.replace_node_sources.contains(node.source.system))node.properties["ingestion.active"]="true";const auto key=Key(node.source.system,node.source.record_id);
