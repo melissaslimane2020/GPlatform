@@ -346,6 +346,192 @@ ConfigurationResult<void> ConfigurationService::Define(ConfigurationRule rule) {
     return {};
 }
 
+void ConfigurationService::SetSecretAuthorizer(ConfigurationSecretAuthorizer authorizer) {
+    std::lock_guard lock(mutex_);
+    if (production_mode_ || policy_provider_) return;
+    secret_authorizer_ = std::move(authorizer);
+}
+
+std::optional<ConfigurationValue> ConfigurationService::Get(const ConfigurationPath& path) const {
+    if (path.Empty()) return std::nullopt;
+    std::lock_guard lock(mutex_);
+    const auto found = state_.values.find(Key(path));
+    if (found == state_.values.end()) return std::nullopt;
+    return IsSensitive(path) ? Redacted(found->second) : found->second;
+}
+
+ConfigurationResult<ConfigurationValue> ConfigurationService::GetAuthorized(
+    const ConfigurationPath& path, const ConfigurationPrincipal& principal) const {
+    if (path.Empty()) return ConfigurationResult<ConfigurationValue>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    bool sensitive = false;
+    {
+        std::lock_guard lock(mutex_);
+        sensitive = IsSensitive(path);
+    }
+    if (sensitive) return ConfigurationResult<ConfigurationValue>::Failure(
+        ConfigurationErrorCode::Security, "Sensitive values require the dedicated secret-read API",
+        path.ToString());
+    if (!Authorize(principal, ConfigurationPermission::Read, path.ToString())) {
+        (void)RecordAudit(&principal, "read", path.ToString(), ConfigurationAuditResult::Denied,
+            "policy_denied", Snapshot().revision);
+        return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::Security, "Configuration read denied by policy", path.ToString());
+    }
+    ConfigurationValue value;
+    {
+        std::lock_guard lock(mutex_);
+        const auto found = state_.values.find(Key(path));
+        if (found == state_.values.end()) {
+            (void)RecordAudit(&principal, "read", path.ToString(), ConfigurationAuditResult::Failed,
+                "not_found", state_.revision, true);
+            return ConfigurationResult<ConfigurationValue>::Failure(
+                ConfigurationErrorCode::NotFound, "Configuration key was not found", path.ToString());
+        }
+        value = found->second;
+    }
+    if (!RecordAudit(&principal, "read", path.ToString(), ConfigurationAuditResult::Succeeded,
+            "read", Snapshot().revision))
+        return ConfigurationResult<ConfigurationValue>::Failure(
+            ConfigurationErrorCode::Io, "Audit persistence failed; configuration read was withheld",
+            path.ToString());
+    return value;
+}
+
+ConfigurationResult<void> ConfigurationService::SetSecret(
+    const ConfigurationPath& path, ConfigurationValue value, const std::string& principal) {
+    if (path.Empty()) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    ConfigurationSecretAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        if (policy_provider_ || production_mode_)
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                "Legacy secret access is disabled when policy authorization is configured", path.ToString());
+        if (!IsSensitive(path) || principal.empty())
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                "Secret write is not authorized", path.ToString());
+        authorizer = secret_authorizer_;
+    }
+    if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Write)) {
+        (void)RecordAudit(nullptr, "secret_write", path.ToString(), ConfigurationAuditResult::Denied,
+            "legacy_authorizer_denied", Snapshot().revision);
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret write is not authorized", path.ToString());
+    }
+    auto transaction = BeginTransaction();
+    transaction.Set(Key(path), std::move(value));
+    return CommitInternal(transaction, nullptr, true);
+}
+
+ConfigurationResult<void> ConfigurationService::SetSecret(
+    const ConfigurationPath& path, ConfigurationValue value, const ConfigurationPrincipal& principal) {
+    if (path.Empty()) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    {
+        std::lock_guard lock(mutex_);
+        if (!IsSensitive(path)) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret write requires a sensitive schema rule", path.ToString());
+    }
+    if (!Authorize(principal, ConfigurationPermission::Write, path.ToString())) {
+        (void)RecordAudit(&principal, "secret_write", path.ToString(), ConfigurationAuditResult::Denied,
+            "policy_denied", Snapshot().revision);
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret write denied by policy", path.ToString());
+    }
+    auto transaction = BeginTransaction();
+    transaction.Set(Key(path), std::move(value));
+    return CommitInternal(transaction, nullptr, true, nullptr, nullptr, &principal);
+}
+
+ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
+    const ConfigurationPath& path, const std::string& principal) const {
+    if (path.Empty()) return ConfigurationResult<ConfigurationSecretValue>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    ConfigurationSecretAuthorizer authorizer;
+    {
+        std::lock_guard lock(mutex_);
+        if (policy_provider_ || production_mode_)
+            return ConfigurationResult<ConfigurationSecretValue>::Failure(
+                ConfigurationErrorCode::Security, "Legacy secret access is disabled when policy authorization is configured",
+                path.ToString());
+        if (!IsSensitive(path) || principal.empty())
+            return ConfigurationResult<ConfigurationSecretValue>::Failure(
+                ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
+        authorizer = secret_authorizer_;
+    }
+    if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Read)) {
+        (void)RecordAudit(nullptr, "secret_read", path.ToString(), ConfigurationAuditResult::Denied,
+            "legacy_authorizer_denied", Snapshot().revision);
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
+    }
+    ConfigurationValue copy;
+    {
+        std::lock_guard lock(mutex_);
+        const auto found = state_.values.find(Key(path));
+        if (found == state_.values.end()) {
+            (void)RecordAudit(nullptr, "secret_read", path.ToString(), ConfigurationAuditResult::Failed,
+                "not_found", state_.revision, true);
+            return ConfigurationResult<ConfigurationSecretValue>::Failure(
+                ConfigurationErrorCode::NotFound, "Secret was not found", path.ToString());
+        }
+        copy = found->second;
+    }
+    if (!RecordAudit(nullptr, "secret_read", path.ToString(), ConfigurationAuditResult::Succeeded,
+            "read", Snapshot().revision)) {
+        ConfigurationSecretValue::SecureErase(copy);
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Io, "Audit persistence failed; secret disclosure was withheld",
+            path.ToString());
+    }
+    return ConfigurationSecretValue(std::move(copy));
+}
+
+ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
+    const ConfigurationPath& path, const ConfigurationPrincipal& principal) const {
+    if (path.Empty()) return ConfigurationResult<ConfigurationSecretValue>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    {
+        std::lock_guard lock(mutex_);
+        if (!IsSensitive(path)) return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Security, "Secret read requires a sensitive schema rule", path.ToString());
+    }
+    if (!Authorize(principal, ConfigurationPermission::RevealSecret, path.ToString())) {
+        (void)RecordAudit(&principal, "secret_read", path.ToString(), ConfigurationAuditResult::Denied,
+            "policy_denied", Snapshot().revision);
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Security, "Secret read denied by policy", path.ToString());
+    }
+    if (!RecordAudit(&principal, "secret_read", path.ToString(), ConfigurationAuditResult::Allowed,
+            "authorized_pending_read", Snapshot().revision))
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Io, "Audit persistence failed; secret disclosure was withheld",
+            path.ToString());
+    ConfigurationValue copy;
+    std::uint64_t revision = 0;
+    {
+        std::lock_guard lock(mutex_);
+        const auto found = state_.values.find(Key(path));
+        if (found == state_.values.end()) {
+            (void)RecordAudit(&principal, "secret_read", path.ToString(), ConfigurationAuditResult::Failed,
+                "not_found", state_.revision, true);
+            return ConfigurationResult<ConfigurationSecretValue>::Failure(
+                ConfigurationErrorCode::NotFound, "Secret was not found", path.ToString());
+        }
+        copy = found->second;
+        revision = state_.revision;
+    }
+    if (!RecordAudit(&principal, "secret_read", path.ToString(), ConfigurationAuditResult::Succeeded,
+            "read", revision)) {
+        ConfigurationSecretValue::SecureErase(copy);
+        return ConfigurationResult<ConfigurationSecretValue>::Failure(
+            ConfigurationErrorCode::Io, "Audit persistence failed; secret disclosure was withheld",
+            path.ToString());
+    }
+    return ConfigurationSecretValue(std::move(copy));
+}
+
 ConfigurationResult<void> ConfigurationService::Set(const ConfigurationPath& path, ConfigurationValue value,
     const ConfigurationPrincipal& principal) {
     if (path.Empty()) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidPath,"Empty configuration path");
