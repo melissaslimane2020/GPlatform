@@ -73,7 +73,7 @@ public:
    return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"maximum_backtracks must be positive"));
   ResolutionResult result;std::set<std::string> selected;std::vector<Pending> pending;
   for(const auto& root:request.roots){if(!s.FindNode(root))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::NotFound,"Requested root does not exist",root));selected.insert(root);}
-  for(const auto& r:request.capabilities){if(r.capability.empty())return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Capability name is empty",r.requester));if(!r.optional||request.policy.include_optional)pending.push_back({r});}
+  for(const auto& r:request.capabilities){if(r.capability.empty())return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Capability name is empty",r.requester));if(!s.FindNode(r.capability))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::NotFound,"Capability node does not exist",r.capability));if(!r.optional||request.policy.include_optional)pending.push_back({r});else result.omitted_optional.push_back(r.capability);}
   std::set<std::string> expanded;
   auto add_dependencies=[&](const std::string& id){
    std::vector<std::string> work{id};
