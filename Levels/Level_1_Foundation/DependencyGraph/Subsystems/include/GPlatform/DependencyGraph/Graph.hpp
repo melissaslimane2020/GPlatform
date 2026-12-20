@@ -53,6 +53,7 @@ inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<st
  Error error;error.code=c;error.message=std::move(m);error.subject=std::move(s);error.related=std::move(related);
  Diagnostic diagnostic;diagnostic.code="dependency-graph.error."+std::to_string(static_cast<unsigned>(c));diagnostic.id=Diagnostic::StableId(diagnostic.code,error.subject);diagnostic.message=error.message;diagnostic.subject_id=error.subject;diagnostic.evidence_ids=error.related;diagnostic.severity=DiagnosticSeverity::Error;error.diagnostics.push_back(std::move(diagnostic));return error;
 }
+inline bool ValidId(const std::string& s);
 inline bool ValidMetadata(const std::map<std::string,std::string>& properties){
  for(const auto&[key,value]:properties){
   if(!ValidId(key)||key.size()>256||value.size()>16384)return false;
