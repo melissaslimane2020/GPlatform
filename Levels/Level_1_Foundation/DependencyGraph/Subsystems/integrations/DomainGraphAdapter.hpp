@@ -40,8 +40,8 @@ public:
  }
  static GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr> PublishEdge(
   GPlatform::DependencyGraph::SnapshotStore& store,GPlatform::DependencyGraph::Edge edge) {
-  auto tx=store.BeginTransaction();auto add=tx.AddEdge(std::move(edge));
-  if(!add)return GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>::Failure(add.Failure());
+  auto tx=store.BeginTransaction();const auto edgeId=edge.id;auto result=store.Current()->FindEdge(edgeId)?tx.UpdateEdge(std::move(edge)):tx.AddEdge(std::move(edge));
+  if(!result)return GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>::Failure(result.Failure());
   return tx.Commit();
  }
 };
