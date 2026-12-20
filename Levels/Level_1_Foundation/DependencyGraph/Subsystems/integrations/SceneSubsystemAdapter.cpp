@@ -23,6 +23,6 @@ SceneSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,
   if(dependency.empty()||!sourceGraph.Contains(dependency))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::DanglingReference,"Scene dependency references an unregistered scene",from));
   Edge edge;edge.id="scene-dependency/"+from+"->"+dependency;edge.from="scene/"+from;edge.to="scene/"+dependency;edge.type=EdgeType::Requires;edge.source={"SceneDependencyGraph",from,std::to_string(manager.GetGeneration())};edge.reason="Scene dependency graph declares that the source scene requires the target scene.";edges.push_back(std::move(edge));
  }
- return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"SceneDependencyGraph"});
 }
 }
