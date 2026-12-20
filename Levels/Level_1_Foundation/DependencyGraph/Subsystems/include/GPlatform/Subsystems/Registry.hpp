@@ -1,6 +1,8 @@
 #pragma once
 #include "SubsystemDescriptor.hpp"
 #include "SubsystemErrors.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <mutex>
 #include <optional>
