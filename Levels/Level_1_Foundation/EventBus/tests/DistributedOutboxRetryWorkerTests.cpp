@@ -45,7 +45,7 @@ int main(){
   assert(outbox.RecordAttempt(parked.id,later-200,later-100,later-100));assert(outbox.ScheduleRetry(parked.id,later-1,"retry budget exhausted"));
   std::atomic_int parkedCount{0};
   {
-   DistributedOutboxRetryWorker worker(outbox,[](const OutboxEvent&,std::string&){return false;},policy,std::chrono::milliseconds(10),{},std::chrono::milliseconds(1));
+   DistributedOutboxRetryWorker worker(outbox,[](const OutboxEvent&,std::string&){return false;},policy,std::chrono::milliseconds(10),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
    for(int i=0;i<100&&worker.Snapshot().exhausted==0;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));worker.Stop();
   }
   auto parkedState=outbox.Pending();assert(parkedState.size()==1&&parkedState[0].id==parked.id&&parkedState[0].nextAttemptAtUnixMs==std::numeric_limits<std::int64_t>::max());
