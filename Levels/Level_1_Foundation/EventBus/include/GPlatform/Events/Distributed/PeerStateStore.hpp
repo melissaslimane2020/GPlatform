@@ -35,9 +35,9 @@ public:
  static constexpr std::size_t MaxTopicsPerPeer=256;
  static constexpr std::size_t MaxRetainedBytesPerPeer=4u*1024u*1024u;
  static constexpr std::size_t MaxPeers=1024;
- std::size_t RetainedBytesForPeerLocked(const std::string&)const noexcept;
- bool CanAddScopeLocked(const Scope&,EventId)const noexcept;
- bool CanAddTopicLocked(const std::string&,const std::string&)const noexcept;
+ std::size_t RetainedBytesForPeerLocked(const std::string&)const;
+ bool CanAddScopeLocked(const Scope&,EventId)const;
+ bool CanAddTopicLocked(const std::string&,const std::string&)const;
  bool Compact(const std::filesystem::path& backupPath,std::string& error);
  bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
  JournalStorageMetrics StorageMetrics()const noexcept;
