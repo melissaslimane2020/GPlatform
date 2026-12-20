@@ -179,8 +179,8 @@ private:
   constexpr std::size_t maxDescriptorBytes=4u*1024u*1024u;
   std::size_t p=0;std::uint64_t version,compat,classification,maxBytes,durable,retention,count;
   if(!GetString(in,p,d.name)||!GetString(in,p,d.owner)||d.name.size()>512||d.owner.size()>65535)return false;
-  std::size_t metadataBytes=d.name.size()+d.owner.size();if(!account(64))return false;
-  const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};
+  std::size_t metadataBytes=d.name.size()+d.owner.size();
+  const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};if(!account(64))return false;
   if(!Get(in,p,version,4)||!Get(in,p,compat,1)||!Get(in,p,classification,1)||!Get(in,p,maxBytes,8)||!Get(in,p,durable,1)||!Get(in,p,retention,4)||!Get(in,p,count,4)||
      version>UINT32_MAX||maxBytes>64u*1024u*1024u||durable>1||retention>UINT32_MAX||count>8192)return false;
   d.version=static_cast<std::uint32_t>(version);d.compatibility=static_cast<SchemaCompatibility>(compat);d.classification=static_cast<DataClassification>(classification);d.maxPayloadBytes=static_cast<std::size_t>(maxBytes);d.durable=durable!=0;d.retentionDays=static_cast<std::uint32_t>(retention);
