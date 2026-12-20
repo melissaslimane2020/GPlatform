@@ -27,7 +27,17 @@ public:
  void Close()noexcept override;
 private:
  using Socket=std::intptr_t; static constexpr Socket InvalidSocket=static_cast<Socket>(-1);
- Socket EnsureConnected(std::string&); void Drop(Socket)noexcept; static void CloseSocket(Socket)noexcept;
+ class OperationGuard {
+ public:
+  explicit OperationGuard(TcpTransport& owner) noexcept : owner_(&owner), active_(owner.BeginOperation()) {}
+  ~OperationGuard(){if(active_)owner_->EndOperation();}
+  explicit operator bool()const noexcept{return active_;}
+  OperationGuard(const OperationGuard&)=delete;OperationGuard&operator=(const OperationGuard&)=delete;
+ private: TcpTransport* owner_; bool active_;
+ };
+ bool BeginOperation()noexcept; void EndOperation()noexcept; void BeginClose()noexcept;
+ void Retire(Socket)noexcept;
+ Socket EnsureConnected(std::string&); void Drop(Socket)noexcept; static void ShutdownSocket(Socket)noexcept; static void CloseSocket(Socket)noexcept;
  bool SendAll(Socket,const std::byte*,std::size_t,std::string&); bool ReceiveAll(Socket,std::byte*,std::size_t,std::string&);
  TcpTransportConfig config_;std::atomic<Socket>socket_{InvalidSocket};std::atomic_bool closed_{false};
  std::mutex connectMutex_,sendMutex_,receiveMutex_;
