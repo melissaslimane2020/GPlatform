@@ -110,6 +110,7 @@ int main()
 
     // A continuous stream of critical work must not starve a queued background job.
     GPlatform::Core::JobSystem fairnessJobs;
+    Require(fairnessJobs.ConfigurePriorityAging(std::chrono::milliseconds(1)));
     Require(fairnessJobs.Start(1));
     std::promise<void> fairnessGate;
     auto fairnessRelease = fairnessGate.get_future().share();
@@ -118,13 +119,14 @@ int main()
     auto fairnessBlocker = fairnessJobs.Submit([fairnessRelease, &fairnessStarted]
     { fairnessStarted.set_value(); fairnessRelease.wait(); });
     fairnessStartedFuture.wait();
+    std::atomic<bool> backgroundExecuted{false};
+    auto backgroundJob = fairnessJobs.Submit(GPlatform::Core::JobPriority::Background, [&]
+    { backgroundExecuted.store(true, std::memory_order_release); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::vector<std::future<void>> criticalBurst;
     criticalBurst.reserve(32);
     for (int index = 0; index < 32; ++index)
         criticalBurst.push_back(fairnessJobs.Submit(GPlatform::Core::JobPriority::Critical, [] {}));
-    std::atomic<bool> backgroundExecuted{false};
-    auto backgroundJob = fairnessJobs.Submit(GPlatform::Core::JobPriority::Background, [&]
-    { backgroundExecuted.store(true, std::memory_order_release); });
     fairnessGate.set_value();
     fairnessBlocker.get();
     backgroundJob.get();
