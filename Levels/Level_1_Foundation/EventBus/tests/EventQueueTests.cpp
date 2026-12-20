@@ -2,6 +2,7 @@
 #include <cassert>
 #include <chrono>
 #include <future>
+#include <vector>
 #include <thread>
 using namespace GPlatform::Events;
 int main(){
