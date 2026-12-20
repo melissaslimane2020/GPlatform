@@ -133,7 +133,7 @@ namespace GPlatform::Core
         m_totalStartedWorkers = 0;
         m_activeWorkerCount.store(count, std::memory_order_release);
         for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
-        m_nextPriority.fill(0);\n        m_nextPriority.fill(0);
+        m_nextPriority.fill(0);
         m_nextQueue.store(0, std::memory_order_relaxed);
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_blockedProducers.store(0, std::memory_order_relaxed);
