@@ -170,15 +170,24 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
   for(const auto&[edgeId,edge]:edges)if(Orders(edge.type))cycleAdj[edge.from].push_back({edge.to,edgeId});
   for(auto&[_,out]:cycleAdj)std::sort(out.begin(),out.end(),[](const auto&a,const auto&b){return a.second<b.second;});
   std::map<std::string,int> color;std::vector<std::string> nodePath,edgePath,cycleNodes,cycleEdges;
-  auto findCycle=[&](auto&& self,const std::string& node)->bool{
-   color[node]=1;nodePath.push_back(node);
-   for(const auto&[next,edgeId]:cycleAdj[node]){
-    if(color[next]==0){edgePath.push_back(edgeId);if(self(self,next))return true;edgePath.pop_back();}
-    else if(color[next]==1){auto at=std::find(nodePath.begin(),nodePath.end(),next);const auto offset=static_cast<std::size_t>(at-nodePath.begin());cycleNodes.assign(at,nodePath.end());cycleNodes.push_back(next);cycleEdges.assign(edgePath.begin()+static_cast<std::ptrdiff_t>(offset),edgePath.end());cycleEdges.push_back(edgeId);return true;}
+  struct CycleFrame{std::string node;std::size_t next{};};
+  for(const auto&[root,_]:nodes){
+   if(color[root]!=0||!cycleNodes.empty())continue;
+   std::vector<CycleFrame> stack{{root,0}};color[root]=1;nodePath.push_back(root);
+   while(!stack.empty()&&cycleNodes.empty()){
+    auto& frame=stack.back();const auto& outgoing=cycleAdj[frame.node];
+    if(frame.next>=outgoing.size()){
+     color[frame.node]=2;stack.pop_back();nodePath.pop_back();if(!edgePath.empty())edgePath.pop_back();continue;
+    }
+    const auto&[next,edgeId]=outgoing[frame.next++];
+    if(color[next]==0){edgePath.push_back(edgeId);color[next]=1;nodePath.push_back(next);stack.push_back({next,0});}
+    else if(color[next]==1){
+     const auto at=std::find(nodePath.begin(),nodePath.end(),next);const auto offset=static_cast<std::size_t>(at-nodePath.begin());
+     cycleNodes.assign(at,nodePath.end());cycleNodes.push_back(next);
+     cycleEdges.assign(edgePath.begin()+static_cast<std::ptrdiff_t>(offset),edgePath.end());cycleEdges.push_back(edgeId);
+    }
    }
-   nodePath.pop_back();color[node]=2;return false;
-  };
-  for(const auto&[id,_]:nodes)if(color[id]==0&&findCycle(findCycle,id))break;
+  }
   std::string description;for(std::size_t i=0;i<cycleNodes.size();++i){if(i)description+=" -> ";description+=cycleNodes[i];}
   return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Execution-order cycle: "+description,cycleNodes.empty()?std::string{}:cycleNodes.front(),std::move(cycleEdges)));
  }
