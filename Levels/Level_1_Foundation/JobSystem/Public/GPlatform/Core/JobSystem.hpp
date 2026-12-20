@@ -15,6 +15,7 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 namespace GPlatform::Core {
 class JobSystem {
@@ -31,7 +32,7 @@ public:
  template<class F,class...A>auto Submit(JobPriority p,F&&f,A&&...a){return Submit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,F&&f,A&&...a){return Submit(af,JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,JobPriority p,F&&f,A&&...a){
-  return SubmitImpl(af,p,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
+  return SubmitImpl(af,p,0,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto SubmitWithStartDeadline(
      std::chrono::steady_clock::time_point deadline,F&&f,A&&...a){
@@ -46,7 +47,21 @@ public:
  template<class F,class...A>auto SubmitWithStartDeadline(
      JobAffinity af,JobPriority p,std::chrono::steady_clock::time_point deadline,
      F&&f,A&&...a){
-  return SubmitImpl(af,p,deadline,std::forward<F>(f),std::forward<A>(a)...);
+  return SubmitImpl(af,p,0,deadline,std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitForTenant(std::uint64_t tenantId,F&&f,A&&...a){
+  return SubmitForTenant(tenantId,JobAffinity::Any(),JobPriority::Normal,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitForTenant(
+     std::uint64_t tenantId,JobPriority p,F&&f,A&&...a){
+  return SubmitForTenant(tenantId,JobAffinity::Any(),p,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitForTenant(
+     std::uint64_t tenantId,JobAffinity af,JobPriority p,F&&f,A&&...a){
+  if(tenantId==0)throw std::invalid_argument("tenant id zero is reserved for unscoped jobs");
+  return SubmitImpl(af,p,tenantId,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto TrySubmit(F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
   return TrySubmit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);
@@ -65,7 +80,7 @@ public:
  }
 private:
  template<class F,class...A>auto SubmitImpl(
-     JobAffinity affinity,JobPriority priority,
+     JobAffinity affinity,JobPriority priority,std::uint64_t tenantId,
      std::optional<std::chrono::steady_clock::time_point> startDeadline,
      F&&f,A&&...a){
   using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;
@@ -81,10 +96,10 @@ private:
     }catch(...){ReportFailure(id,priority,std::current_exception());throw;}
    });
   auto future=task->get_future();
-  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority});
+  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority,tenantId});
   return future;
  }
- struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::chrono::steady_clock::time_point enqueuedAt{};};
+ struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::uint64_t tenantId{};std::chrono::steady_clock::time_point enqueuedAt{};};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
@@ -93,6 +108,7 @@ private:
  std::size_t m_exitedWorkers{},m_totalStartedWorkers{};std::atomic<std::size_t>m_activeWorkerCount{0},m_pendingJobs{0},m_nextQueue{0},m_stealCount{0};
  std::size_t m_minWorkerCount{1},m_maxWorkerCount{32},m_pendingJobsPerWorker{2};std::chrono::milliseconds m_idleRetirementTimeout{500},m_priorityAgingInterval{250};
  std::size_t m_maxPendingJobs{static_cast<std::size_t>(-1)},m_highWatermarkPercent{90},m_lowWatermarkPercent{60};std::atomic<std::size_t>m_blockedProducers{0},m_rejectedSubmissions{0};std::atomic<bool>m_backpressureActive{false};
+ mutable std::mutex m_tenantFairnessMutex;std::unordered_map<std::uint64_t,std::uint64_t>m_tenantServiceCount;
  mutable std::mutex m_failureMutex;FailureHandler m_failureHandler;std::atomic<std::uint64_t>m_failureCount{0};
 };
 }
