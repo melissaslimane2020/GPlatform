@@ -1,7 +1,7 @@
 # FBI — التقرير الجنائي لنظام EventBus
 **المستودع:** `melissaslimane2020/GPlatform`  
 **الفرع المفحوص:** `main`  
-**Commit المفحوص قبل تحديث التقرير:** `d0e1210bdeb87a2a246d02e5cd2dc9d9655e6844`  
+**Commit المفحوص قبل مزامنة التقرير:** `348f0fd5b23df1d8f9f607cb42f300f59d6c2007`  
 **مرجع المتطلبات:** [README.md الرسمي](./README.md)  
 **نطاق التقرير:** مقارنة متطلبات README مع الشيفرة الفعلية التي أمكن فحصها داخل مجلد EventBus.  
 **طبيعة التقرير:** تدقيق فجوات ومخاطر تنفيذية، وليس ادعاءً بأن كل بند يمثل عطلاً وقع فعلاً في بيئة تشغيل.
@@ -231,10 +231,12 @@
    - أضيف حاجز استقبال دائم لا يثبت إلا عبر CommitReceivedSequence بعد أن يحفظ المستهلك أثر المعالجة. لذلك الانهيار قبل commit يسمح بإعادة التسليم بدلاً من إسقاط الحدث.
    - تم إصلاح فحص replay: يرفض sequence الأقدم دائماً، ويسمح بإعادة data frame بنفس sequence فقط لمعالجة فقد ACK. لا يكفي العلم غير الصفري لتجاوز حاجز التسلسل.
    - أضيف PeerForgotten tombstone وForgetPeer/ForgetPeerState لإزالة حالة نظير بصورة دائمة بعد إبطال اعتماده، مع احترام maxPeerStates على الحالة الدائمة والمرصودة.
+   - أضيف CommitProcessedAndReceived/Node::CommitProcessedFrame لتثبيت هوية الحدث المعالج وحاجز استقبال sequence في سجل Journal واحد؛ كما لا يسمح Node بتثبيت sequence لم يُرصد على peer/topic المعني.
    - **غير مغلق بالكامل:** لا يوجد TTL آلي لحالة النظير. حذف high-water mark زمنياً دون session epoch أو تدوير اعتماد آمن يعيد قبول إطارات قديمة؛ لذلك المتاح حالياً retirement إداري صريح فقط.
 
 2. **EventBus / checkpoint والمعاملات**
    - أضيف TransactionalEventConsumer<T> وSubscribeTransactional<T>. عقد التنفيذ يلزم التطبيق بدمج أثر العمل وتقدم المستهلك في معاملة واحدة يملكها.
+   - أضيف مسار CommitProcessedFrame لدمج سجل event identity وحاجز النقل داخل PeerStateStore؛ هذا لا يجعل قاعدة بيانات الأعمال الخارجية جزءاً من Journal، لذلك يبقى adapter الخارجي ضرورياً عند وجود أثر خارج هذا المخزن.
    - SubscribeCheckpointed يظل at-least-once وليس exactly-once؛ لا يمكن للناقل جعل callback خارجي وملف checkpoint معاملة واحدة تلقائياً.
    - أضيف TransactionalConsumerTests لاختبار ربط واجهة EventBus بالمحول.
    - **غير مغلق بالكامل:** لم تُضف اختبارات process-kill مستقلة لكل حد داخل adapter يربط قاعدة بيانات فعلية؛ atomicity مسؤولية تنفيذ التطبيق/قاعدة بياناته.
