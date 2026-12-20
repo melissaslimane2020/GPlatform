@@ -42,6 +42,10 @@ class DependencyResolver final {
    if((e.from==candidate&&selected.contains(e.to))||(e.to==candidate&&selected.contains(e.from)))return true;
   }return false;
  }
+ static bool HasConflict(const Snapshot& s,const std::set<std::string>& selected) {
+  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith&&selected.contains(e.from)&&selected.contains(e.to))return true;
+  return false;
+ }
  static std::vector<const Node*> Providers(const Snapshot& s,const std::string& capability,const CapabilityRequirement& req,const ResolutionPolicy& policy) {
   std::vector<const Node*> out;
   for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::Provides&&e.to==capability){
@@ -69,13 +73,16 @@ public:
    while(!work.empty()){
     auto current=work.back();work.pop_back();if(!expanded.insert(current).second)continue;
     for(auto e:s.Outgoing(current)){
-     if(e->type==EdgeType::Requires){if(selected.insert(e->to).second)work.push_back(e->to);}
-     else if(e->type==EdgeType::OptionalRequires){CapabilityRequirement r;r.capability=e->to;r.requester=current;r.optional=true;if(request.policy.include_optional)pending.push_back({r});}
+     if(e->type==EdgeType::Requires||e->type==EdgeType::OptionalRequires){
+      const auto* target=s.FindNode(e->to);
+      if(target&&target->kind=="capability"){CapabilityRequirement r;r.capability=e->to;r.requester=current;r.optional=e->type==EdgeType::OptionalRequires;if(!r.optional||request.policy.include_optional)pending.push_back({r});}
+      else if(e->type==EdgeType::Requires){if(selected.insert(e->to).second)work.push_back(e->to);}
+     }
     }
    }
   };
   for(const auto& id:selected)add_dependencies(id);
-  std::size_t backtracks=0;
+  std::string lastFailure;
   auto solve=[&](auto&& self,std::size_t index)->bool{
    if(index>=pending.size())return true;
    if(++result.explored_states>request.policy.maximum_backtracks)return false;
@@ -83,7 +90,7 @@ public:
    auto providers=Providers(s,req.capability,req,request.policy);
    if(providers.empty()){
     if(req.optional){result.omitted_optional.push_back(req.capability);result.diagnostics.push_back("Optional capability '"+req.capability+"' has no compatible provider.");return self(self,index+1);}
-    result.diagnostics.push_back("No provider satisfies capability '"+req.capability+"' requested by '"+req.requester+"'.");return false;
+    lastFailure="No provider satisfies capability '"+req.capability+"' requested by '"+req.requester+"'.";result.diagnostics.push_back(lastFailure);return false;
    }
    for(const Node* provider:providers){
     if(Conflicts(s,selected,provider->id))continue;
@@ -92,25 +99,19 @@ public:
     selected.insert(provider->id);
     result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
     add_dependencies(provider->id);
-    if(self(self,index+1))return true;
+    if(!HasConflict(s,selected)&&self(self,index+1))return true;
     selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);
-    result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);++backtracks;
+    result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);
     if(result.explored_states>request.policy.maximum_backtracks)break;
    }
    if(req.optional){result.omitted_optional.push_back(req.capability);result.diagnostics.push_back("Optional capability '"+req.capability+"' was omitted because every provider conflicts.");return self(self,index+1);}
-   result.diagnostics.push_back("All providers for capability '"+req.capability+"' conflict with the current selection.");return false;
+   lastFailure="All providers for capability '"+req.capability+"' conflict with the current selection.";result.diagnostics.push_back(lastFailure);return false;
   };
   if(!solve(solve,0)){
    const auto reason=result.explored_states>request.policy.maximum_backtracks?"Resolution search limit exceeded.":"No compatible dependency solution exists.";
-   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,reason,result.diagnostics.empty()?std::string{}:result.diagnostics.back()));
+   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,reason,lastFailure));
   }
-  // Expand mandatory node-to-node requirements to a fixed point and validate conflicts.
-  std::vector<std::string> work(selected.begin(),selected.end());
-  for(std::size_t i=0;i<work.size();++i){auto id=work[i];for(auto e:s.Outgoing(id)){
-   if(e->type==EdgeType::Requires){if(!s.FindNode(e->to))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::DanglingReference,"Required dependency is missing",e->id));if(selected.insert(e->to).second)work.push_back(e->to);}
-  }}
-  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith&&selected.contains(e.from)&&selected.contains(e.to))
-   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,"Selected set contains conflicting nodes",e.id));
+  if(HasConflict(s,selected))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,"Selected set contains conflicting nodes"));
   result.selected_nodes.assign(selected.begin(),selected.end());return Result<ResolutionResult>::Success(std::move(result));
  }
 };
