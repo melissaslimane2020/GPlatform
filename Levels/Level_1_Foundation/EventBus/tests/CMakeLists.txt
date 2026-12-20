@@ -15,6 +15,7 @@ foreach(test_name IN ITEMS
  EventDurabilityTests
  DistributedEventTests
  DistributedReliabilityTests
+ DistributedOutboxRetryWorkerTests
 )
  add_executable(${test_name} ${test_name}.cpp)
  target_link_libraries(${test_name} PRIVATE GPlatform::Events)
@@ -26,3 +27,11 @@ foreach(test_name IN ITEMS
  endif()
  add_test(NAME GPlatform.Events.${test_name} COMMAND ${test_name})
 endforeach()
+
+if(NOT WIN32)
+ add_executable(DistributedTcpTransportTests DistributedTcpTransportTests.cpp)
+ target_link_libraries(DistributedTcpTransportTests PRIVATE GPlatform::Events)
+ target_compile_features(DistributedTcpTransportTests PRIVATE cxx_std_20)
+ target_compile_options(DistributedTcpTransportTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+ add_test(NAME GPlatform.Events.DistributedTcpTransportTests COMMAND DistributedTcpTransportTests)
+endif()
