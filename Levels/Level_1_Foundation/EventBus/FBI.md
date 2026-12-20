@@ -198,3 +198,21 @@
 - هذا الملف تقرير فجوات وتوصيات إصلاح، وليس شهادة اكتمال أو ضماناً بأن كل معايير README قد تحققت.
 
 **معيار إغلاق التقرير:** لا يُغلق أي بند إلا بعد تعديل الشيفرة الفعلية، وإضافة اختبار يمنع رجوع الخلل، وتشغيل الاختبار محلياً/في بيئة موثوقة، وتسجيل النتيجة. لا تُعتبر إضافة واجهة أو تحديث توثيق وحدهما إصلاحاً.
+
+
+---
+
+## 10. تحديث حالة تنفيذ بنود P0
+
+تم تنفيذ تغييرات فعلية مرتبطة ببنود P0 التالية على `main` بعد إعداد هذا التقرير:
+
+- **P0 — Durable Retry State: منفّذ في الشيفرة.** تمت إضافة حقول المحاولات والوقت والمهلة والموعد التالي وآخر خطأ إلى `OutboxEvent`، مع سجلات Journal مستقلة `OutboxRetry` و`OutboxRetryReset`. بقيت صيغتا Outbox القديمتان قابلتين للقراءة، واستُبعدت بيانات retry من دالة `Same` حتى لا تتغير هوية الحدث أو idempotency. تمت إضافة `RecordAttempt` و`ScheduleRetry` و`ResetRetry`.
+
+- **P0 — Background Retry Worker: منفّذ ومربوط بدورة حياة EventBus.** تمت إضافة `DistributedOutboxRetryWorker` وربطه عبر `EventBus::StartDistributedOutboxRetry`. يحفظ العامل المحاولة قبل الإرسال، ويراعي ACK deadline وbackoff/jitter، ويستيقظ عند ACK الصحيح، ويتوقف عند إغلاق EventBus. لا يحذف الحدث عند استنفاد المحاولات؛ يحفظه في DLQ عبر callback ناجح أو يوقفه بموعد بعيد حتى redrive صريح. تمت إضافة `Distributed::SendOutboxEvent` لبناء envelope/frame من سجل Outbox دون إعادة تسلسل كائن الأعمال.
+
+- **P0 — Concrete TCP Transport: منفّذ كناقل TCP فعلي.** تمت إضافة `Distributed::TcpTransport` مع length-prefix framing، وحدود frame، ومهلات connect/read/write، وإعادة اتصال، وTCP keepalive قابل للضبط، وTCP_NODELAY، وإغلاق آمن. تمت إضافة ربط Winsock على Windows. **حد أمني باقٍ يجب عدم إخفائه:** هذا adapter لا ينفذ TLS ولا يشفر البيانات بنفسه؛ يجب استخدام `SecurityProvider` تشفيري موثوق أو TLS tunnel موثوق. كما أن keepalive على مستوى نظام التشغيل ليس heartbeat على مستوى بروتوكول التطبيق.
+
+- **اختبارات مضافة:** `DistributedOutboxRetryWorkerTests.cpp` تغطي استعادة حالة المحاولة بعد إعادة فتح Journal، وفشل الإرسال ثم الاستئناف، والاستنفاد والعزل، وReset/redrive. و`DistributedTcpTransportTests.cpp` تغطي framing والاتصال loopback وإعادة الاتصال بعد قطع النظير.
+
+- **التحقق المنفذ في بيئة العمل:** تم بناء harness CMake معزول للمصادر الجديدة وتشغيل 3 اختبارات بنجاح (Outbox retry، TCP transport، Outbox sender adapter)، كما نجحت تشغيلات AddressSanitizer وUndefinedBehaviorSanitizer لهذه المسارات. هذا ليس بديلاً عن بناء كامل هدف GPlatform EventBus وتشغيل مجموعة CTest الكاملة؛ لم يتم الادعاء بتنفيذ ذلك هنا.
+
