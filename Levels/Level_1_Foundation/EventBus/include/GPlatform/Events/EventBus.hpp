@@ -19,6 +19,7 @@
 #include "Distributed/PeerStateStore.hpp"
 #include "EventDeadLetterStore.hpp"
 #include "EventRetryPolicy.hpp"
+#include "DistributedOutboxRetryWorker.hpp"
 #include "EventSerializer.hpp"
 #include <algorithm>
 #include <atomic>
@@ -43,11 +44,25 @@ struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryR
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
  struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
- struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;
+ struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
  explicit EventBus(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
  EventBus(const EventBus&)=delete;EventBus&operator=(const EventBus&)=delete;~EventBus(){Shutdown(true);}
+ // Starts one durable retry loop per Outbox and stops it with this EventBus.
+ // Sender must route using persisted destinations and use bounded transport timeouts.
+ std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
+  EventOutbox&outbox,DistributedOutboxRetryWorker::Sender sender,EventRetryPolicy policy={},
+  std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
+  DistributedOutboxRetryWorker::Exhausted exhausted={},
+  std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50)){
+  std::scoped_lock lock(state_->retryWorkersMutex);
+  if(state_->stopping.load(std::memory_order_acquire))return{};
+  auto existing=state_->retryWorkers.find(&outbox);
+  if(existing!=state_->retryWorkers.end())return existing->second;
+  auto worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,std::move(sender),policy,ackTimeout,std::move(exhausted),pollInterval);
+  state_->retryWorkers.emplace(&outbox,worker);return worker;
+ }
  template<class T,class F>EventSubscription Subscribe(F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[](const void*){return true;});}
  template<class T,class F>EventSubscription SubscribeCheckpointed(
   std::string consumerId,EventCheckpointStore&checkpoints,F&&fn,EventSubscriptionOptions options={}){
@@ -121,7 +136,7 @@ public:
  }
  template<class T>EventResult PublishDistributedDurable(const T&event,EventContext c,EventOutbox&outbox,
   Distributed::Node&node,std::string_view peer,std::string_view topic,std::span<const std::byte>proof,
-  const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
+  const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={},EventRetryPolicy retryPolicy={},std::chrono::milliseconds ackTimeout=std::chrono::seconds(3)){
   if(!node.Valid()||!c.id||!c.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"Durable distributed publication requires a valid node, event ID, and explicit sequence");
   c.MarkPublished();
   if(c.eventType.empty()){auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(d)c.eventType=d->name;}
@@ -144,10 +159,20 @@ public:
   item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
   item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=payload;
-  if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
+  if(!retryPolicy.Valid()||ackTimeout.count()<=0)return EventResult::Failure(EventStatus::ValidationFailed,"Invalid distributed retry policy or ACK timeout");
+  bool inserted=false;
+  if(!outbox.Append(std::move(item),&inserted))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
+  if(!inserted)return{EventStatus::Stored,0,"Event is already pending in the durable Outbox; the retry worker owns further delivery",c.sequence};
+  const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const auto delay=std::max<std::int64_t>(1,retryPolicy.DelayForJittered(1,c.id.value).count());
+  if(!outbox.RecordAttempt(c.id,now,now+ackTimeout.count(),now+ackTimeout.count()+delay))
+   return EventResult::Failure(EventStatus::StorageFailed,"Outbox could not persist the initial distributed attempt before transport send");
   auto sent=PublishDistributed(event,c,node,peer,topic,proof,serializer,error,std::move(principal));
-  if(sent.status!=EventStatus::Accepted)return sent;
-  return{EventStatus::Stored,0,"Persisted in outbox; awaiting remote processing ACK",c.sequence};
+  if(sent.status!=EventStatus::Accepted){
+   if(!outbox.ScheduleRetry(c.id,now+delay,sent.message))return{EventStatus::Stored,0,"Event is durable; retry schedule update failed and the persisted ACK deadline remains active",c.sequence};
+   return{EventStatus::Stored,0,"Event is durable; initial transport attempt failed and automatic retry is scheduled: "+sent.message,c.sequence};
+  }
+  return{EventStatus::Stored,0,"Persisted in Outbox; awaiting remote processing ACK and automatic retry timeout",c.sequence};
  }
  template<class T> requires std::default_initializable<T>
  EventDurableReplayReport ReplayDistributedOutbox(EventOutbox&outbox,Distributed::Node&node,std::string_view peer,
@@ -316,6 +341,8 @@ public:
  EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
  bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
   if(timeout.count()<0)return false;
+  if(!state_->stopping.exchange(true,std::memory_order_acq_rel))state_->lifecycle=EventBusState::Stopping;
+  StopRetryWorkers(state_);
   if(dispatchDepth_>0){std::unique_lock l(state_->shutdownMutex,std::try_to_lock);if(!l.owns_lock())return false;if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}for(auto&w:state_->workers)if(w.joinable())w.detach();state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;}
   std::unique_lock shutdown(state_->shutdownMutex);if(!state_->stopping.exchange(true)){state_->lifecycle=EventBusState::Stopping;auto n=state_->queue.Close(drain);if(n){state_->pendingTasks-=n;state_->metrics.Cancelled(n);NotifyDrained(state_);}}
   std::unique_lock lock(state_->drainMutex);auto done=[&]{return state_->pendingTasks.load()==0&&state_->activeDispatches.load()==0;};bool ready=timeout==std::chrono::milliseconds::max()?(state_->drained.wait(lock,done),true):state_->drained.wait_for(lock,timeout,done);if(!ready)return false;lock.unlock();
@@ -330,6 +357,7 @@ private:
   {std::scoped_lock lock(state_->mutex);if(state_->stopping.load())throw std::runtime_error("Event bus is stopping");auto&v=state_->slots[typeid(T)];std::erase_if(v,[](const auto&s){std::scoped_lock g(*s->gate);return !s->active->load()&&s->inFlight==0;});v.push_back(slot);}
   Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});return EventSubscription(slot->active,slot->gate);
  }
+ static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
  static bool Matches(const EventSubscriptionOptions&o,const EventContext&c){return o.Matches(c);}
  static void Audit(const std::shared_ptr<State>&s,const EventAuditRecord&r)noexcept{if(s->config.auditSink)s->config.auditSink->Record(r);}
  static void NotifyDrained(const std::shared_ptr<State>&s)noexcept{{std::scoped_lock lock(s->drainMutex);}s->drained.notify_all();}
