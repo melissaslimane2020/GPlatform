@@ -69,13 +69,27 @@ public final class ConfigurationSecretBridge {
 
     public static byte[] protect(Context context, byte[] plaintext)
             throws GeneralSecurityException {
+        return protectWithAlias(context, plaintext, KEY_ALIAS_V2);
+    }
+
+    // Package-private, isolated aliases let instrumentation exercise the same
+    // Keystore implementation without deleting or replacing application keys.
+    static byte[] protectForInstrumentationTest(Context context, byte[] plaintext, String alias)
+            throws GeneralSecurityException {
+        if (!isInstrumentationAlias(alias))
+            throw new GeneralSecurityException("Unsupported instrumentation key alias");
+        return protectWithAlias(context, plaintext, alias);
+    }
+
+    private static byte[] protectWithAlias(Context context, byte[] plaintext, String alias)
+            throws GeneralSecurityException {
         if (context == null || plaintext == null || plaintext.length == 0)
             throw new GeneralSecurityException("Invalid secret input");
         byte[] iv = null;
         byte[] encrypted = null;
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(KEY_ALIAS_V2));
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(alias));
             iv = cipher.getIV();
             if (iv == null || iv.length != IV_BYTES)
                 throw new GeneralSecurityException("Unexpected Android Keystore GCM IV length");
@@ -94,11 +108,28 @@ public final class ConfigurationSecretBridge {
 
     public static byte[] unprotect(Context context, byte[] protectedBytes, String keyAlias)
             throws GeneralSecurityException {
+        if (!KEY_ALIAS_V1.equals(keyAlias) && !KEY_ALIAS_V2.equals(keyAlias))
+            throw new GeneralSecurityException("Unsupported Android Keystore key version");
+        return unprotectWithAlias(context, protectedBytes, keyAlias);
+    }
+
+    static byte[] unprotectForInstrumentationTest(
+            Context context, byte[] protectedBytes, String keyAlias) throws GeneralSecurityException {
+        if (!isInstrumentationAlias(keyAlias))
+            throw new GeneralSecurityException("Unsupported instrumentation key alias");
+        return unprotectWithAlias(context, protectedBytes, keyAlias);
+    }
+
+    private static boolean isInstrumentationAlias(String alias) {
+        return "gplatform.configuration.instrumentation.secret.v1".equals(alias) ||
+                "gplatform.configuration.instrumentation.secret.v2".equals(alias);
+    }
+
+    private static byte[] unprotectWithAlias(Context context, byte[] protectedBytes, String keyAlias)
+            throws GeneralSecurityException {
         if (context == null || protectedBytes == null ||
                 protectedBytes.length <= IV_BYTES + (GCM_TAG_BITS / 8))
             throw new GeneralSecurityException("Invalid protected secret input");
-        if (!KEY_ALIAS_V1.equals(keyAlias) && !KEY_ALIAS_V2.equals(keyAlias))
-            throw new GeneralSecurityException("Unsupported Android Keystore key version");
         byte[] iv = Arrays.copyOfRange(protectedBytes, 0, IV_BYTES);
         byte[] encrypted = Arrays.copyOfRange(protectedBytes, IV_BYTES, protectedBytes.length);
         try {
