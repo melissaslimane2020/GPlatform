@@ -8,7 +8,7 @@
 namespace GPlatform::Editor {
 class GraphExplorerPanel final {
  struct Item { bool node{}; std::string id; };
- HWND window_{},query_{},kind_{},source_{},edgeType_{},search_{},list_{},details_{},impact_{},compare_{},refresh_{},status_{};
+ HWND window_{},query_{},kind_{},source_{},edgeType_{},search_{},list_{},details_{},impact_{},compare_{},refresh_{},status_{},pathTarget_{},pathButton_{},conflictsButton_{},diagnosticsButton_{};
  HINSTANCE instance_{};
  GPlatform::DependencyGraph::SnapshotStore* store_{};
  GPlatform::DependencyGraph::SnapshotPtr current_,previous_;
@@ -22,6 +22,9 @@ class GraphExplorerPanel final {
  void SelectCurrent();
  void ShowImpact();
  void ShowComparison();
+ void ShowPaths();
+ void ShowConflicts();
+ void ShowDiagnostics();
  void SetDetails(const std::wstring&);
 public:
  GraphExplorerPanel()=default;
