@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 namespace GPlatform::Events {
+struct JournalStorageMetrics { std::uint64_t fileBytes=0; std::int64_t fileModifiedAtUnixMs=0; };
 struct JournalRecord { std::uint64_t sequence=0; std::string type; std::vector<std::byte> payload; };
 enum class JournalAppendStatus { Committed, NotCommitted, DurabilityUncertain };
 struct JournalRecoveryReport {
@@ -32,6 +33,9 @@ public:
  JournalRecoveryReport LastRecoveryReport() const;
  bool Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error) const;
  bool Rewrite(const std::vector<JournalRecord>& records,std::string& error);
+ bool BackupTo(const std::filesystem::path& backupPath,std::string& error) const;
+ bool RestoreFrom(const std::filesystem::path& backupPath,std::string& error);
+ JournalStorageMetrics StorageMetrics() const noexcept;
  std::uint64_t LastSequence() const noexcept;
  // Peak parser-owned type+payload bytes retained for the most recent Replay.
  std::size_t LastReplayPeakBufferedBytes() const noexcept { return lastReplayPeakBufferedBytes_.load(std::memory_order_relaxed); }
