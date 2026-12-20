@@ -47,12 +47,12 @@ public:
   fingerprint_=GraphFingerprint::Compute(current);return Result<IncrementalUpdateReport>::Success(std::move(report));
  }
  Result<std::vector<std::string>> Ancestors(const Snapshot& snapshot,const std::string& id){
-  std::lock_guard lock(mutex_);if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
+  std::lock_guard lock(mutex_);const auto currentFingerprint=GraphFingerprint::Compute(snapshot);if(fingerprint_!=currentFingerprint){ancestors_cache_.clear();descendants_cache_.clear();fingerprint_=currentFingerprint;}if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
   auto found=ancestors_cache_.find(id);if(found!=ancestors_cache_.end())return Result<std::vector<std::string>>::Success(found->second);
   auto computed=GraphAnalyzer::Ancestors(snapshot,id);if(computed)ancestors_cache_[id]=computed.Value();return computed;
  }
  Result<std::vector<std::string>> Descendants(const Snapshot& snapshot,const std::string& id){
-  std::lock_guard lock(mutex_);if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
+  std::lock_guard lock(mutex_);const auto currentFingerprint=GraphFingerprint::Compute(snapshot);if(fingerprint_!=currentFingerprint){ancestors_cache_.clear();descendants_cache_.clear();fingerprint_=currentFingerprint;}if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
   auto found=descendants_cache_.find(id);if(found!=descendants_cache_.end())return Result<std::vector<std::string>>::Success(found->second);
   auto computed=GraphAnalyzer::Descendants(snapshot,id);if(computed)descendants_cache_[id]=computed.Value();return computed;
  }
