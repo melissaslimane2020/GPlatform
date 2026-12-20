@@ -28,6 +28,11 @@ public:
  bool ForgetPeer(const std::string&);
  bool ContainsPeer(const std::string&)const;
  std::size_t PeerCount()const;
+ // Keep the newest event-id deduplication window per peer/partition/consumer scope.
+ static constexpr std::size_t MaxRememberedEventsPerScope=4096;
+ bool Compact(const std::filesystem::path& backupPath,std::string& error);
+ bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
+ JournalStorageMetrics StorageMetrics()const noexcept;
 private:
  struct Scope{std::string peer,partition,consumer;bool operator<(const Scope&o)const noexcept{return peer<o.peer||(peer==o.peer&&(partition<o.partition||(partition==o.partition&&consumer<o.consumer)));}};
  struct Entry{std::uint64_t sequence=0;};bool Load();mutable std::mutex mutex_;EventJournal journal_;std::map<Scope,std::uint64_t>last_;std::map<Scope,std::map<std::uint64_t,Entry>>processed_;std::map<std::pair<std::string,std::string>,std::uint64_t>sent_,received_;
