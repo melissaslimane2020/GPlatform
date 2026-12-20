@@ -6,7 +6,12 @@ namespace GPlatform::Subsystems::Integrations {
 GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
 PluginSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,const Runtime::RuntimePluginManager& manager) {
  using namespace GPlatform::DependencyGraph;
- const auto plugins=manager.LoadedPlugins();std::set<std::string> loadedIds;for(const auto& plugin:plugins){if(plugin.id.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Loaded plugin has no stable ID"));if(!loadedIds.insert(plugin.id).second)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Runtime plugin inventory contains duplicate IDs",plugin.id));}for(const auto& plugin:plugins)for(const auto& dependency:plugin.dependencies)if(!loadedIds.contains(dependency))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::NotFound,"Loaded plugin declares a dependency absent from runtime inventory",plugin.id+" -> "+dependency));std::vector<Node> nodes;std::vector<Edge> edges;
+ return PublishInventory(store,manager.LoadedPlugins());
+}
+GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
+PluginSubsystemAdapter::PublishInventory(GPlatform::DependencyGraph::SnapshotStore& store,const std::vector<Runtime::RuntimePluginInfo>& plugins) {
+ using namespace GPlatform::DependencyGraph;
+ std::set<std::string> loadedIds;for(const auto& plugin:plugins){if(plugin.id.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Loaded plugin has no stable ID"));if(!loadedIds.insert(plugin.id).second)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Runtime plugin inventory contains duplicate IDs",plugin.id));}for(const auto& plugin:plugins)for(const auto& dependency:plugin.dependencies)if(!loadedIds.contains(dependency))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::NotFound,"Loaded plugin declares a dependency absent from runtime inventory",plugin.id+" -> "+dependency));std::vector<Node> nodes;std::vector<Edge> edges;
  Node managerNode;managerNode.id="plugin-manager/runtime";managerNode.kind="plugin-manager";managerNode.label="Runtime plugin manager";managerNode.source={"RuntimePluginManager","runtime-inventory",""};
  managerNode.properties["loaded_count"]=std::to_string(plugins.size());nodes.push_back(std::move(managerNode));
  for(const auto& plugin:plugins){
