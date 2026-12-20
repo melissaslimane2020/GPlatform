@@ -13,7 +13,9 @@ int main(){
  assert(Platform::PreparePrivateDirectory(auditDirectory));
  {
   ConfigurationService failClosedService;
-  assert(failClosedService.SetPolicyProvider(std::make_shared<UnattestedPermissivePolicy>()));
+  auto customPermissive=std::make_shared<UnattestedPermissivePolicy>();
+  assert(!customPermissive->IsFailClosed());
+  assert(failClosedService.SetPolicyProvider(customPermissive));
   auto capabilityAudit=CreateFileConfigurationAuditStore((auditDirectory/"capability-audit.log").string());
   assert(capabilityAudit&&failClosedService.SetAuditStore(capabilityAudit));
   assert(!failClosedService.EnableProductionMode());
