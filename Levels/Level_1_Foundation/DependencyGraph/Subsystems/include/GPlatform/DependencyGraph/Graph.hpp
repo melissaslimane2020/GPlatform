@@ -95,7 +95,7 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
   if(!ValidId(id)||id!=e.id||!ValidId(e.from)||!ValidId(e.to))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge identity and endpoints must be valid",id));
   if(!ValidSource(e.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge provenance is incomplete, revoked, or invalidated",id));
   if(!nodes.contains(e.from)||!nodes.contains(e.to))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge endpoint is missing",id));
-  if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering edge cannot reference itself",id));
+  if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering self-cycle at node: "+e.from,e.from,{id}));
   if(Orders(e.type)){adj[e.from].push_back(e.to);++degree[e.to];}
   // ConflictsWith is declarative graph data. Co-selection is rejected by DependencyResolver, not by graph ingestion.
  }
