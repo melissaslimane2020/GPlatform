@@ -55,7 +55,14 @@ class EventBus final{
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
 public:
  explicit EventBus(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
- EventBus(const EventBus&)=delete;EventBus&operator=(const EventBus&)=delete;~EventBus(){Shutdown(true);}
+ EventBus(const EventBus&)=delete;EventBus&operator=(const EventBus&)=delete;~EventBus(){
+  if(dispatchDepth_==0){Shutdown(true);return;}
+  std::unique_lock shutdown(state_->shutdownMutex);
+  if(!state_->stopping.exchange(true,std::memory_order_acq_rel)){state_->lifecycle=EventBusState::Stopping;const auto cancelled=state_->queue.Close(true);if(cancelled){state_->pendingTasks-=cancelled;state_->metrics.Cancelled(cancelled);NotifyDrained(state_);}}
+  (void)StopRetryWorkersUntil(state_,std::chrono::steady_clock::time_point::max());
+  for(auto&worker:state_->workers)if(worker.joinable())SubmitThreadForJoin(std::move(worker));
+  state_->workers.clear();state_->lifecycle=EventBusState::Stopped;
+ }
  // Starts one durable retry loop per Outbox and stops it with this EventBus.
  // Sender must route using persisted destinations and use bounded transport timeouts.
  std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
@@ -428,6 +435,13 @@ public:
  }
  void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
+ struct ThreadJoinReaper final{
+  std::mutex mutex;std::condition_variable ready;std::deque<std::thread> pending;bool stopping=false;std::thread runner;
+  ThreadJoinReaper():runner([this]{for(;;){std::thread next;{std::unique_lock lock(mutex);ready.wait(lock,[&]{return stopping||!pending.empty();});if(pending.empty()&&stopping)break;next=std::move(pending.front());pending.pop_front();}if(next.joinable())next.join();}}){}
+  ~ThreadJoinReaper(){{std::scoped_lock lock(mutex);stopping=true;}ready.notify_all();if(runner.joinable())runner.join();}
+  void Submit(std::thread worker){if(!worker.joinable())return;{std::scoped_lock lock(mutex);pending.push_back(std::move(worker));}ready.notify_one();}
+ };
+ static void SubmitThreadForJoin(std::thread worker){static ThreadJoinReaper reaper;reaper.Submit(std::move(worker));}
  static bool SetRetentionExpiry(const EventSchemaDescriptor*schema,std::int64_t created,std::int64_t&expiry)noexcept{
   expiry=0;if(!schema||schema->deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention)return true;
   if(!schema->retentionDays||created<0)return false;
