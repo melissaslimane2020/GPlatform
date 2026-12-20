@@ -13,3 +13,6 @@
 #include "GraphEvents.hpp"
 #include "GraphSchema.hpp"
 #include "Explanation.hpp"
+#include "SourceTrust.hpp"
+#include "GraphAudit.hpp"
+#include "GraphExplorer.hpp"
