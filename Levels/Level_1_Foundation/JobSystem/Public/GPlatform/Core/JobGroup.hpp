@@ -22,7 +22,7 @@ public:
    if constexpr(std::is_void_v<R>)detail::InvokeGroupTask(call,s->stop.get_token());
    else{auto value=detail::InvokeGroupTask(call,s->stop.get_token());std::scoped_lock l(s->mutex);if(s->stop.stop_requested())++s->stats.cancelled;else ++s->stats.succeeded;--s->stats.outstanding;s->condition.notify_all();return value;}
    std::scoped_lock l(s->mutex);if(s->stop.stop_requested())++s->stats.cancelled;else ++s->stats.succeeded;--s->stats.outstanding;s->condition.notify_all();
-  }catch(...){std::scoped_lock l(s->mutex);++s->stats.failed;if(s->stop.stop_requested())++s->stats.cancelled;--s->stats.outstanding;s->condition.notify_all();throw;}});}
+  }catch(...){std::scoped_lock l(s->mutex);++s->stats.failed;--s->stats.outstanding;s->condition.notify_all();throw;}});}
   catch(...){std::scoped_lock l(s->mutex);--s->stats.submitted;--s->stats.outstanding;s->condition.notify_all();throw;}
  }
  JobBatchResult SubmitBatch(std::vector<std::function<void(std::stop_token)>>,JobPriority=JobPriority::Normal);
