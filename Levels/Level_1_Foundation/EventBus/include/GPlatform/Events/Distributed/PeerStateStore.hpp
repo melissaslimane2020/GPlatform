@@ -36,15 +36,15 @@ public:
  static constexpr std::size_t MaxTopicsPerPeer=256;
  static constexpr std::size_t MaxRetainedBytesPerPeer=4u*1024u*1024u;
  static constexpr std::size_t MaxPeers=1024;
- std::size_t RetainedBytesForPeerLocked(const std::string&)const;
- bool CanAddScopeLocked(const Scope&,EventId)const;
- bool CanAddTopicLocked(const std::string&,const std::string&,bool sent)const;
  bool Compact(const std::filesystem::path& backupPath,std::string& error);
  bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
  PeerStateRetentionMetrics RetentionMetrics(const std::string&peer)const;
  JournalStorageMetrics StorageMetrics()const noexcept;
 private:
  struct Scope{std::string peer,partition,consumer;bool operator<(const Scope&o)const noexcept{return peer<o.peer||(peer==o.peer&&(partition<o.partition||(partition==o.partition&&consumer<o.consumer)));}};
+ std::size_t RetainedBytesForPeerLocked(const std::string&)const;
+ bool CanAddScopeLocked(const Scope&,EventId)const;
+ bool CanAddTopicLocked(const std::string&,const std::string&,bool sent)const;
  struct Entry{std::uint64_t sequence=0;};bool Load();mutable std::mutex mutex_;EventJournal journal_;std::map<Scope,std::uint64_t>last_;std::map<Scope,std::map<std::uint64_t,Entry>>processed_;std::map<std::pair<std::string,std::string>,std::uint64_t>sent_,received_;
 };
 } // namespace GPlatform::Events::Distributed
