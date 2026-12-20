@@ -159,23 +159,33 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
  error.clear();std::scoped_lock lock(mutex_);if(!healthy_){error="Journal is not healthy; reopen it before rewrite";return false;}
  static std::atomic<std::uint64_t>rewriteId{0};
  auto temporary=file_;temporary+=std::string(".rewrite.")+std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())+"."+std::to_string(rewriteId.fetch_add(1));
+ std::uint64_t sequence=0,totalBytes=0;
  try{
-  EventJournal replacement(temporary);
-  for(const auto&record:records){if(record.type.empty()||!replacement.Append(record.type,record.payload)){error="Could not append compacted journal snapshot";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}}
-  if(records.empty()){std::ofstream empty(temporary,std::ios::binary|std::ios::trunc);empty.flush();if(!empty){error="Could not create empty compacted journal";return false;}empty.close();
-#ifdef _WIN32
-   HANDLE emptyHandle=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(emptyHandle==INVALID_HANDLE_VALUE){error="Could not open empty compacted journal";return false;}const BOOL emptyFlushed=FlushFileBuffers(emptyHandle);CloseHandle(emptyHandle);if(!emptyFlushed){error="Could not flush empty compacted journal";return false;}
-#else
-   const int emptyFd=::open(temporary.c_str(),O_RDWR);if(emptyFd<0){error="Could not open empty compacted journal";return false;}const int emptyFlushed=::fsync(emptyFd);::close(emptyFd);if(emptyFlushed!=0){error="Could not flush empty compacted journal";return false;}
-#endif
+  {
+   std::ofstream out(temporary,std::ios::binary|std::ios::trunc);if(!out){error="Could not create compacted journal staging file";return false;}
+   for(const auto&record:records){
+    if(record.type.empty()||record.type.size()>std::numeric_limits<std::uint16_t>::max()||record.payload.size()>MaxRecordPayloadBytes||sequence==std::numeric_limits<std::uint64_t>::max()){error="Compacted journal contains an invalid or oversized record";out.close();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+    const auto recordBytes=HeaderBytes+record.type.size()+record.payload.size();if(totalBytes>MaxFileBytes||recordBytes>MaxFileBytes-totalBytes){error="Compacted journal exceeds configured maximum file size";out.close();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+    const auto next=++sequence;const auto check=ChecksumInput(next,record.type,record.payload);const auto crc=Crc32(check);
+    Put(out,Magic,4);Put(out,Version,2);Put(out,record.type.size(),2);Put(out,record.payload.size(),4);Put(out,next,8);Put(out,crc,4);
+    out.write(record.type.data(),static_cast<std::streamsize>(record.type.size()));
+    if(!record.payload.empty())out.write(reinterpret_cast<const char*>(record.payload.data()),static_cast<std::streamsize>(record.payload.size()));
+    if(!out){error="Could not write compacted journal staging record";out.close();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+    totalBytes+=recordBytes;
+   }
+   out.flush();if(!out){error="Could not flush compacted journal staging file";out.close();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}out.close();if(!out){error="Could not close compacted journal staging file";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
   }
-  const auto replacementSequence=replacement.LastSequence();
 #ifdef _WIN32
+  HANDLE staged=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(staged==INVALID_HANDLE_VALUE){error="Could not open compacted journal staging file for durable flush";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+  const BOOL flushed=FlushFileBuffers(staged);CloseHandle(staged);if(!flushed){error="Could not durably flush compacted journal staging file";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
   if(!MoveFileExW(temporary.c_str(),file_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){error="Atomic journal replacement failed: "+std::to_string(GetLastError());std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
-  lastSequence_=replacementSequence;return true;
+  lastSequence_=sequence;return true;
 #else
+  const int fd=::open(temporary.c_str(),O_RDWR);if(fd<0){error="Could not open compacted journal staging file for durable flush";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+  const int flushed=::fsync(fd);::close(fd);if(flushed!=0){error="Could not durably flush compacted journal staging file";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
   if(::rename(temporary.c_str(),file_.c_str())!=0){error="Atomic journal replacement failed";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
-  lastSequence_=replacementSequence;
+  lastSequence_=sequence;
   auto parent=file_.parent_path();if(parent.empty())parent=".";
   const int dir=::open(parent.c_str(),O_RDONLY
 #ifdef O_DIRECTORY
