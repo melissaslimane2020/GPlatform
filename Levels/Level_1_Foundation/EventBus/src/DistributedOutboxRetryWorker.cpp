@@ -13,7 +13,7 @@ DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender 
  metrics_.running=true;worker_=std::thread([this]{Run();});
 }
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,LegacySender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
- :DistributedOutboxRetryWorker(o,Sender([legacy=std::move(s)](const OutboxEvent&e,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){if(stop.stop_requested()||std::chrono::steady_clock::now()>=deadline){error="Retry send cancelled before legacy Sender invocation";return false;}return legacy(e,error);}),p,ack,std::move(exhausted),poll){
+ :DistributedOutboxRetryWorker(o,Sender([legacy=s](const OutboxEvent&e,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){if(stop.stop_requested()||std::chrono::steady_clock::now()>=deadline){error="Retry send cancelled before legacy Sender invocation";return false;}return legacy(e,error);}),p,ack,std::move(exhausted),poll){
  if(!s)throw std::invalid_argument("Distributed Outbox retry worker requires a Sender");
 }
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
