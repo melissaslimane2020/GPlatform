@@ -144,6 +144,11 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
 add_subdirectory(src)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
+# Level 5 runtime rendering consumes the runtime and D3D11 core established above.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
+# Compile the real domain adapters only after Runtime and PlayerHost targets exist.
+add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandPermissionSystem GPlatformTransactionalCommandExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
