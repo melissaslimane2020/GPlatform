@@ -41,19 +41,22 @@ class DependencyResolver final {
   if(!r.maximum_version.empty()){int c=detail::CompareVersion(n.version,r.maximum_version);if(c==2||c>0)return false;}
   return true;
  }
+ static bool Applies(const Edge& edge,const Context& context) {
+  return std::all_of(edge.constraints.begin(),edge.constraints.end(),[&](const Constraint& constraint){return detail::Active(constraint.scope,context);});
+ }
  static bool Conflicts(const Snapshot& s,const std::set<std::string>& selected,const std::string& candidate) {
   if(selected.contains(candidate))return false;
-  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith){
+  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith&&Applies(e,s.GetContext())){
    if((e.from==candidate&&selected.contains(e.to))||(e.to==candidate&&selected.contains(e.from)))return true;
   }return false;
  }
  static bool HasConflict(const Snapshot& s,const std::set<std::string>& selected) {
-  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith&&selected.contains(e.from)&&selected.contains(e.to))return true;
+  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::ConflictsWith&&Applies(e,s.GetContext())&&selected.contains(e.from)&&selected.contains(e.to))return true;
   return false;
  }
  static std::vector<const Node*> Providers(const Snapshot& s,const std::string& capability,const CapabilityRequirement& req,const ResolutionPolicy& policy) {
   std::vector<const Node*> out;
-  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::Provides&&e.to==capability){
+  for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::Provides&&e.to==capability&&Applies(e,s.GetContext())){
    auto n=s.FindNode(e.from);if(n&&VersionAllowed(*n,req))out.push_back(n);
   }
   auto sourceRank=[&](const Node* n){auto i=std::find(policy.preferred_sources.begin(),policy.preferred_sources.end(),n->source.system);return i==policy.preferred_sources.end()?policy.preferred_sources.size():static_cast<std::size_t>(i-policy.preferred_sources.begin());};
@@ -82,6 +85,7 @@ public:
    while(!work.empty()){
     auto current=work.back();work.pop_back();if(!expanded.insert(current).second)continue;
     for(auto e:s.Outgoing(current)){
+     if(!Applies(*e,s.GetContext()))continue;
      if(e->type==EdgeType::Requires||e->type==EdgeType::OptionalRequires){
       const auto* target=s.FindNode(e->to);
       if(target&&target->kind=="capability"){CapabilityRequirement r;r.capability=e->to;r.requester=current;r.optional=e->type==EdgeType::OptionalRequires;if(!r.optional||request.policy.include_optional)pending.push_back({r});else result.omitted_optional.push_back(e->to);}
@@ -120,7 +124,7 @@ public:
   };
   if(!solve(solve,0)){
    const auto reason=result.explored_states>request.policy.maximum_search_states?"Resolution search limit exceeded.":"No compatible dependency solution exists.";
-   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,reason,lastFailure));
+   return Result<ResolutionResult>::Failure(detail::MakeError(result.explored_states>request.policy.maximum_search_states?ErrorCode::ResourceLimitExceeded:ErrorCode::ConstraintViolation,reason,lastFailure));
   }
   if(HasConflict(s,selected))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,"Selected set contains conflicting nodes"));
   result.selected_nodes.assign(selected.begin(),selected.end());return Result<ResolutionResult>::Success(std::move(result));
