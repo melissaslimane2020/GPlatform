@@ -501,7 +501,7 @@ public:
         auto profileResult = Decode("import", item->second);
         if (!profileResult) return profileResult.Error();
         auto profile = std::move(profileResult.Value());
-        struct LocalProfileWiper { ConfigurationProfile& profile; ~LocalProfileWiper(){ConfigurationProfileStore::WipeProfile(profile);} } profileWiper{profile};
+        struct LocalProfileWiper { ConfigurationProfile& profile; ~LocalProfileWiper(){Impl::WipeProfile(profile);} } profileWiper{profile};
         std::lock_guard lock(mutex_);
         if (profile.format_version > current_format_version_ ||
             profile.minimum_reader_version > current_format_version_)
