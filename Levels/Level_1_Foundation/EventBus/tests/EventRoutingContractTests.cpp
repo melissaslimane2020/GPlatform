@@ -16,7 +16,7 @@ int main(){
  bus.Router().Add(typeid(RoutedContractEvent),"workspace.events");
  int received=0;EventSubscriptionOptions options;options.channel="workspace.events";options.tenantId="tenant-a";
  auto subscription=bus.Subscribe<RoutedContractEvent>([&](const auto&e){received+=e.value;},options);
- EventContext context;context.channel="workspace.events";context.tenantId="tenant-a";context.workspaceId="project-7";assert(context.id);
+ EventContext context;context.channel="workspace.events";context.tenantId="tenant-a";context.schemaVersion=3;context.workspaceId="project-7";assert(context.id);
  assert(bus.Publish(RoutedContractEvent{4},context).delivered==1);assert(received==4);
  auto wrongTenant=context;wrongTenant.tenantId="tenant-b";assert(bus.Publish(RoutedContractEvent{8},wrongTenant).status==EventStatus::NoSubscribers);assert(received==4);
  auto wrongRoute=context;wrongRoute.channel="diagnostics";assert(bus.Publish(RoutedContractEvent{2},wrongRoute).status==EventStatus::Rejected);assert(received==4);

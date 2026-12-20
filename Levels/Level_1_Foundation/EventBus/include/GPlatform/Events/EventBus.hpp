@@ -306,7 +306,7 @@ private:
         std::string validationError;
         try {
             if (state->config.validateSchemas &&
-                !state->schemas.Validate(event, validationError)) {
+                !state->schemas.Validate(event, context.schemaVersion, validationError)) {
                 state->metrics.Rejected();
                 return EventResult::Failure(
                     EventStatus::ValidationFailed, validationError);
