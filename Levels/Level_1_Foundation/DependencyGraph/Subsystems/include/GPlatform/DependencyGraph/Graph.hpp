@@ -207,6 +207,11 @@ public:
  const Edge* FindEdge(const std::string&id)const noexcept{auto i=edges_.find(id);return i==edges_.end()?nullptr:&i->second;}
  std::vector<const Edge*> Outgoing(const std::string&id)const{return Resolve(indexes_.Outgoing(id));}
  std::vector<const Edge*> Incoming(const std::string&id)const{return Resolve(indexes_.Incoming(id));}
+ const std::vector<std::string>& OutgoingIds(const std::string& id)const noexcept{return indexes_.Outgoing(id);}
+ const std::vector<std::string>& IncomingIds(const std::string& id)const noexcept{return indexes_.Incoming(id);}
+ const std::vector<std::string>& EdgeIdsByType(EdgeType type)const noexcept{return indexes_.ByType(static_cast<unsigned>(type));}
+ const std::vector<std::string>& EdgeIdsBySource(const std::string& source)const noexcept{return indexes_.BySource(source);}
+ const std::vector<std::string>& EdgeIdsByContext(const std::string& context)const noexcept{return indexes_.ByContext(context);}
  std::vector<const Edge*> OutgoingByType(EdgeType type)const{return Resolve(indexes_.ByType(static_cast<unsigned>(type)));}
  std::vector<const Edge*> EdgesBySource(const std::string& sourceSystem)const{return Resolve(indexes_.BySource(sourceSystem));}
  std::vector<const Edge*> EdgesByContext(const std::string& contextKey)const{return Resolve(indexes_.ByContext(contextKey));}
