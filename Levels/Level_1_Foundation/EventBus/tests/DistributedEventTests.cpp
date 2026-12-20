@@ -78,7 +78,7 @@ int main(){
  // of the fixed scope and topic count ceilings.
  {
   const auto bytePath=std::filesystem::temp_directory_path()/("gplatform-peer-byte-quota-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
-  std::string longPeer(4096,'p'),consumer(4096,'c');std::string byteError;
+  std::string longPeer(4096,'p'),consumer(4096,'c');
   {
    PeerStateStore quota(bytePath);
    for(std::size_t i=0;i<PeerStateStore::MaxScopesPerPeer;++i){std::string partition(4096,'x');const auto suffix=std::to_string(i);partition.replace(4096-suffix.size(),suffix.size(),suffix);assert(quota.CommitProcessed(longPeer,partition,consumer,EventId{i+1},i+1));}
