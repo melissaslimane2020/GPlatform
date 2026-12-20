@@ -28,6 +28,7 @@ public:
  JournalAppendStatus LastAppendStatus() const noexcept;
  JournalRecoveryReport LastRecoveryReport() const;
  bool Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error) const;
+ bool Rewrite(const std::vector<JournalRecord>& records,std::string& error);
  std::uint64_t LastSequence() const noexcept;
  const std::filesystem::path& Path() const noexcept { return file_; }
 private:
