@@ -90,7 +90,7 @@ public:
   const T&event,EventContext c,Distributed::Node&node,std::string_view peer,std::string_view topic,
   std::span<const std::byte>proof,const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
   if(!node.Valid())return EventResult::Failure(EventStatus::TransportFailed,"Distributed node is not ready");
-  if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
+  if(!c.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"Distributed publication requires an explicit monotonic sequence");c.MarkPublished();auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
   if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");

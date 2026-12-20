@@ -13,7 +13,7 @@ int main(){std::vector<std::byte>p{std::byte{1},std::byte{2}},frame;FrameHeader 
  assert(senderBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));
  assert(receiverBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));
  int delivered=0;auto subscription=receiverBus.Subscribe<Message>([&](const Message&m){delivered=m.value;});
- GPlatform::Events::EventContext context;context.eventType="runtime.message";context.source="distributed-test";
+ GPlatform::Events::EventContext context;context.eventType="runtime.message";context.source="distributed-test";context.sequence=1;
  auto sent=senderBus.PublishDistributed(Message{73},context,sender,"receiver","events",{},serializer,error);
  assert(sent.status==GPlatform::Events::EventStatus::Accepted);
  receiverTransport->inbound=senderTransport->sent;
