@@ -149,6 +149,10 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
 # Compile the real domain adapters only after Runtime and PlayerHost targets exist.
 add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
+# Runtime-bound adapters are opt-in: linking them back into Foundation would create a Runtime -> Foundation -> Adapter -> Runtime cycle.
+add_library(GPlatformLevel1DependencyGraphAdapters INTERFACE)
+add_library(GPlatform::Level1::DependencyGraphAdapters ALIAS GPlatformLevel1DependencyGraphAdapters)
+target_link_libraries(GPlatformLevel1DependencyGraphAdapters INTERFACE GPlatformSubsystemAdapters)
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandPermissionSystem GPlatformTransactionalCommandExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
