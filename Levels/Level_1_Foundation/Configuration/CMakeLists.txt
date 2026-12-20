@@ -7,6 +7,7 @@ find_package(Threads REQUIRED)
 add_library(GPlatformConfiguration
     src/Core/ConfigurationService.cpp
     src/Core/ConfigurationResolver.cpp
+    src/Apply/ConfigurationApply.cpp
     src/Audit/ConfigurationAudit.cpp
     src/Security/ConfigurationAuthenticator.cpp
     src/Core/ConfigurationPath.cpp
