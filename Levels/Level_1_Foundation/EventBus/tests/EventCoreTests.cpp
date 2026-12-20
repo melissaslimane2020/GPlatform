@@ -33,7 +33,7 @@ int main(){
  {
   std::atomic<bool>entered{false},release{false};std::promise<EventResult>firstDone,overloadDone,otherDone;auto firstFuture=firstDone.get_future();auto overloadFuture=overloadDone.get_future();auto otherFuture=otherDone.get_future();
   EventSubscriptionOptions shared;shared.consumerId="async-shared-consumer";
-  auto blocking=bus.Subscribe<AsyncConsumerEvent>([&](const AsyncConsumerEvent&){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();},shared);
+  auto blocking=bus.Subscribe<AsyncConsumerEvent>([&](const AsyncConsumerEvent&){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();},shared);std::atomic<int>fanoutCalls{0};EventSubscriptionOptions fanoutOptions;fanoutOptions.consumerId="async-independent-fanout";auto fanout=bus.Subscribe<AsyncConsumerEvent>([&](const AsyncConsumerEvent&){++fanoutCalls;},fanoutOptions);
   EventSubscriptionOptions otherOptions;otherOptions.consumerId="independent-consumer";std::atomic<int>otherCalls{0};
   auto independent=bus.Subscribe<AsyncOtherConsumerEvent>([&](const AsyncOtherConsumerEvent&){++otherCalls;},otherOptions);
   assert(bus.PublishAsync(AsyncConsumerEvent{},{},[&](const EventResult&r){firstDone.set_value(r);}).status==EventStatus::AcceptedQueued);
@@ -41,12 +41,12 @@ int main(){
   assert(bus.PublishAsync(AsyncConsumerEvent{},{},[&](const EventResult&r){overloadDone.set_value(r);}).status==EventStatus::AcceptedQueued);
   assert(bus.PublishAsync(AsyncOtherConsumerEvent{},{},[&](const EventResult&r){otherDone.set_value(r);}).status==EventStatus::AcceptedQueued);
   assert(overloadFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
-  assert(overloadFuture.get().status==EventStatus::ConsumerOverloaded);
+  auto overloadedResult=overloadFuture.get();assert(overloadedResult.status==EventStatus::ConsumerOverloaded&&overloadedResult.delivered==1&&fanoutCalls==1);
   assert(otherFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(otherFuture.get().status==EventStatus::Delivered&&otherCalls==1);
   release.store(true,std::memory_order_release);assert(firstFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
-  assert(firstFuture.get().status==EventStatus::Delivered);
-  (void)blocking;(void)independent;assert(bus.ConsumerMetrics("async-shared-consumer").inFlight==0);
+  auto firstResult=firstFuture.get();assert(firstResult.status==EventStatus::Delivered&&firstResult.delivered==2&&fanoutCalls==2);
+  (void)blocking;(void)fanout;(void)independent;assert(bus.ConsumerMetrics("async-shared-consumer").inFlight==0);
  }
 
  {
