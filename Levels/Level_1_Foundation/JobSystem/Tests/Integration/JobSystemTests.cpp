@@ -484,6 +484,9 @@ int main()
     try { (void)cyclicTypedGraph.CriticalPath(); }
     catch (const std::logic_error&) { typedCycleRejected = true; }
     Require(typedCycleRejected);
+    Require(cyclicTypedGraph.RemoveDependency(cycleB, cycleA));
+    const auto repairedCycleReport = cyclicTypedGraph.Execute(jobs);
+    Require(repairedCycleReport.completedTasks == 2);
 
     GPlatform::Core::TaskGraph failingTypedGraph;
     auto failedNode = failingTypedGraph.AddTask("failure", [] { throw std::runtime_error("typed graph failure"); });
