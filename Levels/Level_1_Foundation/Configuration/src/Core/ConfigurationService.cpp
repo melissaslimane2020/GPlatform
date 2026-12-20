@@ -43,6 +43,20 @@ public:
 ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> store)
     : store_(std::move(store)) {}
 
+bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noexcept {
+    // Callers hold mutex_; schema_ is mutated only while that lock is held.
+    const auto* rule = schema_.Find(path);
+    return rule && IsProtectedSensitivity(rule->sensitivity);
+}
+
+void ConfigurationService::DispatchEvent(const ConfigurationChangedEvent& event) {
+    const auto result = watcher_.Notify(event);
+    if (result.failed == 0) return;
+    std::lock_guard lock(mutex_);
+    diagnostics_.watcher_failures += result.failed;
+    diagnostics_.last_error = "configuration_watcher_dispatch_failed";
+}
+
 ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext context) {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
@@ -902,6 +916,15 @@ ConfigurationResult<void> ConfigurationService::CommitInternal(
         DispatchEvent(event);
     }
     return {};
+}
+
+ConfigurationResult<void> ConfigurationService::Commit(ConfigurationTransaction& transaction) {
+    return CommitInternal(transaction, nullptr, false);
+}
+
+ConfigurationResult<void> ConfigurationService::Commit(
+    ConfigurationTransaction& transaction, const ConfigurationPrincipal& principal) {
+    return CommitInternal(transaction, nullptr, false, nullptr, nullptr, &principal);
 }
 
 ConfigurationResult<void> ConfigurationService::RegisterApplyConsumer(
