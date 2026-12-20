@@ -10,7 +10,7 @@ struct ConstraintDiagnostic {
 };
 class ConstraintEvaluator final {
  static void EvaluateOne(const Constraint& x,const std::string& subject,const Node* owner,const Context& c,const std::map<std::string,Node>& nodes,std::vector<ConstraintDiagnostic>& out) {
-  auto fail=[&](ErrorCode code,const std::string& message){out.push_back({x.id,subject,message,code});};
+  if(!detail::Active(x.scope,c))return;\n  auto fail=[&](ErrorCode code,const std::string& message){out.push_back({x.id,subject,message,code});};
   switch(x.type){
    case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))fail(ErrorCode::ConstraintViolation,"Required feature is not enabled: "+x.expected);break;
    case ConstraintType::PlatformEquals:if(c.platform!=x.expected)fail(ErrorCode::ConstraintViolation,"Platform does not match: "+x.expected);break;
@@ -18,6 +18,8 @@ class ConstraintEvaluator final {
    case ConstraintType::BuildConfigurationEquals:if(c.build_configuration!=x.expected)fail(ErrorCode::ConstraintViolation,"Build configuration does not match: "+x.expected);break;
    case ConstraintType::ProjectEquals:if(c.project!=x.expected)fail(ErrorCode::ConstraintViolation,"Project does not match: "+x.expected);break;
    case ConstraintType::RuntimeEnvironmentEquals:if(c.runtime_environment!=x.expected)fail(ErrorCode::ConstraintViolation,"Runtime environment does not match: "+x.expected);break;
+   case ConstraintType::RequiresCapability:if(x.expected.empty()||!c.capabilities.contains(x.expected))fail(ErrorCode::ConstraintViolation,"Required capability is unavailable: "+x.expected);break;
+   case ConstraintType::PropertyEquals:{auto i=c.properties.find(x.target_node);if(i==c.properties.end()||i->second!=x.expected)fail(ErrorCode::ConstraintViolation,"Context property constraint failed: "+x.target_node);break;}
    case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:{int cmp=owner?detail::CompareVersion(owner->version,x.expected):2;if(cmp==2||(x.type==ConstraintType::VersionAtLeast&&cmp<0)||(x.type==ConstraintType::VersionAtMost&&cmp>0))fail(ErrorCode::ConstraintViolation,"Version constraint failed against "+x.expected);break;}
    case ConstraintType::RequiresNode:if(!nodes.contains(x.target_node))fail(ErrorCode::DanglingReference,"Required node is missing: "+x.target_node);break;
    case ConstraintType::ConflictsWithNode:if(nodes.contains(x.target_node))fail(ErrorCode::ConstraintViolation,"Conflicting node is present: "+x.target_node);break;
