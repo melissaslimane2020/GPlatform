@@ -16,7 +16,7 @@ int main(){
  std::string error;assert(!bus.Schemas().Validate(RoutedContractEvent{1},2,error));assert(error=="Event schema version mismatch");
  bus.Router().Add(typeid(RoutedContractEvent),"workspace.events");
  EventRouteRule scoped;scoped.version=1;scoped.channel="workspace.events";scoped.tenantId="tenant-a";scoped.workspaceId="project-7";scoped.projectId="project-9";scoped.partitionPrefix="partition-";scoped.minSchemaVersion=3;scoped.maxSchemaVersion=3;scoped.allowedFields={"value"};assert(bus.Router().AddRule(typeid(RoutedContractEvent),scoped));
- assert(!bus.Router().Allows(typeid(struct UnregisteredRouteEvent),EventContext{},true));
+ assert(!bus.Router().Allows(typeid(UnregisteredRouteEvent),EventContext{},true));
  int received=0,unauthorizedReceived=0;EventSubscriptionOptions options;options.channel="workspace.events";options.tenantId="tenant-a";options.workspaceId="project-7";options.projectId="project-9";options.consumerId="consumer-a";
  auto subscription=bus.Subscribe<RoutedContractEvent>([&](const auto&e){received+=e.value;},options);auto unauthorizedOptions=options;unauthorizedOptions.consumerId="consumer-b";auto unauthorized=bus.Subscribe<RoutedContractEvent>([&](const auto&e){unauthorizedReceived+=e.value;},unauthorizedOptions);
  EventContext context;context.channel="workspace.events";context.tenantId="tenant-a";context.schemaVersion=3;context.workspaceId="project-7";context.projectId="project-9";context.partitionKey="partition-42";context.classification=DataClassification::Confidential;assert(context.id);
