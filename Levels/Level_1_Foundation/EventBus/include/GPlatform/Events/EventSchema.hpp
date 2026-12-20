@@ -17,7 +17,7 @@ struct EventSchemaField {
  std::vector<std::string> enumValues;
  std::string minimum;
  std::string maximum;
- bool Valid()const noexcept{return !name.empty()&&!type.empty();}
+ bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536;}
 };
 struct EventSchemaDescriptor {
  std::string name,owner;
@@ -29,7 +29,7 @@ struct EventSchemaDescriptor {
  std::uint32_t retentionDays=0;
  std::vector<EventSchemaField> fields;
  bool Valid()const noexcept{
-  if(name.empty()||owner.empty()||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
+  if(name.empty()||owner.empty()||name.size()>65535||owner.size()>65535||fields.size()>65536||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||
      name=="unassigned"||(durable&&retentionDays==0))return false;
   for(std::size_t i=0;i<fields.size();++i){
