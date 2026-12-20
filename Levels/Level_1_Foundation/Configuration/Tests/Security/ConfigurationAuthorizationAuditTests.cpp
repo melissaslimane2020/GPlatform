@@ -33,6 +33,7 @@ int main(){
   {"operator",ConfigurationPermission::Manage,"$audit","org-a","tenant-a",true},
   {"operator",ConfigurationPermission::Import,"$profiles/import","org-a","tenant-a",true}
  });
+ assert(policy->IsFailClosed());
  assert(service.SetPolicyProvider(policy));
  auto audit=CreateFileConfigurationAuditStore(path.string());assert(audit);assert(service.SetAuditStore(audit));
  ConfigurationContext context;context.organization="org-a";context.tenant="tenant-a";assert(service.SetContext(context));
