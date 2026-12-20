@@ -43,6 +43,7 @@
 #include <vector>
 namespace GPlatform::Events {
 enum class EventBusState{Created,Running,Stopping,Stopped};
+enum class EventShutdownStatus{Stopped,TimedOut,ReentrantCall,InvalidTimeout};
 struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,failed=0,remaining=0;};
 struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
 struct EventConsumerMetricsSnapshot{std::size_t inFlight=0,pending=0;std::uint64_t delivered=0,failed=0,admissionRejected=0,slowCallbacks=0;};
@@ -409,30 +410,31 @@ public:
   if(!budget)return{};std::scoped_lock lock(*budget->gate);const auto asyncPending=budget->asyncQueued>budget->asyncInFlight?budget->asyncQueued-budget->asyncInFlight:0;return{budget->inFlight,budget->waiting.size()+asyncPending,budget->delivered.load(),budget->failed.load(),budget->admissionRejected.load(),budget->slowCallbacks.load()};
  }
  EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
- bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
-  if(timeout.count()<0)return false;
+ EventShutdownStatus ShutdownForStatus(std::chrono::milliseconds timeout,bool drain=true)noexcept{
+  if(timeout.count()<0)return EventShutdownStatus::InvalidTimeout;
   const auto started=std::chrono::steady_clock::now();
   const auto deadline=timeout==std::chrono::milliseconds::max()?std::chrono::steady_clock::time_point::max():started+timeout;
   std::unique_lock<std::timed_mutex> shutdown(state_->shutdownMutex,std::defer_lock);
   if(deadline==std::chrono::steady_clock::time_point::max())shutdown.lock();
-  else if(!shutdown.try_lock_until(deadline))return false;
+  else if(!shutdown.try_lock_until(deadline))return EventShutdownStatus::TimedOut;
   if(!state_->stopping.exchange(true,std::memory_order_acq_rel)){
    state_->lifecycle=EventBusState::Stopping;
    const auto cancelled=state_->queue.Close(drain);
    if(cancelled){state_->pendingTasks-=cancelled;state_->metrics.Cancelled(cancelled);NotifyDrained(state_);}
   }
-  if(dispatchDepth_>0){RequestStopRetryWorkers(state_);return false;}
-  if(!StopRetryWorkersUntil(state_,deadline))return false;
+  if(dispatchDepth_>0){RequestStopRetryWorkers(state_);return EventShutdownStatus::ReentrantCall;}
+  if(!StopRetryWorkersUntil(state_,deadline))return EventShutdownStatus::TimedOut;
   std::unique_lock lock(state_->drainMutex);
   const auto done=[&]{return state_->pendingTasks.load(std::memory_order_acquire)==0&&state_->activeDispatches.load(std::memory_order_acquire)==0&&state_->workersExited.load(std::memory_order_acquire)>=state_->workers.size();};
   bool ready=false;
   if(deadline==std::chrono::steady_clock::time_point::max()){state_->drained.wait(lock,done);ready=true;}
   else ready=state_->drained.wait_until(lock,deadline,done);
-  if(!ready)return false;
+  if(!ready)return EventShutdownStatus::TimedOut;
   lock.unlock();
   for(auto&w:state_->workers)if(w.joinable())w.join();
-  state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return true;
+  state_->workers.clear();Deactivate(state_);state_->lifecycle=EventBusState::Stopped;return EventShutdownStatus::Stopped;
  }
+ bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{return ShutdownForStatus(timeout,drain)==EventShutdownStatus::Stopped;}
  void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
  struct ThreadJoinReaper final{
