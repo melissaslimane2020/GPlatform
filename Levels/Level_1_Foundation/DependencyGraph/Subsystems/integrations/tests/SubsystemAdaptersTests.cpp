@@ -193,6 +193,9 @@ int main()
         assert(node && node->kind == "scene" && node->properties.at("dirty") == "true");
         assert(snapshot.Value()->FindNode("scene/adapter-scene-dependency"));
         assert(snapshot.Value()->Outgoing("scene/" + scene.id).size() == 1);
+        assert(manager.RemoveSceneDependency(scene.id, "adapter-scene-dependency"));
+        auto refreshed = SceneSubsystemAdapter::Publish(graph, manager);
+        assert(refreshed && refreshed.Value()->Outgoing("scene/" + scene.id).empty());
     }
     {
         DependencyGraph::SnapshotStore graph;
