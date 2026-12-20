@@ -36,4 +36,13 @@ int main(){
   q.Close(false);assert(p.wait_for(std::chrono::seconds(1))==std::future_status::ready);assert(!p.get());
   auto m=q.Metrics();assert(m.depth==0&&m.dropped==1&&m.rejected==1);
  }
+ {
+  EventQueue q({128,QueueOverflow::RejectNewest});
+  int selected=-1;
+  assert(q.Push([&]{selected=99;},EventPriority::Background));
+  for(int i=0;i<80;++i)assert(q.Push([]{},EventPriority::Critical));
+  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  std::function<void()>task;assert(q.WaitPop(task));task();assert(selected==99);
+ }
+
 }
