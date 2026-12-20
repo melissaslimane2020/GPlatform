@@ -1,6 +1,11 @@
 package com.gplatform.configuration;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
@@ -66,6 +71,34 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
     }
 
     @Test
+    public void decryptsHistoricalV1EnvelopeAfterV2Rotation() throws Exception {
+        byte[] plaintext = "historical-v1-secret".getBytes(StandardCharsets.UTF_8);
+        byte[] expected = plaintext.clone();
+        byte[] legacyEnvelope = encryptWithAlias(KEY_ALIAS_V1, plaintext);
+        byte[] recovered = ConfigurationSecretBridge.unprotect(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                legacyEnvelope, KEY_ALIAS_V1);
+        try {
+            assertArrayEquals("V1 data must remain readable after V2 becomes the write key",
+                    expected, recovered);
+            byte[] newlyProtected = ConfigurationSecretBridge.protect(
+                    InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                    expected.clone());
+            try {
+                assertTrue("V1 and V2 aliases must remain independently addressable",
+                        keyExists(KEY_ALIAS_V1) && keyExists(KEY_ALIAS_V2));
+            } finally {
+                Arrays.fill(newlyProtected, (byte) 0);
+            }
+        } finally {
+            Arrays.fill(expected, (byte) 0);
+            Arrays.fill(recovered, (byte) 0);
+            Arrays.fill(legacyEnvelope, (byte) 0);
+            Arrays.fill(plaintext, (byte) 0);
+        }
+    }
+
+    @Test
     public void rejectsCiphertextTampering() throws Exception {
         byte[] plaintext = "tamper-detection".getBytes(StandardCharsets.UTF_8);
         byte[] protectedBytes = ConfigurationSecretBridge.protect(
@@ -114,6 +147,40 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
         } finally {
             Arrays.fill(protectedBytes, (byte) 0);
         }
+    }
+
+    private static byte[] encryptWithAlias(String alias, byte[] plaintext) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
+        keyStore.load(null);
+        SecretKey key = (SecretKey) keyStore.getKey(alias, null);
+        if (key == null) {
+            KeyGenerator generator = KeyGenerator.getInstance(
+                    KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
+            generator.init(new KeyGenParameterSpec.Builder(alias,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .setKeySize(256)
+                    .build());
+            key = generator.generateKey();
+        }
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key);
+        byte[] iv = cipher.getIV();
+        byte[] encrypted = cipher.doFinal(plaintext);
+        byte[] envelope = new byte[iv.length + encrypted.length];
+        System.arraycopy(iv, 0, envelope, 0, iv.length);
+        System.arraycopy(encrypted, 0, envelope, iv.length, encrypted.length);
+        Arrays.fill(iv, (byte) 0);
+        Arrays.fill(encrypted, (byte) 0);
+        return envelope;
+    }
+
+    private static boolean keyExists(String alias) throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE);
+        keyStore.load(null);
+        return keyStore.containsAlias(alias);
     }
 
     private static void deleteAlias(String alias) throws Exception {
