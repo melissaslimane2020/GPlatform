@@ -18,9 +18,11 @@ struct JournalRecoveryReport {
  std::filesystem::path backupPath;
  std::string detail;
 };
+enum class JournalFaultPoint { BeforeWrite, AfterWriteBeforeFlush };
 class EventJournal final {
 public:
- explicit EventJournal(std::filesystem::path file);
+ using FaultInjector=std::function<bool(JournalFaultPoint)>;
+ explicit EventJournal(std::filesystem::path file,FaultInjector faultInjector={});
  bool Append(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence=nullptr);
  JournalAppendStatus AppendDetailed(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence=nullptr);
  JournalAppendStatus LastAppendStatus() const noexcept;
@@ -36,5 +38,6 @@ private:
  JournalAppendStatus lastAppendStatus_=JournalAppendStatus::Committed;
  JournalRecoveryReport recoveryReport_{};
  bool healthy_=true;
+ FaultInjector faultInjector_;
 };
 } // namespace GPlatform::Events
