@@ -96,7 +96,7 @@ if(durable){
  );if(dir<0)durable=false;else{durable=::fsync(dir)==0;::close(dir);}}
 #endif
  }
- if(!durable){auto scan=Scan(file_,{});if(scan.valid&&!scan.incompleteTail&&scan.lastSequence==seq){lastSequence_=seq;healthy_=true;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
+ if(!durable){auto scan=Scan(file_,{});if(scan.valid&&!scan.incompleteTail&&scan.lastSequence==seq){lastSequence_=seq;healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
  lastSequence_=seq;if(sequence)*sequence=seq;return lastAppendStatus_=JournalAppendStatus::Committed;
 }
 JournalAppendStatus EventJournal::LastAppendStatus()const noexcept{std::scoped_lock lock(mutex_);return lastAppendStatus_;}
