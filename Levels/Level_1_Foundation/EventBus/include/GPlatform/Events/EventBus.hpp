@@ -383,7 +383,7 @@ public:
  EventConsumerMetricsSnapshot ConsumerMetrics(std::string_view consumerId,std::string_view tenantId={},std::string_view workspaceId={},std::string_view projectId={})const{
   if(consumerId.empty())return{};EventSubscriptionOptions identity;identity.consumerId=std::string(consumerId);identity.tenantId=std::string(tenantId);identity.workspaceId=std::string(workspaceId);identity.projectId=std::string(projectId);
   std::shared_ptr<ConsumerBudget>budget;{std::scoped_lock lock(state_->mutex);auto i=state_->consumerBudgets.find(ConsumerBudgetKey(identity));if(i==state_->consumerBudgets.end())return{};budget=i->second.lock();}
-  if(!budget)return{};std::scoped_lock lock(*budget->gate);return{budget->inFlight,budget->waiting.size()+budget->asyncQueued,budget->delivered.load(),budget->failed.load(),budget->admissionRejected.load(),budget->slowCallbacks.load()};
+  if(!budget)return{};std::scoped_lock lock(*budget->gate);const auto asyncPending=budget->asyncQueued>budget->asyncInFlight?budget->asyncQueued-budget->asyncInFlight:0;return{budget->inFlight,budget->waiting.size()+asyncPending,budget->delivered.load()},budget->failed.load(),budget->admissionRejected.load(),budget->slowCallbacks.load()};
  }
  EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
  bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
