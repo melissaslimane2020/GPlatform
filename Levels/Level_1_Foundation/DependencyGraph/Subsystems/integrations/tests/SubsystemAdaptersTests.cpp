@@ -196,10 +196,16 @@ int main()
     }
     {
         DependencyGraph::SnapshotStore graph;
+        Scene::World ownerWorld;
         Scene::WorldResourceOwnership resources;
+        auto texture = std::make_shared<int>(42);
+        assert(resources.RegisterOwner(ownerWorld, "textures/test-albedo", texture));
         auto snapshot = ResourceSubsystemAdapter::Publish(graph, resources);
         assert(snapshot && snapshot.Value()->FindNode("memory/world-resource-ownership"));
-        assert(snapshot.Value()->FindNode("memory/world-resource-ownership")->properties.at("owned_resources") == "0");
+        assert(snapshot.Value()->FindNode("memory/world-resource-ownership")->properties.at("owned_resources") == "1");
+        assert(snapshot.Value()->FindNode("resource/textures/test-albedo"));
+        assert(snapshot.Value()->FindNode("world/" + std::to_string(ownerWorld.GetWorldId())));
+        assert(snapshot.Value()->Outgoing("memory/world-resource-ownership").size() == 1);
     }
     {
         DependencyGraph::SnapshotStore graph;
