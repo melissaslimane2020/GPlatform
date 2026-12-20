@@ -11,9 +11,9 @@ int main(){
  options=AnalysisOptions{};options.max_results=1;auto resultLimited=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(!resultLimited&&resultLimited.Failure().code==ErrorCode::ResourceLimitExceeded);
  options=AnalysisOptions{};options.max_visited_nodes=1;auto visitLimited=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(!visitLimited&&visitLimited.Failure().code==ErrorCode::ResourceLimitExceeded);
  options=AnalysisOptions{};options.cancellation.Cancel();auto cancelled=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(!cancelled&&cancelled.Failure().code==ErrorCode::Cancelled);
- options=AnalysisOptions{};options.max_depth=2;auto boundedPath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n3","n0",{},64,options);assert(!boundedPath&&boundedPath.Failure().code==ErrorCode::ResourceLimitExceeded);
- options=AnalysisOptions{};auto completePath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n3","n0",{},64,options);assert(completePath&&completePath.Value().size()==1&&completePath.Value()[0].edges.size()==3);
- options=AnalysisOptions{};options.cancellation.Cancel();auto cancelledPath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n3","n0",{},64,options);assert(!cancelledPath&&cancelledPath.Failure().code==ErrorCode::Cancelled);
+ options=AnalysisOptions{};options.max_depth=2;auto boundedPath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n0","n3",{},64,options);assert(!boundedPath&&boundedPath.Failure().code==ErrorCode::ResourceLimitExceeded);
+ options=AnalysisOptions{};auto completePath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n0","n3",{},64,options);assert(completePath&&completePath.Value().size()==1&&completePath.Value()[0].edges.size()==3);
+ options=AnalysisOptions{};options.cancellation.Cancel();auto cancelledPath=BoundedGraphAnalyzer::Paths(*snapshot.Value(),"n0","n3",{},64,options);assert(!cancelledPath&&cancelledPath.Failure().code==ErrorCode::Cancelled);
  options=AnalysisOptions{};options.timeout=std::chrono::milliseconds(0);auto invalid=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(!invalid&&invalid.Failure().code==ErrorCode::InvalidArgument);
  return 0;
 }
