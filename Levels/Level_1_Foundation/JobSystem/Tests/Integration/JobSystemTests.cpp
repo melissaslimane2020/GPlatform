@@ -347,6 +347,10 @@ int main()
     nestedProducer.get();
     Require(workerSubmissionRejected.load(std::memory_order_acquire));
     Require(capacityFiller.get() == 17);
+    auto acceptedWithoutBlocking = nestedBackpressureJobs.TrySubmit(
+        GPlatform::Core::JobAffinity::Any(), GPlatform::Core::JobPriority::Low, [] { return 29; });
+    Require(acceptedWithoutBlocking.has_value());
+    Require(acceptedWithoutBlocking->get() == 29);
     Require(nestedBackpressureJobs.Shutdown().completed);
 
     return 0;
