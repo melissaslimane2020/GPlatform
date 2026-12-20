@@ -225,13 +225,21 @@ int main()
         Resources::SnapshotGenericDependencyIdentity mesh{"mesh", "mesh-asset", {}};
         Resources::SnapshotGenericDependencyIdentity texture{"texture", "texture-asset", "albedo"};
         assetGraph.root = mesh;
-        assetGraph.genericNodes = {mesh, texture};
+        assetGraph.genericNodes = {mesh, texture,
+            Resources::SnapshotGenericDependencyIdentity{"mesh", "shared-asset", {}},
+            Resources::SnapshotGenericDependencyIdentity{"texture", "shared-asset", {}}};
+        assetGraph.nodes.push_back({"shared-asset", Resources::SnapshotAssetKind::Mesh, 111, 7, {}});
+        assetGraph.nodes.push_back({"shared-asset", Resources::SnapshotAssetKind::Texture, 222, 9, {}});
         assetGraph.genericEdges.push_back({mesh, texture});
         auto snapshot = ResourceSubsystemAdapter::PublishAssets(graph, assetGraph);
         assert(snapshot);
         assert(snapshot.Value()->FindNode("asset/4:mesh/10:mesh-asset/0:"));
         assert(snapshot.Value()->FindNode("asset/7:texture/13:texture-asset/6:albedo"));
         assert(snapshot.Value()->Outgoing("asset/4:mesh/10:mesh-asset/0:").size() == 1);
+        const auto* sharedMesh = snapshot.Value()->FindNode("asset/4:mesh/12:shared-asset/0:");
+        const auto* sharedTexture = snapshot.Value()->FindNode("asset/7:texture/12:shared-asset/0:");
+        assert(sharedMesh && sharedMesh->version == "7" && sharedMesh->properties.at("estimated_cpu_bytes") == "111");
+        assert(sharedTexture && sharedTexture->version == "9" && sharedTexture->properties.at("estimated_cpu_bytes") == "222");
         assetGraph.genericNodes = {mesh};
         assetGraph.genericEdges.clear();
         auto refreshed = ResourceSubsystemAdapter::PublishAssets(graph, assetGraph);
