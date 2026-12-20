@@ -66,6 +66,15 @@ JournalRecoveryReport EventJournal::RecoverIncompleteTail(){
  if(ec)throw std::runtime_error("Cannot back up journal before tail repair: "+ec.message());
  std::filesystem::resize_file(file_,scan.lastGoodOffset,ec);
  if(ec)throw std::runtime_error("Cannot truncate incomplete journal tail: "+ec.message());
+#ifdef _WIN32
+ HANDLE repairedHandle=CreateFileW(file_.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(repairedHandle==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot open repaired journal for durable flush");
+ const BOOL repairFlushed=FlushFileBuffers(repairedHandle);CloseHandle(repairedHandle);
+ if(!repairFlushed)throw std::runtime_error("Cannot durably flush repaired journal tail");
+#else
+ const int repairFd=::open(file_.c_str(),O_RDWR);if(repairFd<0)throw std::runtime_error("Cannot open repaired journal for durable flush");
+ const int repairFlushed=::fsync(repairFd);::close(repairFd);if(repairFlushed!=0)throw std::runtime_error("Cannot durably flush repaired journal tail");
+#endif
  report.repaired=true;report.backupPath=backup;report.recoveredBytes=scan.lastGoodOffset;report.detail=scan.error;
  return report;
 }
