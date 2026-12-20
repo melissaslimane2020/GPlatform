@@ -398,11 +398,10 @@ private:
   auto slot=std::make_shared<Slot>();slot->options=std::move(o);auto listener=std::make_shared<L>(std::forward<F>(fn));slot->callback=[listener](const void*p,const EventContext&context){if constexpr(std::is_invocable_v<L&,const T&,const EventContext&>)std::invoke(*listener,*static_cast<const T*>(p),context);else std::invoke(*listener,*static_cast<const T*>(p));};slot->filter=std::move(filter);
   {std::scoped_lock lock(state_->mutex);if(state_->stopping.load())throw std::runtime_error("Event bus is stopping");auto&v=state_->slots[typeid(T)];std::erase_if(v,[](const auto&s){std::scoped_lock g(*s->gate);return !s->active->load()&&s->inFlight==0;});v.push_back(slot);}
   Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});std::weak_ptr<Slot> weak=slot;
-  return EventSubscription(
+  return EventSubscription(slot->active,
    [weak](bool active){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);s->active->store(active,std::memory_order_release);if(!active)s->paused.store(false,std::memory_order_release);s->idle.notify_all();}},
    [weak](bool paused){if(auto s=weak.lock()){std::scoped_lock g(*s->gate);if(s->active->load(std::memory_order_acquire)){s->paused.store(paused,std::memory_order_release);s->idle.notify_all();}}},
-   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting==0;};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);},
-   [weak]{auto s=weak.lock();return s&&s->active->load(std::memory_order_acquire);}
+   [weak](std::chrono::milliseconds timeout){auto s=weak.lock();if(!s)return true;if(EventBus::callbackSlot_==s.get())return false;std::unique_lock<std::recursive_mutex>g(*s->gate);auto idle=[&]{return s->inFlight==0&&s->waiting==0;};if(timeout==std::chrono::milliseconds::max()){s->idle.wait(g,idle);return true;}return s->idle.wait_for(g,timeout,idle);}
   );
  }
  static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
