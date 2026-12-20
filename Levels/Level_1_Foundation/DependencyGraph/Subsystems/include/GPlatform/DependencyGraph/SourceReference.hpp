@@ -15,6 +15,7 @@ struct SourceReference {
  SourceStatus status{SourceStatus::Active};
  bool Empty()const noexcept{return system.empty()&&record_id.empty()&&revision.empty()&&fingerprint.empty()&&captured_at_utc.empty()&&entity_uri.empty();}
  bool CompleteIdentity()const noexcept{return !system.empty()&&!record_id.empty();}
- bool Verifiable()const noexcept{return CompleteIdentity()&&!fingerprint.empty()&&!revision.empty()&&!captured_at_utc.empty()&&!entity_uri.empty()&&trust>=SourceTrust::Verified&&trust!=SourceTrust::Revoked&&status==SourceStatus::Active;}
+ bool HasFetchableReference()const noexcept{return entity_uri.find("://")!=std::string::npos&&entity_uri.find(' ')==std::string::npos;}
+ bool Verifiable()const noexcept{return CompleteIdentity()&&!fingerprint.empty()&&!revision.empty()&&!captured_at_utc.empty()&&HasFetchableReference()&&trust>=SourceTrust::Verified&&trust!=SourceTrust::Revoked&&status==SourceStatus::Active;}
 };
 }
