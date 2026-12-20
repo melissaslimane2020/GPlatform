@@ -39,7 +39,7 @@ inline std::optional<DecodedSnapshot> ReadSnapshot(std::istream& i){
  for(std::uint64_t n=0;n<count;++n){Node node;if(!ReadString(i,node.id)||!ReadString(i,node.kind)||!ReadString(i,node.label)||!ReadString(i,node.version)||!ReadSource(i,node.source)||!ReadMap(i,node.properties)||!ReadConstraints(i,node.constraints)||!nodes.emplace(node.id,std::move(node)).second)return{};}
  if(!ReadU64(i,count)||count>MaxCollection)return{};
  for(std::uint64_t n=0;n<count;++n){Edge edge;std::uint64_t type{};if(!ReadString(i,edge.id)||!ReadString(i,edge.from)||!ReadString(i,edge.to)||!ReadU64(i,type)||type>static_cast<std::uint64_t>(EdgeType::Replaces)||!ReadSource(i,edge.source)||!ReadString(i,edge.reason)||!ReadMap(i,edge.properties)||!ReadConstraints(i,edge.constraints))return{};edge.type=static_cast<EdgeType>(type);if(!edges.emplace(edge.id,std::move(edge)).second)return{};}
- if(format=="GPGSNAP02"&&!ReadString(i,fingerprint))return{};
+ if(format=="GPGSNAP02"&&(!ReadString(i,fingerprint)||fingerprint.size()!=21||fingerprint.rfind("gpf1-",0)!=0))return{};
  if(i.peek()!=std::char_traits<char>::eof()||!detail::Validate(context,nodes,edges))return{};
  return DecodedSnapshot{std::move(schema),std::move(policy),std::move(id),revision,std::move(context),std::move(nodes),std::move(edges),std::move(fingerprint)};
 }
