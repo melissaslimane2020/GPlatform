@@ -274,3 +274,52 @@
 - اعتماد session epoch موثق قبل أي TTL آلي لحواجز replay، ثم اختبار تغيير الجلسة وإبطالها.
 - تشغيل DistributedProcessIntegrationTests وDistributedTcpTransportTests فعلياً، وإضافة اختبارات قتل العملية حول حدود commit الخاصة بالمستهلكين.
 
+
+
+---
+
+## تحديث تنفيذ P2 وبنود التوجيه والاشتراكات والعدالة — 2026-12-20
+
+### تغييرات منفذة على المصدر
+
+1. **حوكمة EventSchema/EventContext**
+   - أضيفت هوية مالك ثابتة للعقد، وحقول classification وretention لكل حقل، وallowedConsumers، وسياسة DeleteOnRequest/DeleteAfterRetention.
+   - تمت إضافة serialization extension متوافق رجعياً لكتالوج SchemaRegistry؛ السجلات القديمة تقرأ بإعدادات metadata الافتراضية، لكن أي سجل قديم Confidential لا يملك allowlist يرفض عند التحقق بدلاً من منحه صلاحية ضمنية.
+   - أصبح owner متاحاً لقرارات access controller في publish/subscribe/delivery/delete.
+   - الأحداث Confidential/Restricted تتطلب schema مسجلاً وallowlist صريحاً، ولا تقبل classification أقل من سياسة schema.
+   - EventHistory ينقح metadata للأحداث Confidential، وينقح نطاق المستأجر/المشروع/القناة للأحداث Restricted. لا تخزن EventHistory payload bytes.
+   - أضيف DeleteDurableEvent مع تحقق المصادقة والتفويض وسياسة DeleteOnRequest. DeleteAfterRetention يخزن expiresAtUnixMs داخل Outbox v5؛ وتستخدم مدد الاحتفاظ الخاصة بالحقول أقصر فترة معلنة.
+   - **قيد معلن:** payload المشفر في Outbox لا يخضع تلقائياً لتنقيح field-by-field أو تشفير at-rest. الـserializer مسؤول عن صيغة payload، ويلزم توفير طبقة تخزين مشفرة إذا كانت متطلبات النشر تفرض تشفير journal.
+
+2. **EventRouter**
+   - أضيف EventRouteRule بإصدار monotonic ونطاق channel/tenant/workspace/project/partition prefix/schema version/allowed fields.
+   - يطبق Router أحدث إصدار نشط فقط؛ لا يؤدي حذف قواعد الإصدار النشط إلى الرجوع الصامت لإصدار أقدم.
+   - المسارات الموزعة تتطلب route صريحاً مطابقاً. فحص channel القديم لا يستطيع تجاوز قواعد scope.
+   - أضيف SetAllowUnregisteredLocal(false) لتفعيل deny-by-default للمسارات المحلية غير المسجلة، مع إبقاء opt-in المحلي الافتراضي للتوافق.
+
+3. **EventSubscription/EventBus**
+   - أضيف Pause وResume وWaitForIdle وResetAndWait.
+   - Reset يغلق القبول الجديد ولا ينتظر callbacks السابقة؛ ResetAndWait يغلق القبول ثم ينتظر callbacks والمنتظرين المقبولين.
+   - استدعاء ResetAndWait من callback نفسه يعيد false بدلاً من deadlock.
+   - أضيف maxPendingDeliveries وadmissionTimeout بجانب maxInFlight لتحديد عدد ناشري الأحداث المنتظرين لكل consumer.
+   - أضيف retryPolicy مستقل لكل subscription، وقياس slowCallbackThreshold، ومؤشرا slowCallbacks وconsumerAdmissionRejected.
+   - **حد التنفيذ:** admissionTimeout يحدد مدة انتظار توفر حصة callback، وليس آلية لإيقاف callback عالق بالقوة. كما أن pending quota تحجز ناشري الأحداث المنتظرين في مسار dispatch؛ لا تنشئ queue worker منفصلاً لكل consumer.
+
+4. **EventQueue**
+   - أصبحت queue تحمل المستويات الخمسة للأولوية.
+   - أضيف weighted aging بترقية مستوى فعلي كل 250ms، مع أقدمية FIFO عند التعادل، كي لا تبقى عناصر Background/Low خلف تيار Critical مستمر.
+   - تستمر سياسة DropOldest والإغلاق غير المصرف في حماية Critical.
+
+5. **الاختبارات**
+   - تحديث EventRoutingContractTests وEventSubscriptionLifecycleTests وEventQueueTests وEventSchemaRegistryPersistenceTests وEventOutboxTests وEventSecurityTests.
+   - تحديث DistributedEventTests لاستخدام route صريح للمرسل والمستقبل بعد تفعيل deny-by-default للمسارات الموزعة.
+   - تحديث README بعقود الاستخدام وحدود التخزين والـtimeouts.
+
+### التحقق وحدود الإغلاق
+
+- **لم يتم تنفيذ build أو CTest للمستودع في هذه الجولة.** حاولت إنشاء clone محلي من GitHub، لكن بيئة التنفيذ لم تتمكن من حل github.com؛ لذلك لم أتمكن من تشغيل compiler أو الاختبارات على المصدر المرفوع.
+- لا أدّعي نجاح اختبارات regression لمجرد إضافتها إلى الملفات.
+- لم يتم تشغيل أو إعادة تشغيل أو تحفيز أي GitHub Actions أو workflow.
+- يجب قبل الإغلاق الكامل تشغيل الهدف GPlatformLevel1EventBus ومجموعة CTest على Linux وWindows، مع التحقق من التوافق مع جميع المستويات التي تستخدم EventSchemaDescriptor/EventContext/EventSubscriptionOptions كـaggregate initializers.
+- يلزم أيضاً قرار معماري مستقل لتشفير Outbox journal at-rest إذا كانت تصنيفات Confidential/Restricted تتطلب تشفيراً إلزامياً، واختبارات load/retention/authorization ضد هذا التخزين.
+
