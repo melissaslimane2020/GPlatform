@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -21,6 +22,10 @@ public:
  const std::vector<std::string>& ByType(unsigned type)const{return Lookup(types_,std::to_string(type));}
  const std::vector<std::string>& BySource(const std::string& source)const{return Lookup(sources_,source);}
  const std::vector<std::string>& ByContext(const std::string& context)const{return Lookup(contexts_,context);}
+ std::size_t ApproximateMemoryBytes()const noexcept{
+  std::size_t total=0;const auto count=[&](const auto& index){for(const auto&[key,ids]:index){total+=key.capacity()+ids.capacity()*sizeof(std::string);for(const auto& id:ids)total+=id.capacity();}};
+  count(outgoing_);count(incoming_);count(types_);count(contexts_);count(sources_);return total;
+ }
  static std::string ContextKey(const std::string& project,const std::string& platform,const std::string& architecture,const std::string& configuration,const std::string& runtime){return project+"\x1f"+platform+"\x1f"+architecture+"\x1f"+configuration+"\x1f"+runtime;}
 };
 }
