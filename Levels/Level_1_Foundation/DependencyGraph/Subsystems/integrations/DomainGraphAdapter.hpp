@@ -1,7 +1,8 @@
 #pragma once
 #include "GPlatform/DependencyGraph/Graph.hpp"
 #include <optional>
-#include <string>\n#include <vector>
+#include <string>
+#include <vector>
 
 namespace GPlatform::Subsystems::Integrations {
 class DomainGraphAdapter final {
