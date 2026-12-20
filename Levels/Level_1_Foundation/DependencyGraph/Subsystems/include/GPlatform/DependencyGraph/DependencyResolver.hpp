@@ -17,6 +17,8 @@ struct ResolutionPolicy {
  ProviderPreference preference{ProviderPreference::HighestVersion};
  bool include_optional{true};
  std::size_t maximum_backtracks{10000};
+ std::vector<std::string> preferred_sources;
+ std::string priority_property{"dependency.priority"};
 };
 struct ResolutionRequest {
  std::vector<std::string> roots;
