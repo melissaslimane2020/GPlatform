@@ -57,7 +57,7 @@ int main(){
   while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
   auto overflow=bus.PublishAsync(LimitedAsyncEvent{});
   assert(overflow.status==EventStatus::ConsumerOverloaded);
-  assert(bus.ConsumerMetrics("limited-async-consumer").pending==1);
+  auto limitedMetrics=bus.ConsumerMetrics("limited-async-consumer");assert(limitedMetrics.inFlight==1&&limitedMetrics.pending==0);
   release.store(true,std::memory_order_release);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(future.get().status==EventStatus::Delivered);(void)sub;
  }
