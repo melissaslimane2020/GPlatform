@@ -44,6 +44,35 @@ int main(){
  {auto state=std::make_shared<PeerStateStore>(statePath);assert(state->CommitProcessed("retained-peer","partition","consumer",EventId{10},10));assert(state->CommitProcessed("retained-peer","partition","consumer",EventId{20},20));assert(state->CommitProcessedAndReceived("retained-peer","partition","consumer","retained-topic",EventId{30},30));assert(state->CommitSent("retained-peer","topic",20));std::string maintenanceError;assert(state->Compact(peerBackup,maintenanceError));assert(std::filesystem::exists(peerBackup));{PeerStateStore compacted(statePath);assert(compacted.Inspect("retained-peer","partition","consumer",EventId{20},20)==PeerEventDecision::Duplicate);assert(compacted.Inspect("retained-peer","partition","consumer",EventId{30},30)==PeerEventDecision::Duplicate);assert(compacted.LastReceivedSequence("retained-peer","retained-topic")==30);assert(compacted.LastSentSequence("retained-peer","topic")==20);}assert(state->RestoreBackup(peerBackup,maintenanceError));assert(state->Inspect("retained-peer","partition","consumer",EventId{20},20)==PeerEventDecision::Duplicate);assert(state->LastSentSequence("retained-peer","topic")==20);assert(state->StorageMetrics().fileBytes==std::filesystem::file_size(statePath));}
  std::filesystem::remove(peerBackup);std::filesystem::remove(statePath);
  }
+
+ // Per-peer quotas bound scope, topic and logical retained-byte growth. The
+ // durable high-watermark remains after the 4,096-ID deduplication window rolls.
+ {
+  const auto quotaPath=std::filesystem::temp_directory_path()/("gplatform-peer-retention-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
+  const auto compactBackup=quotaPath.string()+".backup";std::filesystem::remove(compactBackup);
+  {
+   PeerStateStore quota(quotaPath);
+   for(std::uint64_t i=1;i<=PeerStateStore::MaxRememberedEventsPerScope+1;++i)assert(quota.CommitProcessed("bounded-peer","bounded-partition","bounded-consumer",EventId{i},i));
+   assert(quota.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{1},1)==PeerEventDecision::Stale);
+   auto metrics=quota.RetentionMetrics("bounded-peer");assert(metrics.processedScopes==1&&metrics.eventIdentities==PeerStateStore::MaxRememberedEventsPerScope&&metrics.retainedBytes<=PeerStateStore::MaxRetainedBytesPerPeer);
+   for(std::size_t i=0;i<PeerStateStore::MaxScopesPerPeer;++i)assert(quota.CommitProcessed("scope-peer","partition-"+std::to_string(i),"consumer",EventId{1},1));
+   assert(!quota.CommitProcessed("scope-peer","partition-overflow","consumer",EventId{1},1));
+   assert(quota.RetentionMetrics("scope-peer").processedScopes==PeerStateStore::MaxScopesPerPeer);
+   for(std::size_t i=0;i<PeerStateStore::MaxTopicsPerPeer;++i)assert(quota.CommitSent("topic-peer","topic-"+std::to_string(i),i+1));
+   assert(!quota.CommitSent("topic-peer","topic-overflow",9999));
+   assert(quota.Compact(compactBackup,error));
+  }
+  {
+   PeerStateStore recovered(quotaPath);
+   assert(recovered.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{1},1)==PeerEventDecision::Stale);
+   assert(recovered.Inspect("bounded-peer","bounded-partition","bounded-consumer",EventId{PeerStateStore::MaxRememberedEventsPerScope+1},PeerStateStore::MaxRememberedEventsPerScope+1)==PeerEventDecision::Duplicate);
+   assert(recovered.RetentionMetrics("scope-peer").processedScopes==PeerStateStore::MaxScopesPerPeer);
+   assert(!recovered.CommitProcessed("scope-peer","partition-after-restart","consumer",EventId{1},2));
+   assert(!recovered.CommitSent("topic-peer","topic-after-restart",9999));
+  }
+  std::filesystem::remove(compactBackup);std::filesystem::remove(quotaPath);
+ }
+
  auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
  GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;
