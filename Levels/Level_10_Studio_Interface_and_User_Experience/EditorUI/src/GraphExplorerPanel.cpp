@@ -61,7 +61,7 @@ void GraphExplorerPanel::CreateControls(){
  status_=Control(0,L"STATIC",L"No graph store connected.",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,800,22,window_,StatusId,instance_);
 }
 void GraphExplorerPanel::Layout(){
- if(!window_)return;RECT client{};GetClientRect(window_,&client);const int width=client.right,height=client.bottom,margin=12,gap=8,top=12;
+ if(!window_)return;RECT client{};GetClientRect(window_,&client);const int width=client.right,height=client.bottom,margin=12,top=12;
  MoveWindow(query_,margin,top,220,24,TRUE);MoveWindow(kind_,margin+228,top,120,24,TRUE);MoveWindow(source_,margin+356,top,145,24,TRUE);MoveWindow(edgeType_,margin+509,top,160,180,TRUE);MoveWindow(search_,margin+677,top,78,26,TRUE);MoveWindow(refresh_,margin+763,top,78,26,TRUE);
  const int bodyTop=top+36,bodyHeight=(std::max)(100,height-bodyTop-82),leftWidth=(width-3*margin)/2;
  MoveWindow(list_,margin,bodyTop,leftWidth,bodyHeight,TRUE);MoveWindow(details_,2*margin+leftWidth,bodyTop,width-3*margin-leftWidth,bodyHeight,TRUE);
