@@ -6,7 +6,8 @@
 #include "GPlatform/Renderer/RuntimeAssetResolver.hpp"
 #include <Windows.h>
 #include <d3d11.h>
-#include <wrl/client.h>\n#include <vector>
+#include <wrl/client.h>
+#include <vector>
 
 namespace GPlatform::Runtime { class GameRuntime; }
 
@@ -27,7 +28,9 @@ namespace GPlatform::Renderer
         void SetVSync(bool enabled) noexcept { m_vsync = enabled; }
         void Render(const Scene::Scene* scene, Runtime::GameRuntime* runtime = nullptr) noexcept;
         void Shutdown() noexcept;
-        [[nodiscard]] std::vector<std::string> AssetDependencyIds() const { return m_assetResolver.DependencyAssetIds(); }\n        [[nodiscard]] bool IsAssetDependencyFailed(const std::string& id) const noexcept { return m_assetResolver.IsDependencyFailed(id); }\n        [[nodiscard]] bool IsReady() const noexcept
+        [[nodiscard]] std::vector<std::string> AssetDependencyIds() const { return m_assetResolver.DependencyAssetIds(); }
+        [[nodiscard]] bool IsAssetDependencyFailed(const std::string& id) const noexcept { return m_assetResolver.IsDependencyFailed(id); }
+        [[nodiscard]] bool IsReady() const noexcept
         {
             return m_core.IsReady();
         }
