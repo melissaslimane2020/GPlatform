@@ -17,7 +17,8 @@ struct DeadLetterStoreOptions {
  std::size_t maxPayloadBytes=256u*1024u*1024u;
  std::size_t maxPayloadPerLetter=64u*1024u*1024u;
  std::size_t maxAuditRecords=100000;
- std::chrono::hours retention=std::chrono::hours(24*30);\n DataClassification maxPersistedPayloadClassification=DataClassification::Internal;
+ std::chrono::hours retention=std::chrono::hours(24*30);
+ DataClassification maxPersistedPayloadClassification=DataClassification::Internal;
 };
 struct DeadLetterFilter {
  std::string type;
