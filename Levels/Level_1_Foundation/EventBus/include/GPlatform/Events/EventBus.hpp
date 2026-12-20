@@ -66,6 +66,37 @@ public:
  }
  // Starts one durable retry loop per Outbox and stops it with this EventBus.
  // Cancellable Sender receives a stop token and absolute deadline; LegacySender is compatibility-only and cannot interrupt an already-blocked callback.
+ // Safe ownership API: senderLifetime must own every object referenced by Sender/Exhausted
+ // (for example Node, SecurityProvider, transport and dead-letter storage).
+ std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
+  std::shared_ptr<EventOutbox> outbox,std::shared_ptr<void> senderLifetime,
+  DistributedOutboxRetryWorker::Sender sender,EventRetryPolicy policy={},
+  std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
+  DistributedOutboxRetryWorker::Exhausted exhausted={},
+  std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50)){
+  if(!outbox||!senderLifetime)return{};
+  std::scoped_lock lock(state_->retryWorkersMutex);
+  if(state_->stopping.load(std::memory_order_acquire))return{};
+  auto existing=state_->retryWorkers.find(outbox.get());
+  if(existing!=state_->retryWorkers.end())return existing->second;
+  auto worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,std::move(senderLifetime),std::move(sender),policy,ackTimeout,std::move(exhausted),pollInterval);
+  state_->retryWorkers.emplace(outbox.get(),worker);return worker;
+ }
+ std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
+  std::shared_ptr<EventOutbox> outbox,std::shared_ptr<void> senderLifetime,
+  DistributedOutboxRetryWorker::LegacySender sender,EventRetryPolicy policy={},
+  std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
+  DistributedOutboxRetryWorker::Exhausted exhausted={},
+  std::chrono::milliseconds pollInterval=std::chrono::milliseconds(50)){
+  if(!outbox||!senderLifetime)return{};
+  std::scoped_lock lock(state_->retryWorkersMutex);
+  if(state_->stopping.load(std::memory_order_acquire))return{};
+  auto existing=state_->retryWorkers.find(outbox.get());
+  if(existing!=state_->retryWorkers.end())return existing->second;
+  auto worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,std::move(senderLifetime),std::move(sender),policy,ackTimeout,std::move(exhausted),pollInterval);
+  state_->retryWorkers.emplace(outbox.get(),worker);return worker;
+ }
+ [[deprecated("Use the shared-ownership overload with an explicit senderLifetime")]]
  std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
   EventOutbox&outbox,DistributedOutboxRetryWorker::Sender sender,EventRetryPolicy policy={},
   std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
@@ -78,6 +109,7 @@ public:
   auto worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,std::move(sender),policy,ackTimeout,std::move(exhausted),pollInterval);
   state_->retryWorkers.emplace(&outbox,worker);return worker;
  }
+ [[deprecated("Use the shared-ownership overload with an explicit senderLifetime")]]
  std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
   EventOutbox&outbox,DistributedOutboxRetryWorker::LegacySender sender,EventRetryPolicy policy={},
   std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
