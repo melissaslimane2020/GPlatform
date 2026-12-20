@@ -118,7 +118,7 @@ void GraphExplorerPanel::SelectCurrent(){
 }
 void GraphExplorerPanel::ShowImpact(){
  if(!selected_||!selected_->node||!current_){SetDetails(L"Select a node before requesting impact analysis.");return;}
- auto impact=GPlatform::DependencyGraph::GraphExplorerQuery::Impact(*current_,selected_->id);if(!impact){SetDetails(Wide(impact.Failure().message));return;}
+ GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=256;auto impact=GPlatform::DependencyGraph::GraphExplorerQuery::Impact(*current_,selected_->id,{},options);if(!impact){SetDetails(Wide(impact.Failure().message));return;}
  std::wstringstream out;out<<L"IMPACT ANALYSIS\nSubject: "<<Wide(impact.Value().subject)<<L"\nDirectly related: "<<impact.Value().directly_related.size()<<L"\nTransitively affected: "<<impact.Value().transitively_affected.size()<<L"\n\nAFFECTED NODES\n";for(const auto& id:impact.Value().transitively_affected)out<<Wide(id)<<L"\n";SetDetails(out.str());
 }
 void GraphExplorerPanel::ShowComparison(){
@@ -145,7 +145,7 @@ void GraphExplorerPanel::ShowDiagnostics(){
  if(!current_)return;const auto audit=store_?store_->AuditTrail():std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>{};
  const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get());std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.size()<<L"\n\n";
  for(const auto& diagnostic:diagnostics){out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";}
- if(diagnostics.empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
+ if(diagnostics.Value().empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
  SetDetails(out.str());
 }
 
