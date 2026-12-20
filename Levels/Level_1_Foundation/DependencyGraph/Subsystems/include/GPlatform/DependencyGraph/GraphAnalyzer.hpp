@@ -131,14 +131,14 @@ public:
   const auto deadline=Clock::now()+options.timeout;if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
   const auto enqueue=[&](const Edge& edge,std::size_t depth)->std::optional<Error>{
    if(!types.empty()&&!types.contains(edge.type))return std::nullopt;if(seen.contains(edge.from))return std::nullopt;
-   if(depth>options.max_depth||seen.size()>=options.max_results||seen.size()>=options.max_visited_nodes)return LimitError(ErrorCode::ResourceLimitExceeded,"Ancestor traversal limit exceeded",id);
+   if(depth>options.max_depth||seen.size()>=options.max_results||visited+seen.size()>=options.max_visited_nodes)return LimitError(ErrorCode::ResourceLimitExceeded,"Ancestor traversal limit exceeded",id);
    seen.insert(edge.from);queue.push({edge.from,depth});return std::nullopt;
   };
-  for(const auto& edgeId:snapshot.IncomingIds(id)){const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,1))return Result<std::vector<std::string>>::Failure(*error);}
+  for(const auto& edgeId:snapshot.IncomingIds(id)){if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Ancestor edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,1))return Result<std::vector<std::string>>::Failure(*error);}
   while(!queue.empty()){
    if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);
    auto [node,depth]=queue.front();queue.pop();if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Visited-node limit exceeded",id));
-   for(const auto& edgeId:snapshot.IncomingIds(node)){const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,depth+1))return Result<std::vector<std::string>>::Failure(*error);}
+   for(const auto& edgeId:snapshot.IncomingIds(node)){if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Ancestor edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,depth+1))return Result<std::vector<std::string>>::Failure(*error);}
   }
   return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
@@ -148,14 +148,14 @@ public:
   const auto deadline=Clock::now()+options.timeout;if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
   const auto enqueue=[&](const Edge& edge,std::size_t depth)->std::optional<Error>{
    if(!types.empty()&&!types.contains(edge.type))return std::nullopt;if(seen.contains(edge.to))return std::nullopt;
-   if(depth>options.max_depth||seen.size()>=options.max_results||seen.size()>=options.max_visited_nodes)return LimitError(ErrorCode::ResourceLimitExceeded,"Descendant traversal limit exceeded",id);
+   if(depth>options.max_depth||seen.size()>=options.max_results||visited+seen.size()>=options.max_visited_nodes)return LimitError(ErrorCode::ResourceLimitExceeded,"Descendant traversal limit exceeded",id);
    seen.insert(edge.to);queue.push({edge.to,depth});return std::nullopt;
   };
-  for(const auto& edgeId:snapshot.OutgoingIds(id)){const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,1))return Result<std::vector<std::string>>::Failure(*error);}
+  for(const auto& edgeId:snapshot.OutgoingIds(id)){if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Descendant edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,1))return Result<std::vector<std::string>>::Failure(*error);}
   while(!queue.empty()){
    if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);
    auto [node,depth]=queue.front();queue.pop();if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Visited-node limit exceeded",id));
-   for(const auto& edgeId:snapshot.OutgoingIds(node)){const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,depth+1))return Result<std::vector<std::string>>::Failure(*error);}
+   for(const auto& edgeId:snapshot.OutgoingIds(node)){if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Descendant edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,depth+1))return Result<std::vector<std::string>>::Failure(*error);}
   }
   return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
@@ -176,9 +176,8 @@ public:
    if(frame.next>=frame.edge_ids->size()){
     const auto node=frame.node;stack.pop_back();active.erase(node);current.nodes.pop_back();if(!current.edges.empty()){current.edges.pop_back();current.reasons.pop_back();}continue;
    }
-   const auto* edge=snapshot.FindEdge((*frame.edge_ids)[frame.next++]);if(!edge||(!types.empty()&&!types.contains(edge->type))||active.contains(edge->to))continue;
+   if(++visited>options.max_visited_nodes)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path edge-scan limit exceeded",from));if(auto error=Check(options,deadline,from))return Result<std::vector<DependencyPath>>::Failure(*error);const auto* edge=snapshot.FindEdge((*frame.edge_ids)[frame.next++]);if(!edge||(!types.empty()&&!types.contains(edge->type))||active.contains(edge->to))continue;
    if(current.edges.size()+1>options.max_depth)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path depth limit exceeded",from));
-   if(++visited>options.max_visited_nodes)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path traversal node limit exceeded",from));
    current.edges.push_back(edge->id);current.reasons.push_back(edge->reason);current.nodes.push_back(edge->to);active.insert(edge->to);stack.push_back({edge->to,&snapshot.OutgoingIds(edge->to),0});
   }
   return Result<std::vector<DependencyPath>>::Success(std::move(paths));
