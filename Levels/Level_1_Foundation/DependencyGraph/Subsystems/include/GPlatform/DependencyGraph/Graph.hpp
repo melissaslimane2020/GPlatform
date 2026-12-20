@@ -14,7 +14,7 @@
 
 namespace GPlatform::DependencyGraph {
 enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState };
-struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; };
+struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; std::vector<std::string> related; };
 template<class T> class Result {
  std::optional<T> value_; std::optional<Error> error_;
 public:
@@ -40,7 +40,7 @@ struct Edge {std::string id,from,to;EdgeType type{EdgeType::Requires};Source sou
 struct Context {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;std::map<std::string,std::string> properties;std::set<std::string> capabilities;};
 
 namespace detail {
-inline Error MakeError(ErrorCode c,std::string m,std::string s={}){return{c,std::move(m),std::move(s)};}
+inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<std::string> related={}){return{c,std::move(m),std::move(s),std::move(related)};}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
 inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
 inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
@@ -77,7 +77,7 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
   if(!nodes.contains(e.from)||!nodes.contains(e.to))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge endpoint is missing",id));
   if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering edge cannot reference itself",id));
   if(Orders(e.type)){adj[e.from].push_back(e.to);++degree[e.to];}
-  if(e.type==EdgeType::ConflictsWith)for(const auto&[otherId,o]:edges)if(otherId!=id&&o.type==EdgeType::ConflictsWith&&((o.from==e.to&&o.to==e.from)||(o.from==e.from&&o.to==e.to)))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Conflicting nodes cannot coexist",id));
+  // ConflictsWith is declarative graph data. Co-selection is rejected by DependencyResolver, not by graph ingestion.
  }
  for(const auto&[id,e]:edges){
   std::set<std::string> constraintIds;
@@ -102,7 +102,23 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  }
  std::set<std::string> ready;for(const auto&[id,d]:degree)if(!d)ready.insert(id);std::size_t visited=0;
  while(!ready.empty()){auto id=*ready.begin();ready.erase(ready.begin());++visited;for(const auto&next:adj[id])if(--degree[next]==0)ready.insert(next);}
- if(visited!=nodes.size())return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Execution-order relationships contain a cycle"));
+ if(visited!=nodes.size()){
+  std::map<std::string,std::vector<std::pair<std::string,std::string>>> cycleAdj;
+  for(const auto&[edgeId,edge]:edges)if(Orders(edge.type))cycleAdj[edge.from].push_back({edge.to,edgeId});
+  for(auto&[_,out]:cycleAdj)std::sort(out.begin(),out.end(),[](const auto&a,const auto&b){return a.second<b.second;});
+  std::map<std::string,int> color;std::vector<std::string> nodePath,edgePath,cycleNodes,cycleEdges;
+  auto findCycle=[&](auto&& self,const std::string& node)->bool{
+   color[node]=1;nodePath.push_back(node);
+   for(const auto&[next,edgeId]:cycleAdj[node]){
+    if(color[next]==0){edgePath.push_back(edgeId);if(self(self,next))return true;edgePath.pop_back();}
+    else if(color[next]==1){auto at=std::find(nodePath.begin(),nodePath.end(),next);const auto offset=static_cast<std::size_t>(at-nodePath.begin());cycleNodes.assign(at,nodePath.end());cycleNodes.push_back(next);cycleEdges.assign(edgePath.begin()+static_cast<std::ptrdiff_t>(offset),edgePath.end());cycleEdges.push_back(edgeId);return true;}
+   }
+   nodePath.pop_back();color[node]=2;return false;
+  };
+  for(const auto&[id,_]:nodes)if(color[id]==0&&findCycle(findCycle,id))break;
+  std::string description;for(std::size_t i=0;i<cycleNodes.size();++i){if(i)description+=" -> ";description+=cycleNodes[i];}
+  return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Execution-order cycle: "+description,cycleNodes.empty()?std::string{}:cycleNodes.front(),std::move(cycleEdges)));
+ }
  return Result<void>::Success();
 }
 }
