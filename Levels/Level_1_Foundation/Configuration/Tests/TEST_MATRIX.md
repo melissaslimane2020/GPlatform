@@ -6,7 +6,7 @@ This matrix is the authoritative classification of every checked-in test source 
 |---|---|---|
 | `Unit/ConfigurationServiceTests.cpp` | Modern Active | `GPlatformConfigurationTests`; current service, resolver, profile, persistence and lifecycle behavior |
 | `Unit/ConfigurationSchemaContractTests.cpp` | Modern Active | `GPlatformConfigurationSchemaContractTests`; current schema contract |
-| `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector and file-store boundary |
+| `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector/file-store boundary, redacted events and snapshots, move-clearing and recursive temporary-value wiping |
 | `Security/ConfigurationPlatformPathTests.cpp` | Modern Active | `GPlatformConfigurationPlatformPathTests`; safe private-directory creation and symlink traversal rejection |
 | `Unit/ConfigurationApplyCancellationTests.cpp` | Modern Active | `GPlatformConfigurationApplyCancellationTests`; cooperative apply deadline token and rollback |
 | `Security/ConfigurationAuditStoreTests.cpp` | Modern Active | `GPlatformConfigurationAuditStoreTests`; durable append, query, export and retention |
