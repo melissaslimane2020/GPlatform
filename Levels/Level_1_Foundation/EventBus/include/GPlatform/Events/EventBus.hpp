@@ -66,7 +66,7 @@ public:
   T event,EventContext c,EventOutbox&outbox,const EventSerializer<T>&serializer,
   EventDeliveryExecutor&executor,EventRetryPolicy policy,
   std::function<void(const EventResult&,std::uint32_t)> completion={},EventPrincipal principal={}){
-  if(!policy.Valid())return{};
+  if(state_->stopping.load(std::memory_order_acquire)||!policy.Valid())return{};
   if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();
   auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
