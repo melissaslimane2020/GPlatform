@@ -141,7 +141,7 @@ bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visit
 }
 
 bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&error){
- std::scoped_lock lock(mutex_);if(!healthy_){error="Journal is not healthy; reopen it before rewrite";return false;}
+ error.clear();std::scoped_lock lock(mutex_);if(!healthy_){error="Journal is not healthy; reopen it before rewrite";return false;}
  static std::atomic<std::uint64_t>rewriteId{0};
  auto temporary=file_;temporary+=std::string(".rewrite.")+std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())+"."+std::to_string(rewriteId.fetch_add(1));
  try{
