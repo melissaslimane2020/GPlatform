@@ -33,5 +33,8 @@
 #include "Distributed/DistributedEventAcknowledgement.hpp"
 #include "Distributed/PeerStateStore.hpp"
 #include "Distributed/DistributedEventEnvelope.hpp"
+#include "Distributed/DistributedOutboxSender.hpp"
+#include "Distributed/TcpTransport.hpp"
+#include "DistributedOutboxRetryWorker.hpp"
 #include "Version.hpp"
 }
