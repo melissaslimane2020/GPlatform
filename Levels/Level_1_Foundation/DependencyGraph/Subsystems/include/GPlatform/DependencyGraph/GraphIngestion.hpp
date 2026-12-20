@@ -28,7 +28,8 @@ public:
   if(batch.context){auto contextResult=tx.SetContext(*batch.context);if(!contextResult)return Result<IngestionReport>::Failure(contextResult.Failure());}
   const auto baseSnapshot=store.Current();for(const auto&[id,node]:baseSnapshot->Nodes()){knownNodes.insert(id);if(batch.replace_node_sources.contains(node.source.system)){auto stale=node;stale.properties["ingestion.active"]="false";auto updated=tx.UpdateNode(std::move(stale));if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}}
   if(!batch.replace_edge_sources.empty())for(const auto&[id,edge]:baseSnapshot->Edges())if(batch.replace_edge_sources.contains(edge.source.system)){auto removed=tx.RemoveEdge(id);if(!removed)return Result<IngestionReport>::Failure(removed.Failure());}
-  for(const auto&[id,node]:store.Current()->Nodes())if(!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);
+  std::set<std::string> incomingNodeIds;for(const auto& node:batch.nodes)incomingNodeIds.insert(node.id);
+  for(const auto&[id,node]:baseSnapshot->Nodes())if(!incomingNodeIds.contains(id)&&!batch.replace_node_sources.contains(node.source.system)&&!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);
   for(auto node:batch.nodes){
    if(!detail::ValidId(node.id)||node.kind.empty()||!detail::ValidSource(node.source)||(!node.source.Empty()&&!node.source.CompleteIdentity()))
     return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion node identity or provenance is invalid",node.id));
