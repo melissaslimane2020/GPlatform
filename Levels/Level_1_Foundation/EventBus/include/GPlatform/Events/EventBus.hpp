@@ -65,7 +65,7 @@ public:
   state_->workers.clear();state_->lifecycle=EventBusState::Stopped;
  }
  // Starts one durable retry loop per Outbox and stops it with this EventBus.
- // Sender must route using persisted destinations and use bounded transport timeouts.
+ // Cancellable Sender receives a stop token and absolute deadline; LegacySender is compatibility-only and cannot interrupt an already-blocked callback.
  std::shared_ptr<DistributedOutboxRetryWorker> StartDistributedOutboxRetry(
   EventOutbox&outbox,DistributedOutboxRetryWorker::Sender sender,EventRetryPolicy policy={},
   std::chrono::milliseconds ackTimeout=std::chrono::seconds(3),
