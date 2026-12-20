@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/CommandPermissionSystem.hpp"
+#include "GPlatform/Scene/DependencyGraphPermissionAdapter.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
 
 #include <cassert>
@@ -8,6 +9,42 @@ using namespace GPlatform::Scene;
 
 int main()
 {
+    {
+        CommandPermissionContext viewer;viewer.subjectId="user.viewer";viewer.role=CommandRole::Viewer;
+        const auto principal=DependencyGraphPermissionAdapter::Resolve(viewer);
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Read));
+        assert(!principal.Has(GPlatform::DependencyGraph::GraphPermission::Modify));
+        assert(!principal.Has(GPlatform::DependencyGraph::GraphPermission::Approve));
+    }
+    {
+        CommandPermissionContext editor;editor.subjectId="user.editor";editor.role=CommandRole::Editor;
+        const auto principal=DependencyGraphPermissionAdapter::Resolve(editor);
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Read));
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Modify));
+        assert(!principal.Has(GPlatform::DependencyGraph::GraphPermission::Ingest));
+    }
+    {
+        CommandPermissionContext builder;builder.subjectId="user.builder";builder.role=CommandRole::Builder;
+        const auto principal=DependencyGraphPermissionAdapter::Resolve(builder);
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Ingest));
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Modify));
+        assert(!principal.Has(GPlatform::DependencyGraph::GraphPermission::Approve));
+    }
+    {
+        CommandPermissionContext admin;admin.subjectId="user.admin";admin.role=CommandRole::Administrator;
+        const auto principal=DependencyGraphPermissionAdapter::Resolve(admin);
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Approve));
+        assert(principal.Has(GPlatform::DependencyGraph::GraphPermission::Export));
+        admin.denied=CommandPermission::All;
+        const auto denied=DependencyGraphPermissionAdapter::Resolve(admin);
+        assert(!denied.Has(GPlatform::DependencyGraph::GraphPermission::Ingest));
+        assert(!denied.Has(GPlatform::DependencyGraph::GraphPermission::Modify));
+        assert(!denied.Has(GPlatform::DependencyGraph::GraphPermission::Approve));
+    }
+    {
+        CommandPermissionContext missing;missing.role=CommandRole::Administrator;
+        assert(DependencyGraphPermissionAdapter::Resolve(missing).permissions.empty());
+    }
     {
         Scene scene;
         const EntityId entity = scene.world.CreateEntity("Protected");
