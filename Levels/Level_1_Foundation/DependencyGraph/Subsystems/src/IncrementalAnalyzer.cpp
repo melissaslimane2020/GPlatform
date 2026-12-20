@@ -2,7 +2,7 @@
 
 namespace GPlatform::DependencyGraph {
 Result<IncrementalUpdateReport> IncrementalAnalyzer::Advance(const Snapshot& previous,const Snapshot& current) {
-  std::lock_guard lock(mutex_);IncrementalUpdateReport report;report.difference=GraphAnalyzer::Compare(previous,current);
+  std::lock_guard lock(mutex_);if(!snapshot_id_.empty()&&snapshot_id_!=previous.Id()){ancestors_cache_.clear();descendants_cache_.clear();snapshot_id_=previous.Id();}IncrementalUpdateReport report;report.difference=GraphAnalyzer::Compare(previous,current);
   if(report.difference.Empty()){snapshot_id_=current.Id();return Result<IncrementalUpdateReport>::Success(std::move(report));}
   std::set<std::string> seeds(report.difference.added_nodes.begin(),report.difference.added_nodes.end());
   seeds.insert(report.difference.removed_nodes.begin(),report.difference.removed_nodes.end());seeds.insert(report.difference.changed_nodes.begin(),report.difference.changed_nodes.end());
