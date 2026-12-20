@@ -29,7 +29,7 @@ class VersionRange final {
   if(v.find_first_of("xX*")!=std::string::npos){
    if(op!=Op::Equal)return false;std::vector<std::string> parts;std::size_t at=0;while(at<=v.size()){auto end=v.find('.',at);parts.push_back(v.substr(at,end==std::string::npos?v.size()-at:end-at));if(end==std::string::npos)break;at=end+1;}
    if(parts.empty()||parts.size()>3)return false;std::array<std::uint64_t,3> core{};std::size_t fixed=0;for(;fixed<parts.size()&&parts[fixed]!="x"&&parts[fixed]!="X"&&parts[fixed]!="*";++fixed){if(parts[fixed].empty())return false;auto r=std::from_chars(parts[fixed].data(),parts[fixed].data()+parts[fixed].size(),core[fixed]);if(r.ec!=std::errc{}||r.ptr!=parts[fixed].data()+parts[fixed].size())return false;}
-   if(fixed==0)return true;out.push_back({Op::GreaterEqual,std::to_string(core[0])+"."+std::to_string(core[1])+"."+std::to_string(core[2])});if(fixed<3){++core[fixed];for(std::size_t i=fixed+1;i<3;++i)core[i]=0;out.push_back({Op::Less,std::to_string(core[0])+"."+std::to_string(core[1])+"."+std::to_string(core[2])});}else out.back().op=Op::Equal;return true;
+   for(std::size_t i=fixed;i<parts.size();++i)if(parts[i]!="x"&&parts[i]!="X"&&parts[i]!="*")return false;if(fixed==0)return true;out.push_back({Op::GreaterEqual,std::to_string(core[0])+"."+std::to_string(core[1])+"."+std::to_string(core[2])});if(fixed<3){++core[fixed];for(std::size_t i=fixed+1;i<3;++i)core[i]=0;out.push_back({Op::Less,std::to_string(core[0])+"."+std::to_string(core[1])+"."+std::to_string(core[2])});}else out.back().op=Op::Equal;return true;
   }
   if(!Valid(v))return false;out.push_back({op,std::move(v)});return true;
  }
