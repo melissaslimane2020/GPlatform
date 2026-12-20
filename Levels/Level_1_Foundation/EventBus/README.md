@@ -631,7 +631,7 @@ auto node = std::make_shared<Distributed::Node>(
 ### Schema ownership and privacy contract
 
 - Every registered schema must have a stable non-empty owner. The owner is supplied to the access controller in EventAuthorizationRequest::schemaOwner for publish, subscribe, delivery and deletion decisions.
-- Schema-level and field-level DataClassification are persisted in the schema catalog. The schema classification must cover every field classification. A confidential or restricted schema must declare a non-empty, unique allowedConsumers list; delivery rejects subscribers whose consumerId is not listed.
+- Schema-level and field-level DataClassification are persisted in the schema catalog. The schema classification must cover every field classification. A confidential or restricted schema must declare a non-empty, unique allowedConsumers list; subscription creation and delivery both reject consumers whose consumerId is not listed.
 - Confidential/restricted events require a registered schema even when requireRegisteredSchemas is disabled. Their context classification must be at least the schema classification.
 - Confidential metadata is redacted from EventHistory; restricted history additionally clears tenant, workspace, project, partition and channel identifiers. Event diagnostics do not export serialized payloads.
 - DeleteOnRequest is enforced through EventBus::DeleteDurableEvent, which requires authentication and a successful EventOperation::Delete authorization decision. DeleteAfterRetention stores an expiry timestamp in Outbox v5 records; field-level retention uses the strictest declared period. EventOutbox::Expire(nowUnixMs) journals deletion before removing expired records. Distributed retry and replay paths invoke expiry maintenance.
