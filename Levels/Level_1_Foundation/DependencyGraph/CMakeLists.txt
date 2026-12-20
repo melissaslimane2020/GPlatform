@@ -20,7 +20,7 @@ write_basic_package_version_file(
 install(TARGETS GPlatformLevel1DependencyGraph EXPORT GPlatformDependencyGraphTargets)
 install(EXPORT GPlatformDependencyGraphTargets
     FILE GPlatformDependencyGraphTargets.cmake
-    NAMESPACE GPlatform::
+    NAMESPACE GPlatform::Level1::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformDependencyGraph
 )
 install(FILES
