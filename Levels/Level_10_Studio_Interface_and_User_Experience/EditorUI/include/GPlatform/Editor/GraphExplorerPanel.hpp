@@ -8,11 +8,13 @@
 namespace GPlatform::Editor {
 class GraphExplorerPanel final {
  struct Item { bool node{}; std::string id; };
- HWND window_{},query_{},kind_{},source_{},edgeType_{},search_{},list_{},details_{},impact_{},compare_{},refresh_{},status_{},pathTarget_{},pathButton_{},conflictsButton_{},diagnosticsButton_{};
+ HWND window_{},query_{},kind_{},source_{},edgeType_{},search_{},list_{},details_{},impact_{},compare_{},refresh_{},status_{},pathTarget_{},pathButton_{},conflictsButton_{},diagnosticsButton_{},previousPage_{},nextPage_{};
  HINSTANCE instance_{};
  GPlatform::DependencyGraph::SnapshotStore* store_{};
  GPlatform::DependencyGraph::SnapshotPtr current_,previous_;
  std::vector<Item> items_;
+ std::size_t offset_{};
+ std::optional<std::size_t> nextOffset_;
  std::optional<Item> selected_;
  static LRESULT CALLBACK WindowProc(HWND,UINT,WPARAM,LPARAM);
  LRESULT HandleMessage(UINT,WPARAM,LPARAM);
