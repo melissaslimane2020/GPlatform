@@ -31,13 +31,13 @@ public:
  }
  bool AddRule(std::type_index type,EventRouteRule rule){
   if(rule.channel.empty()||!rule.version|| (rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion))return false;
-  std::scoped_lock lock(mutex_);auto&v=rules_[type];
+  std::scoped_lock lock(mutex_);auto active=activeRuleVersion_.find(type);if(active!=activeRuleVersion_.end()&&rule.version<active->second)return false;auto&v=rules_[type];
   auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix&&r.minSchemaVersion==rule.minSchemaVersion&&r.maxSchemaVersion==rule.maxSchemaVersion&&r.allowedFields==rule.allowedFields;});
-  if(i!=v.end())return false;v.push_back(std::move(rule));return true;
+  if(i!=v.end())return false;const auto version=rule.version;v.push_back(std::move(rule));activeRuleVersion_[type]=std::max(activeRuleVersion_[type],version);return true;
  }
  bool RemoveRule(std::type_index type,std::uint64_t version){
   std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return false;
-  auto&v=i->second;auto old=v.size();std::erase_if(v,[&](const auto&r){return r.version==version;});if(v.empty())rules_.erase(i);return v.size()!=old;
+  auto&v=i->second;auto old=v.size();std::erase_if(v,[&](const auto&r){return r.version==version;});if(v.empty()){rules_.erase(i);activeRuleVersion_.erase(type);}return v.size()!=old;
  }
  void SetAllowUnregisteredLocal(bool allow)noexcept{std::scoped_lock lock(mutex_);allowUnregisteredLocal_=allow;}
  bool Remove(std::type_index type,std::string_view channel){
@@ -51,16 +51,16 @@ public:
  }
  bool Allows(std::type_index type,const EventContext&context,bool requireExplicit=false)const{
   std::scoped_lock lock(mutex_);auto r=rules_.find(type);
-  if(r!=rules_.end())return std::any_of(r->second.begin(),r->second.end(),[&](const auto&rule){return rule.Matches(context);});
+  if(r!=rules_.end()){auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return false;return std::any_of(r->second.begin(),r->second.end(),[&](const auto&rule){return rule.version==active->second&&rule.Matches(context);});}
   auto i=routes_.find(type);if(i!=routes_.end())return !context.channel.empty()&&std::find(i->second.begin(),i->second.end(),context.channel)!=i->second.end();
   return !requireExplicit&&allowUnregisteredLocal_;
  }
  std::vector<std::string> Routes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);return i==routes_.end()?std::vector<std::string>{}:i->second;}
  std::vector<EventRouteRule> Rules(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);return i==rules_.end()?std::vector<EventRouteRule>{}:i->second;}
- bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;for(const auto&rule:i->second){if(!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;if(std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))return true;}return false;}
+ bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return false;for(const auto&rule:i->second){if(rule.version!=active->second||!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;if(std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))return true;}return false;}
 private:
  mutable std::mutex mutex_;bool allowUnregisteredLocal_=true;
  std::unordered_map<std::type_index,std::vector<std::string>>routes_;
- std::unordered_map<std::type_index,std::vector<EventRouteRule>>rules_;
+ std::unordered_map<std::type_index,std::vector<EventRouteRule>>rules_;std::unordered_map<std::type_index,std::uint64_t>activeRuleVersion_;
 };
 } // namespace GPlatform::Events
