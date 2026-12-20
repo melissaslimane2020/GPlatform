@@ -29,6 +29,7 @@ namespace GPlatform::Editor
         constexpr int AssetBrowserId = 4501;
         constexpr int AssetImportId = 4502, AssetRenameId = 4503, AssetCopyId = 4504, AssetTrashId = 4505, AssetRestoreId = 4506, AssetMoveId = 4507;
         constexpr int AssetSearchId = 4508, AssetTypeFilterId = 4509, AssetSortId = 4510, AssetViewTrashId = 4511;
+        constexpr int GraphExplorerButtonId = 4701;
         constexpr int ModelingToolBaseId = 4601;
         constexpr int ModelingToolCount = 13;
         constexpr int ContextSelectId = 5101, ContextRenameId = 5102, ContextDuplicateId = 5103;
@@ -399,6 +400,10 @@ namespace GPlatform::Editor
             WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_PUSHBUTTON, 0, 0, 100, 28, parent, 4222, instance);
         m_runtimeStop = MakeControl(0, L"BUTTON", L"Stop Game",
             WS_CHILD | WS_VISIBLE | WS_DISABLED | BS_PUSHBUTTON, 0, 0, 100, 28, parent, 4223, instance);
+        m_graphExplorerButton = MakeControl(0, L"BUTTON", L"Dependency Graph",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 190, 28, parent, GraphExplorerButtonId, instance);
+        if (!m_graphExplorerPanel.Create(parent, instance)) return false;
+        m_graphExplorerPanel.AttachStore(m_dependencyGraphStore);
 
         m_inspector = MakeControl(WS_EX_CLIENTEDGE, L"STATIC", L"",
             WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 290, 190, parent, 4202, instance);
@@ -499,7 +504,7 @@ namespace GPlatform::Editor
             m_sponsorLinks[2] && m_promptPanel && m_promptTitle && m_promptEdit && m_promptApply &&
             m_promptClear && m_promptStatus && m_showcasePanel && m_gameCards[0] && m_gameCards[1] &&
             m_gameCards[2] && m_hierarchy && m_viewportPanel && m_viewportTitle && m_viewportStatus &&
-            m_runtimePanel && m_runtimeTitle && m_runtimeStatus && m_runtimeStart && m_runtimeStop &&
+            m_runtimePanel && m_runtimeTitle && m_runtimeStatus && m_runtimeStart && m_runtimeStop && m_graphExplorerButton && m_graphExplorerPanel.IsCreated() &&
             m_inspector && m_nameLabel && m_nameEdit && m_positionLabels[0] &&
             m_positionLabels[1] && m_positionLabels[2] && m_positionEdits[0] &&
             m_positionEdits[1] && m_positionEdits[2] && m_rotationLabels[0] && m_rotationLabels[1] && m_rotationLabels[2] &&
@@ -615,6 +620,7 @@ namespace GPlatform::Editor
         MoveWindow(m_runtimeStatus, runtimeX + margin, contentTop + 48, runtimeW - margin * 2, 110, TRUE);
         MoveWindow(m_runtimeStart, runtimeX + margin, contentTop + 170, 95, 28, TRUE);
         MoveWindow(m_runtimeStop, runtimeX + margin + 100, contentTop + 170, 95, 28, TRUE);
+        MoveWindow(m_graphExplorerButton, runtimeX + margin, contentTop + 208, runtimeW - margin * 2, 28, TRUE);
 
         MoveWindow(m_inspector, inspectorX, contentTop, inspectorW, contentH, TRUE);
         MoveWindow(m_nameLabel, 12, 12, 100, 22, TRUE);
@@ -682,6 +688,7 @@ namespace GPlatform::Editor
     void EditorPanels::Shutdown() noexcept
     {
         m_configurationAdapter.reset();
+        m_graphExplorerPanel.Shutdown();
         (void)m_commandScheduler.CancelAll();
         m_scheduledCommandScene = nullptr;
         m_scheduledCommandSceneId.clear();
@@ -1475,6 +1482,7 @@ namespace GPlatform::Editor
     {
         (void)lParam;
         const int command = LOWORD(wParam);
+        if (command == GraphExplorerButtonId) { m_graphExplorerPanel.Show(); return true; }
         if (command == AssetViewTrashId) {
             if (!m_mediaLibrary) { if (m_assetStatus) SetWindowTextW(m_assetStatus, L"Open a project before viewing its trash."); return true; }
             m_showingTrash = !m_showingTrash;
