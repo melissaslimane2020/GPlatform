@@ -16,6 +16,8 @@
 
 namespace GPlatform::Core
 {
+    class TaskGraph;
+
     // Typed result handles remain valid independently of the graph's storage.
     template<class T>
     class TaskHandle
