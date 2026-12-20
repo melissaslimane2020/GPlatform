@@ -14,7 +14,7 @@ RendererSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& sto
  for(const auto& assetId:assets){
   if(assetId.empty()||!emitted.insert(assetId).second)continue;
   Node asset;asset.id="render-asset/"+assetId;asset.kind="render-asset-dependency";asset.label=assetId;asset.source={"RuntimeAssetResolver",assetId,""};
-  asset.properties["failed"]=renderer.IsAssetDependencyFailed(assetId)?"true":"false";nodes.push_back(std::move(asset));
+  asset.properties["failed"]=renderer.IsAssetDependencyFailed(assetId)?"true":"false";asset.properties["pending"]=renderer.IsAssetDependencyPending(assetId)?"true":"false";nodes.push_back(std::move(asset));
   Edge edge;edge.id="renderer-asset/"+assetId;edge.from="renderer/d3d11-runtime";edge.to="render-asset/"+assetId;edge.type=EdgeType::Uses;edge.source={"RuntimeAssetResolver",assetId,""};edge.reason="Renderer runtime asset resolver tracks this asset dependency.";edges.push_back(std::move(edge));
  }
  return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
