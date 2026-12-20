@@ -1,6 +1,7 @@
 #pragma once
 #include "ConfigurationProvider.hpp"
 #include "ConfigurationPath.hpp"
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
