@@ -579,24 +579,24 @@ ForgetPeerState / PeerStateStore::ForgetPeer يزيل حالة النظير بس
 
 ```cpp
 auto retryWorker = eventBus.StartDistributedOutboxRetry(
-    outbox,
-    [&](const OutboxEvent& item, std::string& error, std::stop_token stop,
+    outboxOwner, senderDependencies,
+    [senderDependencies](const OutboxEvent& item, std::string& error, std::stop_token stop,
         std::chrono::steady_clock::time_point deadline) {
-        auto& node = nodeFor(item.destinationPeer);
-        auto proof = proofFor(item.destinationPeer, item.destinationTopic);
+        auto& node = senderDependencies->nodeFor(item.destinationPeer);
+        auto proof = senderDependencies->proofFor(item.destinationPeer, item.destinationTopic);
         return Distributed::SendOutboxEvent(node, item, proof, error, stop, deadline,
                                             transportConfig.maxFrameBytes);
     },
     EventRetryPolicy{},
     std::chrono::seconds(3),
-    [&](const OutboxEvent& item, std::string& reason) {
+    [senderDependencies](const OutboxEvent& item, std::string& reason) {
         DeadLetter letter;
         letter.id = item.id;
         letter.type = item.type;
         letter.reason = reason;
         letter.attempts = item.retryAttempts;
         letter.payload = item.payload;
-        return deadLetterStore.Put(std::move(letter));
+        return senderDependencies->deadLetterStore().Put(std::move(letter));
     });
 ```
 
