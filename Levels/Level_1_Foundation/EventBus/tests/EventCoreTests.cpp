@@ -32,7 +32,7 @@ int main(){
 
  {
   std::atomic<bool>entered{false},release{false};std::promise<EventResult>firstDone,overloadDone,otherDone;auto firstFuture=firstDone.get_future();auto overloadFuture=overloadDone.get_future();auto otherFuture=otherDone.get_future();
-  EventSubscriptionOptions shared;shared.consumerId="async-shared-consumer";
+  EventSubscriptionOptions shared;shared.consumerId="async-shared-consumer";shared.maxPendingDeliveries=1;
   auto blocking=bus.Subscribe<AsyncConsumerEvent>([&](const AsyncConsumerEvent&){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();},shared);std::atomic<int>fanoutCalls{0};EventSubscriptionOptions fanoutOptions;fanoutOptions.consumerId="async-independent-fanout";auto fanout=bus.Subscribe<AsyncConsumerEvent>([&](const AsyncConsumerEvent&){++fanoutCalls;},fanoutOptions);
   EventSubscriptionOptions otherOptions;otherOptions.consumerId="independent-consumer";std::atomic<int>otherCalls{0};
   auto independent=bus.Subscribe<AsyncOtherConsumerEvent>([&](const AsyncOtherConsumerEvent&){++otherCalls;},otherOptions);
