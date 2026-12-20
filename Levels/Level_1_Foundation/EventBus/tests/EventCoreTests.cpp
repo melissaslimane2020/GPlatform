@@ -9,7 +9,7 @@ using namespace GPlatform::Events;
 struct Ping{int value=0;};
 struct Checked{int value=0;};
 struct AsyncFailure{};
-struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};
+struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};struct LimitedAsyncEvent{};
 template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"tests.checked","EventBusTests",Version};}static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
  EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});bus.Router().SetAllowUnregisteredLocal(true);
@@ -47,6 +47,19 @@ int main(){
   release.store(true,std::memory_order_release);assert(firstFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(firstFuture.get().status==EventStatus::Delivered);
   (void)blocking;(void)independent;assert(bus.ConsumerMetrics("async-shared-consumer").inFlight==0);
+ }
+
+ {
+  std::atomic<bool>entered{false},release{false};std::promise<EventResult>done;auto future=done.get_future();
+  EventSubscriptionOptions limited;limited.consumerId="limited-async-consumer";limited.maxPendingDeliveries=1;
+  auto sub=bus.Subscribe<LimitedAsyncEvent>([&](const LimitedAsyncEvent&){entered.store(true,std::memory_order_release);while(!release.load(std::memory_order_acquire))std::this_thread::yield();},limited);
+  assert(bus.PublishAsync(LimitedAsyncEvent{},{},[&](const EventResult&r){done.set_value(r);}).status==EventStatus::AcceptedQueued);
+  while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+  auto overflow=bus.PublishAsync(LimitedAsyncEvent{});
+  assert(overflow.status==EventStatus::ConsumerOverloaded);
+  assert(bus.ConsumerMetrics("limited-async-consumer").pending==1);
+  release.store(true,std::memory_order_release);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  assert(future.get().status==EventStatus::Delivered);(void)sub;
  }
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
