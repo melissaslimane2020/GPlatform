@@ -82,7 +82,7 @@ public:
    }
   };
   for(const auto& id:selected)add_dependencies(id);
-  std::string lastFailure;
+  std::string lastFailure;std::map<std::string,std::string> assignments;
   auto solve=[&](auto&& self,std::size_t index)->bool{
    if(index>=pending.size())return true;
    if(++result.explored_states>request.policy.maximum_backtracks)return false;
@@ -100,7 +100,7 @@ public:
     result.decisions.push_back({req.capability,provider->id,provider->version,req.requester,"Selected compatible provider using deterministic policy."});
     add_dependencies(provider->id);
     if(!HasConflict(s,selected)&&self(self,index+1))return true;
-    selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);
+    selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);assignments=std::move(savedAssignments);
     result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);
     if(result.explored_states>request.policy.maximum_backtracks)break;
    }
