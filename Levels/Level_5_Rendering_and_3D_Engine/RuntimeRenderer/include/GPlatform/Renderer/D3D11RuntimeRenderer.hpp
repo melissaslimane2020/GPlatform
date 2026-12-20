@@ -29,7 +29,8 @@ namespace GPlatform::Renderer
         void Render(const Scene::Scene* scene, Runtime::GameRuntime* runtime = nullptr) noexcept;
         void Shutdown() noexcept;
         [[nodiscard]] std::vector<std::string> AssetDependencyIds() const { return m_assetResolver.DependencyAssetIds(); }
-        [[nodiscard]] bool IsAssetDependencyFailed(const std::string& id) const noexcept { return m_assetResolver.IsDependencyFailed(id); }\n        [[nodiscard]] bool IsAssetDependencyPending(const std::string& id) const noexcept { return m_assetResolver.IsDependencyPending(id); }
+        [[nodiscard]] bool IsAssetDependencyFailed(const std::string& id) const noexcept { return m_assetResolver.IsDependencyFailed(id); }
+        [[nodiscard]] bool IsAssetDependencyPending(const std::string& id) const noexcept { return m_assetResolver.IsDependencyPending(id); }
         [[nodiscard]] bool IsReady() const noexcept
         {
             return m_core.IsReady();
