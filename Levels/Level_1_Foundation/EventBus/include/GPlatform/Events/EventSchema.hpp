@@ -39,8 +39,8 @@ struct EventSchemaDescriptor {
   if(name.empty()||owner.empty()||name.size()>512||owner.size()>65535||name.find('\0')!=std::string::npos||owner.find('\0')!=std::string::npos||fields.size()>8192||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||maxContextBytes==0||maxContextBytes>1024*1024||
      name=="unassigned"||owner=="unassigned"||(durable&&retentionDays==0)||(static_cast<unsigned>(classification)>=static_cast<unsigned>(DataClassification::Confidential)&&allowedConsumers.empty()))return false;
-  std::size_t metadataBytes=name.size()+owner.size();if(!account(64))return false;
-  const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};
+  std::size_t metadataBytes=name.size()+owner.size();
+  const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};if(!account(64))return false;
   for(std::size_t i=0;i<fields.size();++i){
    const auto&field=fields[i];
    if(!field.Valid()||static_cast<unsigned>(field.classification)>static_cast<unsigned>(classification)||(field.retentionDays&&deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention)||field.enumValues.size()>4096)return false;
