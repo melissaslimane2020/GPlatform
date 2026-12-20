@@ -42,7 +42,7 @@ int main(){
   int selected=-1;
   assert(q.Push([&]{selected=99;},EventPriority::Background));
   std::atomic<bool>producing{true};std::thread producer([&]{while(producing.load(std::memory_order_acquire)){(void)q.Push([]{},EventPriority::Critical);std::this_thread::sleep_for(std::chrono::milliseconds(2));}});
-  std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+  for(int i=0;i<500&&q.Size()<80;++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));assert(q.Size()>=80);std::this_thread::sleep_for(std::chrono::milliseconds(1100));
   std::function<void()>task;assert(q.WaitPop(task));task();assert(selected==99);producing.store(false,std::memory_order_release);producer.join();
  }
 
