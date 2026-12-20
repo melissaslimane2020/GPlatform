@@ -141,8 +141,7 @@ public:
   if(!c.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"Distributed publication requires an explicit monotonic sequence");c.MarkPublished();auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
   if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"Confidential events require a registered schema and consumer policy");if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");
-  if(schema){std::vector<std::string>fields;for(const auto&field:schema->fields)fields.push_back(field.name);if(!state_->router.AllowsFields(std::type_index(typeid(T)),c,fields))return EventResult::Failure(EventStatus::Rejected,"Route policy excludes one or more schema fields");}
+  if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;if(schema)q.schemaOwner=schema->owner;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
   else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
@@ -177,8 +176,7 @@ public:
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema&&(c.eventType!=schema->name||payload.size()>schema->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))
    return EventResult::Failure(EventStatus::ValidationFailed,"Event does not satisfy its registered schema");
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches event");
-  if(schema){std::vector<std::string>fields;for(const auto&field:schema->fields)fields.push_back(field.name);if(!state_->router.AllowsFields(std::type_index(typeid(T)),c,fields))return EventResult::Failure(EventStatus::Rejected,"Route policy excludes one or more schema fields");}
+  if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){
    if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);
@@ -306,7 +304,7 @@ public:
   if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return{};
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,false))return{};
+  if(c.eventType.empty())return{};std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);if(!state_->router.Explain(std::type_index(typeid(T)),c,false,routeFields).allowed)return{};
   std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
   if(state_->config.accessController){
     if(!state_->config.accessController->Authenticate(principal,error))return{};
