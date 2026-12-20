@@ -1,5 +1,4 @@
 #pragma once
-#pragma once
 #include <chrono>
 #include <cstdint>
 namespace GPlatform::Events {

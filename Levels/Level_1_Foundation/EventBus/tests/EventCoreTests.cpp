@@ -20,7 +20,7 @@ int main(){
  assert(bus.Publish(Checked{-1}).status==EventStatus::ValidationFailed);
  std::promise<void> delivered;auto future=delivered.get_future();
  auto asyncSub=bus.Subscribe<Ping>([&](const Ping&){delivered.set_value();});
- assert(bus.PublishAsync(Ping{1}));assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+ assert(bus.PublishAsync(Ping{1}).status==EventStatus::AcceptedQueued);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
  bus.Shutdown(true);assert(bus.Snapshot().state==EventBusState::Stopped);
