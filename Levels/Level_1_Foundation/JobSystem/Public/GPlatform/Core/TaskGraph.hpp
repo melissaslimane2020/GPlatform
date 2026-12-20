@@ -179,10 +179,10 @@ namespace GPlatform::Core
             EnsureMutable();
             if (jobs.CurrentWorkerIndex() != JobSystem::ExternalThreadIndex)
                 throw std::logic_error("TaskGraph::Execute cannot block a JobSystem worker");
-            // Validate before consuming the graph. A rejected cyclic graph can
-            // still be repaired by its owner and submitted again.
+            // Validate and prepare before consuming the graph. A rejected
+            // cyclic graph or an allocation failure before submission remains
+            // repairable by its owner.
             const auto order = TopologicalOrder();
-            m_executed = true;
             std::vector<std::size_t> remaining(m_nodes.size());
             for (std::size_t id = 0; id < m_nodes.size(); ++id)
                 remaining[id] = m_nodes[id].dependencies.size();
@@ -190,6 +190,7 @@ namespace GPlatform::Core
             TaskGraphExecutionReport report;
             report.criticalPathEstimate = CriticalPathEstimateFromOrder(order);
             std::size_t completed = 0;
+            bool executionStarted = false;
             while (completed < m_nodes.size())
             {
                 std::vector<std::size_t> ready;
@@ -207,6 +208,11 @@ namespace GPlatform::Core
                     try
                     {
                         auto future = jobs.Submit(m_nodes[id].execute);
+                        if (!executionStarted)
+                        {
+                            m_executed = true;
+                            executionStarted = true;
+                        }
                         m_nodes[id].execute = {};
                         futures.emplace_back(id, std::move(future));
                     }
@@ -238,6 +244,7 @@ namespace GPlatform::Core
                 ++report.executionBatches;
                 report.maximumBatchSize = std::max(report.maximumBatchSize, ready.size());
             }
+            m_executed = true;
             report.completedTasks = completed;
             return report;
         }
