@@ -10,7 +10,7 @@ std::int64_t DistributedOutboxRetryWorker::UnixMillis()noexcept{return std::chro
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
  :outbox_(o),sender_(std::move(s)),policy_(p),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
  if(!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Invalid distributed Outbox retry worker configuration");
- metrics_.running=true;worker_=std::thread([this]{Run();});
+ metrics_.running=true;worker_=std::thread([this]{Run();});workerId_=worker_.get_id();
 }
 DistributedOutboxRetryWorker::Sender DistributedOutboxRetryWorker::AdaptLegacySender(LegacySender sender){
  if(!sender)throw std::invalid_argument("Distributed Outbox retry worker requires a Sender");
@@ -24,12 +24,12 @@ DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,LegacyS
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
 void DistributedOutboxRetryWorker::RequestStop()noexcept{stopSource_.request_stop();{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();}
 bool DistributedOutboxRetryWorker::StopFor(std::chrono::milliseconds timeout)noexcept{
- if(timeout.count()<0)return false;std::unique_lock joinLock(joinMutex_);RequestStop();if(!worker_.joinable())return true;if(worker_.get_id()==std::this_thread::get_id())return false;
+ if(timeout.count()<0)return false;if(workerId_==std::this_thread::get_id()){RequestStop();return false;}std::unique_lock joinLock(joinMutex_);RequestStop();if(!worker_.joinable())return true;
  std::unique_lock lock(mutex_);const auto done=[&]{return !metrics_.running;};bool ready=false;
  if(timeout==std::chrono::milliseconds::max()){changed_.wait(lock,done);ready=true;}else ready=changed_.wait_for(lock,timeout,done);
  lock.unlock();if(!ready)return false;worker_.join();return true;
 }
-void DistributedOutboxRetryWorker::Stop()noexcept{RequestStop();if(worker_.joinable()&&worker_.get_id()!=std::this_thread::get_id())(void)StopFor(std::chrono::milliseconds::max());}
+void DistributedOutboxRetryWorker::Stop()noexcept{RequestStop();if(workerId_!=std::this_thread::get_id())(void)StopFor(std::chrono::milliseconds::max());}
 void DistributedOutboxRetryWorker::Wake()noexcept{changed_.notify_all();}
 DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noexcept{std::scoped_lock lock(mutex_);return metrics_;}
 void DistributedOutboxRetryWorker::Run()noexcept{
