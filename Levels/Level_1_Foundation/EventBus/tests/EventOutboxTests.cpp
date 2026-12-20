@@ -32,6 +32,17 @@ int main(){
  auto compactPath=std::filesystem::temp_directory_path()/"gplatform-outbox-compaction.journal";std::filesystem::remove(compactPath,ec);const std::string deletedPayload="DELETE-THIS-PAYLOAD",livePayload="KEEP-THIS-PAYLOAD";{EventOutbox compacting(compactPath);OutboxEvent deleted;deleted.id={9010};deleted.type="retention.deleted";deleted.payload.assign(reinterpret_cast<const std::byte*>(deletedPayload.data()),reinterpret_cast<const std::byte*>(deletedPayload.data()+deletedPayload.size()));OutboxEvent live;live.id={9011};live.type="retention.live";live.payload.assign(reinterpret_cast<const std::byte*>(livePayload.data()),reinterpret_cast<const std::byte*>(livePayload.data()+livePayload.size()));assert(compacting.Append(deleted)&&compacting.Append(live));const auto beforeAck=std::filesystem::file_size(compactPath);assert(compacting.Acknowledge(deleted.id));assert(std::filesystem::file_size(compactPath)>beforeAck);assert(compacting.MaintenanceMetrics().compactions==0);assert(compacting.CompactRetention(error));auto remaining=compacting.Pending();assert(remaining.size()==1&&remaining[0].id==live.id&&remaining[0].payload.size()==livePayload.size());}
  {EventOutbox recovered(compactPath);auto remaining=recovered.Pending();assert(remaining.size()==1&&remaining[0].id.value==9011);assert(!recovered.Append(OutboxEvent{.id={9010},.type="retention.deleted"}));}std::ifstream compactFile(compactPath,std::ios::binary);std::string compactBytes((std::istreambuf_iterator<char>(compactFile)),{});assert(compactBytes.find(deletedPayload)==std::string::npos&&compactBytes.find(livePayload)!=std::string::npos);compactFile.close();std::filesystem::remove(compactPath,ec);
 
+ // Recovery replays ACK records without triggering a synchronous snapshot rewrite.
+ auto startupPath=std::filesystem::temp_directory_path()/"gplatform-outbox-startup-no-compaction.journal";std::filesystem::remove(startupPath,ec);
+ {
+  EventOutbox writer(startupPath);OutboxEvent item;item.id={9100};item.type="retention.startup";item.payload.resize(1024,std::byte{0x31});assert(writer.Append(item));assert(writer.Acknowledge(item.id));
+ }
+ const auto startupBytes=std::filesystem::file_size(startupPath);
+ {
+  EventOutbox recovered(startupPath);assert(recovered.Size()==0);assert(recovered.MaintenanceMetrics().compactions==0);assert(std::filesystem::file_size(startupPath)==startupBytes);
+ }
+ std::filesystem::remove(startupPath,ec);
+
  // The automatic maintenance threshold amortizes compaction across ACK batches.
  auto batchPath=std::filesystem::temp_directory_path()/"gplatform-outbox-batch-compaction.journal";std::filesystem::remove(batchPath,ec);
  {
