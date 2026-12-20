@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include "SourceReference.hpp"
+#include "GraphIndexes.hpp"
 
 namespace GPlatform::DependencyGraph {
 enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState };
@@ -143,8 +144,17 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
 }
 }
 class Snapshot final {
- std::string id_;std::uint64_t revision_{};Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;
- Snapshot(std::string id,std::uint64_t rev,Context c,std::map<std::string,Node> n,std::map<std::string,Edge> e):id_(std::move(id)),revision_(rev),context_(std::move(c)),nodes_(std::move(n)),edges_(std::move(e)){}
+ std::string id_;std::uint64_t revision_{};Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;GraphIndexes indexes_;
+ Snapshot(std::string id,std::uint64_t rev,Context c,std::map<std::string,Node> n,std::map<std::string,Edge> e):id_(std::move(id)),revision_(rev),context_(std::move(c)),nodes_(std::move(n)),edges_(std::move(e)),indexes_(rev){
+  const auto contextKey=GraphIndexes::ContextKey(context_.project,context_.platform,context_.architecture,context_.build_configuration,context_.runtime_environment);
+  for(const auto&[edgeId,edge]:edges_){
+   indexes_.AddAdjacency(edgeId,edge.from,edge.to);
+   indexes_.AddType(edgeId,static_cast<unsigned>(edge.type));
+   indexes_.AddSource(edgeId,edge.source.system);
+   indexes_.AddContext(edgeId,contextKey);
+   for(const auto& constraint:edge.constraints){const auto& scope=constraint.scope;indexes_.AddContext(edgeId,GraphIndexes::ContextKey(scope.project,scope.platform,scope.architecture,scope.build_configuration,scope.runtime_environment));}
+  }
+ }
  friend class SnapshotStore;
  friend class SnapshotRepository;
  friend class CycleAnalyzer;
@@ -153,8 +163,15 @@ public:
  const Context& GetContext()const noexcept{return context_;}const auto& Nodes()const noexcept{return nodes_;}const auto& Edges()const noexcept{return edges_;}
  const Node* FindNode(const std::string&id)const noexcept{auto i=nodes_.find(id);return i==nodes_.end()?nullptr:&i->second;}
  const Edge* FindEdge(const std::string&id)const noexcept{auto i=edges_.find(id);return i==edges_.end()?nullptr:&i->second;}
- std::vector<const Edge*> Outgoing(const std::string&id)const{std::vector<const Edge*>v;for(const auto&[_,e]:edges_)if(e.from==id)v.push_back(&e);return v;}
- std::vector<const Edge*> Incoming(const std::string&id)const{std::vector<const Edge*>v;for(const auto&[_,e]:edges_)if(e.to==id)v.push_back(&e);return v;}
+ std::vector<const Edge*> Outgoing(const std::string&id)const{return Resolve(indexes_.Outgoing(id));}
+ std::vector<const Edge*> Incoming(const std::string&id)const{return Resolve(indexes_.Incoming(id));}
+ std::vector<const Edge*> OutgoingByType(EdgeType type)const{return Resolve(indexes_.ByType(static_cast<unsigned>(type)));}
+ std::vector<const Edge*> EdgesBySource(const std::string& sourceSystem)const{return Resolve(indexes_.BySource(sourceSystem));}
+ std::vector<const Edge*> EdgesByContext(const std::string& contextKey)const{return Resolve(indexes_.ByContext(contextKey));}
+ const GraphIndexes& Indexes()const noexcept{return indexes_;}
+ static std::string ContextIndexKey(const Context& c){return GraphIndexes::ContextKey(c.project,c.platform,c.architecture,c.build_configuration,c.runtime_environment);}
+private:
+ std::vector<const Edge*> Resolve(const std::vector<std::string>& ids)const{std::vector<const Edge*> result;result.reserve(ids.size());for(const auto& id:ids)if(const auto* edge=FindEdge(id))result.push_back(edge);return result;}
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 struct GraphEvent {
