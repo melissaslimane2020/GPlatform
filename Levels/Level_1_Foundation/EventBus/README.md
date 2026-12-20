@@ -551,6 +551,11 @@ SubscribeCheckpointed ينفذ callback ثم يكتب checkpoint في سجل م�
 
 ForgetPeerState / PeerStateStore::ForgetPeer يزيل حالة النظير بسجل tombstone دائم. هذا إجراء إداري فقط: يجب أولاً إبطال اعتماد النظير/جلسة الاتصال القديمة وتدوير هوية الجلسة؛ حذف حواجز replay دون إبطال الاعتماد يعيد فتح نافذة قبول الإطارات القديمة. لا ينفذ النظام انتهاء صلاحية زمنياً تلقائياً حتى لا يحذف حاجز replay صالحاً بصمت.
 
+
+### اختبارات الاعتمادية متعددة العمليات
+
+أضيف DistributedProcessIntegrationTests على أنظمة POSIX: يرسل المرسل إطاراً عبر socketpair إلى عملية مستقبل مستقلة، ثم تُنهى العملية بعد حفظ المعالجة دون ACK؛ يعاد تشغيل المستقبل والمرسل على اتصال جديد، ويُصنف الإطار المعاد كـDuplicate، ويؤخر ACK، ولا يزال Outbox محتفظاً بالحدث حتى التحقق من هوية ACK وتسلسله. كما يغطي الاختبار إطاراً ذا CRC تالفاً وانقطاع الاتصال مع بقاء الحدث في Outbox. هذا اختبار عمليات فعلية على socketpair وليس اختبار TCP loopback؛ تغطية TCP تبقى في DistributedTcpTransportTests.
+
 ### نتائج الكتابة والاسترداد في EventJournal
 
 - AppendDetailed يميز Committed وNotCommitted وDurabilityUncertain بدلاً من دمج فشل flush مع فشل الكتابة.
