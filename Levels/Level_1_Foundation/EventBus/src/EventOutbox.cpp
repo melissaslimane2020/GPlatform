@@ -1,5 +1,7 @@
 #include "GPlatform/Events/EventOutbox.hpp"
 #include <limits>
+#include <chrono>
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 namespace GPlatform::Events {namespace {
@@ -27,7 +29,7 @@ bool EventOutbox::ScheduleRetry(EventId id,std::int64_t nextAttempt,std::string 
 bool EventOutbox::ResetRetry(EventId id,std::int64_t now,std::string reason){if(!id||now<0||reason.size()>1024*1024)return false;std::scoped_lock l(mutex_);auto i=pending_.find(id.value);if(i==pending_.end())return false;auto updated=i->second;updated.retryAttempts=0;updated.lastAttemptAtUnixMs=0;updated.ackDeadlineUnixMs=0;updated.nextAttemptAtUnixMs=now;updated.lastError=std::move(reason);auto bytes=EncodeRetry(updated);if(bytes.empty()||!journal_.Append("OutboxRetryReset",bytes))return false;i->second=std::move(updated);return true;}
 bool EventOutbox::Acknowledge(EventId id){if(!id)return false;std::scoped_lock l(mutex_);if(!pending_.contains(id.value))return false;std::vector<std::byte>b;Put(b,id.value,8);if(!journal_.Append("OutboxAck",b))return false;pending_.erase(id.value);return true;}
 std::size_t EventOutbox::Expire(std::int64_t now){if(now<0)return 0;std::scoped_lock l(mutex_);std::size_t removed=0;for(auto i=pending_.begin();i!=pending_.end();){if(!i->second.expiresAtUnixMs||i->second.expiresAtUnixMs>now){++i;continue;}std::vector<std::byte>b;Put(b,i->first,8);if(!journal_.Append("OutboxAck",b))break;i=pending_.erase(i);++removed;}return removed;}
-std::vector<OutboxEvent>EventOutbox::Pending()const{const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)const_cast<EventOutbox*>(this)->Expire(now);std::scoped_lock l(mutex_);std::vector<OutboxEvent>v;for(const auto&[id,e]:pending_){(void)id;v.push_back(e);}return v;}
+std::vector<OutboxEvent>EventOutbox::Pending()const{const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)const_cast<EventOutbox*>(this)->Expire(now);std::scoped_lock l(mutex_);std::vector<OutboxEvent>v;for(const auto&[id,e]:pending_){(void)id;if(!e.expiresAtUnixMs||e.expiresAtUnixMs>now)v.push_back(e);}return v;}
 bool EventOutbox::Replay(const std::function<bool(const OutboxEvent&)>&fn)const{if(!fn)return false;for(const auto&e:Pending())if(!fn(e))return false;return true;}
-std::size_t EventOutbox::Size()const noexcept{const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)const_cast<EventOutbox*>(this)->Expire(now);std::scoped_lock l(mutex_);return pending_.size();}
+std::size_t EventOutbox::Size()const{const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)const_cast<EventOutbox*>(this)->Expire(now);std::scoped_lock l(mutex_);return static_cast<std::size_t>(std::count_if(pending_.begin(),pending_.end(),[&](const auto&entry){return !entry.second.expiresAtUnixMs||entry.second.expiresAtUnixMs>now;}));}
 }
