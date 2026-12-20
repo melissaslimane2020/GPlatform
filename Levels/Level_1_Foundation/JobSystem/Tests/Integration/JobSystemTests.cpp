@@ -186,6 +186,29 @@ int main()
     Require(groupedFailurePropagated);
     Require(failingGroup.Snapshot().failed == 1);
 
+    // A task that throws after cancellation was requested is a failure,
+    // not a cooperatively cancelled completion.
+    GPlatform::Core::JobGroup cancelledFailureGroup(jobs);
+    std::promise<void> cancelledFailureStarted;
+    auto cancelledFailureStartedFuture = cancelledFailureStarted.get_future();
+    auto cancelledFailure = cancelledFailureGroup.Submit(
+        [&cancelledFailureStarted](std::stop_token)
+        {
+            cancelledFailureStarted.set_value();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            throw std::runtime_error("failure after cancellation request");
+        });
+    cancelledFailureStartedFuture.wait();
+    Require(cancelledFailureGroup.Cancel());
+    bool cancelledFailurePropagated = false;
+    try { cancelledFailure.get(); }
+    catch (const std::runtime_error&) { cancelledFailurePropagated = true; }
+    cancelledFailureGroup.Wait();
+    const auto cancelledFailureSnapshot = cancelledFailureGroup.Snapshot();
+    Require(cancelledFailurePropagated);
+    Require(cancelledFailureSnapshot.failed == 1);
+    Require(cancelledFailureSnapshot.cancelled == 0);
+
     // Cancellation is delivered as a real stop token to running group tasks.
     GPlatform::Core::JobGroup cancellableGroup(jobs);
     std::promise<void> groupTaskStarted;
