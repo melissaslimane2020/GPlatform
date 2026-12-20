@@ -114,7 +114,7 @@ public:
   std::string error;if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   std::vector<std::byte> bytes;if(!serializer.Encode(e,bytes,error))return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Event serialization failed":error);
   if(d&&(bytes.size()>d->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(d->classification)))return EventResult::Failure(EventStatus::ValidationFailed,"Event payload exceeds schema limit or classification is below schema policy");
-  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;item.partitionKey=c.partitionKey;item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence?c.sequence:c.id.value;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=std::move(bytes);
+  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;item.partitionKey=c.partitionKey;item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence?c.sequence:c.id.value;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(d&&!SetRetentionExpiry(&*d,item.createdAtUnixMs,item.expiresAtUnixMs))return EventResult::Failure(EventStatus::ValidationFailed,"Schema retention expiry exceeds timestamp range");item.payload=std::move(bytes);
   if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Event outbox could not persist the event");
   auto r=Dispatch<T>(state_,e,c,std::move(p),false);if(r.status==EventStatus::Unauthorized){(void)outbox.Acknowledge(c.id);return r;}
   if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return{EventStatus::Stored,r.delivered,"Delivered locally; durable acknowledgement failed and replay may redeliver",c.sequence};}
@@ -176,7 +176,7 @@ public:
   item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence;
   item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
-  item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=payload;
+  item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(schema&&!SetRetentionExpiry(&*schema,item.createdAtUnixMs,item.expiresAtUnixMs))return EventResult::Failure(EventStatus::ValidationFailed,"Schema retention expiry exceeds timestamp range");item.payload=payload;
   if(!retryPolicy.Valid()||ackTimeout.count()<=0)return EventResult::Failure(EventStatus::ValidationFailed,"Invalid distributed retry policy or ACK timeout");
   bool inserted=false;
   if(!outbox.Append(std::move(item),&inserted))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
@@ -309,7 +309,7 @@ public:
   item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;
   item.sequence=c.sequence;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
-  item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=bytes;
+  item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(schema&&!SetRetentionExpiry(&*schema,item.createdAtUnixMs,item.expiresAtUnixMs))return{};item.payload=bytes;
   if(!outbox.Append(std::move(item)))return{};
   auto payload=std::make_shared<T>(std::move(event));auto delivered=std::make_shared<std::atomic_bool>(false);
   const auto id=c.id;const auto type=c.eventType;auto state=state_;
@@ -335,7 +335,7 @@ public:
  EventDurableReplayReport ReplayDurable(
   EventOutbox&outbox,const EventSerializer<T>&serializer,EventPrincipal principal={}){
   EventDurableReplayReport report;auto current=state_->schemas.Find<T>();
-  for(const auto&item:outbox.Pending()){
+  const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);for(const auto&item:outbox.Pending()){
     ++report.examined;if(!current||item.type!=current->name||
       !state_->schemas.Compatible<T>(item.schemaVersion,current->version)){++report.remaining;continue;}
     ++report.matched;T event{};std::string error;bool decoded=false;
@@ -369,6 +369,13 @@ public:
  }
  void Shutdown(bool drain=true)noexcept{(void)ShutdownFor(std::chrono::milliseconds::max(),drain);}
 private:
+ static bool SetRetentionExpiry(const EventSchemaDescriptor*schema,std::int64_t created,std::int64_t&expiry)noexcept{
+  expiry=0;if(!schema||schema->deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention)return true;
+  if(!schema->retentionDays||created<0)return false;
+  constexpr std::uint64_t dayMs=86400000;const auto delta=static_cast<std::uint64_t>(schema->retentionDays)*dayMs;
+  if(delta>static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()-created))return false;
+  expiry=created+static_cast<std::int64_t>(delta);return true;
+ }
  template<class T,class F,class P>EventSubscription SubscribeImpl(F&&fn,EventSubscriptionOptions o,P filter){
   using L=std::decay_t<F>;static_assert(std::is_invocable_v<L&,const T&>||std::is_invocable_v<L&,const T&,const EventContext&>);if(!o.Valid())throw std::invalid_argument("Invalid subscription options");auto d=state_->schemas.Descriptor<T>();auto type=d?d->name:typeid(T).name();
   if(state_->config.accessController){std::string error;if(!state_->config.accessController->Authenticate(o.principal,error))throw std::runtime_error(error.empty()?"Subscriber authentication failed":error);EventAuthorizationRequest q;q.operation=EventOperation::Subscribe;q.principal=o.principal;q.eventType=type;q.channel=o.channel;q.context.tenantId=o.tenantId;q.context.workspaceId=o.workspaceId;if(!state_->config.accessController->Authorize(q,error))throw std::runtime_error(error.empty()?"Subscription is not authorized":error);}else if(state_->config.requireAuthenticatedSubscribers)throw std::runtime_error("Authenticated subscribers require an access controller");
