@@ -57,7 +57,7 @@ private:
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
  std::atomic<std::uint64_t>m_nextJobId{1};mutable std::mutex m_mutex;std::mutex m_lifecycleMutex;std::condition_variable m_condition,m_spaceCondition;
- bool m_accepting{false},m_stopping{false};std::vector<std::unique_ptr<WorkerQueue>>m_queues;std::vector<std::thread>m_workers;std::array<std::atomic<bool>,32>m_workerExited{};std::array<std::size_t,32>m_nextPriority{};
+ bool m_accepting{false},m_stopping{false};std::vector<std::unique_ptr<WorkerQueue>>m_queues;std::vector<std::thread>m_workers;std::array<std::atomic<bool>,32>m_workerExited{};
  std::size_t m_exitedWorkers{},m_totalStartedWorkers{};std::atomic<std::size_t>m_activeWorkerCount{0},m_pendingJobs{0},m_nextQueue{0},m_stealCount{0};
  std::size_t m_minWorkerCount{1},m_maxWorkerCount{32},m_pendingJobsPerWorker{2};std::chrono::milliseconds m_idleRetirementTimeout{500},m_priorityAgingInterval{250};
  std::size_t m_maxPendingJobs{static_cast<std::size_t>(-1)},m_highWatermarkPercent{90},m_lowWatermarkPercent{60};std::atomic<std::size_t>m_blockedProducers{0},m_rejectedSubmissions{0};std::atomic<bool>m_backpressureActive{false};
