@@ -1,5 +1,6 @@
 #include "GPlatform/DependencyGraph/DependencyGraph.hpp"
 #include <cassert>
+#include <sstream>
 using namespace GPlatform::DependencyGraph;
 static SourceReference VerifiedSource(const std::string& id){SourceReference s;s.system="verified-catalog";s.record_id=id;s.revision="7";s.fingerprint="sha256:"+std::string(64,'a');s.captured_at_utc="2026-12-20T08:00:00Z";s.entity_uri="https://example.invalid/catalog/"+id;s.trust=SourceTrust::Verified;return s;}
 int main(){
