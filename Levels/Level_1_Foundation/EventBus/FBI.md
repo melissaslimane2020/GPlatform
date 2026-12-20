@@ -390,3 +390,5 @@
 - **إصلاح إضافي في EventRouter:** أصبحت كل استعلامات Explain/Allows/AllowsFields تفرض explicit scoped route تلقائياً عندما يكون تصنيف EventContext Confidential أو Restricted؛ لم يعد fallback المحلي قابلاً للاستخدام عبر helper API عند نسيان requireExplicit.
 - **حدود إضافية للسياسات:** أضيفت حدود aggregate لبيانات schema وroute allowlists لتفادي تضخم metadata. وأصبحت قواعد التوجيه المتداخلة تحسم بأكثر نطاق تحديداً، مع دمج متحفظ للقواعد المتعادلة.
 - **التحقق:** أضيفت اختبارات لهذه الحالات، لكنها لم تُشغّل في هذه الجولة؛ لا يوجد ادعاء build/CTest ناجح. كما أن retry backoff لكل subscription ما زال يحدث داخل dispatch thread، وهو قيد موثق وليس timeout لإيقاف callback.
+
+- **حماية استعادة Schema Registry:** طُبقت ميزانية 4 MiB أثناء فك سجلات الكتالوج نفسها، مع حد 8,192 descriptor fields و4,096 enum values لكل حقل و4,096 consumer entries، قبل reserve/الاحتفاظ بالمصفوفات؛ أي إن التحقق لا يعتمد فقط على EventSchemaDescriptor::Valid بعد فك سجل كبير بالفعل.
