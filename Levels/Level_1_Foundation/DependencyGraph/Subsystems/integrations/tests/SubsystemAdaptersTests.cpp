@@ -233,7 +233,9 @@ int main()
         Scene::SystemScheduler scheduler;
         Runtime::RuntimePluginManager plugins(scheduler);
         auto snapshot = PluginSubsystemAdapter::Publish(graph, plugins);
-        assert(!snapshot && snapshot.Failure().code == DependencyGraph::ErrorCode::NotFound);
+        assert(snapshot);
+        assert(snapshot.Value()->FindNode("plugin-manager/runtime"));
+        assert(snapshot.Value()->FindNode("plugin-manager/runtime")->properties.at("loaded_count") == "0");
     }
 
     return 0;
