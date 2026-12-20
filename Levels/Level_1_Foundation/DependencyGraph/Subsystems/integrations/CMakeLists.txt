@@ -4,8 +4,20 @@ add_library(GPlatformSubsystemAdapters STATIC
     MemoryResources/ResourceSubsystemAdapter.cpp RendererSubsystemAdapter.cpp PlatformSubsystemAdapter.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation/AudioSubsystemAdapter.cpp
 )
-target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatformRuntime GPlatformPlayerHost)
-target_include_directories(GPlatformSubsystemAdapters PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/MemoryResources ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation)
+target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatformRuntime GPlatformPlayerHost GPlatformAudio)
+target_include_directories(GPlatformSubsystemAdapters PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/MemoryResources
+    ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation
+    ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include
+    ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include
+)
 target_compile_features(GPlatformSubsystemAdapters PUBLIC cxx_std_20)
 if(MSVC)
  target_compile_options(GPlatformSubsystemAdapters PRIVATE /W4 /permissive- /Zc:__cplusplus)
