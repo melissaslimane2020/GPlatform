@@ -28,6 +28,7 @@ class EventSchemaRegistry final {
   if(text.empty())return false;char*end=nullptr;value=std::strtold(text.c_str(),&end);return end==text.c_str()+text.size()&&std::isfinite(value);
  }
  static bool EnumSubset(const EventSchemaField&producer,const EventSchemaField&consumer){
+  if(static_cast<unsigned>(producer.classification)>static_cast<unsigned>(consumer.classification))return false;
   if(!consumer.enumValues.empty()){
    if(producer.enumValues.empty())return false;
    if(!std::all_of(producer.enumValues.begin(),producer.enumValues.end(),[&](const auto&v){return std::find(consumer.enumValues.begin(),consumer.enumValues.end(),v)!=consumer.enumValues.end();}))return false;
@@ -39,6 +40,7 @@ class EventSchemaRegistry final {
  }
  // New consumer reading old producer payloads (backward compatibility).
  static bool CanReadOlder(const EventSchemaDescriptor&newConsumer,const EventSchemaDescriptor&oldProducer){
+  if(static_cast<unsigned>(oldProducer.classification)>static_cast<unsigned>(newConsumer.classification))return false;
   if(newConsumer.fields.empty()||oldProducer.fields.empty())return false;
   for(const auto&required:newConsumer.fields){
    if(!required.required||required.hasDefault)continue;
@@ -49,6 +51,7 @@ class EventSchemaRegistry final {
  }
  // Old consumer reading new producer payloads (forward compatibility).
  static bool CanReadNewer(const EventSchemaDescriptor&oldConsumer,const EventSchemaDescriptor&newProducer){
+  if(static_cast<unsigned>(newProducer.classification)>static_cast<unsigned>(oldConsumer.classification))return false;
   if(oldConsumer.fields.empty()||newProducer.fields.empty())return false;
   for(const auto&expected:oldConsumer.fields){
    const auto*newField=Field(newProducer,expected.name);
