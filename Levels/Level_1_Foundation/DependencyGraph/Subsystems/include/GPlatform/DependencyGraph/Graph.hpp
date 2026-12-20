@@ -55,23 +55,37 @@ inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<st
  Diagnostic diagnostic;diagnostic.code="dependency-graph.error."+std::to_string(static_cast<unsigned>(c));diagnostic.id=Diagnostic::StableId(diagnostic.code,error.subject);diagnostic.message=error.message;diagnostic.subject_id=error.subject;diagnostic.evidence_ids=error.related;diagnostic.severity=DiagnosticSeverity::Error;error.diagnostics.push_back(std::move(diagnostic));return error;
 }
 inline bool ValidId(const std::string& s);
+inline bool ValidScope(const ConstraintScope& scope);
+inline bool ValidContext(const Context& context);
 inline bool ValidMetadata(const std::map<std::string,std::string>& properties){
  for(const auto&[key,value]:properties){
-  if(!ValidId(key)||key.size()>256||value.size()>16384)return false;
+  if(!ValidId(key)||key.size()>256||std::any_of(key.begin(),key.end(),[](unsigned char ch){return std::isspace(ch)!=0;})||value.size()>16384)return false;
   if(std::any_of(value.begin(),value.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;}))return false;
  }
  return true;
 }
+inline bool ValidScope(const ConstraintScope& scope){
+ const auto valid=[](const std::string& value){return value.empty()||ValidId(value);};
+ if(!valid(scope.project)||!valid(scope.platform)||!valid(scope.architecture)||!valid(scope.build_configuration)||!valid(scope.runtime_environment))return false;
+ return std::all_of(scope.features.begin(),scope.features.end(),[](const auto& value){return ValidId(value);});
+}
+inline bool ValidContext(const Context& context){
+ const auto valid=[](const std::string& value){return value.empty()||ValidId(value);};
+ if(!valid(context.project)||!valid(context.platform)||!valid(context.architecture)||!valid(context.build_configuration)||!valid(context.runtime_environment))return false;
+ if(!ValidMetadata(context.properties))return false;
+ return std::all_of(context.features.begin(),context.features.end(),[](const auto& value){return ValidId(value);})&&std::all_of(context.capabilities.begin(),context.capabilities.end(),[](const auto& value){return ValidId(value);});
+}
 inline bool ValidConstraintShape(const Constraint& constraint){
+ if(static_cast<unsigned>(constraint.type)>static_cast<unsigned>(ConstraintType::ConflictsWithNode)||constraint.expected.size()>4096||constraint.explanation.size()>4096||!ValidScope(constraint.scope))return false;
  switch(constraint.type){
-  case ConstraintType::RequiresFeature:case ConstraintType::PlatformEquals:case ConstraintType::ArchitectureEquals:case ConstraintType::BuildConfigurationEquals:case ConstraintType::ProjectEquals:case ConstraintType::RuntimeEnvironmentEquals:case ConstraintType::RequiresCapability:case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:return !constraint.expected.empty();
+  case ConstraintType::RequiresFeature:case ConstraintType::PlatformEquals:case ConstraintType::ArchitectureEquals:case ConstraintType::BuildConfigurationEquals:case ConstraintType::ProjectEquals:case ConstraintType::RuntimeEnvironmentEquals:case ConstraintType::RequiresCapability:case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:return ValidId(constraint.expected);
   case ConstraintType::PropertyEquals:return ValidId(constraint.property_key);
   case ConstraintType::RequiresNode:case ConstraintType::ConflictsWithNode:return ValidId(constraint.target_node);
  }
  return false;
 }
 inline std::string NewStoreIdentity(){static std::atomic<std::uint64_t> sequence{0};std::random_device random;const auto entropy=(static_cast<std::uint64_t>(random())<<32)^random();const auto tick=static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());return std::to_string(entropy)+"-"+std::to_string(tick)+"-"+std::to_string(sequence.fetch_add(1,std::memory_order_relaxed));}
-inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256&&!std::isspace(static_cast<unsigned char>(s.front()))&&!std::isspace(static_cast<unsigned char>(s.back()))&&std::none_of(s.begin(),s.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;});}
+inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256&&!std::isspace(static_cast<unsigned char>(s.front()))&&!std::isspace(static_cast<unsigned char>(s.back()))&&std::none_of(s.begin(),s.end(),[](unsigned char ch){return std::iscntrl(ch)!=0||std::isspace(ch);});}
 inline bool ValidSource(const Source& s){return !s.Empty()&&s.Valid();}
 inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
 inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
@@ -90,10 +104,11 @@ inline int CompareVersion(const std::string&a,const std::string&b){
  return x->prerelease.size()==y->prerelease.size()?0:(x->prerelease.size()<y->prerelease.size()?-1:1);
 }
 inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
+ if(!ValidContext(c))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Context contains invalid identity or metadata fields","context"));
  for(const auto&[id,n]:nodes){
   if(!ValidId(id)||id!=n.id||!ValidId(n.kind))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.id and Node.kind must be valid",id));
   if(!n.version.empty()&&!Version(n.version))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.version must be a valid semantic version",id));
-  if(!ValidMetadata(n.properties))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.properties contains an invalid key or value",id));
+  if(!ValidMetadata(n.properties)||n.label.size()>2048||std::any_of(n.label.begin(),n.label.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;}))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node.label or Node.properties contains invalid metadata",id));
   if(!ValidSource(n.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node provenance is incomplete, revoked, or invalidated",id));
   std::set<std::string> ids;
   for(const auto&x:n.constraints){
@@ -118,6 +133,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  std::map<std::string,std::vector<std::string>> adj;std::map<std::string,std::size_t> degree;for(const auto&[id,_]:nodes)degree[id]=0;
  for(const auto&[id,e]:edges){
   if(!ValidId(id)||id!=e.id||!ValidId(e.from)||!ValidId(e.to))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge identity and endpoints must be valid",id));
+  if(static_cast<unsigned>(e.type)>static_cast<unsigned>(EdgeType::Replaces))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge.type is outside the declared relationship schema",id));
+  if(!ValidMetadata(e.properties)||e.reason.size()>4096||std::any_of(e.reason.begin(),e.reason.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;}))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge.reason or Edge.properties contains invalid metadata",id));
   if(!ValidSource(e.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge provenance is incomplete, revoked, or invalidated",id));
   if(!nodes.contains(e.from)||!nodes.contains(e.to))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge endpoint is missing",id));
   if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering self-cycle at node: "+e.from,e.from,{id}));
