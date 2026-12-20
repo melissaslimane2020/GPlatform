@@ -21,7 +21,7 @@ struct SourceReference {
  bool CompleteIdentity()const noexcept{return !system.empty()&&!record_id.empty();}
  bool HasValidFingerprint()const noexcept{
   constexpr std::string_view prefix="sha256:";
-  return fingerprint.size()==prefix.size()+64&&fingerprint.rfind(prefix,0)==0&&
+  return fingerprint.size()==prefix.size()+64&&fingerprint.compare(0,prefix.size(),prefix.data(),prefix.size())==0&&
    std::all_of(fingerprint.begin()+prefix.size(),fingerprint.end(),[](unsigned char ch){return std::isxdigit(ch)!=0;});
  }
  bool HasValidCaptureTime()const noexcept{
