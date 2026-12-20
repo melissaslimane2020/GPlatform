@@ -146,10 +146,20 @@ int main() {
                 "ordinary Get exposed a secret");
         Require(!service.GetSecret(path.Value(), "untrusted"),
                 "unauthorized secret read was accepted");
-        const auto authorizedValue = service.GetSecret(path.Value(), "security-admin");
+        auto authorizedValue = service.GetSecret(path.Value(), "security-admin");
         Require(authorizedValue && authorizedValue.Value().ToString() == "[REDACTED]" &&
                     authorizedValue.Value().Reveal().ToString() == secret,
                 "authorized secret read did not return the original value");
+        ConfigurationSecretValue movedSecret(std::move(authorizedValue.Value()));
+        Require(authorizedValue.Value().Reveal().IsNull() &&
+                    movedSecret.Reveal().ToString() == secret,
+                "moving a secret wrapper did not clear the moved-from owner");
+        ConfigurationValue nestedTemporary(ConfigurationValue::Object{
+            {"credential", ConfigurationValue(secret)},
+            {"items", ConfigurationValue::Array{ConfigurationValue(secret)}}});
+        ConfigurationSecretValue::SecureErase(nestedTemporary);
+        Require(nestedTemporary.IsNull(),
+                "secure erase did not clear nested temporary configuration values");
         Require(service.Snapshot().values.at("service.access_token").ToString() == "[REDACTED]",
                 "public snapshot exposed a secret");
 
