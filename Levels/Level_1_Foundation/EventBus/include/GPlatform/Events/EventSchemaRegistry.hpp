@@ -108,7 +108,7 @@ public:
    if(old!=archived_.end()){if(EncodeDescriptor(old->second)!=EncodeDescriptor(d))return false;}
    else{auto bytes=EncodeDescriptor(d);if(bytes.empty()||schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed)return false;archived_.emplace(std::move(key),d);}
   }
-  Entry e{std::move(d),[](const void*p,std::string&error){return EventSchema<T>::Validate(*static_cast<const T*>(p),error);}};
+  Entry e{std::move(d),[version=d.version](const void*p,std::string&error){if constexpr(requires(const T&value,std::uint32_t v,std::string&message){EventSchema<T>::Validate(value,v,message);})return EventSchema<T>::Validate(*static_cast<const T*>(p),version,error);else return EventSchema<T>::Validate(*static_cast<const T*>(p),error);}};
   typeNames_[std::type_index(typeid(T))]=e.descriptor.name;versions.emplace(e.descriptor.version,std::move(e));return true;
  }
  template<class T>bool Validate(const T&v,std::string&e)const{return Validate(v,EventSchema<T>::Version,e);}
