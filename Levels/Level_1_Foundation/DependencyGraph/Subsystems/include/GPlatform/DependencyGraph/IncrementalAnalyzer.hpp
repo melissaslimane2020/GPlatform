@@ -40,7 +40,7 @@ public:
    const auto total=(std::max)(previous.Nodes().size(),current.Nodes().size());
    if(total>0&&affected.size()*2>total){report.full_rebuild_required=true;report.reason="Affected region exceeds half of the graph; full analysis is safer.";}
   }
-  if(report.full_rebuild_required){ancestors_cache_.clear();descendants_cache_.clear();if(report.invalidated_nodes.empty())for(const auto&[id,_]:current.Nodes())report.invalidated_nodes.push_back(id);}
+  if(report.full_rebuild_required){ancestors_cache_.clear();descendants_cache_.clear();report.invalidated_nodes.clear();for(const auto&[id,_]:current.Nodes())report.invalidated_nodes.push_back(id);}
   else{
    for(const auto& id:report.invalidated_nodes){ancestors_cache_.erase(id);descendants_cache_.erase(id);}
   }
