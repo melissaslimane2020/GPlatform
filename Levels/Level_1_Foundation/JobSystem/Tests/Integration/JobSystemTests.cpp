@@ -108,6 +108,27 @@ int main()
     Require(priorityOrder == std::vector<int>({1, 2, 3, 4, 5}));
     Require(priorityJobs.Shutdown().completed);
 
+    // A start deadline expires queued work without attempting unsafe thread termination.
+    GPlatform::Core::JobSystem deadlineJobs;
+    Require(deadlineJobs.Start(1));
+    std::promise<void> deadlineGate;
+    auto deadlineRelease = deadlineGate.get_future().share();
+    std::promise<void> deadlineBlockerStarted;
+    auto deadlineBlockerStartedFuture = deadlineBlockerStarted.get_future();
+    auto deadlineBlocker = deadlineJobs.Submit([deadlineRelease, &deadlineBlockerStarted]
+    { deadlineBlockerStarted.set_value(); deadlineRelease.wait(); });
+    deadlineBlockerStartedFuture.wait();
+    auto expiredStart = deadlineJobs.SubmitWithStartDeadline(
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(5), [] { return 99; });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    deadlineGate.set_value();
+    deadlineBlocker.get();
+    bool startDeadlineExpired = false;
+    try { (void)expiredStart.get(); }
+    catch (const GPlatform::Core::JobDeadlineExceeded&) { startDeadlineExpired = true; }
+    Require(startDeadlineExpired);
+    Require(deadlineJobs.Shutdown().completed);
+
     // A continuous stream of critical work must not starve a queued background job.
     GPlatform::Core::JobSystem fairnessJobs;
     Require(fairnessJobs.ConfigurePriorityAging(std::chrono::milliseconds(1)));
