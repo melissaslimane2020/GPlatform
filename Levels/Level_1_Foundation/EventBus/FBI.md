@@ -214,5 +214,5 @@
 
 - **اختبارات مضافة:** `DistributedOutboxRetryWorkerTests.cpp` تغطي استعادة حالة المحاولة بعد إعادة فتح Journal، وفشل الإرسال ثم الاستئناف، والاستنفاد والعزل، وReset/redrive. و`DistributedTcpTransportTests.cpp` تغطي framing والاتصال loopback وإعادة الاتصال بعد قطع النظير.
 
-- **التحقق المنفذ في بيئة العمل:** تم بناء harness CMake معزول للمصادر الجديدة وتشغيل 3 اختبارات بنجاح (Outbox retry، TCP transport، Outbox sender adapter)، كما نجحت تشغيلات AddressSanitizer وUndefinedBehaviorSanitizer لهذه المسارات. هذا ليس بديلاً عن بناء كامل هدف GPlatform EventBus وتشغيل مجموعة CTest الكاملة؛ لم يتم الادعاء بتنفيذ ذلك هنا.
+- **التحقق المنفذ في بيئة العمل:** تم بناء harness CMake معزول للمصادر الجديدة وتشغيل 4 اختبارات بنجاح (Outbox retry، TCP transport، Outbox sender adapter، توافق صيغة Outbox القديمة)، كما نجحت تشغيلات AddressSanitizer وUndefinedBehaviorSanitizer لهذه المسارات. هذا ليس بديلاً عن بناء كامل هدف GPlatform EventBus وتشغيل مجموعة CTest الكاملة؛ لم يتم الادعاء بتنفيذ ذلك هنا.
 
