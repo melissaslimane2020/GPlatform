@@ -32,7 +32,7 @@ bool PeerStateStore::CanAddTopicLocked(const std::string&peer,const std::string&
  std::set<std::string>topics;for(const auto&[key,value]:sent_){(void)value;if(key.first==peer)topics.insert(key.second);}for(const auto&[key,value]:received_){(void)value;if(key.first==peer)topics.insert(key.second);}
  const bool newTopic=!topics.contains(topic);if(newTopic&&topics.size()>=MaxTopicsPerPeer)return false;
  if(newTopic){std::set<std::string>peers;for(const auto&[key,value]:processed_){(void)value;peers.insert(key.peer);}for(const auto&[key,value]:sent_){(void)value;peers.insert(key.first);}for(const auto&[key,value]:received_){(void)value;peers.insert(key.first);}if(!peers.contains(peer)&&peers.size()>=MaxPeers)return false;}
- const auto&target=isSent?sent_:received_;const bool newEntry=!target.contains({peer,topic});
+ const auto&target=isSent?sent_:received_;const bool newEntry=target.find(std::make_pair(peer,topic))==target.end();
  const std::size_t projected=RetainedBytesForPeerLocked(peer)+(newEntry?48+peer.size()+topic.size():0);
  return projected<=MaxRetainedBytesPerPeer;
 }
