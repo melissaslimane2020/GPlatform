@@ -31,6 +31,6 @@ AudioSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,
    Edge hierarchy;hierarchy.id=parentId+".contains."+name;hierarchy.from=parentId;hierarchy.to="audio/bus/"+name;hierarchy.type=EdgeType::Contains;hierarchy.source={"AudioEngine",std::to_string(engine.GetId()),""};hierarchy.reason="Audio bus inherits its parent routing hierarchy.";edges.push_back(std::move(hierarchy));
   }
  }
- return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"AudioEngine"});
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"AudioEngine"},{"AudioEngine"});
 }
 }
