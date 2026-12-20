@@ -45,9 +45,10 @@ namespace GPlatform::Events {
 enum class EventBusState{Created,Running,Stopping,Stopped};
 struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,failed=0,remaining=0;};
 struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
+struct EventConsumerMetricsSnapshot{std::size_t inFlight=0,pending=0;std::uint64_t delivered=0,failed=0,admissionRejected=0,slowCallbacks=0;};
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
- struct ConsumerBudget{std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0,maxInFlight=16,maxPendingDeliveries=128;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;};
+ struct ConsumerBudget{std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0,maxInFlight=16,maxPendingDeliveries=128;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::atomic<std::uint64_t>delivered{0},failed{0},admissionRejected{0},slowCallbacks{0};};
  struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<ConsumerBudget> budget;std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
  struct State{mutable std::mutex mutex;std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>> slots;std::unordered_map<std::string,std::weak_ptr<ConsumerBudget>>consumerBudgets;EventBusConfig config;EventQueue queue;EventMetrics metrics;EventSchemaRegistry schemas;EventRouter router;EventMiddlewarePipeline middleware;EventHistory history;std::atomic<EventBusState> lifecycle{EventBusState::Created};std::atomic_bool stopping{false};std::atomic<std::size_t> pendingTasks{0},activeDispatches{0};std::mutex drainMutex,shutdownMutex;std::condition_variable drained;std::vector<std::thread> workers;std::size_t configuredWorkers=0;std::mutex retryWorkersMutex;std::unordered_map<EventOutbox*,std::shared_ptr<DistributedOutboxRetryWorker>> retryWorkers;
   explicit State(EventBusConfig c):config(std::move(c)),queue(config.queue),history(config.historyCapacity),configuredWorkers(config.workerCount){}};
@@ -375,6 +376,11 @@ public:
  }
  EventMiddlewarePipeline& Middleware()noexcept{return state_->middleware;}EventSchemaRegistry& Schemas()noexcept{return state_->schemas;}EventRouter& Router()noexcept{return state_->router;}
  EventMetricsSnapshot Metrics()const noexcept{return state_->metrics.Snapshot();}std::vector<EventHistoryRecord> History(const EventHistoryFilter&f={})const{return state_->history.Query(f);}
+ EventConsumerMetricsSnapshot ConsumerMetrics(std::string_view consumerId,std::string_view tenantId={},std::string_view workspaceId={},std::string_view projectId={})const{
+  if(consumerId.empty())return{};EventSubscriptionOptions identity;identity.consumerId=std::string(consumerId);identity.tenantId=std::string(tenantId);identity.workspaceId=std::string(workspaceId);identity.projectId=std::string(projectId);
+  std::shared_ptr<ConsumerBudget>budget;{std::scoped_lock lock(state_->mutex);auto i=state_->consumerBudgets.find(ConsumerBudgetKey(identity));if(i==state_->consumerBudgets.end())return{};budget=i->second.lock();}
+  if(!budget)return{};std::scoped_lock lock(*budget->gate);return{budget->inFlight,budget->waiting.size(),budget->delivered.load(),budget->failed.load(),budget->admissionRejected.load(),budget->slowCallbacks.load()};
+ }
  EventBusSnapshot Snapshot()const{EventBusSnapshot x;x.state=state_->lifecycle.load();x.metrics=Metrics();x.queueMetrics=state_->queue.Metrics();x.queued=x.queueMetrics.depth;x.workers=state_->configuredWorkers;x.historyRecords=state_->history.Size();std::scoped_lock lock(state_->mutex);for(const auto&[t,v]:state_->slots){(void)t;for(const auto&s:v)if(s->active->load())++x.subscriptions;}return x;}
  bool ShutdownFor(std::chrono::milliseconds timeout,bool drain=true)noexcept{
   if(timeout.count()<0)return false;
@@ -450,16 +456,16 @@ private:
       }else{auto queued=std::find(slot->waiting.begin(),slot->waiting.end(),ticket);if(queued!=slot->waiting.end())slot->waiting.erase(queued);auto consumerQueued=std::find(budget.waiting.begin(),budget.waiting.end(),consumerTicket);if(consumerQueued!=budget.waiting.end())budget.waiting.erase(consumerQueued);}
       slot->idle.notify_all();budget.idle.notify_all();
      }
-    }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
+    }if(!admitted){slot->budget->admissionRejected.fetch_add(1,std::memory_order_relaxed);s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
     {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
      for(std::uint32_t attempt=0;attempt<slot->options.retryPolicy.maxAttempts;++attempt){const auto attemptNumber=attempt+1;
-      try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}r.message.clear();break;}
-      catch(const std::exception&x){s->metrics.Failed();r.message=x.what();}
-      catch(...){s->metrics.Failed();r.message="Unknown listener/filter exception";}
+      try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;slot->budget->delivered.fetch_add(1,std::memory_order_relaxed);}r.message.clear();break;}
+      catch(const std::exception&x){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();r.message=x.what();}
+      catch(...){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();r.message="Unknown listener/filter exception";}
       if(attemptNumber<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attemptNumber,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
       else failed=true;
      }
-     if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold)s->metrics.SlowCallback();}
+     if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
    }
    r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
