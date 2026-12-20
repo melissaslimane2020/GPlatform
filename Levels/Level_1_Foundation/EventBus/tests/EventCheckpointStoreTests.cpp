@@ -24,6 +24,12 @@ int main(){
   CheckpointKey invalid{};assert(!s.Commit(invalid,1)&&!s.Get(invalid));
  }
  {EventCheckpointStore s(p);assert(s.Get("legacy.consumer")==12);assert(s.Get(intStream)==100&&s.Get(textStream)==2);assert(s.Get(otherTenant)==3&&s.Get(otherPartition)==4&&s.Get(otherProject)==5&&s.Get(otherWorkspace)==6&&s.Get(otherChannel)==7);}
+ {
+  EventCheckpointStore store(p);for(std::uint64_t i=13;i<40;++i)assert(store.Commit("legacy.consumer",i));
+  const auto before=std::filesystem::file_size(p);const auto backup=p.string()+".backup";std::filesystem::remove(backup,ec);std::string maintenanceError;
+  assert(store.Compact(backup,maintenanceError));assert(std::filesystem::exists(backup));assert(std::filesystem::file_size(p)<before);
+  assert(store.Get("legacy.consumer")==39);assert(store.RestoreBackup(backup,maintenanceError));assert(store.Get("legacy.consumer")==39);assert(store.StorageMetrics().fileBytes==std::filesystem::file_size(p));std::filesystem::remove(backup,ec);
+ }
  std::filesystem::remove(p,ec);
 
  auto deliveryPath=std::filesystem::temp_directory_path()/"gplatform-checkpointed-consumer.bin";std::filesystem::remove(deliveryPath,ec);
