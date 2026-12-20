@@ -9,7 +9,7 @@ namespace GPlatform::DependencyGraph {
 enum class ReferenceResolutionState { Resolved, Unresolved, Ambiguous, Invalid };
 struct ExternalReference { std::string system, record_id; };
 struct IngestionEdge { Edge edge; ExternalReference from, to; std::string from_node, to_node; };
-struct IngestionBatch { std::vector<Node> nodes; std::vector<IngestionEdge> edges; std::optional<Context> context; };
+struct IngestionBatch { std::vector<Node> nodes; std::vector<IngestionEdge> edges; std::optional<Context> context; std::set<std::string> replace_edge_sources; };
 struct IngestionIssue {
  ReferenceResolutionState state{ReferenceResolutionState::Invalid};
  std::string edge_id, system, record_id, message;
@@ -24,7 +24,10 @@ class GraphIngestion final {
  static std::string Key(const std::string& system,const std::string& record){return std::to_string(system.size())+":"+system+std::to_string(record.size())+":"+record;}
 public:
  static Result<IngestionReport> Ingest(SnapshotStore& store,const IngestionBatch& batch){
-  auto tx=store.BeginTransaction();IngestionReport report;std::map<std::string,std::vector<std::string>> index;std::set<std::string> knownNodes;\n  if(batch.context){auto contextResult=tx.SetContext(*batch.context);if(!contextResult)return Result<IngestionReport>::Failure(contextResult.Failure());}\n  for(const auto&[id,_]:store.Current()->Nodes())knownNodes.insert(id);
+  auto tx=store.BeginTransaction();IngestionReport report;std::map<std::string,std::vector<std::string>> index;std::set<std::string> knownNodes;
+  if(batch.context){auto contextResult=tx.SetContext(*batch.context);if(!contextResult)return Result<IngestionReport>::Failure(contextResult.Failure());}
+  const auto baseSnapshot=store.Current();for(const auto&[id,_]:baseSnapshot->Nodes())knownNodes.insert(id);
+  if(!batch.replace_edge_sources.empty())for(const auto&[id,edge]:baseSnapshot->Edges())if(batch.replace_edge_sources.contains(edge.source.system)){auto removed=tx.RemoveEdge(id);if(!removed)return Result<IngestionReport>::Failure(removed.Failure());}
   for(const auto&[id,node]:store.Current()->Nodes())if(!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);
   for(const auto& node:batch.nodes){
    if(!detail::ValidId(node.id)||node.kind.empty()||!detail::ValidSource(node.source)||(!node.source.Empty()&&!node.source.CompleteIdentity()))
