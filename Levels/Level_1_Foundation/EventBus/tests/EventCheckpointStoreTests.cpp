@@ -3,6 +3,8 @@
 #include <GPlatform/Events/EventBus.hpp>
 #include <filesystem>
 #include <string>
+#include <future>
+#include <memory>
 using namespace GPlatform::Events;
 int main(){
  auto p=std::filesystem::temp_directory_path()/"gplatform-checkpoint.bin";std::error_code ec;std::filesystem::remove(p,ec);
@@ -52,4 +54,29 @@ int main(){
  }
  {EventCheckpointStore store(deliveryPath);assert(store.Get(CheckpointKey{"shared.consumer","runtime.int.v1","tenant-a","workspace-a","project-a","","partition-a"})==101);assert(store.Get(CheckpointKey{"shared.consumer","runtime.text.v1","tenant-a","workspace-a","project-a","","partition-a"})==1);}
  std::filesystem::remove(deliveryPath,ec);
+ // The subscription owns a strong storage handle: destroying the facade while a
+ // callback is in flight must not invalidate the journal or its synchronization.
+ auto lifetimePath=std::filesystem::temp_directory_path()/"gplatform-checkpoint-lifetime.bin";std::filesystem::remove(lifetimePath,ec);
+ {
+  EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
+  std::promise<void>enteredPromise,releasePromise,completedPromise;
+  auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();auto completed=completedPromise.get_future();
+  auto store=std::make_unique<EventCheckpointStore>(lifetimePath);
+  auto lifetimeSub=bus.SubscribeCheckpointed<int>("lifetime.consumer",*store,[&](const int&,const EventContext&){enteredPromise.set_value();release.wait();});
+  EventContext lifetimeContext;lifetimeContext.sequence=77;lifetimeContext.eventType="runtime.lifetime.v1";
+  auto accepted=bus.PublishAsync(1,lifetimeContext,[&](const EventResult&r){assert(r.status==EventStatus::Delivered);completedPromise.set_value();});
+  assert(accepted.status==EventStatus::AcceptedQueued);
+  assert(entered.wait_for(std::chrono::seconds(5))==std::future_status::ready);
+  store.reset();
+  releasePromise.set_value();
+  assert(completed.wait_for(std::chrono::seconds(5))==std::future_status::ready);
+  assert(lifetimeSub.ResetAndWait(std::chrono::seconds(5)));
+  bus.Shutdown();
+ }
+ {
+  EventCheckpointStore recovered(lifetimePath);
+  assert(recovered.Get(CheckpointKey{"lifetime.consumer","runtime.lifetime.v1","","","","",""})==77);
+ }
+ std::filesystem::remove(lifetimePath,ec);
+
 }
