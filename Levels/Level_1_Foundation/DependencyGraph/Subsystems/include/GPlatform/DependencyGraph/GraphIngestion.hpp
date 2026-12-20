@@ -21,6 +21,11 @@ struct IngestionReport {
  std::vector<IngestionIssue> issues;
 };
 class GraphIngestion final {
+ static std::string Trim(std::string value);
+ static void Normalize(Source& source);
+ static void Normalize(Node& node);
+ static void Normalize(Edge& edge);
+ static void Normalize(ExternalReference& reference);
  static std::string Key(const std::string& system,const std::string& record){return std::to_string(system.size())+":"+system+std::to_string(record.size())+":"+record;}
 public:
  static Result<IngestionReport> Ingest(SnapshotStore& store,const IngestionBatch& batch);
