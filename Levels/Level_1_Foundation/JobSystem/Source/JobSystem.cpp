@@ -37,7 +37,12 @@ namespace GPlatform::Core
             std::scoped_lock queueLock(m_queues[index]->mutex);
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
             m_tenantServiceCount.try_emplace(job.tenantId, 0);
+            auto [tenantPending, inserted] = m_tenantPendingCount.try_emplace(job.tenantId, 0);
+            (void)inserted;
+            if (tenantPending->second >= m_maxPendingPerTenant)
+                throw std::runtime_error("JobSystem tenant pending-job quota exceeded");
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
+            ++tenantPending->second;
         }
         const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
         lock.unlock();m_condition.notify_all();MaybeScaleUp();
@@ -70,7 +75,15 @@ namespace GPlatform::Core
             std::scoped_lock queueLock(m_queues[index]->mutex);
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
             m_tenantServiceCount.try_emplace(job.tenantId, 0);
+            auto [tenantPending, inserted] = m_tenantPendingCount.try_emplace(job.tenantId, 0);
+            (void)inserted;
+            if (tenantPending->second >= m_maxPendingPerTenant)
+            {
+                m_rejectedSubmissions.fetch_add(1, std::memory_order_relaxed);
+                return false;
+            }
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
+            ++tenantPending->second;
         }
         const auto pending = m_pendingJobs.fetch_add(1, std::memory_order_acq_rel) + 1;
         UpdateBackpressureState(pending);
@@ -126,6 +139,20 @@ namespace GPlatform::Core
         return true;
     }
 
+    bool JobSystem::ConfigureTenantQueueQuota(const std::size_t maxPendingPerTenant) noexcept
+    {
+        if (maxPendingPerTenant == 0)
+            return false;
+
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+
+        m_maxPendingPerTenant = maxPendingPerTenant;
+        return true;
+    }
+
     bool JobSystem::Start(const std::size_t workerCount)
     {
         std::scoped_lock lifecycleLock(m_lifecycleMutex);
@@ -162,6 +189,7 @@ namespace GPlatform::Core
         {
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
             m_tenantServiceCount.clear();
+            m_tenantPendingCount.clear();
         }
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_blockedProducers.store(0, std::memory_order_relaxed);
@@ -425,6 +453,9 @@ namespace GPlatform::Core
             if (tenant != m_tenantServiceCount.end() &&
                 tenant->second != std::numeric_limits<std::uint64_t>::max())
                 ++tenant->second;
+            auto tenantPending = m_tenantPendingCount.find(selectedTenant);
+            if (tenantPending != m_tenantPendingCount.end() && tenantPending->second > 0)
+                --tenantPending->second;
             const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
             UpdateBackpressureState(pending);
             m_spaceCondition.notify_one();
