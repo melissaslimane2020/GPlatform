@@ -54,5 +54,14 @@ int main(){
  {
   EventOutbox recovered(path);const auto pending=recovered.Pending();assert(pending.size()==1&&pending[0].id==EventId{79}&&pending[0].retryAttempts==0&&pending[0].lastError=="operator redrive");assert(recovered.Acknowledge(EventId{79}));
  }
+ {
+  EventOutbox outbox(path);OutboxEvent reentrant;reentrant.id={80};reentrant.type="event";reentrant.sequence=4;assert(outbox.Append(reentrant));
+  EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(20);policy.maxDelay=std::chrono::milliseconds(20);policy.jitterRatio=0;
+  std::shared_ptr<DistributedOutboxRetryWorker> worker;std::atomic_bool callbackMayStop{false};
+  worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,[&](const OutboxEvent&,std::string&error){while(!callbackMayStop.load())std::this_thread::yield();worker->Stop();error="stopped by sender";return false;},policy,std::chrono::milliseconds(10),{},std::chrono::milliseconds(1));
+  callbackMayStop.store(true);
+  for(int i=0;i<200&&worker->Snapshot().running;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  assert(worker->Snapshot().stopping&&!worker->Snapshot().running);worker.reset();assert(outbox.Size()==1);
+ }
  std::filesystem::remove(path,ec);
 }
