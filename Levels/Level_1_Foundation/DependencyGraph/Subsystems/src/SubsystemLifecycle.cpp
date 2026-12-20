@@ -6,14 +6,7 @@ namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i={})
 LifecycleOrchestrator::~LifecycleOrchestrator() noexcept{if(registry_lease_){try{(void)Shutdown();}catch(...){registry_.EndLifecycle();registry_lease_=false;}}}
 void LifecycleOrchestrator::ChangeState(const SubsystemId&i,LifecycleState n){
  auto old=states_[i];if(old==n)return;
- const bool allowed=(old==LifecycleState::Registered&&(n==LifecycleState::Initialized||n==LifecycleState::Failed||n==LifecycleState::Quarantined))||
-  (old==LifecycleState::Initialized&&(n==LifecycleState::Running||n==LifecycleState::Stopping||n==LifecycleState::Stopped||n==LifecycleState::Failed||n==LifecycleState::Quarantined))||
-  (old==LifecycleState::Running&&(n==LifecycleState::Stopping||n==LifecycleState::Failed))||
-  (old==LifecycleState::Stopping&&(n==LifecycleState::Initialized||n==LifecycleState::Stopped||n==LifecycleState::Failed))||
-  (old==LifecycleState::Stopped&&(n==LifecycleState::Registered||n==LifecycleState::Quarantined))||
-  (old==LifecycleState::Failed&&(n==LifecycleState::Stopping||n==LifecycleState::Stopped||n==LifecycleState::Registered||n==LifecycleState::Quarantined))||
-  (old==LifecycleState::Quarantined&&n==LifecycleState::Registered);
- if(!allowed){diagnostics_.Record(i,err(ErrorCode::InvalidState,"Illegal lifecycle transition",i));return;}
+ if(!IsValidLifecycleTransition(old,n)){diagnostics_.Record(i,err(ErrorCode::InvalidState,"Illegal lifecycle transition",i));return;}
  states_[i]=n;
  std::vector<std::function<void(const SubsystemId&,LifecycleState,LifecycleState)>> callbacks;
  {std::lock_guard lock(observers_->mutex);for(const auto&[_,entry]:observers_->callbacks)if(entry.state_changed)callbacks.push_back(entry.state_changed);}
@@ -45,7 +38,7 @@ Result<DependencyPlan>LifecycleOrchestrator::Initialize(std::string_view p,const
   auto d=registry_.Find(i);if(!d)continue;auto t=std::chrono::steady_clock::now();Result<void>r=Result<void>::Success();
   try{r=d->lifecycle.initialize();}catch(const std::exception&e){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,e.what(),i));}catch(...){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,"Initialize callback threw",i));}
   metrics_.Add(i,std::chrono::steady_clock::now()-t,{},{},{},!r);
-  if(!r){diagnostics_.Record(i,r.Error());QueueFailure({i,r.Error(),0});auto rollbackFailures=RollbackManager::Rollback(registry_,tx);std::set<SubsystemId>rollbackFailedIds;for(const auto&cleanupFailure:rollbackFailures){SubsystemId cleanupId{cleanupFailure.subsystem};rollbackFailedIds.insert(cleanupId);diagnostics_.Record(cleanupId,cleanupFailure);QueueFailure({cleanupId,cleanupFailure,0});}for(auto&done:tx.Completed()){if(!rollbackFailedIds.contains(done))ChangeState(done,LifecycleState::Stopping);ChangeState(done,rollbackFailedIds.contains(done)?LifecycleState::Failed:LifecycleState::Stopped);}ChangeState(i,LifecycleState::Failed);registry_.EndLifecycle();registry_lease_=false;return finish(Result<DependencyPlan>::Failure(r.Error()));}
+  if(!r){diagnostics_.Record(i,r.Error());QueueFailure({i,r.Error(),0});for(auto&done:tx.Completed())ChangeState(done,LifecycleState::Stopping);auto rollbackFailures=RollbackManager::Rollback(registry_,tx);std::set<SubsystemId>rollbackFailedIds;for(const auto&cleanupFailure:rollbackFailures){SubsystemId cleanupId{cleanupFailure.subsystem};rollbackFailedIds.insert(cleanupId);diagnostics_.Record(cleanupId,cleanupFailure);QueueFailure({cleanupId,cleanupFailure,0});}for(auto&done:tx.Completed()){if(!rollbackFailedIds.contains(done))ChangeState(done,LifecycleState::Stopping);ChangeState(done,rollbackFailedIds.contains(done)?LifecycleState::Failed:LifecycleState::Stopped);}ChangeState(i,LifecycleState::Failed);registry_.EndLifecycle();registry_lease_=false;return finish(Result<DependencyPlan>::Failure(r.Error()));}
   tx.Commit(i);ChangeState(i,LifecycleState::Initialized);
  }
  initialized_=true;return finish(Result<DependencyPlan>::Success(plan_));
@@ -77,7 +70,8 @@ Result<void>LifecycleOrchestrator::Shutdown(){
  if(!initialized_&&!registry_lease_)return finish(Result<void>::Success());
  std::optional<SubsystemError>first;
  for(auto&i:plan_.shutdown_order)if(auto d=registry_.Find(i)){bool failed=false;
-  if(running_&&d->lifecycle.stop){ChangeState(i,LifecycleState::Stopping);try{d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}}
+  if(running_)ChangeState(i,LifecycleState::Stopping);
+  if(running_&&d->lifecycle.stop){try{d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}}
   try{d->lifecycle.shutdown();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Shutdown callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}
   ChangeState(i,failed?LifecycleState::Failed:LifecycleState::Stopped);
  }
