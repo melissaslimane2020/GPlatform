@@ -667,6 +667,7 @@ class FileStore final : public ConfigurationStore, public AuthenticatedConfigura
     ConfigurationSaveFaultInjector faultInjector_;
     std::shared_ptr<ConfigurationSecretProtector> secretProtector_;
     std::shared_ptr<ConfigurationAuthenticator> authenticator_;
+    std::shared_ptr<const AuthenticatedStoreToken> authenticated_store_token_;
     ConfigurationResult<void> Checkpoint(ConfigurationSaveStage stage) {
         if (faultInjector_ && faultInjector_(stage)) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Io, "Configuration save interrupted by injected fault", path_);
         return ConfigurationResult<void>::Success();
@@ -848,16 +849,18 @@ class FileStore final : public ConfigurationStore, public AuthenticatedConfigura
 public:
     explicit FileStore(std::string path, ConfigurationSaveFaultInjector faultInjector,
         std::shared_ptr<ConfigurationSecretProtector> secretProtector,
-        std::shared_ptr<ConfigurationAuthenticator> authenticator)
+        std::shared_ptr<ConfigurationAuthenticator> authenticator,
+        std::shared_ptr<const AuthenticatedStoreToken> authenticatedStoreToken)
         : path_(std::move(path)), faultInjector_(std::move(faultInjector)),
           secretProtector_(secretProtector ? std::move(secretProtector) : CreatePlatformSecretProtector()),
-          authenticator_(std::move(authenticator)) {}
+          authenticator_(std::move(authenticator)),
+          authenticated_store_token_(std::move(authenticatedStoreToken)) {}
     bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
     bool SupportsAuthenticatedIntegrity() const noexcept override {
         return authenticator_&&authenticator_->IsInitialized();
     }
-    bool HasInitializedAuthenticator() const noexcept override {
-        return authenticator_ && authenticator_->IsInitialized();
+    const AuthenticatedStoreToken* AuthenticatedToken() const noexcept override {
+        return authenticated_store_token_.get();
     }
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
@@ -1200,12 +1203,15 @@ std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path, ConfigurationSaveFaultInjector faultInjector,
     std::shared_ptr<ConfigurationSecretProtector> secretProtector,
     std::shared_ptr<ConfigurationAuthenticator> authenticator) {
+    std::shared_ptr<const AuthenticatedStoreToken> token;
+    if (authenticator && authenticator->IsInitialized())
+        token = std::shared_ptr<const AuthenticatedStoreToken>(new AuthenticatedStoreToken());
     return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
-        std::move(secretProtector), std::move(authenticator));
+        std::move(secretProtector), std::move(authenticator), std::move(token));
 }
 bool IsTrustedAuthenticatedConfigurationStore(const ConfigurationStore* store) noexcept {
     const auto* capability = dynamic_cast<const AuthenticatedConfigurationStoreCapability*>(store);
-    return capability && capability->HasInitializedAuthenticator();
+    return capability && capability->AuthenticatedToken() != nullptr;
 }
 
 } // namespace GPlatform::Configuration
