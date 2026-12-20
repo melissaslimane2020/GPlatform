@@ -190,3 +190,6 @@
 
 
 - **[تم الإصلاح جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Aging فعلي بين مستويات الأولوية:** أضيفت `ConfigurePriorityAging(interval)` ووقت إدراج لكل مهمة، وترتفع الأولوية الفعالة درجة واحدة لكل فترة انتظار حتى Critical، مع FIFO عند تساوي الأولوية الفعالة. أضيف اختبار يضع Background قديماً قبل دفعة Critical أحدث. هذا يعالج تجويع الأولويات زمنياً، لكنه لا يحقق عدالة Tenant أو ServiceClass ولا حصص الموارد.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` — مهلة بدء التنفيذ:** أضيف `SubmitWithStartDeadline` مع استثناء `JobDeadlineExceeded` وفحص deadline عند بدء callable. اختبار التكامل يحجز العامل حتى انتهاء المهلة ويتحقق من عدم استدعاء callable ومن ظهور الاستثناء في future. هذه ليست مهلة لإنهاء المهمة، ولا تتضمن بعدُ إسقاطاً مبكراً من الطابور أو جدولة EDF أو إلغاءً تعاونياً أثناء التشغيل.
