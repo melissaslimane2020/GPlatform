@@ -43,7 +43,7 @@ inline bool DecodeEventEnvelope(std::span<const std::byte>in,EventEnvelope&e,std
     !detail::Get(in,p,classification,1))return false;
  e.id={id};e.sequence=sequence;e.schemaVersion=static_cast<std::uint32_t>(schema);e.correlationId=correlation;
  e.causationId=causation;e.createdAtUnixMs=static_cast<std::int64_t>(created);e.publishedAtUnixMs=static_cast<std::int64_t>(published);
- e.traceFlags=static_cast<std::uint8_t>(flags);e.priority=static_cast<std::uint8_t>(priority);e.classification=static_cast<std::uint8_t>(classification);
+ if(version==1)e.projectId.clear();e.traceFlags=static_cast<std::uint8_t>(flags);e.priority=static_cast<std::uint8_t>(priority);e.classification=static_cast<std::uint8_t>(classification);
  if(!detail::GetString(in,p,e.type)||e.type.empty()||!detail::GetString(in,p,e.source)||
     !detail::GetString(in,p,e.producerId)||!detail::GetString(in,p,e.tenantId)||!detail::GetString(in,p,e.workspaceId)||
     (version>=2&&!detail::GetString(in,p,e.projectId))||!detail::GetString(in,p,e.channel)||!detail::GetString(in,p,e.partitionKey)||!detail::GetString(in,p,e.idempotencyKey)||
