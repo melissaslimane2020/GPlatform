@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Editor/ConfigurationEditorAdapter.hpp"
+#include "GPlatform/Editor/GraphExplorerPanel.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneCommandScheduler.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
@@ -36,6 +37,8 @@ namespace GPlatform::Editor
             GPlatform::Configuration::ConfigurationPrincipal principal)
         { m_configurationAdapter = std::make_unique<ConfigurationEditorAdapter>(service,std::move(principal)); }
         [[nodiscard]] ConfigurationEditorAdapter* GetConfigurationAdapter() noexcept { return m_configurationAdapter.get(); }
+        void AttachDependencyGraphStore(GPlatform::DependencyGraph::SnapshotStore& store) { m_graphExplorerPanel.AttachStore(store); }
+        [[nodiscard]] GPlatform::DependencyGraph::SnapshotStore& GetDependencyGraphStore() noexcept { return m_dependencyGraphStore; }
         void SetVSync(bool enabled) noexcept { m_d3dViewport.SetVSync(enabled); m_videoPreviewViewport.SetVSync(enabled); }
         [[nodiscard]] bool SetModelAsset(const std::string& guid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
         { return m_d3dViewport.SetModelAsset(guid, std::move(mesh)); }
@@ -254,6 +257,7 @@ namespace GPlatform::Editor
         HWND m_runtimeStatus = nullptr;
         HWND m_runtimeStart = nullptr;
         HWND m_runtimeStop = nullptr;
+        HWND m_graphExplorerButton = nullptr;
 
         int m_sponsorOffset = 0;
         Renderer::D3D11Viewport m_d3dViewport;
@@ -266,7 +270,8 @@ namespace GPlatform::Editor
         std::uint64_t m_selectedWorldId = 0;
         Runtime::GameRuntime* m_runtime = nullptr;
         Scene::Scene* m_currentScene = nullptr;
-        std::unique_ptr<ConfigurationEditorAdapter> m_configurationAdapter;
+        GPlatform::DependencyGraph::SnapshotStore m_dependencyGraphStore;
+        GraphExplorerPanel m_graphExplorerPanel;
         AudioPreviewController m_audioPreview;
         std::vector<std::string> m_contextAudioAssetGuids;
         void RefreshInspector(const Scene::Scene* scene);
