@@ -11,6 +11,8 @@ class GraphExplorerPanel final {
  HWND window_{},query_{},kind_{},source_{},edgeType_{},search_{},list_{},details_{},impact_{},compare_{},refresh_{},status_{},pathTarget_{},pathButton_{},conflictsButton_{},diagnosticsButton_{},previousPage_{},nextPage_{};
  HINSTANCE instance_{};
  GPlatform::DependencyGraph::SnapshotStore* store_{};
+ GPlatform::DependencyGraph::GraphPrincipal principal_{GPlatform::DependencyGraph::GraphPrincipal::LocalSystem()};
+ GPlatform::DependencyGraph::SourceTrustPolicy trustPolicy_{};
  GPlatform::DependencyGraph::SnapshotPtr current_,previous_;
  std::vector<Item> items_;
  std::size_t offset_{};
@@ -35,6 +37,7 @@ public:
  ~GraphExplorerPanel(){Shutdown();}
  [[nodiscard]] bool Create(HWND owner,HINSTANCE instance);
  void AttachStore(GPlatform::DependencyGraph::SnapshotStore& store);
+ void AttachStore(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::DependencyGraph::GraphPrincipal& principal,const GPlatform::DependencyGraph::SourceTrustPolicy& policy);
  void Show();
  void Hide();
  void Shutdown() noexcept;
