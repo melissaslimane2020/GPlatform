@@ -37,7 +37,7 @@ int main(){
  std::filesystem::remove(tailPath,ec);
  {EventJournal journal(tailPath);assert(journal.Append("Stable",{}));}
  {std::ofstream tail(tailPath,std::ios::binary|std::ios::app);tail.write("BAD",3);}
- {EventJournal repaired(tailPath);auto report=repaired.LastRecoveryReport();assert(report.repaired&&report.lastValidSequence==1&&std::filesystem::exists(report.backupPath));assert(repaired.LastSequence()==1);assert(repaired.Append("AfterRepair",{}));}
+ {EventJournal repaired(tailPath);auto report=repaired.LastRecoveryReport();assert(report.repaired&&report.lastValidSequence==1&&std::filesystem::exists(report.backupPath));assert(repaired.LastSequence()==1);assert(repaired.Append("AfterRepair",{}));std::filesystem::remove(report.backupPath,ec);}
  std::filesystem::remove(tailPath,ec);
 
 }
