@@ -704,6 +704,17 @@ Compaction retains the current bounded identity window and emits an explicit `Pe
 
 
 
+
+### Dead-letter diagnostic context and classification-aware payload redaction
+
+A dead letter preserves the event identity and diagnostic routing context needed to investigate or safely redirect a failed delivery: source, schema version, tenant, workspace, project, partition key, numeric and textual trace identifiers, span/parent-span identifiers, correlation ID, failure category, attempt count, failure time, and the original `EventRetryPolicy` values. `MakeDeadLetter(EventContext, ...)` is the preferred construction path because it copies the routing and tracing fields from the original event context rather than requiring callers to reconstruct them. Redrive handlers receive the full persisted `DeadLetter` record, including the original retry policy and failure classification.
+
+The durable DLQ record format is versioned. New records use the V2 metadata envelope, while the reader continues to accept the previous compact record format and supplies safe defaults for fields that did not exist in older records. Compaction writes the current versioned representation. Unknown or malformed versions and invalid retry-policy values are rejected during recovery rather than interpreted as partial diagnostic data.
+
+Payload persistence is controlled by `DeadLetterStoreOptions::maxPersistedPayloadClassification`, which defaults to `DataClassification::Internal`. Payloads classified above that ceiling (Confidential or Restricted by default) are redacted before journal append. The record retains its classification, original payload byte count, and all permitted routing/diagnostic metadata, but stores no payload bytes. Public and Internal payloads remain available under the default policy. Hosts may choose a stricter ceiling, including Public, or explicitly allow Confidential/Restricted payload persistence only when their storage controls and governance permit it. The policy is applied at the durable store boundary, so callers cannot accidentally persist a sensitive payload merely by constructing a `DeadLetter` directly.
+
+Redaction is irreversible in the DLQ record: redrive receives an empty payload when the original payload was redacted. Applications requiring replay of Confidential or Restricted payloads must use a separately governed encrypted payload vault and store only an opaque reference in the event payload/metadata; this store does not claim to provide encryption-at-rest or a secure vault. Tenant/project identifiers and trace metadata remain visible for operational routing, so access to the DLQ and its audit journal must still be restricted to authorized operators.
+
 ### Operational Dead Letter Store administration and redrive safety
 
 `EventDeadLetterStore` is a bounded operational store, not an unbounded payload archive. Its default `DeadLetterStoreOptions` enforce at most 4,096 active letters, 256 MiB aggregate retained payload, 64 MiB per payload (matching the journal record ceiling), 100,000 audit records, and a 30-day configured retention age. Hosts can lower or raise these limits within the EventJournal record/file ceilings. `Put` checks the entry and byte quotas before appending; rejected admissions do not mutate the journal or in-memory state. Existing journals that exceed configured quotas fail recovery explicitly instead of silently dropping records.
