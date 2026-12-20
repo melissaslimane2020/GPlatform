@@ -21,7 +21,7 @@ public:
   const std::set<EdgeType>& types={EdgeType::Requires,EdgeType::OptionalRequires,EdgeType::BuildsOn,EdgeType::LoadsAfter,EdgeType::InitializesAfter}) {
   std::map<std::string,std::vector<const Edge*>> adjacency;
   for(const auto&[id,_]:snapshot.Nodes())adjacency[id];
-  for(const auto&[id,e]:snapshot.Edges())if(types.contains(e.type))adjacency[e.from].push_back(&e);
+  for(const auto&[id,e]:snapshot.Edges())if(types.empty()||types.contains(e.type))adjacency[e.from].push_back(&e);
   for(auto&[_,edges]:adjacency)std::sort(edges.begin(),edges.end(),[](auto a,auto b){return a->id<b->id;});
   std::map<std::string,int> index,low;std::set<std::string> onStack;std::vector<std::string> stack;int next=0;
   std::vector<std::vector<std::string>> components;
@@ -51,7 +51,7 @@ public:
    for(const auto& edgeId:d.cycle_edges)if(const auto* edge=snapshot.FindEdge(edgeId))d.cycle_edge_types.push_back(edge->type);
    d.blocks_execution_order=!d.cycle_edge_types.empty()&&std::all_of(d.cycle_edge_types.begin(),d.cycle_edge_types.end(),detail::Orders);
    std::set<std::string> affected;std::vector<std::string> work(component.begin(),component.end());
-   while(!work.empty()){auto current=work.back();work.pop_back();for(const auto* e:snapshot.Incoming(current))if(!members.contains(e->from)&&affected.insert(e->from).second)work.push_back(e->from);}
+   while(!work.empty()){auto current=work.back();work.pop_back();for(const auto* e:snapshot.Incoming(current))if((types.empty()||types.contains(e->type))&&!members.contains(e->from)&&affected.insert(e->from).second)work.push_back(e->from);}
    d.affected_nodes.assign(affected.begin(),affected.end());result.push_back(std::move(d));
   }
   return Result<std::vector<CycleDiagnostic>>::Success(std::move(result));
