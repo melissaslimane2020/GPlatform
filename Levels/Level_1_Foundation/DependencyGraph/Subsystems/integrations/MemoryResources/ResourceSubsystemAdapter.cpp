@@ -8,7 +8,7 @@ ResourceSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& sto
  using namespace GPlatform::DependencyGraph;
  const auto stats=resources.Stats();const auto records=resources.SnapshotEntries();
  std::vector<Node> nodes;std::vector<Edge> edges;std::set<std::uint64_t> worlds;
- Node summary;summary.id="memory/world-resource-ownership";summary.kind="resource-ownership";summary.label="World resource ownership";summary.version="1.0.0";
+ Node summary;summary.id="memory/world-resource-ownership";summary.kind="resource-ownership";summary.label="World resource ownership";
  summary.source={"MemoryResources","WorldResourceOwnership",""};
  summary.properties["owned_resources"]=std::to_string(stats.ownedResources);
  summary.properties["active_leases"]=std::to_string(stats.activeLeases);
