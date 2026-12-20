@@ -1,6 +1,7 @@
 #include "GPlatform/Events/EventCheckpointStore.hpp"
 #include <array>
-#include <limits>
+#include <cstddef>
+#include <vector>
 #include <span>
 #include <stdexcept>
 namespace GPlatform::Events {namespace {
@@ -8,6 +9,7 @@ void Put(std::vector<std::byte>&o,std::uint64_t v,unsigned n){for(unsigned i=0;i
 bool Get(std::span<const std::byte>b,std::size_t&p,std::uint64_t&v,unsigned n){if(p+n>b.size())return false;v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(std::to_integer<unsigned char>(b[p++]))<<(8*i);return true;}
 constexpr std::array<std::size_t,7> FieldLimits{256,512,256,256,256,256,512};
 std::array<const std::string*,7> Fields(const CheckpointKey&k){return{&k.consumerId,&k.eventType,&k.tenantId,&k.workspaceId,&k.projectId,&k.channel,&k.partitionKey};}
+std::string LegacyMapKey(const std::string&group){std::string key("\\0GPLE",5);const auto n=static_cast<std::uint32_t>(group.size());for(unsigned i=0;i<4;++i)key.push_back(static_cast<char>((n>>(8*i))&255));key.append(group);return key;}
 std::string Encode(const CheckpointKey&k){
  std::string out("\0GPCP",5);out.push_back('\1');
  for(const auto*field:Fields(k)){const auto n=static_cast<std::uint32_t>(field->size());for(unsigned i=0;i<4;++i)out.push_back(static_cast<char>((n>>(8*i))&255));out.append(*field);}
@@ -40,19 +42,19 @@ bool EventCheckpointStore::Load(){
   if(!scoped&&r.type!="ConsumerCheckpoint"){valid=false;return false;}
   std::string key;std::uint64_t seq=0;
   if(!ReadRecordKey(r.payload,key,seq)||(scoped&&!ValidEncoding(key))){valid=false;return false;}
-  auto i=checkpoints_.find(key);if(i!=checkpoints_.end()&&seq<i->second){valid=false;return false;}
-  checkpoints_[std::move(key)]=seq;return true;
+  const auto mapKey=scoped?key:LegacyMapKey(key);auto i=checkpoints_.find(mapKey);if(i!=checkpoints_.end()&&seq<i->second){valid=false;return false;}
+  checkpoints_[mapKey]=seq;return true;
  },error);
  return read&&valid;
 }
 bool EventCheckpointStore::Commit(std::string group,std::uint64_t seq){
  if(group.empty()||group.size()>4096||group.find('\0')!=std::string::npos)return false;
- std::scoped_lock l(mutex_);auto i=checkpoints_.find(group);if(i!=checkpoints_.end()&&seq<i->second)return false;
+ const auto mapKey=LegacyMapKey(group);std::scoped_lock l(mutex_);auto i=checkpoints_.find(mapKey);if(i!=checkpoints_.end()&&seq<i->second)return false;
  auto payload=MakePayload(group,seq);const auto status=journal_.AppendDetailed("ConsumerCheckpoint",payload);
- if(status!=JournalAppendStatus::Committed)return false;checkpoints_[std::move(group)]=seq;return true;
+ if(status!=JournalAppendStatus::Committed)return false;checkpoints_[mapKey]=seq;return true;
 }
 std::optional<std::uint64_t>EventCheckpointStore::Get(const std::string&g)const{
- std::scoped_lock l(mutex_);auto i=checkpoints_.find(g);return i==checkpoints_.end()?std::nullopt:std::optional<std::uint64_t>(i->second);
+ const auto mapKey=LegacyMapKey(g);std::scoped_lock l(mutex_);auto i=checkpoints_.find(mapKey);return i==checkpoints_.end()?std::nullopt:std::optional<std::uint64_t>(i->second);
 }
 bool EventCheckpointStore::Commit(const CheckpointKey&key,std::uint64_t seq){
  if(!key.Valid())return false;auto encoded=Encode(key);std::scoped_lock l(mutex_);auto i=checkpoints_.find(encoded);if(i!=checkpoints_.end()&&seq<i->second)return false;
