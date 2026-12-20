@@ -12,7 +12,7 @@ inline bool SendOutboxEvent(Node&node,const OutboxEvent&event,std::span<const st
  EventEnvelope envelope;envelope.id=event.id;envelope.sequence=event.sequence;envelope.schemaVersion=event.schemaVersion;
  envelope.correlationId=event.correlationId;envelope.causationId=event.causationId;envelope.createdAtUnixMs=event.createdAtUnixMs;envelope.publishedAtUnixMs=event.publishedAtUnixMs;
  envelope.traceFlags=event.traceFlags;envelope.priority=event.priority;envelope.classification=event.classification;
- envelope.type=event.type;envelope.source=event.source;envelope.producerId=event.producerId;envelope.tenantId=event.tenantId;envelope.workspaceId=event.workspaceId;
+ envelope.type=event.type;envelope.source=event.source;envelope.producerId=event.producerId;envelope.tenantId=event.tenantId;envelope.workspaceId=event.workspaceId;envelope.projectId=event.projectId;
  envelope.channel=event.channel;envelope.partitionKey=event.partitionKey;envelope.idempotencyKey=event.idempotencyKey;
  envelope.traceIdHex=event.traceIdHex;envelope.spanId=event.spanId;envelope.parentSpanId=event.parentSpanId;envelope.payload=event.payload;
  std::vector<std::byte>body,frame;if(!EncodeEventEnvelope(envelope,body,maxFrameBytes)){error="Outbox event could not be encoded as a distributed envelope";return false;}
