@@ -64,7 +64,7 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    }
    const auto attempt=item.retryAttempts+1;const auto delay=std::max<std::int64_t>(pollInterval_.count(),policy_.DelayForJittered(attempt,item.id.value).count());
    const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
-   if(ackTimeout_.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout_.count())){if(!outbox_.ScheduleRetry(item.id,maxTimestamp,"retry schedule exceeds timestamp range")){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}continue;}
+   if(ackTimeout_.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout_.count())){if(!outbox_->ScheduleRetry(item.id,maxTimestamp,"retry schedule exceeds timestamp range")){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}continue;}
    const auto ackDeadline=now+ackTimeout_.count();const auto nextAttempt=ackDeadline+delay;
    if(!outbox_->RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
@@ -88,7 +88,7 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    else{
     if(error.empty())error="Distributed transport rejected the event";
     const auto afterSend=UnixMillis();const auto retryAt=delay>maxTimestamp-afterSend?maxTimestamp:afterSend+delay;
-    if(!outbox_.ScheduleRetry(item.id,retryAt,error)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
+    if(!outbox_->ScheduleRetry(item.id,retryAt,error)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
     std::scoped_lock lock(mutex_);++metrics_.sendFailures;
    }
   }
