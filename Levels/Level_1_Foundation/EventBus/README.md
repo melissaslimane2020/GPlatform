@@ -526,13 +526,13 @@ EventBus هو اللغة الحدثية المشتركة التي تسمح لأ�
 **الحدث حقيقة ذات عقد وهوية ومسار ومسؤولية. وEventBus هو النظام الذي يجعل انتقال هذه الحقيقة بين أجزاء المنصة أمراً يمكن الوثوق به وقياسه والتحكم فيه.**
 
 
-## Operational integration: durable distributed retry worker and TCP transport
+## التشغيل الفعلي: عامل إعادة المحاولة الموزعة وناقل TCP
 
-The distributed Outbox now persists delivery-attempt state independently from the immutable event identity. The append-only journal records the attempt count, last-attempt timestamp, ACK deadline, next-attempt timestamp, and last transport error. These retry fields are deliberately excluded from Outbox idempotency comparison. Existing Outbox event record formats `0x32425047` and `0x33425047` remain readable; retry state is stored as separate journal records.
+يحفظ Outbox الآن حالة محاولة التسليم بشكل دائم ومستقل عن هوية الحدث غير القابلة للتغيير. يسجل Journal عدد المحاولات، ووقت آخر محاولة، وموعد انتهاء مهلة ACK، وموعد المحاولة التالية، وآخر خطأ نقل. لا تدخل هذه الحقول في مقارنة idempotency الخاصة بالحدث. وتبقى صيغ سجلات Outbox القديمة `0x32425047` و`0x33425047` قابلة للقراءة؛ أما بيانات إعادة المحاولة فتحفظ في سجلات Journal منفصلة.
 
-`PublishDistributedDurable` persists the initial attempt before sending. If the transport rejects the initial send, the event remains durable and the result is `Stored` with the retry scheduled; callers must not republish the same event as a way to force a retry.
+تقوم `PublishDistributedDurable` بحفظ بيانات المحاولة الأولى قبل إرسال الحدث. إذا رفض النقل الإرسال الأولي، يبقى الحدث محفوظاً وتكون النتيجة `Stored` مع جدولة إعادة المحاولة؛ لا تعِد نشر الحدث نفسه بغرض إجبار النظام على إعادة إرساله.
 
-Start one background retry worker for each Outbox after configuring the destination sender. The worker scans due records, persists the next attempt before transport I/O, waits through the ACK deadline, applies the configured exponential backoff/jitter, and never deletes an event merely because the attempt budget was exhausted. A successfully validated processing ACK removes the record and wakes the worker. On exhaustion, the callback must persist the event in a durable dead-letter store and return true; the worker then acknowledges the Outbox record. If no durable quarantine succeeds, the record is parked with its last error and can be explicitly redriven using `EventOutbox::ResetRetry`.
+بعد إعداد مسار الإرسال، شغّل عاملاً خلفياً واحداً لكل كائن Outbox. يفحص العامل الأحداث المستحقة، ويحفظ المحاولة التالية قبل تنفيذ I/O، وينتظر مهلة ACK، ويطبق exponential backoff مع jitter. لا يحذف الحدث عند استنفاد عدد المحاولات. عند الاستنفاد يجب أن يحفظ callback الحدث في مخزن Dead Letter دائم ثم يعيد `true`؛ عندها فقط يثبت العامل إزالة الحدث من Outbox. إذا لم تنجح عملية العزل، يبقى الحدث محفوظاً وموقوفاً مع آخر خطأ، ويمكن إعادة تفعيله صراحةً بواسطة `EventOutbox::ResetRetry`.
 
 ```cpp
 auto retryWorker = eventBus.StartDistributedOutboxRetry(
@@ -555,11 +555,11 @@ auto retryWorker = eventBus.StartDistributedOutboxRetry(
     });
 ```
 
-The EventBus owns and stops the worker during shutdown. The Outbox must outlive the EventBus worker. Sender callbacks must use bounded network timeouts and keep their referenced Node/security objects alive until the EventBus has stopped. Only one retry worker is registered per Outbox instance; its sender callback is responsible for routing each event using the persisted `destinationPeer` and `destinationTopic`.
+يمتلك EventBus العامل ويوقفه أثناء الإغلاق. يجب أن يبقى Outbox صالحاً طوال عمر العامل، كما يجب أن تبقى كائنات Node والأمان التي تشير إليها callbacks صالحة حتى يتوقف EventBus. يسمح بتسجيل عامل واحد لكل Outbox؛ وعلى callback اختيار وجهة الإرسال اعتماداً على `destinationPeer` و`destinationTopic` المحفوظين في الحدث.
 
-### TCP stream adapter
+### ناقل TCP
 
-`Distributed/TcpTransport.hpp` provides a concrete client-side TCP stream adapter. It uses a four-byte network-order frame-length prefix, bounded frame sizes, connect/read/write timeouts, TCP keepalive and TCP_NODELAY options, full-read/full-write loops, and reconnect attempts after a broken connection. The peer endpoint must speak the same length-prefixed framing protocol. The adapter is suitable for a single configured remote endpoint; use a peer-to-Node resolver when an Outbox contains multiple destinations.
+يوفر `Distributed/TcpTransport.hpp` ناقلاً فعلياً لاتصال TCP من جهة العميل. يستخدم بادئة طول من أربعة بايت بترتيب الشبكة، وحدوداً لحجم الإطار، ومهلات للاتصال والقراءة والكتابة، وخيارات TCP keepalive وTCP_NODELAY، وحلقات قراءة/كتابة كاملة، ومحاولات إعادة اتصال عند انقطاع الاتصال. يجب أن يستخدم الطرف المقابل صيغة framing ذات بادئة الطول نفسها. الناقل مهيأ لنقطة نهاية بعينها؛ وعند وجود عدة وجهات في Outbox، استخدم resolver يختار Node المناسب لكل نظير.
 
 ```cpp
 Distributed::TcpTransportConfig transportConfig;
@@ -572,12 +572,13 @@ auto node = std::make_shared<Distributed::Node>(
     Distributed::Config{}, transport, securityProvider);
 ```
 
-The TCP adapter is a transport, not a TLS implementation: TCP keepalive is an OS-level liveness aid, not an application heartbeat, and it does not encrypt bytes by itself. Production deployments must provide authenticated frame protection through a cryptographic `SecurityProvider` and/or place the stream inside a properly verified TLS tunnel. The default `ProtectFrame` and `VerifyFrame` methods fail closed; a provider that merely copies bytes is not encryption and must not be treated as secure.
+ناقل TCP ليس تطبيق TLS: خيارات keepalive هي آلية liveness على مستوى نظام التشغيل وليست heartbeat على مستوى بروتوكول التطبيق، كما أن TCP لا يشفر البيانات بمفرده. يجب أن تستخدم بيئات الإنتاج `SecurityProvider` يطبق حماية تشفيرية موثقة ومصادقة سليمة للإطارات، أو تمرر الاتصال عبر نفق TLS موثوق يتحقق من الشهادات. الدوال الافتراضية `ProtectFrame` و`VerifyFrame` تفشل مغلقة؛ أما Provider ينسخ البايتات كما هي فلا يوفر تشفيراً ولا يجوز اعتباره طبقة أمان.
 
-### Retry-state operations and operator recovery
+### عمليات حالة المحاولة والاسترداد
 
-- `RecordAttempt` appends the incremented attempt and ACK/next-retry deadlines before the sender is invoked.
-- `ScheduleRetry` persists a transport failure and the next due time without changing the immutable event identity.
-- `ResetRetry` is an explicit operator redrive operation. It resets the attempt counter and makes the existing event eligible immediately; it does not create a new event ID or payload.
-- A max-attempt event is retained, not discarded. A durable DLQ callback must complete before the Outbox record is acknowledged.
-- Retry-worker tests cover send failure followed by retry, attempt persistence, exhaustion/quarantine, operator reset, and ACK/removal behavior. TCP transport tests exercise the length-prefixed stream over loopback.
+- `RecordAttempt`: يضيف سجل المحاولة وموعد ACK وموعد الإعادة قبل استدعاء النقل.
+- `ScheduleRetry`: يحفظ فشل النقل وموعد المحاولة التالية دون تغيير هوية الحدث.
+- `ResetRetry`: عملية redrive صريحة للمشغل؛ تصفر عداد المحاولات وتعيد الحدث الموجود إلى حالة مؤهل للإرسال فوراً، دون إنشاء Event ID أو payload جديد.
+- عند استنفاد المحاولات لا يُسقط الحدث. يجب أن ينجح حفظه في DLQ قبل تأكيد إزالته من Outbox.
+- اختبارات العامل تغطي فشل الإرسال، واستعادة عدد المحاولات بعد إعادة فتح Journal، والاستنفاد والعزل، وإعادة التفعيل اليدوية. واختبار TCP يغطي framing وإعادة الاتصال بعد قطع الطرف المقابل عبر loopback.
+
