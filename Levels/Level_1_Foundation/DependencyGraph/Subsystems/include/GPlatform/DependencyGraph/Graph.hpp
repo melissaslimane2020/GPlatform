@@ -208,6 +208,8 @@ public:
  SnapshotStore():store_id_(detail::NewStoreIdentity()),current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-0",0,{}, {}, {}))){}
  SnapshotStore(const SnapshotStore&)=delete;SnapshotStore&operator=(const SnapshotStore&)=delete;
  SnapshotPtr Current()const{std::lock_guard l(mutex_);return current_;}
+ const std::string& StoreId()const noexcept{return store_id_;}
+ GraphEventBus& Events()noexcept{return events_;}const GraphEventBus& Events()const noexcept{return events_;}
  Transaction BeginTransaction();
 };
 class Transaction final {
