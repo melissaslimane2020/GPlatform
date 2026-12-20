@@ -38,7 +38,7 @@ struct EventSchemaDescriptor {
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||
      name=="unassigned"||(durable&&retentionDays==0))return false;
   for(std::size_t i=0;i<fields.size();++i){
-   if(!fields[i].Valid())return false;
+   if(!fields[i].Valid()||static_cast<unsigned>(fields[i].classification)>static_cast<unsigned>(classification))return false;
    for(std::size_t j=0;j<i;++j)if(fields[i].name==fields[j].name)return false;
   }
   for(std::size_t i=0;i<allowedConsumers.size();++i){if(allowedConsumers[i].empty()||allowedConsumers[i].size()>256)return false;for(std::size_t j=0;j<i;++j)if(allowedConsumers[i]==allowedConsumers[j])return false;}
