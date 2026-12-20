@@ -1,6 +1,5 @@
 #pragma once
 #include "GraphAnalyzer.hpp"
-#include "GraphFingerprint.hpp"
 #include <map>
 #include <mutex>
 #include <set>
@@ -16,7 +15,7 @@ struct IncrementalUpdateReport {
 };
 class IncrementalAnalyzer final {
  mutable std::mutex mutex_;
- std::string fingerprint_;
+ std::string snapshot_id_;
  std::map<std::string,std::vector<std::string>> ancestors_cache_,descendants_cache_;
  static std::set<std::string> Closure(const Snapshot& s,const std::set<std::string>& seeds){
   std::set<std::string> visited=seeds;std::vector<std::string> work(seeds.begin(),seeds.end());
