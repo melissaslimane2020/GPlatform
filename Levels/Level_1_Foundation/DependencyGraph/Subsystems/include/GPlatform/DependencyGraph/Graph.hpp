@@ -12,6 +12,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "SourceReference.hpp"
 
 namespace GPlatform::DependencyGraph {
 enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState };
@@ -33,7 +34,7 @@ public:
 };
 enum class EdgeType { Requires, Uses, BuildsOn, LoadsAfter, InitializesAfter, References, Contains, ConflictsWith, Provides, OptionalRequires, Replaces };
 enum class ConstraintType { RequiresFeature, PlatformEquals, ArchitectureEquals, BuildConfigurationEquals, ProjectEquals, RuntimeEnvironmentEquals, RequiresCapability, PropertyEquals, VersionAtLeast, VersionAtMost, RequiresNode, ConflictsWithNode };
-struct Source {std::string system,record_id,revision;};
+using Source = SourceReference;
 struct ConstraintScope {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;};
 struct Constraint {std::string id;ConstraintType type{ConstraintType::RequiresFeature};std::string expected,target_node,explanation;ConstraintScope scope;std::string property_key;};
 struct Node {std::string id,kind,label,version;Source source;std::map<std::string,std::string> properties;std::vector<Constraint> constraints;};
@@ -43,6 +44,7 @@ struct Context {std::string project,platform,architecture,build_configuration,ru
 namespace detail {
 inline Error MakeError(ErrorCode c,std::string m,std::string s={},std::vector<std::string> related={}){return{c,std::move(m),std::move(s),std::move(related)};}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
+inline bool ValidSource(const Source& s){if(s.Empty())return true;if(!s.CompleteIdentity())return false;if(s.trust==SourceTrust::Revoked||s.status==SourceStatus::Invalidated)return false;if((s.trust==SourceTrust::Verified||s.trust==SourceTrust::Trusted)&&!s.Verifiable())return false;return true;}
 inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
 inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
 struct ParsedVersion {std::array<std::uint64_t,3> core{};std::vector<std::string> prerelease;};
@@ -62,6 +64,7 @@ inline int CompareVersion(const std::string&a,const std::string&b){
 inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
  for(const auto&[id,n]:nodes){
   if(!ValidId(id)||id!=n.id||n.kind.empty())return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node ID and kind must be valid",id));
+  if(!ValidSource(n.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node provenance is incomplete, revoked, or invalidated",id));
   std::set<std::string> ids;
   for(const auto&x:n.constraints){
    if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Constraint IDs must be unique and valid",id));
@@ -84,6 +87,7 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  std::map<std::string,std::vector<std::string>> adj;std::map<std::string,std::size_t> degree;for(const auto&[id,_]:nodes)degree[id]=0;
  for(const auto&[id,e]:edges){
   if(!ValidId(id)||id!=e.id||!ValidId(e.from)||!ValidId(e.to))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge identity and endpoints must be valid",id));
+  if(!ValidSource(e.source))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge provenance is incomplete, revoked, or invalidated",id));
   if(!nodes.contains(e.from)||!nodes.contains(e.to))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge endpoint is missing",id));
   if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering edge cannot reference itself",id));
   if(Orders(e.type)){adj[e.from].push_back(e.to);++degree[e.to];}
