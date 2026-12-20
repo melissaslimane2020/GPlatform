@@ -17,6 +17,9 @@ int main(){
  assert(snap.Value()->OutgoingByType(EdgeType::BuildsOn).size()==1);
  assert(snap.Value()->EdgesBySource("dependency-graph-tests").size()==1);
  assert(snap.Value()->EdgesByContext(Snapshot::ContextIndexKey(snap.Value()->GetContext())).size()==1);
+ Context emptyScope;assert(snap.Value()->EdgesByContext(Snapshot::ContextIndexKey(emptyScope)).size()==1);
+ assert(snap.Value()->OutgoingIds("renderer").size()==1&&snap.Value()->IncomingIds("mesh").size()==1);
+ assert(snap.Value()->EdgeIdsByType(EdgeType::BuildsOn).size()==1&&snap.Value()->EdgeIdsBySource("dependency-graph-tests").size()==1);
  assert(old->Indexes().Revision()==old->Revision()&&old->Outgoing("renderer").empty());
  assert(ConstraintEvaluator::Evaluate(*snap.Value()).empty());
  auto descendants=GraphAnalyzer::Descendants(*snap.Value(),"renderer");assert(descendants&&descendants.Value().size()==1&&descendants.Value()[0]=="mesh");
