@@ -25,6 +25,9 @@ public:
  std::optional<std::uint64_t>Get(const std::string&)const;
  bool Commit(const CheckpointKey&,std::uint64_t)const;
  std::optional<std::uint64_t>Get(const CheckpointKey&)const;
+ bool Compact(const std::filesystem::path& backupPath,std::string& error);
+ bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
+ JournalStorageMetrics StorageMetrics()const noexcept;
  explicit operator bool()const noexcept{return static_cast<bool>(state_);}
 private:
  struct State;
