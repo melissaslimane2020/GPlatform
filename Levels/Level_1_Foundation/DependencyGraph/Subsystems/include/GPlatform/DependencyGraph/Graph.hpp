@@ -293,7 +293,12 @@ public:
  }
  const std::string& StoreId()const noexcept{return store_id_;}
  GraphEventBus& Events()noexcept{return events_;}const GraphEventBus& Events()const noexcept{return events_;}
- std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{return audit_;}
+ Result<std::shared_ptr<const GraphAuditTrail>> ReadAuditTrail(const GraphPrincipal& principal)const{
+  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Read))return Result<std::shared_ptr<const GraphAuditTrail>>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Principal lacks graph audit read permission",principal.id));
+  std::lock_guard lock(mutex_);return Result<std::shared_ptr<const GraphAuditTrail>>::Success(audit_);
+ }
+ // Trusted in-process access. User-facing consumers should use ReadAuditTrail.
+ std::shared_ptr<const GraphAuditTrail> AuditTrail()const noexcept{std::lock_guard lock(mutex_);return audit_;}
  Transaction BeginTransaction();
 };
 class Transaction final {
