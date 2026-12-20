@@ -211,7 +211,7 @@ public:
  template<class T> requires std::default_initializable<T>
  EventDurableReplayReport ReplayDistributedOutbox(EventOutbox&outbox,Distributed::Node&node,std::string_view peer,
   std::string_view topic,std::span<const std::byte>proof,const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
-  EventDurableReplayReport report;auto pending=outbox.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence<b.sequence;});
+  EventDurableReplayReport report;const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);auto pending=outbox.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence<b.sequence;});
   auto schema=state_->schemas.Find<T>();
   for(const auto&item:pending){++report.examined;if(item.destinationPeer!=peer||item.destinationTopic!=topic||!schema||item.type!=schema->name||!state_->schemas.Compatible<T>(item.schemaVersion,schema->version)){++report.remaining;continue;}
    ++report.matched;T event{};bool decoded=false;try{decoded=serializer.Decode(item.payload,event,error);}catch(...){decoded=false;}
@@ -229,7 +229,7 @@ public:
  }
  EventResult AcknowledgeDistributedOutbox(Distributed::Node&node,std::string_view peer,std::string_view topic,
   std::span<const std::byte>proof,EventOutbox&outbox,std::string_view expectedPeer,std::string_view expectedConsumer,std::string&error){
-  std::vector<std::byte>body;Distributed::FrameHeader frameHeader;if(!node.Receive(peer,std::string(topic)+".ack",proof,body,error,&frameHeader))return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"ACK receive failed":error);
+  const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);std::vector<std::byte>body;Distributed::FrameHeader frameHeader;if(!node.Receive(peer,std::string(topic)+".ack",proof,body,error,&frameHeader))return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"ACK receive failed":error);
   Distributed::ProcessingAcknowledgement ack;if(!Distributed::DecodeAcknowledgement(body,ack))return EventResult::Failure(EventStatus::ValidationFailed,"Malformed processing ACK");
   if(ack.peerId!=expectedPeer||ack.consumerId!=expectedConsumer)return EventResult::Failure(EventStatus::Unauthorized,"ACK identity mismatch");
   if(frameHeader.flags!=1||frameHeader.sequence!=ack.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"ACK frame header does not match its acknowledgement payload");
@@ -240,7 +240,7 @@ public:
   return{EventStatus::Delivered,1,"Remote processing acknowledged",ack.sequence};
  }
  bool QuarantineDistributedOutbox(EventOutbox&outbox,EventDeadLetterStore&deadLetters,EventId id,std::string reason,std::uint32_t attempts){
-  auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==id;});if(found==pending.end())return false;
+  const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==id;});if(found==pending.end())return false;
   DeadLetter letter;letter.id=found->id;letter.type=found->type;letter.reason=std::move(reason);letter.attempts=attempts;letter.payload=found->payload;
   if(!deadLetters.Put(std::move(letter)))return false;const bool acknowledged=outbox.Acknowledge(id);if(acknowledged)WakeRetryWorker(state_,outbox);return acknowledged;
  }
