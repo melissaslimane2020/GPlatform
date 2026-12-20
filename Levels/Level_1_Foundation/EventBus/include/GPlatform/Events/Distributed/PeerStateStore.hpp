@@ -29,7 +29,15 @@ public:
  bool ContainsPeer(const std::string&)const;
  std::size_t PeerCount()const;
  // Keep the newest event-id deduplication window per peer/partition/consumer scope.
+ // The sequence high-watermark remains durable when old event identities expire.
  static constexpr std::size_t MaxRememberedEventsPerScope=4096;
+ static constexpr std::size_t MaxScopesPerPeer=256;
+ static constexpr std::size_t MaxTopicsPerPeer=256;
+ static constexpr std::size_t MaxRetainedBytesPerPeer=4u*1024u*1024u;
+ static constexpr std::size_t MaxPeers=1024;
+ std::size_t RetainedBytesForPeerLocked(const std::string&)const noexcept;
+ bool CanAddScopeLocked(const Scope&,EventId)const noexcept;
+ bool CanAddTopicLocked(const std::string&,const std::string&)const noexcept;
  bool Compact(const std::filesystem::path& backupPath,std::string& error);
  bool RestoreBackup(const std::filesystem::path& backupPath,std::string& error);
  JournalStorageMetrics StorageMetrics()const noexcept;
