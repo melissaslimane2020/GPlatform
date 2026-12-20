@@ -6,12 +6,14 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mstcpip.h>
 #else
 #include <fcntl.h>
 #include <netdb.h>
@@ -113,8 +115,36 @@ TcpTransport::Socket TcpTransport::EnsureConnected(std::string&error){std::scope
 #else
  timeval timeout{};timeout.tv_sec=timeoutMs/1000;timeout.tv_usec=(timeoutMs%1000)*1000;setsockopt(candidate,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));setsockopt(candidate,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
 #endif
- if(config_.keepAlive){int yes=1;setsockopt(candidate,SOL_SOCKET,SO_KEEPALIVE,reinterpret_cast<const char*>(&yes),sizeof(yes));}
- if(config_.noDelay){int yes=1;setsockopt(candidate,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));}
+ if(config_.keepAlive){
+  int yes=1;
+#ifdef _WIN32
+  if(setsockopt(candidate,SOL_SOCKET,SO_KEEPALIVE,reinterpret_cast<const char*>(&yes),sizeof(yes))==0){
+   tcp_keepalive keepalive{};keepalive.onoff=1;
+   keepalive.keepalivetime=static_cast<ULONG>(std::min<std::uint64_t>(static_cast<std::uint64_t>(config_.keepAliveIdleSeconds)*1000u,MAXDWORD));
+   keepalive.keepaliveinterval=static_cast<ULONG>(std::min<std::uint64_t>(static_cast<std::uint64_t>(config_.keepAliveIntervalSeconds)*1000u,MAXDWORD));
+   DWORD returned=0;(void)WSAIoctl(candidate,SIO_KEEPALIVE_VALS,&keepalive,sizeof(keepalive),nullptr,0,&returned,nullptr,nullptr);
+  }
+#else
+  if(setsockopt(candidate,SOL_SOCKET,SO_KEEPALIVE,&yes,sizeof(yes))==0){
+#ifdef TCP_KEEPIDLE
+   const int idle=static_cast<int>(config_.keepAliveIdleSeconds);(void)setsockopt(candidate,IPPROTO_TCP,TCP_KEEPIDLE,&idle,sizeof(idle));
+#endif
+#ifdef TCP_KEEPINTVL
+   const int interval=static_cast<int>(config_.keepAliveIntervalSeconds);(void)setsockopt(candidate,IPPROTO_TCP,TCP_KEEPINTVL,&interval,sizeof(interval));
+#endif
+#ifdef TCP_KEEPCNT
+   const int probes=static_cast<int>(config_.keepAliveProbeCount);(void)setsockopt(candidate,IPPROTO_TCP,TCP_KEEPCNT,&probes,sizeof(probes));
+#endif
+  }
+#endif
+ }
+ if(config_.noDelay){int yes=1;
+#ifdef _WIN32
+  (void)setsockopt(candidate,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));
+#else
+  (void)setsockopt(candidate,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof(yes));
+#endif
+ }
  connected=candidate;break;}
  freeaddrinfo(addresses);if(connected==Bad){error="Unable to connect to "+config_.host+":"+service;return InvalidSocket;}const auto result=FromNative(connected);socket_.store(result,std::memory_order_release);return result;
 }
