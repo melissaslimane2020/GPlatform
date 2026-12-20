@@ -23,7 +23,7 @@ public:
  // Call only with a CommandPermissionContext produced by the authenticated application session.
  static GPlatform::DependencyGraph::GraphPrincipal Resolve(const CommandPermissionContext& context){
   using namespace GPlatform::DependencyGraph;
-  GraphPrincipal principal;principal.id=context.subjectId;if(principal.id.empty())return principal;
+  GraphPrincipal principal;principal.id=context.subjectId;if(principal.id.empty()||static_cast<unsigned>(context.role)>static_cast<unsigned>(CommandRole::Administrator))return principal;
   principal.permissions.insert(GraphPermission::Read);
   const auto role=RolePermissions(context.role);
   if(Allowed(context,CommandPermission::CreateEntity,role))principal.permissions.insert(GraphPermission::Ingest);
