@@ -6,6 +6,13 @@
 #include <cassert>
 #include <filesystem>
 using namespace GPlatform::Configuration;
+class SelfAttestingStore final : public ConfigurationStore {
+public:
+ ConfigurationResult<ConfigurationSnapshot> Load() override { return ConfigurationSnapshot{}; }
+ ConfigurationResult<void> Save(const ConfigurationSnapshot&) override { return {}; }
+ bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
+ bool SupportsAuthenticatedIntegrity() const noexcept override { return true; }
+};
 class TestProtector final:public ConfigurationSecretProtector {
 public:
  ConfigurationResult<std::string> Protect(const std::string& value) override {
@@ -22,6 +29,9 @@ public:
  }
 };
 int main(){
+ SelfAttestingStore selfAttesting;
+ assert(selfAttesting.SupportsAuthenticatedIntegrity());
+ assert(!selfAttesting.HasTrustedAuthenticatedIntegrityCapability());
  assert(Integrity::HmacSha256Hex("key","The quick brown fox jumps over the lazy dog")=="f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
  const auto testDirectory=std::filesystem::temp_directory_path()/"gplatform-authenticator-test";assert(Platform::PreparePrivateDirectory(testDirectory));
  const auto path=testDirectory/"gplatform_integrity_auth.key";
@@ -37,6 +47,7 @@ int main(){
  const auto snapshotPath=testDirectory/"gplatform_authenticated_snapshot.gpc";
  std::filesystem::remove(snapshotPath,ec);std::filesystem::remove(snapshotPath.string()+".bak",ec);
  auto fileStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>(),authenticator);
+ assert(fileStore->HasTrustedAuthenticatedIntegrityCapability());
  ConfigurationSnapshot snapshot;snapshot.revision=1;snapshot.format_version=1;snapshot.values.emplace("renderer.backend","vulkan");
  assert(fileStore->Save(snapshot));auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
  snapshot.revision=2;snapshot.values["renderer.backend"]="software";assert(fileStore->Save(snapshot));
@@ -54,6 +65,7 @@ int main(){
  {std::ofstream output(snapshotPath,std::ios::binary|std::ios::trunc);output.write(forged.data(),static_cast<std::streamsize>(forged.size()));}
  assert(!fileStore->Load());
  auto unauthenticatedStore=CreateFileConfigurationStore(snapshotPath.string(),{},std::make_shared<TestProtector>());
+ assert(!unauthenticatedStore->HasTrustedAuthenticatedIntegrityCapability());
  assert(!unauthenticatedStore->Load());
  std::filesystem::remove(snapshotPath,ec);std::filesystem::remove(snapshotPath.string()+".bak",ec);
  std::filesystem::remove(path,ec);return 0;
