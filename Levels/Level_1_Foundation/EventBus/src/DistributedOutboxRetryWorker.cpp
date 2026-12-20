@@ -24,9 +24,19 @@ DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,LegacyS
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
 void DistributedOutboxRetryWorker::RequestStop()noexcept{stopSource_.request_stop();{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();}
 bool DistributedOutboxRetryWorker::StopFor(std::chrono::milliseconds timeout)noexcept{
- if(timeout.count()<0)return false;if(workerId_==std::this_thread::get_id()){RequestStop();return false;}std::unique_lock joinLock(joinMutex_);RequestStop();if(!worker_.joinable())return true;
+ if(timeout.count()<0)return false;
+ const auto started=std::chrono::steady_clock::now();
+ const auto maxTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-started);
+ const auto deadline=timeout==std::chrono::milliseconds::max()||timeout>=maxTimeout?std::chrono::steady_clock::time_point::max():started+timeout;
+ RequestStop();
+ if(workerId_==std::this_thread::get_id())return false;
+ std::unique_lock<std::timed_mutex> joinLock(joinMutex_,std::defer_lock);
+ if(deadline==std::chrono::steady_clock::time_point::max())joinLock.lock();
+ else if(!joinLock.try_lock_until(deadline))return false;
+ if(!worker_.joinable())return true;
  std::unique_lock lock(mutex_);const auto done=[&]{return !metrics_.running;};bool ready=false;
- if(timeout==std::chrono::milliseconds::max()){changed_.wait(lock,done);ready=true;}else ready=changed_.wait_for(lock,timeout,done);
+ if(deadline==std::chrono::steady_clock::time_point::max()){changed_.wait(lock,done);ready=true;}
+ else ready=changed_.wait_until(lock,deadline,done);
  lock.unlock();if(!ready)return false;worker_.join();return true;
 }
 void DistributedOutboxRetryWorker::Stop()noexcept{RequestStop();if(workerId_!=std::this_thread::get_id())(void)StopFor(std::chrono::milliseconds::max());}
