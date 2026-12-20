@@ -603,6 +603,27 @@ ConfigurationResult<void> ConfigurationService::EraseSecret(
 }
 
 
+ConfigurationResult<void> ConfigurationService::EraseSecret(
+    const ConfigurationPath& path, const ConfigurationPrincipal& principal) {
+    if (path.Empty()) return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    {
+        std::lock_guard lock(mutex_);
+        if (!IsSensitive(path)) return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret erase requires a sensitive schema rule", path.ToString());
+    }
+    if (!Authorize(principal, ConfigurationPermission::Erase, path.ToString())) {
+        (void)RecordAudit(&principal, "secret_erase", path.ToString(), ConfigurationAuditResult::Denied,
+            "policy_denied", Snapshot().revision);
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::Security, "Secret erase denied by policy", path.ToString());
+    }
+    auto transaction = BeginTransaction();
+    transaction.Erase(Key(path));
+    return CommitInternal(transaction, nullptr, true, nullptr, nullptr, &principal);
+}
+
+
 ConfigurationResult<void> ConfigurationService::CommitInternal(
     ConfigurationTransaction& transaction, std::vector<ConfigurationChangedEvent>* deferredEvents,
     bool authorizedSecretWrite, const std::string* profileName,
