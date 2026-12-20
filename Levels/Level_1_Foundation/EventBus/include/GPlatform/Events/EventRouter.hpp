@@ -23,6 +23,7 @@ struct EventRouteRule {
    (!minSchemaVersion||c.schemaVersion>=minSchemaVersion)&&(!maxSchemaVersion||c.schemaVersion<=maxSchemaVersion);
  }
 };
+struct EventRouteDecision{bool allowed=false;std::uint64_t ruleVersion=0;std::string reason;};
 class EventRouter final {
 public:
  void Add(std::type_index type,std::string channel){
@@ -45,19 +46,33 @@ public:
   auto&v=i->second;auto p=std::find(v.begin(),v.end(),channel);if(p==v.end())return false;v.erase(p);if(v.empty())routes_.erase(i);return true;
  }
  bool HasRoutes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);auto r=rules_.find(type);return(i!=routes_.end()&&!i->second.empty())||(r!=rules_.end()&&!r->second.empty());}
+ EventRouteDecision Explain(std::type_index type,const EventContext&context,bool requireExplicit=false,const std::vector<std::string>&schemaFields={})const{
+  std::scoped_lock lock(mutex_);auto r=rules_.find(type);
+  if(r!=rules_.end()){
+   auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return{false,0,"scoped route policy has no active version"};
+   bool matched=false,fieldDenied=false;
+   for(const auto&rule:r->second){if(rule.version!=active->second||!rule.Matches(context))continue;matched=true;
+    if(!rule.allowedFields.empty()&&!std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();})){fieldDenied=true;continue;}
+    return{true,rule.version,"matched scoped route policy"};
+   }
+   if(fieldDenied)return{false,active->second,"matched route excludes one or more schema fields"};
+   return{false,active->second,matched?"route policy rejected event":"no active route matches channel and scope"};
+  }
+  auto i=routes_.find(type);if(i!=routes_.end()){
+   const bool allowed=!context.channel.empty()&&std::find(i->second.begin(),i->second.end(),context.channel)!=i->second.end();
+   return{allowed,0,allowed?"matched legacy channel route":"channel is not registered for event type"};
+  }
+  if(!requireExplicit&&allowUnregisteredLocal_)return{true,0,"allowed by local unregistered-route fallback"};
+  return{false,0,"no explicit route is registered"};
+ }
  bool Allows(std::type_index type,std::string_view channel)const{
   std::scoped_lock lock(mutex_);if(rules_.contains(type))return false;auto i=routes_.find(type);if(i==routes_.end())return allowUnregisteredLocal_;
   return !channel.empty()&&std::find(i->second.begin(),i->second.end(),channel)!=i->second.end();
  }
- bool Allows(std::type_index type,const EventContext&context,bool requireExplicit=false)const{
-  std::scoped_lock lock(mutex_);auto r=rules_.find(type);
-  if(r!=rules_.end()){auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return false;return std::any_of(r->second.begin(),r->second.end(),[&](const auto&rule){return rule.version==active->second&&rule.Matches(context);});}
-  auto i=routes_.find(type);if(i!=routes_.end())return !context.channel.empty()&&std::find(i->second.begin(),i->second.end(),context.channel)!=i->second.end();
-  return !requireExplicit&&allowUnregisteredLocal_;
- }
+ bool Allows(std::type_index type,const EventContext&context,bool requireExplicit=false)const{return Explain(type,context,requireExplicit).allowed;}
  std::vector<std::string> Routes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);return i==routes_.end()?std::vector<std::string>{}:i->second;}
  std::vector<EventRouteRule> Rules(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);return i==rules_.end()?std::vector<EventRouteRule>{}:i->second;}
- bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return false;for(const auto&rule:i->second){if(rule.version!=active->second||!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;if(std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))return true;}return false;}
+ bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{return Explain(type,context,false,schemaFields).allowed;}
 private:
  mutable std::mutex mutex_;bool allowUnregisteredLocal_=true;
  std::unordered_map<std::type_index,std::vector<std::string>>routes_;
