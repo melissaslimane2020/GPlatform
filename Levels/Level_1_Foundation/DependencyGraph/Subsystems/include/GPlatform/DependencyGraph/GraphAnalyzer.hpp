@@ -76,6 +76,34 @@ public:
   for(const auto&[id,e]:b.Edges())if(!a.FindEdge(id))d.added_edges.push_back(id);
   return d;
  }
+ static Result<std::vector<std::vector<std::string>>> StronglyConnectedComponents(const Snapshot& s,const std::set<EdgeType>& types={}) {
+  std::map<std::string,std::vector<std::string>> adj;
+  for(const auto&[id,_]:s.Nodes())adj[id];
+  for(const auto&[_,e]:s.Edges())if(Includes(types,e.type))adj[e.from].push_back(e.to);
+  for(auto&[_,v]:adj)std::sort(v.begin(),v.end());
+  std::map<std::string,std::size_t> index,low;std::set<std::string> onStack;std::vector<std::string> stack;std::vector<std::vector<std::string>> groups;std::size_t next=0;
+  auto visit=[&](auto&& self,const std::string& v)->void{
+   index[v]=low[v]=next++;stack.push_back(v);onStack.insert(v);
+   for(const auto& w:adj[v]){
+    if(!index.contains(w)){self(self,w);low[v]=(std::min)(low[v],low[w]);}
+    else if(onStack.contains(w))low[v]=(std::min)(low[v],index[w]);
+   }
+   if(low[v]==index[v]){std::vector<std::string> group;for(;;){auto w=stack.back();stack.pop_back();onStack.erase(w);group.push_back(w);if(w==v)break;}std::sort(group.begin(),group.end());groups.push_back(std::move(group));}
+  };
+  for(const auto&[id,_]:adj)if(!index.contains(id))visit(visit,id);
+  std::sort(groups.begin(),groups.end(),[](const auto&a,const auto&b){return a.front()<b.front();});
+  return Result<std::vector<std::vector<std::string>>>::Success(std::move(groups));
+ }
+ static Result<std::vector<std::string>> TopologicalOrder(const Snapshot& s,const std::set<EdgeType>& types={}) {
+  std::map<std::string,std::size_t> degree;std::map<std::string,std::vector<std::string>> users;
+  for(const auto&[id,_]:s.Nodes())degree[id]=0;
+  for(const auto&[_,e]:s.Edges())if(Includes(types,e.type)){++degree[e.to];users[e.from].push_back(e.to);}
+  for(auto&[_,v]:users)std::sort(v.begin(),v.end());
+  std::set<std::string> ready;for(const auto&[id,d]:degree)if(d==0)ready.insert(id);
+  std::vector<std::string> order;while(!ready.empty()){auto id=*ready.begin();ready.erase(ready.begin());order.push_back(id);for(const auto& next:users[id])if(--degree[next]==0)ready.insert(next);}
+  if(order.size()!=degree.size())return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::CycleDetected,"Selected edge types contain a directed cycle"));
+  return Result<std::vector<std::string>>::Success(std::move(order));
+ }
  static std::size_t InDegree(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {std::size_t n=0;for(auto e:s.Incoming(id))if(Includes(types,e->type))++n;return n;}
  static std::size_t OutDegree(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {std::size_t n=0;for(auto e:s.Outgoing(id))if(Includes(types,e->type))++n;return n;}
 };
