@@ -28,6 +28,7 @@ namespace GPlatform::Runtime
         RuntimePluginCapability capabilities = RuntimePluginCapability::None;
         bool healthy = true;
         std::string lastError;
+        std::vector<std::string> dependencies;
     };
 
     // Native DLLs execute in-process. The public plugin boundary is C-compatible;
