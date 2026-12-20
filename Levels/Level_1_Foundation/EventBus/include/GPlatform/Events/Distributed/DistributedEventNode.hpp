@@ -4,6 +4,7 @@
 #include "DistributedEventSecurity.hpp"
 #include "DistributedEventTransport.hpp"
 #include "PeerStateStore.hpp"
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <mutex>
