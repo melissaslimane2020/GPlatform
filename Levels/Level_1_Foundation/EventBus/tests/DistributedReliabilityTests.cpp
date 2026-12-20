@@ -118,7 +118,10 @@ int main(){
   assert(Distributed::EncodeFrame(staleHeader,std::vector<std::byte>{std::byte{3}},staleEncoded,1024));
   Distributed::Node staleNode(Distributed::Config{},std::make_shared<FrameTransport>(staleEncoded),std::make_shared<AllowSecurity>(),durable);
   assert(!staleNode.Receive("peer-r","topic-r",{},duplicatePayload,duplicateError));
+  assert(durable->ForgetPeer("peer-r"));
+  assert(durable->LastReceivedSequence("peer-r","topic-r")==0);
  }
+ {Distributed::PeerStateStore retired(receivePath);assert(retired.LastReceivedSequence("peer-r","topic-r")==0);}
  std::filesystem::remove(nodePath);std::filesystem::remove(receivePath);
 
 }
