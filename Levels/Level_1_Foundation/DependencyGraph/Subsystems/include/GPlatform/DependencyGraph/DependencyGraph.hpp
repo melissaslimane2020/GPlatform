@@ -7,3 +7,4 @@
 #include "CycleAnalyzer.hpp"
 #include "VersionRange.hpp"
 #include "GraphFingerprint.hpp"
+#include "GraphIngestion.hpp"
