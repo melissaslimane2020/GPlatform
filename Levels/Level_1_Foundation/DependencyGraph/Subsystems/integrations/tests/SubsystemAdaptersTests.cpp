@@ -199,6 +199,14 @@ int main()
     }
     {
         DependencyGraph::SnapshotStore graph;
+        Scene::SceneManager emptyManager;
+        auto emptySnapshot = SceneSubsystemAdapter::Publish(graph, emptyManager);
+        assert(emptySnapshot);
+        assert(emptySnapshot.Value()->Nodes().empty());
+        assert(emptySnapshot.Value()->Edges().empty());
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
         Scene::World ownerWorld;
         Scene::WorldResourceOwnership resources;
         auto texture = std::make_shared<int>(42);
