@@ -725,8 +725,6 @@ public:
     }
 };
 
-} // namespace GPlatform::Configuration
-
 ConfigurationProfileStore::ConfigurationProfileStore(std::shared_ptr<ConfigurationStore> store)
  :impl_(std::make_unique<Impl>(std::move(store))){}
 ConfigurationProfileStore::~ConfigurationProfileStore()=default;
