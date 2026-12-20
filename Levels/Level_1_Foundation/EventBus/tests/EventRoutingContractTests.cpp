@@ -30,7 +30,7 @@ int main(){
  auto restricted=context;restricted.classification=DataClassification::Restricted;restricted.source="private-source";restricted.producerId="private-producer";restricted.tenantId="tenant-a";assert(bus.Publish(RoutedContractEvent{1},restricted).delivered==1);auto restrictedHistory=bus.History();assert(!restrictedHistory.empty()&&restrictedHistory.front().redacted&&restrictedHistory.front().context.tenantId.empty()&&restrictedHistory.front().context.workspaceId.empty()&&restrictedHistory.front().context.projectId.empty());
  auto wrongTenant=context;wrongTenant.tenantId="tenant-b";assert(bus.Publish(RoutedContractEvent{8},wrongTenant).status==EventStatus::Rejected);assert(received==4);
  auto wrongRoute=context;wrongRoute.channel="diagnostics";assert(bus.Publish(RoutedContractEvent{2},wrongRoute).status==EventStatus::Rejected);assert(received==4);
- assert(bus.Router().Remove(typeid(RoutedContractEvent),"workspace.events"));assert(bus.Router().RemoveRule(typeid(RoutedContractEvent),1));assert(!bus.Router().HasRoutes(typeid(RoutedContractEvent)));
+ assert(bus.Router().Remove(typeid(RoutedContractEvent),"workspace.events"));assert(bus.Router().RemoveRule(typeid(RoutedContractEvent),1));assert(!bus.Router().HasRoutes(typeid(RoutedContractEvent)));bus.Router().SetAllowUnregisteredLocal(false);assert(bus.Publish(RoutedContractEvent{1},context).status==EventStatus::Rejected);
  EventRetryPolicy retry;retry.initialDelay=std::chrono::milliseconds{100};retry.maxDelay=std::chrono::milliseconds{500};retry.jitterRatio=0.25;assert(retry.Valid());
  auto jittered=retry.DelayForJittered(2,42);assert(jittered.count()>=0&&jittered<=retry.maxDelay);assert(retry.DelayForJittered(2,42)==jittered);
  bus.Shutdown(true);
