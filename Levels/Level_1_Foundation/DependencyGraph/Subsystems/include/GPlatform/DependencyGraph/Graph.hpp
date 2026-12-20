@@ -162,6 +162,9 @@ struct GraphEvent {
  std::uint64_t revision{},logical_time{};
  Context context;
  Source source;
+ std::vector<Source> sources;
+ std::vector<std::string> changed_node_ids,removed_node_ids,changed_edge_ids,removed_edge_ids;
+ bool context_changed{false};
 };
 class GraphEventBus final {
  struct Pending {GraphEvent event;std::vector<std::uint64_t> targets;std::set<std::uint64_t> delivered;std::map<std::uint64_t,std::size_t> attempts;};
@@ -228,11 +231,28 @@ inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context
  auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());SnapshotPtr previous,next;
  {std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));previous=current_;auto rev=current_->Revision()+1;next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;}
  GraphEvent event;event.id=next->Id()+":committed";event.previous_snapshot_id=previous->Id();event.snapshot_id=next->Id();event.revision=next->Revision();event.logical_time=next->Revision();event.context=next->GetContext();
- auto sourceChanged=[](const Source& a,const Source& b){return a.system!=b.system||a.record_id!=b.record_id||a.revision!=b.revision||a.fingerprint!=b.fingerprint||a.captured_at_utc!=b.captured_at_utc||a.entity_uri!=b.entity_uri||a.trust!=b.trust||a.status!=b.status;};
- for(const auto&[id,node]:next->Nodes()){const auto* before=previous->FindNode(id);if(!before||before->kind!=node.kind||before->label!=node.label||before->version!=node.version||before->properties!=node.properties||before->constraints.size()!=node.constraints.size()||sourceChanged(before->source,node.source)){event.source=node.source;break;}}
- if(event.source.Empty())for(const auto&[id,node]:previous->Nodes())if(!next->FindNode(id)){event.source=node.source;break;}
- if(event.source.Empty())for(const auto&[id,edge]:next->Edges()){const auto* before=previous->FindEdge(id);if(!before||before->from!=edge.from||before->to!=edge.to||before->type!=edge.type||before->reason!=edge.reason||before->properties!=edge.properties||before->constraints.size()!=edge.constraints.size()||sourceChanged(before->source,edge.source)){event.source=edge.source;break;}}
- if(event.source.Empty())for(const auto&[id,edge]:previous->Edges())if(!next->FindEdge(id)){event.source=edge.source;break;}
+ const auto sameSource=[](const Source&a,const Source&b){return a.system==b.system&&a.record_id==b.record_id&&a.revision==b.revision&&a.fingerprint==b.fingerprint&&a.captured_at_utc==b.captured_at_utc&&a.entity_uri==b.entity_uri&&a.trust==b.trust&&a.status==b.status;};
+ const auto sameScope=[](const ConstraintScope&a,const ConstraintScope&b){return a.project==b.project&&a.platform==b.platform&&a.architecture==b.architecture&&a.build_configuration==b.build_configuration&&a.runtime_environment==b.runtime_environment&&a.features==b.features;};
+ const auto sameConstraints=[&](const std::vector<Constraint>&a,const std::vector<Constraint>&b){
+  if(a.size()!=b.size())return false;auto left=a,right=b;
+  const auto byId=[](const Constraint&x,const Constraint&y){return x.id<y.id;};std::sort(left.begin(),left.end(),byId);std::sort(right.begin(),right.end(),byId);
+  for(std::size_t i=0;i<left.size();++i){const auto&x=left[i];const auto&y=right[i];if(x.id!=y.id||x.type!=y.type||x.expected!=y.expected||x.target_node!=y.target_node||x.explanation!=y.explanation||x.property_key!=y.property_key||!sameScope(x.scope,y.scope))return false;}return true;
+ };
+ const auto addSource=[&](const Source& source){if(source.Empty())return;for(const auto& existing:event.sources)if(sameSource(existing,source))return;event.sources.push_back(source);};
+ event.context_changed=previous->GetContext().project!=next->GetContext().project||previous->GetContext().platform!=next->GetContext().platform||previous->GetContext().architecture!=next->GetContext().architecture||previous->GetContext().build_configuration!=next->GetContext().build_configuration||previous->GetContext().runtime_environment!=next->GetContext().runtime_environment||previous->GetContext().features!=next->GetContext().features||previous->GetContext().properties!=next->GetContext().properties||previous->GetContext().capabilities!=next->GetContext().capabilities;
+ for(const auto&[id,node]:next->Nodes()){
+  const auto* before=previous->FindNode(id);
+  const bool changed=!before||before->kind!=node.kind||before->label!=node.label||before->version!=node.version||!sameSource(before->source,node.source)||before->properties!=node.properties||!sameConstraints(before->constraints,node.constraints);
+  if(changed){event.changed_node_ids.push_back(id);addSource(node.source);if(before)addSource(before->source);}
+ }
+ for(const auto&[id,node]:previous->Nodes())if(!next->FindNode(id)){event.removed_node_ids.push_back(id);addSource(node.source);}
+ for(const auto&[id,edge]:next->Edges()){
+  const auto* before=previous->FindEdge(id);
+  const bool changed=!before||before->from!=edge.from||before->to!=edge.to||before->type!=edge.type||!sameSource(before->source,edge.source)||before->reason!=edge.reason||before->properties!=edge.properties||!sameConstraints(before->constraints,edge.constraints);
+  if(changed){event.changed_edge_ids.push_back(id);addSource(edge.source);if(before)addSource(before->source);}
+ }
+ for(const auto&[id,edge]:previous->Edges())if(!next->FindEdge(id)){event.removed_edge_ids.push_back(id);addSource(edge.source);}
+ if(!event.sources.empty())event.source=event.sources.front();
  try{events_.Publish(std::move(event));}catch(...){/* Event delivery must never turn an already-published snapshot into a reported commit failure. */}return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
