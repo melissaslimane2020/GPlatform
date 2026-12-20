@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/Configuration.hpp"
+#include <string>
 
 namespace {
 void ConsumeCredential(const GPlatform::Configuration::ConfigurationValue& credential) {
