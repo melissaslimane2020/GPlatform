@@ -9,7 +9,7 @@ int main(){
  auto path=std::filesystem::temp_directory_path()/"gplatform-distributed-outbox-retry-test.journal";std::error_code ec;std::filesystem::remove(path,ec);
  OutboxEvent event;event.id={77};event.type="event";event.sequence=1;event.destinationPeer="peer";event.destinationTopic="topic";
  {
-  EventOutbox outbox(path);assert(outbox.Append(event));EventRetryPolicy policy;policy.maxAttempts=4;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(10);policy.jitterRatio=0;
+  EventOutbox outbox(path);assert(outbox.Append(event));EventRetryPolicy policy;policy.maxAttempts=4;policy.initialDelay=std::chrono::milliseconds(50);policy.maxDelay=std::chrono::milliseconds(100);policy.jitterRatio=0;
   std::atomic_int firstProcessCalls{0};
   {
    DistributedOutboxRetryWorker worker(outbox,[&](const OutboxEvent&,std::string&error){++firstProcessCalls;error="connection reset";return false;},policy,std::chrono::milliseconds(15),{},std::chrono::milliseconds(2));
