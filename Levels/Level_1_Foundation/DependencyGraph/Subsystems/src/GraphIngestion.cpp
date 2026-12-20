@@ -1,15 +1,21 @@
 #include "GPlatform/DependencyGraph/GraphIngestion.hpp"
+#include <cctype>
 
 namespace GPlatform::DependencyGraph {
+std::string GraphIngestion::Trim(std::string value){auto first=std::find_if_not(value.begin(),value.end(),[](unsigned char ch){return std::isspace(ch)!=0;});auto last=std::find_if_not(value.rbegin(),value.rend(),[](unsigned char ch){return std::isspace(ch)!=0;}).base();if(first>=last)return{};return std::string(first,last);}
+void GraphIngestion::Normalize(Source& source){source.system=Trim(std::move(source.system));source.record_id=Trim(std::move(source.record_id));source.revision=Trim(std::move(source.revision));source.fingerprint=Trim(std::move(source.fingerprint));source.captured_at_utc=Trim(std::move(source.captured_at_utc));source.entity_uri=Trim(std::move(source.entity_uri));}
+void GraphIngestion::Normalize(Node& node){node.id=Trim(std::move(node.id));node.kind=Trim(std::move(node.kind));node.version=Trim(std::move(node.version));Normalize(node.source);for(auto& constraint:node.constraints){constraint.id=Trim(std::move(constraint.id));constraint.expected=Trim(std::move(constraint.expected));constraint.target_node=Trim(std::move(constraint.target_node));constraint.property_key=Trim(std::move(constraint.property_key));}}
+void GraphIngestion::Normalize(Edge& edge){edge.id=Trim(std::move(edge.id));edge.from=Trim(std::move(edge.from));edge.to=Trim(std::move(edge.to));edge.reason=Trim(std::move(edge.reason));Normalize(edge.source);for(auto& constraint:edge.constraints){constraint.id=Trim(std::move(constraint.id));constraint.expected=Trim(std::move(constraint.expected));constraint.target_node=Trim(std::move(constraint.target_node));constraint.property_key=Trim(std::move(constraint.property_key));}}
+void GraphIngestion::Normalize(ExternalReference& reference){reference.system=Trim(std::move(reference.system));reference.record_id=Trim(std::move(reference.record_id));}
 Result<IngestionReport> GraphIngestion::Ingest(SnapshotStore& store,const IngestionBatch& batch) {
   auto tx=store.BeginTransaction();IngestionReport report;std::map<std::string,std::vector<std::string>> index;std::set<std::string> knownNodes;
   if(batch.context){auto contextResult=tx.SetContext(*batch.context);if(!contextResult)return Result<IngestionReport>::Failure(contextResult.Failure());}
   const auto baseSnapshot=store.Current();for(const auto&[id,node]:baseSnapshot->Nodes()){const auto active=node.properties.find("ingestion.active");if(active==node.properties.end()||active->second!="false")if(!batch.replace_node_sources.contains(node.source.system))knownNodes.insert(id);if(batch.replace_node_sources.contains(node.source.system)){auto stale=node;stale.properties["ingestion.active"]="false";auto updated=tx.UpdateNode(std::move(stale));if(!updated)return Result<IngestionReport>::Failure(updated.Failure());}}
   if(!batch.replace_edge_sources.empty())for(const auto&[id,edge]:baseSnapshot->Edges())if(batch.replace_edge_sources.contains(edge.source.system)){auto removed=tx.RemoveEdge(id);if(!removed)return Result<IngestionReport>::Failure(removed.Failure());}
-  std::set<std::string> incomingNodeIds;for(const auto& node:batch.nodes)incomingNodeIds.insert(node.id);
+  std::set<std::string> incomingNodeIds;for(auto node:batch.nodes){Normalize(node);incomingNodeIds.insert(node.id);}
   for(const auto&[id,node]:baseSnapshot->Nodes()){const auto active=node.properties.find("ingestion.active");if(!incomingNodeIds.contains(id)&&!batch.replace_node_sources.contains(node.source.system)&&(active==node.properties.end()||active->second!="false")&&!node.source.Empty()&&node.source.CompleteIdentity())index[Key(node.source.system,node.source.record_id)].push_back(id);}
   std::set<std::string> processedNodeIds;for(auto node:batch.nodes){
-   if(!processedNodeIds.insert(node.id).second)return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Ingestion batch contains duplicate node identity",node.id));
+   Normalize(node);if(!processedNodeIds.insert(node.id).second)return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Ingestion batch contains duplicate node identity",node.id));
    if(!detail::ValidId(node.id)||node.kind.empty()||node.source.Empty()||!detail::ValidSource(node.source)||!node.source.CompleteIdentity())
     return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion node identity or provenance is invalid",node.id));
    knownNodes.insert(node.id);if(batch.replace_node_sources.contains(node.source.system))node.properties["ingestion.active"]="true";const auto key=Key(node.source.system,node.source.record_id);
@@ -18,7 +24,8 @@ Result<IngestionReport> GraphIngestion::Ingest(SnapshotStore& store,const Ingest
    else {auto added=tx.AddNode(node);if(!added)return Result<IngestionReport>::Failure(added.Failure());}
    ++report.accepted_nodes;
   }
-  for(auto& item:batch.edges){
+  for(auto item:batch.edges){
+   Normalize(item.edge);Normalize(item.from);Normalize(item.to);item.from_node=Trim(std::move(item.from_node));item.to_node=Trim(std::move(item.to_node));
    if(!detail::ValidId(item.edge.id)||item.edge.source.Empty()||!detail::ValidSource(item.edge.source)||!item.edge.source.CompleteIdentity())return Result<IngestionReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Ingestion edge identity or provenance is invalid",item.edge.id));
    auto resolve=[&](const std::string& direct,const ExternalReference& ref)->std::pair<ReferenceResolutionState,std::vector<std::string>>{
     if(!direct.empty())return knownNodes.contains(direct)?std::make_pair(ReferenceResolutionState::Resolved,std::vector<std::string>{direct}):std::make_pair(ReferenceResolutionState::Unresolved,std::vector<std::string>{});
