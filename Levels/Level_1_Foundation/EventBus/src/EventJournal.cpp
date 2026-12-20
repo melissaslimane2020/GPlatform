@@ -1,5 +1,7 @@
 #include "GPlatform/Events/EventJournal.hpp"
 #include <array>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <chrono>
@@ -136,6 +138,33 @@ JournalAppendStatus EventJournal::LastAppendStatus()const noexcept{std::scoped_l
 JournalRecoveryReport EventJournal::LastRecoveryReport()const{std::scoped_lock lock(mutex_);return recoveryReport_;}
 bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error)const{
  if(!visitor){error="Replay visitor is empty";return false;}std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
+}
+
+bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&error){
+ std::scoped_lock lock(mutex_);if(!healthy_){error="Journal is not healthy; reopen it before rewrite";return false;}
+ static std::atomic<std::uint64_t>rewriteId{0};
+ auto temporary=file_;temporary+=std::string(".rewrite.")+std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())+"."+std::to_string(rewriteId.fetch_add(1));
+ try{
+  EventJournal replacement(temporary);
+  for(const auto&record:records){if(record.type.empty()||!replacement.Append(record.type,record.payload)){error="Could not append compacted journal snapshot";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}}
+  const auto replacementSequence=replacement.LastSequence();
+#ifdef _WIN32
+  if(!MoveFileExW(temporary.c_str(),file_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){error="Atomic journal replacement failed: "+std::to_string(GetLastError());return false;}
+  lastSequence_=replacementSequence;return true;
+#else
+  if(::rename(temporary.c_str(),file_.c_str())!=0){error="Atomic journal replacement failed";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
+  lastSequence_=replacementSequence;
+  auto parent=file_.parent_path();if(parent.empty())parent=".";
+  const int dir=::open(parent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+   |O_DIRECTORY
+#endif
+  );
+  if(dir<0){healthy_=false;error="Journal replaced but directory could not be opened for durability sync";return false;}
+  const int synced=::fsync(dir);::close(dir);if(synced!=0){healthy_=false;error="Journal replaced but directory durability is uncertain";return false;}
+  return true;
+#endif
+ }catch(const std::exception&e){error=e.what();std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
 }
 std::uint64_t EventJournal::LastSequence()const noexcept{std::scoped_lock lock(mutex_);return lastSequence_;}
 } // namespace GPlatform::Events
