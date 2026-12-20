@@ -26,7 +26,7 @@ public:
  bool Start(std::size_t workerCount=0);JobSystemShutdownReport Shutdown(std::chrono::milliseconds timeout=std::chrono::seconds(30))noexcept;
  bool IsRunning()const noexcept;std::size_t PendingCount()const noexcept;std::size_t WorkerCount()const noexcept;std::size_t StealCount()const noexcept;
  bool ConfigureWorkerScaling(std::size_t minimumWorkers,std::size_t maximumWorkers,std::size_t pendingJobsPerWorker=2,std::chrono::milliseconds idleRetirementTimeout=std::chrono::milliseconds(500))noexcept;
- bool WorkerScalingEnabled()const noexcept;bool ConfigurePriorityAging(std::chrono::milliseconds promotionInterval)noexcept;bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,std::size_t highWatermarkPercent=90,std::size_t lowWatermarkPercent=60)noexcept;
+ bool WorkerScalingEnabled()const noexcept;bool ConfigurePriorityAging(std::chrono::milliseconds promotionInterval)noexcept;bool ConfigureTenantQueueQuota(std::size_t maxPendingPerTenant)noexcept;bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,std::size_t highWatermarkPercent=90,std::size_t lowWatermarkPercent=60)noexcept;
  QueueBackpressureSnapshot BackpressureSnapshot()const noexcept;void SetFailureHandler(FailureHandler handler);std::uint64_t FailureCount()const noexcept;std::size_t CurrentWorkerIndex()const noexcept;
  template<class F,class...A>auto Submit(F&&f,A&&...a){return Submit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobPriority p,F&&f,A&&...a){return Submit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);}
@@ -108,7 +108,8 @@ private:
  std::size_t m_exitedWorkers{},m_totalStartedWorkers{};std::atomic<std::size_t>m_activeWorkerCount{0},m_pendingJobs{0},m_nextQueue{0},m_stealCount{0};
  std::size_t m_minWorkerCount{1},m_maxWorkerCount{32},m_pendingJobsPerWorker{2};std::chrono::milliseconds m_idleRetirementTimeout{500},m_priorityAgingInterval{250};
  std::size_t m_maxPendingJobs{static_cast<std::size_t>(-1)},m_highWatermarkPercent{90},m_lowWatermarkPercent{60};std::atomic<std::size_t>m_blockedProducers{0},m_rejectedSubmissions{0};std::atomic<bool>m_backpressureActive{false};
- mutable std::mutex m_tenantFairnessMutex;std::unordered_map<std::uint64_t,std::uint64_t>m_tenantServiceCount;
+ std::size_t m_maxPendingPerTenant{static_cast<std::size_t>(-1)};
+ mutable std::mutex m_tenantFairnessMutex;std::unordered_map<std::uint64_t,std::uint64_t>m_tenantServiceCount;std::unordered_map<std::uint64_t,std::size_t>m_tenantPendingCount;
  mutable std::mutex m_failureMutex;FailureHandler m_failureHandler;std::atomic<std::uint64_t>m_failureCount{0};
 };
 }
