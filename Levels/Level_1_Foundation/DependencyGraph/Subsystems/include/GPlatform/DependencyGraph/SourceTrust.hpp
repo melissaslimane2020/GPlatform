@@ -1,14 +1,21 @@
 #pragma once
 #include "SourceReference.hpp"
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 namespace GPlatform::DependencyGraph {
 enum class GraphPermission { Read, Ingest, Modify, Approve, Export };
 struct GraphPrincipal {
  std::string id;
  std::set<GraphPermission> permissions;
  bool Has(GraphPermission permission)const{return permissions.contains(permission);}
+ static GraphPrincipal FromPermissionAuthority(std::string principalId,const std::function<bool(std::string_view,GraphPermission)>& authorize){
+  GraphPrincipal principal;principal.id=std::move(principalId);if(!authorize)return principal;
+  for(const auto permission:{GraphPermission::Read,GraphPermission::Ingest,GraphPermission::Modify,GraphPermission::Approve,GraphPermission::Export})if(authorize(principal.id,permission))principal.permissions.insert(permission);
+  return principal;
+ }
  static GraphPrincipal LocalSystem(){return {"local-system",{GraphPermission::Read,GraphPermission::Ingest,GraphPermission::Modify,GraphPermission::Approve,GraphPermission::Export}};}
 };
 class SourceTrustPolicy final {
@@ -23,7 +30,7 @@ public:
  bool CanRead(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Read)&&source.Valid()&&source.trust!=SourceTrust::Revoked&&(allow_stale_read||source.status==SourceStatus::Active)&&MeetsMinimum(source);}
  bool CanIngest(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Ingest)&&source.Valid()&&source.trust!=SourceTrust::Revoked&&(allow_unverified_ingestion||source.trust==SourceTrust::Verified||source.trust==SourceTrust::Trusted)&&MeetsMinimum(source);}
  bool CanModify(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Modify)&&source.Valid()&&source.trust!=SourceTrust::Revoked&&source.status==SourceStatus::Active&&MeetsMinimum(source);}
- bool CanApprove(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Approve)&&source.Verifiable()&&MeetsMinimum(source);}
+ bool CanApprove(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Approve)&&source.Valid()&&source.trust!=SourceTrust::Revoked&&MeetsMinimum(source)&&(!require_verifiable_approval||source.Verifiable());}
  bool CanExport(const SourceReference& source,const GraphPrincipal& principal)const{return principal.Has(GraphPermission::Export)&&source.Valid()&&source.trust!=SourceTrust::Revoked&&MeetsMinimum(source);}
 };
 }
