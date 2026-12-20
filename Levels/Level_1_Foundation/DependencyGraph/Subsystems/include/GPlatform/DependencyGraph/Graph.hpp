@@ -216,6 +216,16 @@ public:
  std::vector<const Edge*> EdgesBySource(const std::string& sourceSystem)const{return Resolve(indexes_.BySource(sourceSystem));}
  std::vector<const Edge*> EdgesByContext(const std::string& contextKey)const{return Resolve(indexes_.ByContext(contextKey));}
  const GraphIndexes& Indexes()const noexcept{return indexes_;}
+ std::size_t ApproximateMemoryBytes()const noexcept{
+  std::size_t total=sizeof(*this)+indexes_.ApproximateMemoryBytes();
+  const auto sourceBytes=[](const SourceReference& source){return source.system.capacity()+source.record_id.capacity()+source.revision.capacity()+source.fingerprint.capacity()+source.captured_at_utc.capacity()+source.entity_uri.capacity();};
+  const auto constraintBytes=[&](const Constraint& c){return sizeof(Constraint)+c.id.capacity()+c.expected.capacity()+c.target_node.capacity()+c.explanation.capacity()+c.property_key.capacity()+c.scope.project.capacity()+c.scope.platform.capacity()+c.scope.architecture.capacity()+c.scope.build_configuration.capacity()+c.scope.runtime_environment.capacity();};
+  for(const auto&[id,node]:nodes_){total+=sizeof(Node)+id.capacity()+node.kind.capacity()+node.label.capacity()+node.version.capacity()+sourceBytes(node.source);for(const auto&[key,value]:node.properties)total+=key.capacity()+value.capacity();for(const auto& constraint:node.constraints)total+=constraintBytes(constraint);}
+  for(const auto&[id,edge]:edges_){total+=sizeof(Edge)+id.capacity()+edge.from.capacity()+edge.to.capacity()+edge.reason.capacity()+sourceBytes(edge.source);for(const auto&[key,value]:edge.properties)total+=key.capacity()+value.capacity();for(const auto& constraint:edge.constraints)total+=constraintBytes(constraint);}
+  total+=context_.project.capacity()+context_.platform.capacity()+context_.architecture.capacity()+context_.build_configuration.capacity()+context_.runtime_environment.capacity();
+  for(const auto&[key,value]:context_.properties)total+=key.capacity()+value.capacity();for(const auto& value:context_.features)total+=value.capacity();for(const auto& value:context_.capabilities)total+=value.capacity();
+  return total;
+ }
  static std::string ContextIndexKey(const Context& c){return GraphIndexes::ContextKey(c.project,c.platform,c.architecture,c.build_configuration,c.runtime_environment);}
 private:
  std::vector<const Edge*> Resolve(const std::vector<std::string>& ids)const{std::vector<const Edge*> result;result.reserve(ids.size());for(const auto& id:ids)if(const auto* edge=FindEdge(id))result.push_back(edge);return result;}
