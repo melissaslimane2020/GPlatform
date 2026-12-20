@@ -1,6 +1,6 @@
 # DependencyGraph benchmark contract
 
-Build with `-DGPLATFORM_DEPENDENCY_GRAPH_BUILD_BENCHMARKS=ON` and run `gplatform_dependency_graph_benchmarks`. The executable uses deterministic chain-plus-neighbor DAGs at 1k, 10k and 50k nodes and reports commit, adjacency lookup, reachability and four-reader timings plus an explicitly estimated model footprint.
+Build with `-DGPLATFORM_DEPENDENCY_GRAPH_BUILD_BENCHMARKS=ON` and run `gplatform_dependency_graph_benchmarks`. The executable uses deterministic chain-plus-neighbor DAGs at 1k, 10k and 50k nodes and reports commit, adjacency lookup, reachability and four-reader timings plus an approximate logical snapshot footprint including index string/vector storage. The estimate excludes allocator and standard-library map-node overhead; it is not process RSS.
 
 Acceptance rules:
 - Adjacency lookup work must scale with the queried node degree, not total edge count.
