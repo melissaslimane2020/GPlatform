@@ -208,6 +208,16 @@ int main() {
 
     {
         EventBus bus;
+        EventSubscription outer;
+        bool nestedWaitResult=true;
+        auto inner=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){nestedWaitResult=outer.ResetAndWait(100ms);});
+        outer=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){(void)bus.Publish(ConcurrentEvent{});});
+        (void)bus.Publish(OrderedEvent{});
+        assert(!nestedWaitResult&&!outer.IsActive());
+    }
+
+    {
+        EventBus bus;
         std::atomic<int> onceCalls{0};
         auto once = bus.Subscribe<ConcurrentEvent>(
             [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },
