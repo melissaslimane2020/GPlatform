@@ -11,6 +11,7 @@ struct GraphPrincipal {
  std::string id;
  std::set<GraphPermission> permissions;
  bool Has(GraphPermission permission)const{return permissions.contains(permission);}
+ // The callback must delegate to the platform authenticated identity/authorization authority.
  static GraphPrincipal FromPermissionAuthority(std::string principalId,const std::function<bool(std::string_view,GraphPermission)>& authorize){
   GraphPrincipal principal;principal.id=std::move(principalId);if(!authorize)return principal;
   for(const auto permission:{GraphPermission::Read,GraphPermission::Ingest,GraphPermission::Modify,GraphPermission::Approve,GraphPermission::Export})if(authorize(principal.id,permission))principal.permissions.insert(permission);
