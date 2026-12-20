@@ -7,6 +7,6 @@ int main(){
  auto wildcard=VersionRange::Parse("1.5.x");assert(wildcard&&wildcard->Contains("1.5.0")&&wildcard->Contains("1.5.99")&&!wildcard->Contains("1.6.0"));
  auto prerelease=VersionRange::Parse(">=1.0.0-alpha <1.0.0");assert(prerelease&&prerelease->Contains("1.0.0-alpha.2")&&!prerelease->Contains("1.0.0"));
  assert(detail::CompareVersion("1.0.0-alpha","1.0.0")<0);assert(detail::CompareVersion("1.0.0+build.1","1.0.0+build.2")==0);
- assert(!VersionRange::Parse(">=1.2"));assert(!VersionRange::Parse("^"));assert(!detail::Version("01.2.3"));assert(!detail::Version("1.2.3-01"));
+ assert(!VersionRange::Parse(">=1.2"));assert(!VersionRange::Parse("^"));assert(!VersionRange::Parse("1.x.3"));assert(!detail::Version("01.2.3"));assert(!detail::Version("1.2.3-01"));assert(!detail::Version("1.2.3+foo..bar"));assert(!detail::Version("1.2.3+foo+bar"));assert(detail::CompareVersion("1.0.0-999999999999999999999999","1.0.0-1000000000000000000000000")<0);
  return 0;
 }
