@@ -30,7 +30,11 @@ This matrix is the authoritative classification of every checked-in test source 
 - The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
 - A new test source must be classified here in the same change that adds or removes its CMake target.
 
+| `VerifyAndroidBridgeParity.cmake` | Modern Active Integration | `GPlatformConfigurationAndroidBridgeParity`; requires the canonical module Java bridge and exported Android template bridge to be byte-for-byte identical |
+
 ## Android instrumentation suite (outside CTest)
+
+CTest also runs `GPlatformConfigurationAndroidBridgeParity` on every configured host build to reject source drift between the canonical Java bridge and the exported Android template copy. This is a source-parity check, not a substitute for device execution.
 
 The exported Android application template has a device-side instrumentation suite at
 `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate/app/src/androidTest/java/com/gplatform/configuration/ConfigurationSecretBridgeInstrumentedTest.java`.
