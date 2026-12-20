@@ -17,9 +17,9 @@ int main(){
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
  GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;
  assert(senderBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));
- assert(receiverBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));senderBus.Router().Add(typeid(Message),"runtime.messages");receiverBus.Router().Add(typeid(Message),"runtime.messages");
+ assert(receiverBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));EventRouteRule senderRule;senderRule.version=1;senderRule.channel="runtime.messages";senderRule.tenantId="tenant-a";assert(senderBus.Router().AddRule(typeid(Message),senderRule));EventRouteRule receiverRule=senderRule;assert(receiverBus.Router().AddRule(typeid(Message),receiverRule));
  int delivered=0;auto subscription=receiverBus.Subscribe<Message>([&](const Message&m){delivered=m.value;});
- GPlatform::Events::EventContext context;context.eventType="runtime.message";context.source="distributed-test";context.sequence=1;context.channel="runtime.messages";
+ GPlatform::Events::EventContext context;context.eventType="runtime.message";context.source="distributed-test";context.sequence=1;context.channel="runtime.messages";context.tenantId="tenant-a";
  auto sent=senderBus.PublishDistributed(Message{73},context,sender,"receiver","events",{},serializer,error);
  assert(sent.status==GPlatform::Events::EventStatus::Accepted);
  receiverTransport->inbound=senderTransport->sent;
