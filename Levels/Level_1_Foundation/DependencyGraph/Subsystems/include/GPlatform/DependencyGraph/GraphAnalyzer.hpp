@@ -153,6 +153,32 @@ public:
   }
   return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
  }
+ static Result<std::vector<DependencyPath>> Paths(const Snapshot& snapshot,const std::string& from,const std::string& to,const std::set<EdgeType>& types,std::size_t limit,const AnalysisOptions& options){
+  if(!snapshot.FindNode(from)||!snapshot.FindNode(to))return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::NotFound,"Path endpoint not found",!snapshot.FindNode(from)?from:to));
+  if(limit==0||options.max_results==0||options.max_visited_nodes==0||options.timeout.count()<=0)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Path and analysis limits must be positive",from));
+  const auto deadline=Clock::now()+options.timeout;
+  const auto edgesFor=[&](const std::string& node){auto edges=snapshot.Outgoing(node);std::erase_if(edges,[&](const Edge* edge){return !types.empty()&&!types.contains(edge->type);});return edges;};
+  struct Frame{std::string node;std::vector<const Edge*> edges;std::size_t next{};};
+  std::vector<DependencyPath> paths;DependencyPath current;current.nodes.push_back(from);std::set<std::string> active{from};
+  std::vector<Frame> stack;stack.push_back({from,edgesFor(from),0});std::size_t visited=0;
+  while(!stack.empty()){
+   if(auto error=Check(options,deadline,from))return Result<std::vector<DependencyPath>>::Failure(*error);
+   auto& frame=stack.back();
+   if(frame.node==to){
+    if(paths.size()>=limit||paths.size()>=options.max_results)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path result limit exceeded",from));
+    paths.push_back(current);const auto node=frame.node;stack.pop_back();active.erase(node);current.nodes.pop_back();if(!current.edges.empty()){current.edges.pop_back();current.reasons.pop_back();}continue;
+   }
+   if(frame.next>=frame.edges.size()){
+    const auto node=frame.node;stack.pop_back();active.erase(node);current.nodes.pop_back();if(!current.edges.empty()){current.edges.pop_back();current.reasons.pop_back();}continue;
+   }
+   const auto* edge=frame.edges[frame.next++];if(active.contains(edge->to))continue;
+   if(current.edges.size()+1>options.max_depth)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path depth limit exceeded",from));
+   if(++visited>options.max_visited_nodes)return Result<std::vector<DependencyPath>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Path traversal node limit exceeded",from));
+   current.edges.push_back(edge->id);current.reasons.push_back(edge->reason);current.nodes.push_back(edge->to);active.insert(edge->to);stack.push_back({edge->to,edgesFor(edge->to),0});
+  }
+  return Result<std::vector<DependencyPath>>::Success(std::move(paths));
+ }
+
 };
 
 }
