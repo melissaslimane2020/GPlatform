@@ -1,6 +1,7 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -32,7 +33,12 @@ namespace GPlatform::Core
         }
         const auto index=m_nextQueue.fetch_add(1,std::memory_order_relaxed)%active;
         job.enqueuedAt = std::chrono::steady_clock::now();
-        {std::scoped_lock qlock(m_queues[index]->mutex);m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));}
+        {
+            std::scoped_lock queueLock(m_queues[index]->mutex);
+            std::scoped_lock fairnessLock(m_tenantFairnessMutex);
+            m_tenantServiceCount.try_emplace(job.tenantId, 0);
+            m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
+        }
         const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
         lock.unlock();m_condition.notify_all();MaybeScaleUp();
     }
@@ -62,6 +68,8 @@ namespace GPlatform::Core
         job.enqueuedAt = std::chrono::steady_clock::now();
         {
             std::scoped_lock queueLock(m_queues[index]->mutex);
+            std::scoped_lock fairnessLock(m_tenantFairnessMutex);
+            m_tenantServiceCount.try_emplace(job.tenantId, 0);
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
         }
         const auto pending = m_pendingJobs.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -151,6 +159,10 @@ namespace GPlatform::Core
         m_activeWorkerCount.store(count, std::memory_order_release);
         for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
         m_nextQueue.store(0, std::memory_order_relaxed);
+        {
+            std::scoped_lock fairnessLock(m_tenantFairnessMutex);
+            m_tenantServiceCount.clear();
+        }
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_blockedProducers.store(0, std::memory_order_relaxed);
         m_backpressureActive.store(false, std::memory_order_relaxed);
@@ -370,7 +382,9 @@ namespace GPlatform::Core
         const auto takeBest = [&](WorkerQueue& queue) -> bool
         {
             std::scoped_lock lock(queue.mutex);
+            std::scoped_lock fairnessLock(m_tenantFairnessMutex);
             std::size_t bestPriority = 5;
+            std::uint64_t bestTenantService = std::numeric_limits<std::uint64_t>::max();
             auto bestTime = std::chrono::steady_clock::time_point::max();
             std::size_t bestQueue = queue.jobs.size();
             std::deque<QueuedJob>::iterator bestIterator;
@@ -384,10 +398,15 @@ namespace GPlatform::Core
                         continue;
 
                     const auto promotedPriority = effectivePriority(*iterator);
+                    const auto tenant = m_tenantServiceCount.find(iterator->tenantId);
+                    const auto tenantService = tenant == m_tenantServiceCount.end() ? 0 : tenant->second;
                     if (promotedPriority < bestPriority ||
-                        (promotedPriority == bestPriority && iterator->enqueuedAt < bestTime))
+                        (promotedPriority == bestPriority && tenantService < bestTenantService) ||
+                        (promotedPriority == bestPriority && tenantService == bestTenantService &&
+                            iterator->enqueuedAt < bestTime))
                     {
                         bestPriority = promotedPriority;
+                        bestTenantService = tenantService;
                         bestTime = iterator->enqueuedAt;
                         bestQueue = queueIndex;
                         bestIterator = iterator;
@@ -399,8 +418,13 @@ namespace GPlatform::Core
                 return false;
 
             auto& selectedQueue = queue.jobs[bestQueue];
+            const auto selectedTenant = bestIterator->tenantId;
             job = std::move(bestIterator->execute);
             selectedQueue.erase(bestIterator);
+            auto tenant = m_tenantServiceCount.find(selectedTenant);
+            if (tenant != m_tenantServiceCount.end() &&
+                tenant->second != std::numeric_limits<std::uint64_t>::max())
+                ++tenant->second;
             const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
             UpdateBackpressureState(pending);
             m_spaceCondition.notify_one();
