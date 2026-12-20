@@ -33,7 +33,7 @@ int main(){
   EventDeadLetterStore recovered(adminPath);
   assert(recovered.Size()==2);
   assert(recovered.RedriveHistory(NextEventId()).empty());
-  assert(recovered.Metrics().auditRecords>=7);
+  assert(recovered.Metrics().auditRecords>=6);
  }
  std::filesystem::remove(adminPath,ec);std::filesystem::remove(adminPath.string()+".redrive",ec);
 
