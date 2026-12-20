@@ -9,7 +9,9 @@ PlatformSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& sto
  n.properties["architecture"]=context.architecture;n.properties["build_configuration"]=context.build_configuration;
  n.properties["runtime_environment"]=context.runtime_environment;
  n.properties["project"]=context.project;
- for(const auto& feature:context.features)n.properties["feature."+feature]="enabled";\n for(const auto& capability:context.capabilities)n.properties["capability."+capability]="available";\n for(const auto& [key,value]:context.properties)n.properties["context."+key]=value;
+ for(const auto& feature:context.features)n.properties["feature."+feature]="enabled";
+ for(const auto& capability:context.capabilities)n.properties["capability."+capability]="available";
+ for(const auto& [key,value]:context.properties)n.properties["context."+key]=value;
  return DomainGraphAdapter::Publish(store,std::move(n),context);
 }
 }
