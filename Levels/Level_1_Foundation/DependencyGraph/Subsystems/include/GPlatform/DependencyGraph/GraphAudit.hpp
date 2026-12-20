@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 namespace GPlatform::DependencyGraph {
+// The FNV-1a chain checksum detects accidental corruption; it is not a cryptographic signature.
 struct GraphAuditEntry {
  std::uint64_t sequence{};
  std::string actor,action,snapshot_id,previous_snapshot_id;
