@@ -156,7 +156,7 @@ public:
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
 class Transaction;
 class SnapshotStore final {
- mutable std::mutex mutex_;SnapshotPtr current_;
+ mutable std::mutex mutex_;std::string store_id_;SnapshotPtr current_;
  Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>);
  friend class Transaction;
 public:
