@@ -9,7 +9,7 @@ using namespace GPlatform::Events;
 struct Ping{int value=0;};
 struct Checked{int value=0;};
 struct AsyncFailure{};
-struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};struct LimitedAsyncEvent{};struct QueuedAsyncEvent{};
+struct AsyncConsumerEvent{};struct AsyncOtherConsumerEvent{};struct LimitedAsyncEvent{};struct QueuedAsyncEvent{};struct AsyncSnapshotBlockerEvent{};struct AsyncSnapshotTargetEvent{};
 template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"tests.checked","EventBusTests",Version};}static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
  EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});bus.Router().SetAllowUnregisteredLocal(true);
@@ -75,6 +75,50 @@ int main(){
   release.store(true,std::memory_order_release);assert(firstFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(secondFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(firstFuture.get().status==EventStatus::Delivered&&secondFuture.get().status==EventStatus::Delivered&&calls==2);
   (void)subscription;queuedBus.Shutdown();
+ }
+
+ {
+  // Async delivery is bound to the subscriber set captured when PublishAsync
+  // accepts the event, not to subscribers registered while it waits in queue.
+  EventBus snapshotBus(EventBusConfig{EventQueuePolicy{8,QueueOverflow::RejectNewest},1,true});
+  snapshotBus.Router().SetAllowUnregisteredLocal(true);
+  std::atomic<bool> blockerEntered{false},releaseBlocker{false};
+  auto blocker=snapshotBus.Subscribe<AsyncSnapshotBlockerEvent>([&](const AsyncSnapshotBlockerEvent&){
+   blockerEntered.store(true,std::memory_order_release);
+   while(!releaseBlocker.load(std::memory_order_acquire))std::this_thread::yield();
+  });
+  std::atomic<int> originalCalls{0},lateCalls{0},replacementCalls{0};
+  auto original=snapshotBus.Subscribe<AsyncSnapshotTargetEvent>([&](const AsyncSnapshotTargetEvent&){++originalCalls;});
+  assert(snapshotBus.PublishAsync(AsyncSnapshotBlockerEvent{}).status==EventStatus::AcceptedQueued);
+  while(!blockerEntered.load(std::memory_order_acquire))std::this_thread::yield();
+  std::promise<EventResult> firstDone;auto firstFuture=firstDone.get_future();
+  assert(snapshotBus.PublishAsync(AsyncSnapshotTargetEvent{},{},[&](const EventResult&r){firstDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+  auto late=snapshotBus.Subscribe<AsyncSnapshotTargetEvent>([&](const AsyncSnapshotTargetEvent&){++lateCalls;});
+  releaseBlocker.store(true,std::memory_order_release);
+  assert(firstFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  assert(firstFuture.get().status==EventStatus::Delivered);
+  assert(originalCalls==1&&lateCalls==0);
+
+  // A subscriber present in the captured set but cancelled before dispatch
+  // must be skipped; a replacement registered afterward must not inherit it.
+  blockerEntered.store(false,std::memory_order_release);
+  releaseBlocker.store(false,std::memory_order_release);
+  assert(snapshotBus.PublishAsync(AsyncSnapshotBlockerEvent{}).status==EventStatus::AcceptedQueued);
+  while(!blockerEntered.load(std::memory_order_acquire))std::this_thread::yield();
+  std::promise<EventResult> secondDone;auto secondFuture=secondDone.get_future();
+  assert(snapshotBus.PublishAsync(AsyncSnapshotTargetEvent{},{},[&](const EventResult&r){secondDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+  late.Reset();
+  auto replacement=snapshotBus.Subscribe<AsyncSnapshotTargetEvent>([&](const AsyncSnapshotTargetEvent&){++replacementCalls;});
+  releaseBlocker.store(true,std::memory_order_release);
+  assert(secondFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  assert(secondFuture.get().status==EventStatus::NoSubscribers);
+  assert(originalCalls==1&&lateCalls==0&&replacementCalls==0);
+  assert(snapshotBus.PublishAsync(AsyncSnapshotTargetEvent{}).status==EventStatus::AcceptedQueued);
+  for(int i=0;i<2000&&replacementCalls.load(std::memory_order_acquire)==0;++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  assert(replacementCalls==1);
+  (void)blocker;(void)original;(void)replacement;
+  snapshotBus.Shutdown();
  }
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
