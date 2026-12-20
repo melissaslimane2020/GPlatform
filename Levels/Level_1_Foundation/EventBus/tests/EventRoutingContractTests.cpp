@@ -20,6 +20,7 @@ int main(){
  auto subscription=bus.Subscribe<RoutedContractEvent>([&](const auto&e){received+=e.value;},options);auto unauthorizedOptions=options;unauthorizedOptions.consumerId="consumer-b";auto unauthorized=bus.Subscribe<RoutedContractEvent>([&](const auto&e){unauthorizedReceived+=e.value;},unauthorizedOptions);
  EventContext context;context.channel="workspace.events";context.tenantId="tenant-a";context.schemaVersion=3;context.workspaceId="project-7";context.projectId="project-9";context.partitionKey="partition-42";context.classification=DataClassification::Confidential;assert(context.id);
  assert(bus.Publish(RoutedContractEvent{4},context).delivered==1);assert(received==4&&unauthorizedReceived==0);
+ auto history=bus.History();assert(!history.empty()&&history.front().redacted);assert(history.front().context.source.empty()&&history.front().context.idempotencyKey.empty()&&history.front().context.traceIdHex.empty());
  auto wrongTenant=context;wrongTenant.tenantId="tenant-b";assert(bus.Publish(RoutedContractEvent{8},wrongTenant).status==EventStatus::Rejected);assert(received==4);
  auto wrongRoute=context;wrongRoute.channel="diagnostics";assert(bus.Publish(RoutedContractEvent{2},wrongRoute).status==EventStatus::Rejected);assert(received==4);
  assert(bus.Router().Remove(typeid(RoutedContractEvent),"workspace.events"));assert(bus.Router().RemoveRule(typeid(RoutedContractEvent),1));assert(!bus.Router().HasRoutes(typeid(RoutedContractEvent)));
