@@ -191,11 +191,11 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
 bool EventJournal::BackupTo(const std::filesystem::path& backupPath,std::string& error)const{
  error.clear();std::scoped_lock lock(mutex_);
  if(backupPath.empty()||backupPath==file_){error="Backup path must be non-empty and different from the journal";return false;}
- std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}
- auto validation=Scan(file_,{});if(!validation.valid||validation.incompleteTail){error="Cannot back up an invalid journal: "+validation.error;return false;}
+ std::error_code ec;const bool sourceExists=std::filesystem::exists(file_,ec);if(ec){error="Cannot inspect journal before backup: "+ec.message();return false;}
+ if(sourceExists){auto validation=Scan(file_,{});if(!validation.valid||validation.incompleteTail){error="Cannot back up an invalid journal: "+validation.error;return false;}}
  if(std::filesystem::exists(backupPath,ec)){error="Backup destination already exists";return false;}
  auto temporary=backupPath;temporary+=std::string(".staging.")+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
- if(!std::filesystem::copy_file(file_,temporary,std::filesystem::copy_options::none,ec)||ec){error="Journal backup staging failed: "+ec.message();return false;}
+ if(sourceExists){if(!std::filesystem::copy_file(file_,temporary,std::filesystem::copy_options::none,ec)||ec){error="Journal backup staging failed: "+ec.message();return false;}}else{std::ofstream empty(temporary,std::ios::binary|std::ios::trunc);empty.flush();if(!empty){error="Could not stage empty journal backup";return false;}empty.close();}
 #ifdef _WIN32
  HANDLE handle=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
  if(handle==INVALID_HANDLE_VALUE){std::filesystem::remove(temporary,ec);error="Cannot open staged journal backup for durable flush";return false;}const BOOL flushed=FlushFileBuffers(handle);CloseHandle(handle);if(!flushed){std::filesystem::remove(temporary,ec);error="Cannot durably flush staged journal backup";return false;}
