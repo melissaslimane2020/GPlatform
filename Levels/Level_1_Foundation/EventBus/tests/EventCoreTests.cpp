@@ -8,6 +8,7 @@
 using namespace GPlatform::Events;
 struct Ping{int value=0;};
 struct Checked{int value=0;};
+struct AsyncFailure{};
 template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
  EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});
@@ -19,8 +20,13 @@ int main(){
  assert(bus.Schemas().Register<Checked>());
  assert(bus.Publish(Checked{-1}).status==EventStatus::ValidationFailed);
  std::promise<void> delivered;auto future=delivered.get_future();
+ std::promise<EventStatus> asyncCompletion;auto completionFuture=asyncCompletion.get_future();
  auto asyncSub=bus.Subscribe<Ping>([&](const Ping&){delivered.set_value();});
- assert(bus.PublishAsync(Ping{1}).status==EventStatus::AcceptedQueued);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+ assert(bus.PublishAsync(Ping{1},{},[&](const EventResult&r){asyncCompletion.set_value(r.status);}).status==EventStatus::AcceptedQueued);assert(future.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(completionFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(completionFuture.get()==EventStatus::Delivered);
+ auto asyncFailure=bus.Subscribe<AsyncFailure>([](const AsyncFailure&){throw std::runtime_error("async failure");});
+ std::promise<EventStatus> failureCompletion;auto failureFuture=failureCompletion.get_future();
+ assert(bus.PublishAsync(AsyncFailure{},{},[&](const EventResult&r){failureCompletion.set_value(r.status);}).status==EventStatus::AcceptedQueued);
+ assert(failureFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(failureFuture.get()==EventStatus::ListenerFailed);
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
  bus.Shutdown(true);assert(bus.Snapshot().state==EventBusState::Stopped);
