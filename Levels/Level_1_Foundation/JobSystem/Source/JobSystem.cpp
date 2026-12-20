@@ -132,7 +132,8 @@ namespace GPlatform::Core
         m_exitedWorkers = 0;
         m_totalStartedWorkers = 0;
         m_activeWorkerCount.store(count, std::memory_order_release);
-        for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);\n        m_nextPriority.fill(0);
+        for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
+        m_nextPriority.fill(0);\n        m_nextPriority.fill(0);
         m_nextQueue.store(0, std::memory_order_relaxed);
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_blockedProducers.store(0, std::memory_order_relaxed);
@@ -341,7 +342,10 @@ namespace GPlatform::Core
         {
             auto& queue = *m_queues[workerIndex];
             std::scoped_lock lock(queue.mutex);
-            for (auto& priorityQueue : queue.jobs)
+            for (std::size_t offset = 0; offset < queue.jobs.size(); ++offset)
+            {
+                const auto priorityIndex = (m_nextPriority[workerIndex] + offset) % queue.jobs.size();
+                auto& priorityQueue = queue.jobs[priorityIndex];
                 for (auto iterator = priorityQueue.end(); iterator != priorityQueue.begin();)
                 {
                     --iterator;
@@ -349,11 +353,13 @@ namespace GPlatform::Core
                         continue;
                     job = std::move(iterator->execute);
                     priorityQueue.erase(iterator);
+                    m_nextPriority[workerIndex] = (priorityIndex + 1) % queue.jobs.size();
                     const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
                     UpdateBackpressureState(pending);
                     m_spaceCondition.notify_one();
                     return true;
                 }
+            }
         }
 
         // Stealing is legal only when the thief is explicitly allowed by the job mask.
@@ -362,19 +368,24 @@ namespace GPlatform::Core
             const auto victimIndex = (workerIndex + offset) % count;
             auto& victim = *m_queues[victimIndex];
             std::scoped_lock lock(victim.mutex);
-            for (auto& priorityQueue : victim.jobs)
+            for (std::size_t priorityOffset = 0; priorityOffset < victim.jobs.size(); ++priorityOffset)
+            {
+                const auto priorityIndex = (m_nextPriority[workerIndex] + priorityOffset) % victim.jobs.size();
+                auto& priorityQueue = victim.jobs[priorityIndex];
                 for (auto iterator = priorityQueue.begin(); iterator != priorityQueue.end(); ++iterator)
                 {
                     if ((iterator->allowedWorkers & workerBit) == 0)
                         continue;
                     job = std::move(iterator->execute);
                     priorityQueue.erase(iterator);
+                    m_nextPriority[workerIndex] = (priorityIndex + 1) % victim.jobs.size();
                     const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
                     UpdateBackpressureState(pending);
                     m_spaceCondition.notify_one();
                     m_stealCount.fetch_add(1, std::memory_order_relaxed);
                     return true;
                 }
+            }
         }
         return false;
     }
