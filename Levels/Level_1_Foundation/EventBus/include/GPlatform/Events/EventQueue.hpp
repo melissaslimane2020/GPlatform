@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <mutex>
 namespace GPlatform::Events {
 enum class QueuePushStatus{Accepted,Full,TimedOut,Closed};
