@@ -16,6 +16,15 @@
 
 namespace GPlatform::Scene
 {
+    struct WorldResourceOwnershipRecord
+    {
+        std::string key;
+        std::uint64_t ownerWorld = 0;
+        std::string resourceType;
+        std::size_t leases = 0;
+        bool ownerActive = false;
+    };
+
     struct WorldResourceOwnershipStats
     {
         std::size_t ownedResources = 0;
