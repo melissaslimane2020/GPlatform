@@ -25,11 +25,17 @@ class GraphSchemaRegistry final {
 public:
  Result<void> Register(EntitySchema schema){
   if(!detail::ValidId(schema.kind)||schema.version==0)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Entity schema requires a valid kind and positive version",schema.kind));
+  for(const auto& key:schema.required_properties)if(!detail::ValidId(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Entity schema has an invalid required property key",key));
+  for(const auto& key:schema.allowed_properties)if(!detail::ValidId(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Entity schema has an invalid allowed property key",key));
+  if(!schema.allow_unknown_properties)for(const auto& key:schema.required_properties)if(!schema.allowed_properties.contains(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Required entity property is absent from the allow-list",key));
   if(entities_.contains(schema.kind))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Entity schema already registered",schema.kind));
   entities_.emplace(schema.kind,std::move(schema));return Result<void>::Success();
  }
  Result<void> Register(RelationshipSchema schema){
-  if(schema.version==0)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Relationship schema version must be positive"));
+  if(schema.version==0||static_cast<unsigned>(schema.type)>static_cast<unsigned>(EdgeType::Replaces))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Relationship schema requires a declared type and positive version"));
+  for(const auto& key:schema.required_properties)if(!detail::ValidId(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Relationship schema has an invalid required property key",key));
+  for(const auto& key:schema.allowed_properties)if(!detail::ValidId(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Relationship schema has an invalid allowed property key",key));
+  if(!schema.allow_unknown_properties)for(const auto& key:schema.required_properties)if(!schema.allowed_properties.contains(key))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Required relationship property is absent from the allow-list",key));
   if(relationships_.contains(schema.type))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Relationship schema already registered"));
   relationships_.emplace(schema.type,std::move(schema));return Result<void>::Success();
  }
