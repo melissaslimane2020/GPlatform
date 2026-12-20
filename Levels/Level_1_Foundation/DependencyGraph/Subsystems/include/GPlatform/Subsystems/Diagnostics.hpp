@@ -4,6 +4,7 @@
 #include "SubsystemDiagnostics.hpp"
 #include "SubsystemMetrics.hpp"
 #include "SubsystemSnapshot.hpp"
+#include "SubsystemSnapshotStore.hpp"
 #include "StartupTransaction.hpp"
 #include "RollbackManager.hpp"
 #include "ShutdownCoordinator.hpp"
