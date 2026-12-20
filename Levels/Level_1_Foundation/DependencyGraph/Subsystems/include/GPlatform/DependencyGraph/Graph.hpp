@@ -64,7 +64,7 @@ inline std::optional<ParsedVersion> Version(const std::string& input){
 inline int CompareVersion(const std::string&a,const std::string&b){
  auto x=Version(a),y=Version(b);if(!x||!y)return 2;if(x->core!=y->core)return x->core<y->core?-1:1;
  if(x->prerelease.empty()!=y->prerelease.empty())return x->prerelease.empty()?1:-1;
- for(std::size_t i=0;i<(std::min)(x->prerelease.size(),y->prerelease.size());++i){const auto& l=x->prerelease[i];const auto& r=y->prerelease[i];const bool ln=std::all_of(l.begin(),l.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});const bool rn=std::all_of(r.begin(),r.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});if(ln&&rn){std::uint64_t lv{},rv{};std::from_chars(l.data(),l.data()+l.size(),lv);std::from_chars(r.data(),r.data()+r.size(),rv);if(l.size()!=r.size())return l.size()<r.size()?-1:1;if(l!=r)return l<r?-1:1;}else if(ln!=rn)return ln?-1:1;else if(l!=r)return l<r?-1:1;}
+ for(std::size_t i=0;i<(std::min)(x->prerelease.size(),y->prerelease.size());++i){const auto& l=x->prerelease[i];const auto& r=y->prerelease[i];const bool ln=std::all_of(l.begin(),l.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});const bool rn=std::all_of(r.begin(),r.end(),[](unsigned char ch){return std::isdigit(ch)!=0;});if(ln&&rn){if(l.size()!=r.size())return l.size()<r.size()?-1:1;if(l!=r)return l<r?-1:1;}else if(ln!=rn)return ln?-1:1;else if(l!=r)return l<r?-1:1;}
  return x->prerelease.size()==y->prerelease.size()?0:(x->prerelease.size()<y->prerelease.size()?-1:1);
 }
 inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
