@@ -176,7 +176,7 @@ public:
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema&&(c.eventType!=schema->name||payload.size()>schema->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))
    return EventResult::Failure(EventStatus::ValidationFailed,"Event does not satisfy its registered schema");
-  if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
+  if(c.eventType.empty())return EventResult::Failure(EventStatus::Rejected,"Distributed event type is empty");std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);auto routeDecision=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields,true);if(!routeDecision.allowed)return EventResult::Failure(EventStatus::Rejected,routeDecision.reason);
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){
    if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);
@@ -304,7 +304,7 @@ public:
   if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return{};
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
-  if(c.eventType.empty())return{};std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);if(!state_->router.Explain(std::type_index(typeid(T)),c,false,routeFields).allowed)return{};
+  if(c.eventType.empty())return{};std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);if(!state_->router.Explain(std::type_index(typeid(T)),c,static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential),routeFields,true).allowed)return{};
   std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
   if(state_->config.accessController){
     if(!state_->config.accessController->Authenticate(principal,error))return{};
