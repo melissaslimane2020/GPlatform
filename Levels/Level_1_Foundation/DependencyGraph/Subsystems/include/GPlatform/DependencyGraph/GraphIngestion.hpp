@@ -31,5 +31,6 @@ class GraphIngestion final {
  static std::string Key(const std::string& system,const std::string& record){return std::to_string(system.size())+":"+system+std::to_string(record.size())+":"+record;}
 public:
  static Result<IngestionReport> Ingest(SnapshotStore& store,const IngestionBatch& batch);
+ static Result<IngestionReport> Ingest(SnapshotStore& store,const IngestionBatch& batch,const GraphPrincipal& principal,const SourceTrustPolicy& policy);
 };
 }
