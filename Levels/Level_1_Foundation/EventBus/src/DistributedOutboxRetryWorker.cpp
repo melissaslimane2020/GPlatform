@@ -8,8 +8,13 @@
 namespace GPlatform::Events {
 std::int64_t DistributedOutboxRetryWorker::UnixMillis()noexcept{return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();}
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
- :outbox_(o),sender_(std::move(s)),policy_(p),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
+ :outbox_(std::shared_ptr<EventOutbox>(&o,[](EventOutbox*){})),sender_(std::move(s)),policy_(p),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
  if(!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Invalid distributed Outbox retry worker configuration");
+ metrics_.running=true;worker_=std::thread([this]{Run();});workerId_=worker_.get_id();
+}
+DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(std::shared_ptr<EventOutbox> outbox,std::shared_ptr<void> lifetime,Sender sender,EventRetryPolicy policy,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
+ :outbox_(std::move(outbox)),senderLifetime_(std::move(lifetime)),sender_(std::move(sender)),policy_(policy),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
+ if(!outbox_||!senderLifetime_||!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Shared retry worker requires owned Outbox, sender dependencies, and valid timing policy");
  metrics_.running=true;worker_=std::thread([this]{Run();});workerId_=worker_.get_id();
 }
 DistributedOutboxRetryWorker::Sender DistributedOutboxRetryWorker::AdaptLegacySender(LegacySender sender){
@@ -19,6 +24,8 @@ DistributedOutboxRetryWorker::Sender DistributedOutboxRetryWorker::AdaptLegacySe
   return legacy(e,error);
  };
 }
+DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(std::shared_ptr<EventOutbox> outbox,std::shared_ptr<void> lifetime,LegacySender sender,EventRetryPolicy policy,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
+ :DistributedOutboxRetryWorker(std::move(outbox),std::move(lifetime),AdaptLegacySender(std::move(sender)),policy,ack,std::move(exhausted),poll){}
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,LegacySender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
  :DistributedOutboxRetryWorker(o,AdaptLegacySender(std::move(s)),p,ack,std::move(exhausted),poll){}
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
@@ -45,13 +52,13 @@ DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noe
 void DistributedOutboxRetryWorker::Run()noexcept{
  const auto stop=stopSource_.get_token();
  while(!stop.stop_requested()){
-  const auto now=UnixMillis();(void)outbox_.Expire(now);auto pending=outbox_.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
+  const auto now=UnixMillis();(void)outbox_->Expire(now);auto pending=outbox_->Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
   for(const auto&item:pending){if(stop.stop_requested())break;if(item.nextAttemptAtUnixMs>now)continue;
    if(item.retryAttempts>=policy_.maxAttempts){
     std::string reason=item.lastError.empty()?"distributed retry budget exhausted":item.lastError;bool quarantined=false;
     try{if(exhausted_)quarantined=exhausted_(item,reason);}catch(...){quarantined=false;}
-    if(quarantined&&outbox_.Acknowledge(item.id)){std::scoped_lock lock(mutex_);++metrics_.exhausted;++metrics_.quarantined;continue;}
-    if(!outbox_.ScheduleRetry(item.id,std::numeric_limits<std::int64_t>::max(),reason)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
+    if(quarantined&&outbox_->Acknowledge(item.id)){std::scoped_lock lock(mutex_);++metrics_.exhausted;++metrics_.quarantined;continue;}
+    if(!outbox_->ScheduleRetry(item.id,std::numeric_limits<std::int64_t>::max(),reason)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
     {std::scoped_lock lock(mutex_);++metrics_.exhausted;}
     continue;
    }
@@ -59,7 +66,7 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
    if(ackTimeout_.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout_.count())){if(!outbox_.ScheduleRetry(item.id,maxTimestamp,"retry schedule exceeds timestamp range")){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}continue;}
    const auto ackDeadline=now+ackTimeout_.count();const auto nextAttempt=ackDeadline+delay;
-   if(!outbox_.RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
+   if(!outbox_->RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
    const auto sendStarted=std::chrono::steady_clock::now();
    const auto maxSteadyTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-sendStarted);
