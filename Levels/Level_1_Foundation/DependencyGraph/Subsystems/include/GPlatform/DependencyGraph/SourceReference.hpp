@@ -19,8 +19,11 @@ struct SourceReference {
 
  bool Empty()const noexcept{return system.empty()&&record_id.empty()&&revision.empty()&&fingerprint.empty()&&captured_at_utc.empty()&&entity_uri.empty()&&trust==SourceTrust::Unverified&&status==SourceStatus::Active;}
  bool CompleteIdentity()const noexcept{return !system.empty()&&!record_id.empty();}
- static bool CanonicalText(const std::string& value)noexcept{return value.empty()||(!std::isspace(static_cast<unsigned char>(value.front()))&&!std::isspace(static_cast<unsigned char>(value.back())));}
- bool CanonicalIdentity()const noexcept{return CanonicalText(system)&&CanonicalText(record_id)&&CanonicalText(revision);}
+ static bool CanonicalText(const std::string& value,std::size_t maximum=2048)noexcept{
+  if(value.size()>maximum||(!value.empty()&&(std::isspace(static_cast<unsigned char>(value.front()))||std::isspace(static_cast<unsigned char>(value.back())))))return false;
+  return std::none_of(value.begin(),value.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;});
+ }
+ bool CanonicalIdentity()const noexcept{return !system.empty()&&!record_id.empty()&&CanonicalText(system,128)&&CanonicalText(record_id,256)&&CanonicalText(revision,128)&&CanonicalText(fingerprint,71)&&CanonicalText(captured_at_utc,20)&&CanonicalText(entity_uri,2048);}
  bool HasValidFingerprint()const noexcept{
   constexpr std::string_view prefix="sha256:";
   return fingerprint.size()==prefix.size()+64&&fingerprint.compare(0,prefix.size(),prefix.data(),prefix.size())==0&&
@@ -56,7 +59,7 @@ struct SourceReference {
  }
  bool Valid()const noexcept{
   if(Empty())return true;
-  if(!CanonicalIdentity()||!CompleteIdentity()||trust==SourceTrust::Unspecified||trust==SourceTrust::Revoked||status==SourceStatus::Invalidated)return false;
+  if(!CanonicalIdentity()||!CompleteIdentity()||static_cast<unsigned>(trust)>static_cast<unsigned>(SourceTrust::Revoked)||static_cast<unsigned>(status)>static_cast<unsigned>(SourceStatus::Invalidated)||trust==SourceTrust::Unspecified||trust==SourceTrust::Revoked||status==SourceStatus::Invalidated)return false;
   if(!fingerprint.empty()&&!HasValidFingerprint())return false;
   if(!captured_at_utc.empty()&&!HasValidCaptureTime())return false;
   if(!entity_uri.empty()&&!HasFetchableReference())return false;
