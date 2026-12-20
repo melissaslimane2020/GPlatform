@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 #include <utility>
+#include <tuple>
 namespace GPlatform::Events {
 struct EventRouteRule {
  std::uint64_t version=1;
@@ -51,12 +52,14 @@ public:
   std::scoped_lock lock(mutex_);auto r=rules_.find(type);
   if(r!=rules_.end()){
    auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return{false,0,"scoped route policy has no active version"};
-   std::size_t bestSpecificity=0;bool matched=false,allowed=false,tied=false;
+   std::tuple<std::size_t,std::size_t,std::size_t> bestSpecificity{};bool matched=false,allowed=false,tied=false;
    for(const auto&rule:r->second){
     if(rule.version!=active->second||!rule.Matches(context))continue;
     if(requireExplicit&&(context.tenantId.empty()||rule.tenantId.empty()))continue;
-    const std::size_t specificity=(rule.tenantId.empty()?0u:1u)+(rule.workspaceId.empty()?0u:2u)+(rule.projectId.empty()?0u:4u)+
-      (rule.partitionPrefix.empty()?0u:8u+rule.partitionPrefix.size())+(rule.minSchemaVersion||rule.maxSchemaVersion?1u:0u);
+    const auto specificity=std::tuple{
+      static_cast<std::size_t>(!rule.tenantId.empty())+static_cast<std::size_t>(!rule.workspaceId.empty())+static_cast<std::size_t>(!rule.projectId.empty())+static_cast<std::size_t>(!rule.partitionPrefix.empty()),
+      rule.partitionPrefix.size(),
+      static_cast<std::size_t>(rule.minSchemaVersion!=0)+static_cast<std::size_t>(rule.maxSchemaVersion!=0)};
     const bool fieldsAllowed=!checkFields||schemaFields.empty()||(!rule.allowedFields.empty()&&
       std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}));
     if(!matched||specificity>bestSpecificity){matched=true;bestSpecificity=specificity;allowed=fieldsAllowed;tied=false;}
