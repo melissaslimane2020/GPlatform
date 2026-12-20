@@ -675,3 +675,8 @@ PublishAsync now passes all five EventPriority levels to EventQueue. The queue u
 - EventOutboxTests: automatic retention expiry, atomic journal compaction, removal of expired payload bytes from the active journal and preservation of event-ID tombstones.
 - EventQueueTests: weighted aging under a continuously replenished critical workload.
 
+
+
+### EventJournal streaming replay and resource limits
+
+`EventJournal::Replay` scans the journal incrementally: it reads the fixed 24-byte header, validates lengths and sequence, then allocates only the current record's type and payload before validating CRC and invoking the visitor. It never materializes the complete file or a second payload-sized checksum buffer. The enforced limits are 64 MiB payload per record and 8 GiB per journal file; appends and recovery scans enforce the same limits. A declared oversized record or oversized file is treated as invalid data and is never truncated as a torn tail. `LastReplayPeakBufferedBytes()` reports the peak parser-owned type+payload buffer for the most recent replay (not process RSS and not memory retained by the visitor). Large-journal tests replay 32 MiB across 32 records and assert the measured parser buffer never exceeds one record; separate tests cover oversized record/file declarations and checksum corruption.
