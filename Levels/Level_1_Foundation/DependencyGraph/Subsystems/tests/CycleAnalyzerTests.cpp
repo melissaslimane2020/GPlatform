@@ -1,8 +1,8 @@
 #include "GPlatform/DependencyGraph/DependencyGraph.hpp"
 #include <cassert>
 using namespace GPlatform::DependencyGraph;
-static Node N(const char* id){Node n;n.id=id;n.kind="test";return n;}
-static Edge E(const char* id,const char* from,const char* to,EdgeType type){Edge e;e.id=id;e.from=from;e.to=to;e.type=type;return e;}
+static Node N(const char* id){Node n;n.id=id;n.kind="test";n.source.system="cycle-analyzer-tests";n.source.record_id=id;n.source.revision="1";return n;}
+static Edge E(const char* id,const char* from,const char* to,EdgeType type){Edge e;e.id=id;e.from=from;e.to=to;e.type=type;e.source.system="cycle-analyzer-tests";e.source.record_id=id;e.source.revision="1";return e;}
 int main(){
  SnapshotStore store;auto tx=store.BeginTransaction();Context context;context.project="cycle-test";context.platform="linux";assert(tx.SetContext(context));for(const char* id:{"consumer","a","b","c"})assert(tx.AddNode(N(id)));
  assert(tx.AddEdge(E("consumer-a","consumer","a",EdgeType::Requires)));assert(tx.AddEdge(E("a-b","a","b",EdgeType::Requires)));assert(tx.AddEdge(E("b-c","b","c",EdgeType::Requires)));assert(tx.AddEdge(E("c-a","c","a",EdgeType::References)));
