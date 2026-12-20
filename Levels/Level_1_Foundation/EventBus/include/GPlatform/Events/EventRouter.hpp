@@ -27,7 +27,7 @@ struct EventRouteDecision{bool allowed=false;std::uint64_t ruleVersion=0;std::st
 class EventRouter final {
 public:
  void Add(std::type_index type,std::string channel){
-  if(channel.empty())throw std::invalid_argument("Empty event channel");
+  if(channel.empty()||channel.size()>256)throw std::invalid_argument("Invalid event channel");
   std::scoped_lock lock(mutex_);auto&v=routes_[type];if(std::find(v.begin(),v.end(),channel)==v.end())v.push_back(std::move(channel));
  }
  bool AddRule(std::type_index type,EventRouteRule rule){
