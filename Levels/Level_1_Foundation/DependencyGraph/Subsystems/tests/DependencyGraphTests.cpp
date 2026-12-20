@@ -1,6 +1,7 @@
 #include "GPlatform/DependencyGraph/DependencyGraph.hpp"
 #include "GPlatform/DependencyGraph/CycleAnalyzer.hpp"
 #include "GPlatform/DependencyGraph/GraphFingerprint.hpp"
+#include "GPlatform/DependencyGraph/GraphIngestion.hpp"
 #include "GPlatform/DependencyGraph/VersionRange.hpp"
 #include <cassert>
 using namespace GPlatform::DependencyGraph;
@@ -35,5 +36,6 @@ int main(){
  assert(s.StoreId()!=conflictGraph.StoreId());assert(s.Current()->Id()!=conflictGraph.Current()->Id());
  SnapshotStore orderedA,orderedB;auto oa=orderedA.BeginTransaction();auto ob=orderedB.BeginTransaction();assert(oa.AddNode(N("alpha")));assert(oa.AddNode(N("beta")));assert(oa.AddEdge(E("alpha-beta","alpha","beta",EdgeType::References)));assert(ob.AddEdge(E("alpha-beta","alpha","beta",EdgeType::References)));assert(ob.AddNode(N("beta")));assert(ob.AddNode(N("alpha")));auto sa=oa.Commit();auto sb=ob.Commit();assert(sa&&sb);assert(GraphFingerprint::Compute(*sa.Value())==GraphFingerprint::Compute(*sb.Value()));
  auto range=VersionRange::Parse(">=2.0.0 <3.0.0");assert(range&&range->Contains("2.4.1"));CapabilityRequirement ranged;ranged.capability="graphics-api";ranged.version_range=">=2.0.0 <3.0.0";request.capabilities={ranged};request.roots={"app"};auto rangeResolved=DependencyResolver::Resolve(*providerSnapshot.Value(),request);assert(rangeResolved&&rangeResolved.Value().decisions[0].provider=="provider-high");
+ SnapshotStore ingestionStore;IngestionBatch batch;auto makeSourced=[](const char* id,const char* record){auto n=N(id);n.source.system="asset-index";n.source.record_id=record;n.source.revision="r1";return n;};batch.nodes={makeSourced("asset-a","A"),makeSourced("asset-b","B"),makeSourced("asset-c1","C"),makeSourced("asset-c2","C")};IngestionEdge resolvedEdge;resolvedEdge.edge=E("asset-a-uses-b","","",EdgeType::Uses);resolvedEdge.from={"asset-index","A"};resolvedEdge.to={"asset-index","B"};batch.edges.push_back(resolvedEdge);IngestionEdge unresolvedEdge;unresolvedEdge.edge=E("asset-a-uses-missing","","",EdgeType::Uses);unresolvedEdge.from={"asset-index","A"};unresolvedEdge.to={"asset-index","MISSING"};batch.edges.push_back(unresolvedEdge);IngestionEdge ambiguousEdge;ambiguousEdge.edge=E("asset-a-uses-c","","",EdgeType::Uses);ambiguousEdge.from={"asset-index","A"};ambiguousEdge.to={"asset-index","C"};batch.edges.push_back(ambiguousEdge);auto ingested=GraphIngestion::Ingest(ingestionStore,batch);assert(ingested&&ingested.Value().accepted_nodes==4&&ingested.Value().accepted_edges==1);assert(ingested.Value().unresolved_edges==1&&ingested.Value().ambiguous_edges==1);assert(ingested.Value().snapshot->FindEdge("asset-a-uses-b")&& !ingested.Value().snapshot->FindEdge("asset-a-uses-missing"));
  return 0;
 }
