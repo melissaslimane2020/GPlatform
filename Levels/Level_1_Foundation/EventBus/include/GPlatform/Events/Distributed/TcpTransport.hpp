@@ -10,7 +10,8 @@ namespace GPlatform::Events::Distributed {
 struct TcpTransportConfig {
  std::string host; std::uint16_t port=0; std::size_t maxFrameBytes=16u*1024u*1024u;
  std::chrono::milliseconds ioTimeout{3000}; bool keepAlive=true,noDelay=true;
- bool Valid()const noexcept{return !host.empty()&&port!=0&&maxFrameBytes>0&&maxFrameBytes<=64u*1024u*1024u&&ioTimeout.count()>0;}
+ std::uint32_t keepAliveIdleSeconds=30,keepAliveIntervalSeconds=10,keepAliveProbeCount=3;
+ bool Valid()const noexcept{return !host.empty()&&port!=0&&maxFrameBytes>0&&maxFrameBytes<=64u*1024u*1024u&&ioTimeout.count()>0&&keepAliveIdleSeconds>0&&keepAliveIdleSeconds<=86400&&keepAliveIntervalSeconds>0&&keepAliveIntervalSeconds<=3600&&keepAliveProbeCount>0&&keepAliveProbeCount<=255;}
 };
 class TcpTransport final:public Transport {
 public:
