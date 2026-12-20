@@ -11,6 +11,11 @@ template<>struct GPlatform::Events::EventSchema<RoutedContractEvent>{
  static bool Validate(const RoutedContractEvent&e,std::string&error){if(e.value<0){error="value must be non-negative";return false;}return true;}
 };
 int main(){
+ EventRouter versioned;EventRouteRule v1;v1.version=1;v1.channel="events";v1.tenantId="tenant-a";assert(versioned.AddRule(typeid(RoutedContractEvent),v1));
+ EventContext routeContext;routeContext.channel="events";routeContext.tenantId="tenant-a";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));
+ EventRouteRule v2=v1;v2.version=2;v2.tenantId="tenant-b";assert(versioned.AddRule(typeid(RoutedContractEvent),v2));
+ assert(!versioned.Allows(typeid(RoutedContractEvent),routeContext,true));routeContext.tenantId="tenant-b";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));
+ assert(!versioned.AddRule(typeid(RoutedContractEvent),v1));
  EventBus bus;assert(bus.Schemas().Register<RoutedContractEvent>());
  auto descriptor=bus.Schemas().Find<RoutedContractEvent>();assert(descriptor&&descriptor->version==3&&descriptor->durable);
  std::string error;assert(!bus.Schemas().Validate(RoutedContractEvent{1},2,error));assert(error=="Event schema version mismatch");
