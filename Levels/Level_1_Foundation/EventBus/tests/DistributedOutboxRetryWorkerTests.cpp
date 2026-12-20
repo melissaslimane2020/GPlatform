@@ -109,5 +109,26 @@ int main(){
   DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point){while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));error="attempt deadline cancellation observed";cancelledPromise.set_value();return false;}),policy,std::chrono::milliseconds(60),{},std::chrono::milliseconds(1));
   assert(cancelled.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(worker.StopFor(std::chrono::seconds(1)));
  }
+
+ // Shared ownership keeps the Outbox and callback dependencies alive until the worker exits.
+ {
+  auto ownedOutbox=std::make_shared<EventOutbox>(path);OutboxEvent owned;owned.id={85};owned.type="owned.dependencies";owned.sequence=9;assert(ownedOutbox->Append(owned));
+  auto dependencyOwner=std::make_shared<int>(42);std::weak_ptr<EventOutbox> weakOutbox=ownedOutbox;std::weak_ptr<int> weakDependency=dependencyOwner;
+  EventRetryPolicy ownedPolicy;ownedPolicy.maxAttempts=2;ownedPolicy.initialDelay=std::chrono::milliseconds(5);ownedPolicy.maxDelay=std::chrono::milliseconds(5);ownedPolicy.jitterRatio=0;
+  std::promise<void> enteredPromise;auto entered=enteredPromise.get_future();
+  auto ownedWorker=std::make_shared<DistributedOutboxRetryWorker>(ownedOutbox,dependencyOwner,DistributedOutboxRetryWorker::Sender([dependencyOwner,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);ownedOutbox.reset();dependencyOwner.reset();assert(!weakOutbox.expired()&&!weakDependency.expired());
+  assert(ownedWorker->StopFor(std::chrono::seconds(1)));ownedWorker.reset();assert(weakOutbox.expired()&&weakDependency.expired());
+ }
+ // EventBus retains the worker and its complete dependency bundle through shutdown.
+ {
+  EventBus bus;auto ownedOutbox=std::make_shared<EventOutbox>(path);OutboxEvent owned;owned.id={86};owned.type="eventbus.owned";owned.sequence=10;assert(ownedOutbox->Append(owned));
+  auto dependencies=std::make_shared<int>(7);std::weak_ptr<EventOutbox> weakOutbox=ownedOutbox;std::weak_ptr<int> weakDependencies=dependencies;
+  EventRetryPolicy ownedPolicy;ownedPolicy.maxAttempts=2;ownedPolicy.initialDelay=std::chrono::milliseconds(5);ownedPolicy.maxDelay=std::chrono::milliseconds(5);ownedPolicy.jitterRatio=0;
+  std::promise<void> enteredPromise;auto entered=enteredPromise.get_future();
+  auto worker=bus.StartDistributedOutboxRetry(ownedOutbox,dependencies,DistributedOutboxRetryWorker::Sender([dependencies,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  assert(worker&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);ownedOutbox.reset();dependencies.reset();worker.reset();assert(!weakOutbox.expired()&&!weakDependencies.expired());
+  assert(bus.ShutdownForStatus(std::chrono::seconds(1))==EventShutdownStatus::Stopped);assert(weakOutbox.expired()&&weakDependencies.expired());
+ }
  std::filesystem::remove(path,ec);
 }
