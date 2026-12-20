@@ -73,7 +73,7 @@ int main(){
  assert(service.EraseSecret(secretPath,operatorPrincipal));
  assert(!service.GetSecret(secretPath,operatorPrincipal));
  auto secretAuthorizationEvents=service.QueryAudit(operatorPrincipal);assert(secretAuthorizationEvents);
- assert(secretAuthorizationEvents.Value().size()==20);
+ assert(secretAuthorizationEvents.Value().size()==21);
  auto secretAuthorizationExport=service.ExportAudit(operatorPrincipal);assert(secretAuthorizationExport);
  assert(secretAuthorizationExport.Value().find("do-not-log-this")==std::string::npos);
  std::filesystem::remove(path,ec);std::filesystem::remove(importFile,ec);std::filesystem::remove(secretImportFile,ec);return 0;
