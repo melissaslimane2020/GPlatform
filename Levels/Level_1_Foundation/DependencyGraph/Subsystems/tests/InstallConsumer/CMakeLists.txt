@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(GPlatformDependencyGraphConsumer LANGUAGES CXX)
+set(CMAKE_DISABLE_FIND_PACKAGE_GPlatformSubsystems TRUE)
 find_package(GPlatformDependencyGraph CONFIG REQUIRED)
 add_executable(gplatform_dependency_graph_consumer main.cpp)
 target_compile_features(gplatform_dependency_graph_consumer PRIVATE cxx_std_20)
