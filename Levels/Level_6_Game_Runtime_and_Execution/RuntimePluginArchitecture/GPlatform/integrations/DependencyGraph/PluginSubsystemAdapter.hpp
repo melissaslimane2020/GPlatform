@@ -1,3 +1,11 @@
 #pragma once
-#include "GPlatform/Subsystems/Subsystems.hpp"
-namespace GPlatform::Subsystems::Integrations { class PluginSubsystemAdapter { public: static Result<void> Register(SubsystemRegistry&r,SubsystemDescriptor d){return r.Register(std::move(d));} }; }
+#include "GPlatform/DependencyGraph/Graph.hpp"
+#include "GPlatform/Runtime/RuntimePluginManager.hpp"
+namespace GPlatform::Subsystems::Integrations {
+class PluginSubsystemAdapter final {
+public:
+ static GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr> Publish(
+  GPlatform::DependencyGraph::SnapshotStore&,const Runtime::RuntimePluginManager&);
+ static Result<void> Register(SubsystemRegistry& r,SubsystemDescriptor d){return r.Register(std::move(d));}
+};
+}
