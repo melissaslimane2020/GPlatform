@@ -10,14 +10,14 @@ struct EventContext {
  EventId id=NextEventId();std::chrono::system_clock::time_point createdAt=std::chrono::system_clock::now();
  std::chrono::steady_clock::time_point publishedAt{};std::chrono::system_clock::time_point publishedAtUtc{};
  std::uint64_t correlationId=0,traceId=0;EventId causationId{};std::uint64_t sequence=0;std::uint32_t schemaVersion=1;
- std::string eventType,source,producerId,channel,tenantId,workspaceId,partitionKey,idempotencyKey;
+ std::string eventType,source,producerId,channel,tenantId,workspaceId,projectId,partitionKey,idempotencyKey;
  std::string traceIdHex,spanId,parentSpanId;std::uint8_t traceFlags=0,priority=static_cast<std::uint8_t>(EventPriority::Normal);
  DataClassification classification=DataClassification::Internal;
  bool Validate(std::string& error,bool requireSource=false)const{
   if(!id){error="event id is required";return false;}if(!schemaVersion){error="schema version must be positive";return false;}
   if(requireSource&&source.empty()){error="event source is required";return false;}
   const auto bounded=[](const std::string& v,std::size_t max){return v.size()<=max&&v.find('\0')==std::string::npos;};
-  if(!bounded(eventType,512)||!bounded(source,1024)||!bounded(producerId,256)||!bounded(channel,256)||!bounded(tenantId,256)||!bounded(workspaceId,256)||!bounded(partitionKey,512)||!bounded(idempotencyKey,512)){error="event context metadata exceeds its declared field limit";return false;}
+  if(!bounded(eventType,512)||!bounded(source,1024)||!bounded(producerId,256)||!bounded(channel,256)||!bounded(tenantId,256)||!bounded(workspaceId,256)||!bounded(projectId,256)||!bounded(partitionKey,512)||!bounded(idempotencyKey,512)){error="event context metadata exceeds its declared field limit";return false;}
   const auto hex=[](const std::string& v){return v.find_first_not_of("0123456789abcdefABCDEF")==std::string::npos;};
   if(!traceIdHex.empty()&&(traceIdHex.size()!=32||spanId.size()!=16||!hex(traceIdHex)||!hex(spanId))){error="trace and span identifiers are invalid";return false;}
   if(traceIdHex.empty()&&!spanId.empty()){error="span identifier cannot be supplied without a trace identifier";return false;}
