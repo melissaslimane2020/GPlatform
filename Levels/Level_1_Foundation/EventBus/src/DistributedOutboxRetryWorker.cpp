@@ -1,6 +1,7 @@
 #include "GPlatform/Events/DistributedOutboxRetryWorker.hpp"
 #include <algorithm>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 namespace GPlatform::Events {
@@ -22,9 +23,8 @@ void DistributedOutboxRetryWorker::Run()noexcept{
     std::string reason=item.lastError.empty()?"distributed retry budget exhausted":item.lastError;bool quarantined=false;
     try{if(exhausted_)quarantined=exhausted_(item,reason);}catch(...){quarantined=false;}
     if(quarantined&&outbox_.Acknowledge(item.id)){std::scoped_lock lock(mutex_);++metrics_.exhausted;++metrics_.quarantined;continue;}
-    const auto retryAt=now+std::max<std::int64_t>(pollInterval_.count(),ackTimeout_.count());
-    if(!outbox_.ScheduleRetry(item.id,retryAt,reason)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
-    else{std::scoped_lock lock(mutex_);++metrics_.exhausted;}
+    if(!outbox_.ScheduleRetry(item.id,std::numeric_limits<std::int64_t>::max(),reason)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
+    {std::scoped_lock lock(mutex_);++metrics_.exhausted;}
     continue;
    }
    const auto attempt=item.retryAttempts+1;const auto delay=std::max<std::int64_t>(pollInterval_.count(),policy_.DelayForJittered(attempt,item.id.value).count());
