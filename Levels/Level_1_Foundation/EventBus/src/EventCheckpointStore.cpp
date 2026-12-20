@@ -9,7 +9,7 @@ void Put(std::vector<std::byte>&o,std::uint64_t v,unsigned n){for(unsigned i=0;i
 bool Get(std::span<const std::byte>b,std::size_t&p,std::uint64_t&v,unsigned n){if(p+n>b.size())return false;v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(std::to_integer<unsigned char>(b[p++]))<<(8*i);return true;}
 constexpr std::array<std::size_t,7> FieldLimits{256,512,256,256,256,256,512};
 std::array<const std::string*,7> Fields(const CheckpointKey&k){return{&k.consumerId,&k.eventType,&k.tenantId,&k.workspaceId,&k.projectId,&k.channel,&k.partitionKey};}
-std::string LegacyMapKey(const std::string&group){std::string key("\\0GPLE",5);const auto n=static_cast<std::uint32_t>(group.size());for(unsigned i=0;i<4;++i)key.push_back(static_cast<char>((n>>(8*i))&255));key.append(group);return key;}
+std::string LegacyMapKey(const std::string&group){std::string key("\0GPLE",5);const auto n=static_cast<std::uint32_t>(group.size());for(unsigned i=0;i<4;++i)key.push_back(static_cast<char>((n>>(8*i))&255));key.append(group);return key;}
 std::string Encode(const CheckpointKey&k){
  std::string out("\0GPCP",5);out.push_back('\1');
  for(const auto*field:Fields(k)){const auto n=static_cast<std::uint32_t>(field->size());for(unsigned i=0;i<4;++i)out.push_back(static_cast<char>((n>>(8*i))&255));out.append(*field);}
