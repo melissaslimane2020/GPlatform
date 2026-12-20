@@ -285,7 +285,7 @@ public:
   return Result<SnapshotPtr>::Success(std::move(snapshot));
  }
  Result<SnapshotPtr> Export(const GraphPrincipal& principal,const SourceTrustPolicy& policy)const{
-  if(!principal.Has(GraphPermission::Export))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Principal lacks graph export permission",principal.id));
+  if(!principal.Has(GraphPermission::Read)||!principal.Has(GraphPermission::Export))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Principal lacks graph export permission",principal.id));
   SnapshotPtr snapshot;{std::lock_guard lock(mutex_);snapshot=current_;}
   for(const auto&[id,node]:snapshot->Nodes())if(!policy.CanExport(node.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies exporting a graph node",id));
   for(const auto&[id,edge]:snapshot->Edges())if(!policy.CanExport(edge.source,principal))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::PermissionDenied,"Source trust policy denies exporting a graph relationship",id));
@@ -308,12 +308,12 @@ public:
  const Context& DraftContext()const noexcept{return context_;}const std::map<std::string,Node>& DraftNodes()const noexcept{return nodes_;}const std::map<std::string,Edge>& DraftEdges()const noexcept{return edges_;}
  Result<void> SetPrincipal(GraphPrincipal principal,SourceTrustPolicy policy={}){
   if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));
-  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Modify))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Principal must have a valid identity and graph modify permission",principal.id));
+  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Read)||!principal.Has(GraphPermission::Modify))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Principal must have a valid identity and graph modify permission",principal.id));
   principal_=std::move(principal);trust_policy_=std::move(policy);return Result<void>::Success();
  }
  Result<void> RequestApproval(const GraphPrincipal& principal,const SourceTrustPolicy& policy){
   if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));
-  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Modify)||!principal.Has(GraphPermission::Approve))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Principal lacks graph modify or approval permission",principal.id));
+  if(!detail::ValidId(principal.id)||!principal.Has(GraphPermission::Read)||!principal.Has(GraphPermission::Modify)||!principal.Has(GraphPermission::Approve))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Principal lacks graph modify or approval permission",principal.id));
   for(const auto&[id,node]:nodes_)if(!policy.CanApprove(node.source,principal))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Node source is not trusted enough for approval",id));
   for(const auto&[id,edge]:edges_)if(!policy.CanApprove(edge.source,principal))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Edge source is not trusted enough for approval",id));
   principal_=principal;trust_policy_=policy;approval_requested_=true;return Result<void>::Success();
