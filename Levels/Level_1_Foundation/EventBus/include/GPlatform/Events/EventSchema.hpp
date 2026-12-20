@@ -33,9 +33,10 @@ struct EventSchemaDescriptor {
  std::vector<EventSchemaField> fields;
  EventDeletionPolicy deletionPolicy=EventDeletionPolicy::Retain;
  std::vector<std::string> allowedConsumers;
+ std::size_t maxContextBytes=16*1024;
  bool Valid()const noexcept{
   if(name.empty()||owner.empty()||name.size()>65535||owner.size()>65535||fields.size()>65536||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
-     static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||
+     static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||maxContextBytes==0||maxContextBytes>1024*1024||
      name=="unassigned"||owner=="unassigned"||(durable&&retentionDays==0)||(static_cast<unsigned>(classification)>=static_cast<unsigned>(DataClassification::Confidential)&&allowedConsumers.empty()))return false;
   for(std::size_t i=0;i<fields.size();++i){
    if(!fields[i].Valid()||static_cast<unsigned>(fields[i].classification)>static_cast<unsigned>(classification)||(fields[i].retentionDays&&deletionPolicy!=EventDeletionPolicy::DeleteAfterRetention))return false;
