@@ -8,3 +8,4 @@
 #include "VersionRange.hpp"
 #include "GraphFingerprint.hpp"
 #include "GraphIngestion.hpp"
+#include "SnapshotRepository.hpp"
