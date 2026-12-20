@@ -42,7 +42,7 @@ int main(){
   assert(q.Push([&]{ran.push_back(1);},EventPriority::High));
   assert(q.Push([&]{ran.push_back(2);},EventPriority::Background));
   std::size_t dropped=0;assert(q.PushFor([&]{ran.push_back(3);},std::chrono::milliseconds(0),EventPriority::Normal,&dropped)==QueuePushStatus::Accepted);assert(dropped==1);
-  std::function<void()>task;assert(q.WaitPop(task));task();assert(q.WaitPop(task));task();assert((ran==std::vector<int>{3,1}));
+  std::function<void()>task;assert(q.WaitPop(task));task();assert(q.WaitPop(task));task();assert((ran==std::vector<int>{1,3}));
  }
  {
   EventQueue q({128,QueueOverflow::RejectNewest});
