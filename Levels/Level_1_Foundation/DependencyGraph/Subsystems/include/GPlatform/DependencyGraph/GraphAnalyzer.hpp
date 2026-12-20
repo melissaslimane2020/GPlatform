@@ -132,20 +132,33 @@ public:
   return d;
  }
  static Result<std::vector<std::vector<std::string>>> StronglyConnectedComponents(const Snapshot& s,const std::set<EdgeType>& types={}) {
-  std::map<std::string,std::vector<std::string>> adj;
-  for(const auto&[id,_]:s.Nodes())adj[id];
-  for(const auto&[_,e]:s.Edges())if(Includes(types,e.type))adj[e.from].push_back(e.to);
-  for(auto&[_,v]:adj)std::sort(v.begin(),v.end());
-  std::map<std::string,std::size_t> index,low;std::set<std::string> onStack;std::vector<std::string> stack;std::vector<std::vector<std::string>> groups;std::size_t next=0;
-  auto visit=[&](auto&& self,const std::string& v)->void{
-   index[v]=low[v]=next++;stack.push_back(v);onStack.insert(v);
-   for(const auto& w:adj[v]){
-    if(!index.contains(w)){self(self,w);low[v]=(std::min)(low[v],low[w]);}
-    else if(onStack.contains(w))low[v]=(std::min)(low[v],index[w]);
+  std::map<std::string,std::vector<std::string>> adjacency,reverse;
+  for(const auto&[id,_]:s.Nodes()){adjacency[id];reverse[id];}
+  for(const auto&[_,edge]:s.Edges())if(Includes(types,edge.type)){adjacency[edge.from].push_back(edge.to);reverse[edge.to].push_back(edge.from);}
+  for(auto&[_,neighbors]:adjacency)std::sort(neighbors.begin(),neighbors.end());
+  for(auto&[_,neighbors]:reverse)std::sort(neighbors.begin(),neighbors.end());
+  struct Frame{std::string node;std::size_t next{};};
+  std::set<std::string> visited;std::vector<std::string> finish;finish.reserve(s.Nodes().size());
+  for(const auto&[root,_]:adjacency){
+   if(!visited.insert(root).second)continue;
+   std::vector<Frame> stack{{root,0}};
+   while(!stack.empty()){
+    auto& frame=stack.back();const auto& neighbors=adjacency.at(frame.node);
+    if(frame.next<neighbors.size()){
+     const auto next=neighbors[frame.next++];if(visited.insert(next).second)stack.push_back({next,0});
+    }else{finish.push_back(frame.node);stack.pop_back();}
    }
-   if(low[v]==index[v]){std::vector<std::string> group;for(;;){auto w=stack.back();stack.pop_back();onStack.erase(w);group.push_back(w);if(w==v)break;}std::sort(group.begin(),group.end());groups.push_back(std::move(group));}
-  };
-  for(const auto&[id,_]:adj)if(!index.contains(id))visit(visit,id);
+  }
+  std::set<std::string> assigned;std::vector<std::vector<std::string>> groups;groups.reserve(s.Nodes().size());
+  for(auto it=finish.rbegin();it!=finish.rend();++it){
+   if(!assigned.insert(*it).second)continue;
+   std::vector<std::string> group,work{*it};
+   while(!work.empty()){
+    auto node=std::move(work.back());work.pop_back();group.push_back(node);
+    for(const auto& previous:reverse.at(node))if(assigned.insert(previous).second)work.push_back(previous);
+   }
+   std::sort(group.begin(),group.end());groups.push_back(std::move(group));
+  }
   std::sort(groups.begin(),groups.end(),[](const auto&a,const auto&b){return a.front()<b.front();});
   return Result<std::vector<std::vector<std::string>>>::Success(std::move(groups));
  }
