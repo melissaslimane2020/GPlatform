@@ -12,7 +12,7 @@ QueuePushStatus EventQueue::PushFor(std::function<void()>t,std::chrono::millisec
  std::unique_lock lock(mutex_);if(closed_){++rejected_;return QueuePushStatus::Closed;}
  if(tasks_.size()>=policy_.capacity){switch(policy_.overflow){
  case QueueOverflow::RejectNewest:++rejected_;return QueuePushStatus::Full;
- case QueueOverflow::DropOldest:{auto i=std::find_if(tasks_.begin(),tasks_.end(),[](const Entry&e){return e.priority!=EventPriority::Critical;});if(i==tasks_.end()){++rejected_;return QueuePushStatus::Full;}tasks_.erase(i);++dropped_;if(dropped)++*dropped;break;}
+ case QueueOverflow::DropOldest:{auto i=tasks_.end();for(auto candidate=tasks_.begin();candidate!=tasks_.end();++candidate){if(candidate->priority==EventPriority::Critical)continue;if(i==tasks_.end()||candidate->priority>i->priority||(candidate->priority==i->priority&&candidate->enqueuedAt<i->enqueuedAt))i=candidate;}if(i==tasks_.end()){++rejected_;return QueuePushStatus::Full;}tasks_.erase(i);++dropped_;if(dropped)++*dropped;break;}
  case QueueOverflow::BlockProducer:{++blockedProducers_;auto pred=[&]{return closed_||tasks_.size()<policy_.capacity;};bool ready=timeout==std::chrono::milliseconds::max()?(space_.wait(lock,pred),true):space_.wait_for(lock,timeout,pred);if(!ready){++rejected_;return QueuePushStatus::TimedOut;}if(closed_){++rejected_;return QueuePushStatus::Closed;}break;}
  }}
  tasks_.push_back({std::move(t),priority,std::chrono::steady_clock::now()});++accepted_;highWatermark_=std::max(highWatermark_,tasks_.size());ready_.notify_one();return QueuePushStatus::Accepted;
