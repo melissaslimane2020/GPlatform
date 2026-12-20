@@ -1,4 +1,5 @@
-#pragma once\n#include "GPlatform/Subsystems/Subsystems.hpp"
+#pragma once
+#include "GPlatform/Subsystems/Subsystems.hpp"
 #include "GPlatform/DependencyGraph/Graph.hpp"
 #include "GPlatform/Audio/AudioEngine.hpp"
 namespace GPlatform::Subsystems::Integrations {
