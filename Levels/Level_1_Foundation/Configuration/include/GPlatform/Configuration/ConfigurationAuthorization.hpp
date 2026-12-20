@@ -64,7 +64,7 @@ public:
     };
 
     explicit RoleBasedConfigurationPolicy(std::vector<Rule> rules)
-        : ConfigurationPolicy(FailClosedPolicyTag{}), rules_(std::move(rules)) {}
+        : ConfigurationPolicy(ConfigurationPolicy::FailClosedPolicyTag{}), rules_(std::move(rules)) {}
 
     bool Authorize(const ConfigurationAuthorizationRequest& request) const noexcept override {
         if (request.principal.subject.empty()) return false;
