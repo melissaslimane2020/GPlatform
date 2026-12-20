@@ -349,6 +349,7 @@
 - لا يوجد حتى الآن تشفير at-rest مدمج للـOutbox؛ يظل الـserializer/طبقة التخزين مسؤولين عن ذلك. كما لا توجد إسقاطات field-by-field للـpayload؛ يصنف الحدث كله وفق أعلى classification لحقوله.
 
 
+- أصبحت Confidential/Restricted schemas تفشل مغلقة دون EventAccessController؛ ويُمرر schema owner إلى عمليات Publish/Subscribe/Deliver authorization، وتُرفض subscription أو durable/distributed publish قبل التخزين/الإرسال عند غياب controller.
 - أضيفت حجوزات async لكل consumer قبل إدخال المهمة إلى EventQueue العام؛ تتشارك الحصة نفسها مع synchronous admission waiters، ويُحسب in-flight منفصلاً عن pending في ConsumerMetrics. يقتصر التنفيذ async المتزامن على callback واحد لكل consumer، وتعود ConsumerOverloaded عند الامتلاء بدلاً من حجز worker thread. عند امتلاء نطاق واحد مع وجود نطاقات أخرى متاحة، يستمر fan-out للنطاقات المتاحة وتظهر نتيجة partial delivered مع ConsumerOverloaded.
 - أصبح EventOutbox::Acknowledge idempotent ويجري compaction فور تثبيت ACK؛ إذا فشل compaction لا يُدّعى اكتمال إزالة الحمولة، ويمكن إعادة المحاولة عبر Acknowledge أو CompactRetention أو صيانة Pending/Size. DeleteDurableEvent لا يعلن نجاح الحذف قبل نجاح compaction.
 - Pending()/Replay() واجهتا تخزين منخفضتا المستوى وتكشفان payload bytes غير المنتهية؛ يجب معاملتهما كواجهات privileged وعدم تقديمهما كواجهة تصدير للمستخدم النهائي دون authorization من التطبيق.
