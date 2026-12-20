@@ -174,6 +174,19 @@ int main() {
 
     {
         EventBus bus;
+        int attempts=0;
+        EventSubscriptionOptions options;
+        options.retryPolicy=EventRetryPolicy{2,0ms,0ms,1.0,0.0};
+        auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
+            if(++attempts==1)throw std::runtime_error("transient consumer failure");
+        },options);
+        auto result=bus.Publish(ConcurrentEvent{});
+        assert(result.status==EventStatus::Delivered&&result.delivered==1);
+        assert(attempts==2&&bus.Metrics().failed==1);
+    }
+
+    {
+        EventBus bus;
         std::atomic<bool>entered{false},release{false};
         EventSubscriptionOptions options;options.maxInFlight=1;
         auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
