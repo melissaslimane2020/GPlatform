@@ -187,3 +187,6 @@
 - `dad3052c6b836c4c84cfdbad0b2b44472df6937b`
 
 **المتبقي دون إغلاق:** توحيد التنفيذين، Tenant/ServiceClass fair scheduling، aging فعلي، deadline API، آلة حالات موحدة، إلغاء ومهل end-to-end، عزل CPU/I/O/GPU/UI/Audio، حصص الموارد والقياسات التفصيلية، وربط/توسيع اختبارات الضغط والفشل وSanitizers. لم يتم إغلاق هذه البنود بمجرد إضافة الإصلاحات أعلاه.
+
+
+- **[تم الإصلاح جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Aging فعلي بين مستويات الأولوية:** أضيفت `ConfigurePriorityAging(interval)` ووقت إدراج لكل مهمة، وترتفع الأولوية الفعالة درجة واحدة لكل فترة انتظار حتى Critical، مع FIFO عند تساوي الأولوية الفعالة. أضيف اختبار يضع Background قديماً قبل دفعة Critical أحدث. هذا يعالج تجويع الأولويات زمنياً، لكنه لا يحقق عدالة Tenant أو ServiceClass ولا حصص الموارد.
