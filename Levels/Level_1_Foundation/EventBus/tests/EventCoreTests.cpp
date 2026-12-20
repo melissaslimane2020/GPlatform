@@ -101,6 +101,7 @@ int main(){
 
   // A subscriber present in the captured set but cancelled before dispatch
   // must be skipped; a replacement registered afterward must not inherit it.
+  original.Reset();
   blockerEntered.store(false,std::memory_order_release);
   releaseBlocker.store(false,std::memory_order_release);
   assert(snapshotBus.PublishAsync(AsyncSnapshotBlockerEvent{}).status==EventStatus::AcceptedQueued);
