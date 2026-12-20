@@ -37,7 +37,7 @@ public:
  static Result<GraphExplorerPage> Search(const Snapshot& snapshot,const GraphExplorerFilter& filter={}){
   if(filter.page_size==0||filter.page_size>1000)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Explorer page_size must be between 1 and 1000"));
   if(filter.options.max_visited_nodes==0||filter.options.max_results==0||filter.options.timeout.count()<=0)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Explorer resource limits must be positive"));
-  const auto deadline=std::chrono::steady_clock::now()+filter.options.timeout;std::size_t visited=0;
+  const auto deadline=std::chrono::steady_clock::now()+filter.options.timeout;std::size_t visited=0;if(filter.options.cancellation.IsCancellationRequested())return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::Cancelled,"Graph explorer query was cancelled"));
   const auto check=[&]()->std::optional<Error>{if(filter.options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Graph explorer query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Graph explorer query exceeded its time budget");if(visited>filter.options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer scan limit exceeded");return std::nullopt;};
   std::vector<std::string> nodes,edges;
   for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<GraphExplorerPage>::Failure(*error);if(Matches(node,filter)){nodes.push_back(id);if(nodes.size()+edges.size()>filter.options.max_results)return Result<GraphExplorerPage>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Graph explorer result limit exceeded"));}}
@@ -64,21 +64,38 @@ public:
   if(end<(std::max)(nodes.size(),edges.size()))page.next_offset=end;
   return Result<GraphExplorerPage>::Success(std::move(page));
  }
- static Result<GraphNodeDetails> Details(const Snapshot& snapshot,const std::string& id){
+ static Result<GraphNodeDetails> Details(const Snapshot& snapshot,const std::string& id,const AnalysisOptions& options={}){
+  if(options.max_visited_nodes==0||options.max_results==0||options.timeout.count()<=0)return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Detail query limits must be positive"));
+  if(options.cancellation.IsCancellationRequested())return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::Cancelled,"Detail query was cancelled"));
   const auto* node=snapshot.FindNode(id);if(!node)return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::NotFound,"Explorer node not found",id));
-  GraphNodeDetails details;details.node=*node;for(const auto* edge:snapshot.Incoming(id))details.incoming_edge_ids.push_back(edge->id);for(const auto* edge:snapshot.Outgoing(id))details.outgoing_edge_ids.push_back(edge->id);
+  const auto& incoming=snapshot.IncomingIds(id);const auto& outgoing=snapshot.OutgoingIds(id);if(incoming.size()+outgoing.size()>options.max_visited_nodes||incoming.size()+outgoing.size()>options.max_results)return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Node detail relationship limit exceeded",id));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;GraphNodeDetails details;details.node=*node;
+  for(const auto& edgeId:incoming){if(options.cancellation.IsCancellationRequested())return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::Cancelled,"Detail query was cancelled",id));if(std::chrono::steady_clock::now()>=deadline)return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::Timeout,"Detail query exceeded its time budget",id));details.incoming_edge_ids.push_back(edgeId);}
+  for(const auto& edgeId:outgoing){if(options.cancellation.IsCancellationRequested())return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::Cancelled,"Detail query was cancelled",id));if(std::chrono::steady_clock::now()>=deadline)return Result<GraphNodeDetails>::Failure(detail::MakeError(ErrorCode::Timeout,"Detail query exceeded its time budget",id));details.outgoing_edge_ids.push_back(edgeId);}
   return Result<GraphNodeDetails>::Success(std::move(details));
  }
  static Result<ImpactReport> Impact(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types={},const AnalysisOptions& options={}){
+  if(options.cancellation.IsCancellationRequested())return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::Cancelled,"Impact analysis was cancelled",id));
+  if(options.timeout.count()<=0)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Impact time budget must be positive",id));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;std::size_t visited=0;
   if(!snapshot.FindNode(id))return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::NotFound,"Impact subject not found",id));
   auto ancestors=BoundedGraphAnalyzer::Ancestors(snapshot,id,types,options);if(!ancestors)return Result<ImpactReport>::Failure(ancestors.Failure());
-  ImpactReport report;report.subject=id;for(const auto& edgeId:snapshot.IncomingIds(id)){const auto* edge=snapshot.FindEdge(edgeId);if(edge&&(types.empty()||types.contains(edge->type)))report.directly_related.push_back(edge->from);if(report.directly_related.size()>options.max_results)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Impact direct-result limit exceeded",id));}
+  ImpactReport report;report.subject=id;for(const auto& edgeId:snapshot.IncomingIds(id)){if(options.cancellation.IsCancellationRequested())return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::Cancelled,"Impact analysis was cancelled",id));if(std::chrono::steady_clock::now()>=deadline)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::Timeout,"Impact analysis exceeded its time budget",id));if(++visited>options.max_visited_nodes)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Impact scan limit exceeded",id));const auto* edge=snapshot.FindEdge(edgeId);if(edge&&(types.empty()||types.contains(edge->type)))report.directly_related.push_back(edge->from);if(report.directly_related.size()>options.max_results)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Impact direct-result limit exceeded",id));}
   report.transitively_affected=ancestors.Value();return Result<ImpactReport>::Success(std::move(report));
  }
- static GraphDifference Compare(const Snapshot& before,const Snapshot& after){return GraphAnalyzer::Compare(before,after);}
+ static Result<GraphDifference> Compare(const Snapshot& before,const Snapshot& after,const AnalysisOptions& options={}){
+  if(options.max_visited_nodes==0||options.timeout.count()<=0)return Result<GraphDifference>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot comparison limits must be positive"));
+  if(options.cancellation.IsCancellationRequested())return Result<GraphDifference>::Failure(detail::MakeError(ErrorCode::Cancelled,"Snapshot comparison was cancelled"));
+  const auto total=before.Nodes().size()+before.Edges().size()+after.Nodes().size()+after.Edges().size();if(total>options.max_visited_nodes)return Result<GraphDifference>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Snapshot comparison scan limit exceeded"));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;auto diff=GraphAnalyzer::Compare(before,after);
+  if(options.cancellation.IsCancellationRequested())return Result<GraphDifference>::Failure(detail::MakeError(ErrorCode::Cancelled,"Snapshot comparison was cancelled"));
+  if(std::chrono::steady_clock::now()>=deadline)return Result<GraphDifference>::Failure(detail::MakeError(ErrorCode::Timeout,"Snapshot comparison exceeded its time budget"));
+  return Result<GraphDifference>::Success(std::move(diff));
+ }
  static Result<std::vector<DependencyPath>> Paths(const Snapshot& snapshot,const std::string& from,const std::string& to,const AnalysisOptions& options={},std::size_t limit=64,const std::set<EdgeType>& types={}){return BoundedGraphAnalyzer::Paths(snapshot,from,to,types,limit,options);}
  static Result<std::vector<GraphConflict>> Conflicts(const Snapshot& snapshot,const AnalysisOptions& options={}){
   if(options.max_visited_nodes==0||options.max_results==0||options.timeout.count()<=0)return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Conflict query limits must be positive"));
+  if(options.cancellation.IsCancellationRequested())return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::Cancelled,"Conflict query was cancelled"));
   const auto deadline=std::chrono::steady_clock::now()+options.timeout;std::size_t visited=0;std::vector<GraphConflict> conflicts;
   const auto check=[&]()->std::optional<Error>{if(options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Conflict query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Conflict query exceeded its time budget");if(visited>options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Conflict query scan limit exceeded");return std::nullopt;};
   for(const auto&[id,edge]:snapshot.Edges()){++visited;if(auto error=check())return Result<std::vector<GraphConflict>>::Failure(*error);if(edge.type==EdgeType::ConflictsWith){conflicts.push_back({edge.from,edge.to,id,edge.reason});if(conflicts.size()>options.max_results)return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Conflict result limit exceeded"));}}
@@ -87,6 +104,7 @@ public:
  }
  static Result<std::vector<Diagnostic>> Diagnostics(const Snapshot& snapshot,const GraphAuditTrail* audit=nullptr,const AnalysisOptions& options={}){
   if(options.max_visited_nodes==0||options.max_results==0||options.timeout.count()<=0)return Result<std::vector<Diagnostic>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Diagnostic query limits must be positive"));
+  if(options.cancellation.IsCancellationRequested())return Result<std::vector<Diagnostic>>::Failure(detail::MakeError(ErrorCode::Cancelled,"Diagnostic query was cancelled"));
   const auto deadline=std::chrono::steady_clock::now()+options.timeout;std::size_t visited=0;std::vector<Diagnostic> diagnostics;
   const auto add=[&](const std::string& code,const std::string& subject,const SourceReference& source,const std::string& message){
    Diagnostic d;d.code=code;d.id=Diagnostic::StableId(code,subject);d.severity=source.trust==SourceTrust::Revoked?DiagnosticSeverity::Critical:DiagnosticSeverity::Warning;d.message=message;d.subject_id=subject;d.source=source;d.evidence_ids.push_back(subject);d.recommended_action="Verify the source record and its provenance before approval or export.";diagnostics.push_back(std::move(d));
