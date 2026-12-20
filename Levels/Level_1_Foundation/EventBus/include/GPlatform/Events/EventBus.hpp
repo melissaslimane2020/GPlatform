@@ -172,6 +172,7 @@ public:
   if(c.eventType.empty()){auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(d)c.eventType=d->name;}
   std::vector<std::byte>payload;try{if(!serializer.Encode(event,payload,error))return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Serialization failed":error);}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Serializer threw");}
   auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
+  if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"Confidential events require a registered schema and consumer policy");
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema&&(c.eventType!=schema->name||payload.size()>schema->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))
    return EventResult::Failure(EventStatus::ValidationFailed,"Event does not satisfy its registered schema");
@@ -301,6 +302,7 @@ public:
   if(state_->stopping.load(std::memory_order_acquire)||!policy.Valid())return{};
   if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();
   auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
+  if(static_cast<unsigned>(c.classification)>=static_cast<unsigned>(DataClassification::Confidential)&&!schema)return{};
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
   if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return{};
