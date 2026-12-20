@@ -184,7 +184,7 @@ public:
    if(!state_->config.accessController->Authorize(request,error))return EventResult::Failure(EventStatus::Unauthorized,error);
   }else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
   if(state_->config.validateSchemas&&!state_->schemas.Validate(event,c.schemaVersion,error))return EventResult::Failure(EventStatus::ValidationFailed,error);
-  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.channel=c.channel;
+  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;
   item.partitionKey=c.partitionKey;item.destinationPeer=std::string(peer);item.destinationTopic=std::string(topic);item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;
   item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence;
   item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
@@ -216,7 +216,7 @@ public:
    ++report.matched;T event{};bool decoded=false;try{decoded=serializer.Decode(item.payload,event,error);}catch(...){decoded=false;}
    if(!decoded){++report.failed;++report.remaining;continue;}
    EventContext c;c.id=item.id;c.sequence=item.sequence;c.schemaVersion=item.schemaVersion;c.eventType=item.type;c.source=item.source;c.producerId=item.producerId;
-   c.tenantId=item.tenantId;c.workspaceId=item.workspaceId;c.channel=item.channel;c.partitionKey=item.partitionKey;c.idempotencyKey=item.idempotencyKey;
+   c.tenantId=item.tenantId;c.workspaceId=item.workspaceId;c.projectId=item.projectId;c.channel=item.channel;c.partitionKey=item.partitionKey;c.idempotencyKey=item.idempotencyKey;
    c.traceIdHex=item.traceIdHex;c.spanId=item.spanId;c.parentSpanId=item.parentSpanId;c.correlationId=item.correlationId;c.causationId={item.causationId};
    c.createdAt=std::chrono::system_clock::time_point{std::chrono::milliseconds{item.createdAtUnixMs}};
    c.publishedAtUtc=std::chrono::system_clock::time_point{std::chrono::milliseconds{item.publishedAtUnixMs}};
