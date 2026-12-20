@@ -137,16 +137,21 @@ void GraphExplorerPanel::ShowPaths(){
  SetDetails(out.str());
 }
 void GraphExplorerPanel::ShowConflicts(){
- if(!current_)return;const auto conflicts=GPlatform::DependencyGraph::GraphExplorerQuery::Conflicts(*current_);std::wstringstream out;out<<L"CONFLICTS\nFound: "<<conflicts.size()<<L"\n\n";
- for(const auto& conflict:conflicts)out<<Wide(conflict.left_id)<<L" conflicts with "<<Wide(conflict.right_id)<<L"\nRelation: "<<Wide(conflict.relation_id)<<L"\n"<<Wide(conflict.reason)<<L"\n\n";
+ if(!current_)return;GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=1000;
+ const auto conflicts=GPlatform::DependencyGraph::GraphExplorerQuery::Conflicts(*current_,options);if(!conflicts){SetDetails(Wide(conflicts.Failure().message));return;}
+ std::wstringstream out;out<<L"CONFLICTS\nFound: "<<conflicts.Value().size()<<L"\n\n";
+ for(const auto& conflict:conflicts.Value())out<<Wide(conflict.left_id)<<L" conflicts with "<<Wide(conflict.right_id)<<L"\nRelation: "<<Wide(conflict.relation_id)<<L"\n"<<Wide(conflict.reason)<<L"\n\n";
  SetDetails(out.str());
 }
 void GraphExplorerPanel::ShowDiagnostics(){
  if(!current_)return;const auto audit=store_?store_->AuditTrail():std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>{};
- const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get());std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.size()<<L"\n\n";
- for(const auto& diagnostic:diagnostics){out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";}
+ GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=1000;
+ const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get(),options);if(!diagnostics){SetDetails(Wide(diagnostics.Failure().message));return;}
+ std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.Value().size()<<L"\n\n";
+ for(const auto& diagnostic:diagnostics.Value())out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";
  if(diagnostics.Value().empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
  SetDetails(out.str());
 }
+
 
 }
