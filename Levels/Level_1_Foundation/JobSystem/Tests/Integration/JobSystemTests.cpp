@@ -155,6 +155,32 @@ int main()
     for (auto& job : criticalBurst) job.get();
     Require(fairnessJobs.Shutdown().completed);
 
+    // Tenant arbitration shares service fairly between equal-effective-priority
+    // tenants instead of draining one tenant's complete submission burst.
+    GPlatform::Core::JobSystem tenantJobs;
+    Require(tenantJobs.Start(1));
+    std::promise<void> tenantGate;
+    auto tenantRelease = tenantGate.get_future().share();
+    std::promise<void> tenantBlockerStarted;
+    auto tenantBlockerStartedFuture = tenantBlockerStarted.get_future();
+    auto tenantBlocker = tenantJobs.Submit([tenantRelease, &tenantBlockerStarted]
+    { tenantBlockerStarted.set_value(); tenantRelease.wait(); });
+    tenantBlockerStartedFuture.wait();
+    std::vector<std::uint64_t> tenantOrder;
+    std::vector<std::future<void>> tenantOneJobs;
+    for (int index = 0; index < 8; ++index)
+        tenantOneJobs.push_back(tenantJobs.SubmitForTenant(101, [&tenantOrder]
+        { tenantOrder.push_back(101); }));
+    auto tenantTwoJob = tenantJobs.SubmitForTenant(202, [&tenantOrder]
+    { tenantOrder.push_back(202); });
+    tenantGate.set_value();
+    tenantBlocker.get();
+    for (auto& task : tenantOneJobs) task.get();
+    tenantTwoJob.get();
+    Require(tenantOrder.size() == 9);
+    Require(tenantOrder[0] == 101 && tenantOrder[1] == 202);
+    Require(tenantJobs.Shutdown().completed);
+
     // Job groups own an independent submission scope, batch, counters and close state.
     GPlatform::Core::JobGroup group(jobs);
     std::atomic<int> groupedCompleted{0};
