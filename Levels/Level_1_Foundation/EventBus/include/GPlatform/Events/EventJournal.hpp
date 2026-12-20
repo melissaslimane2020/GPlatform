@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,8 @@ struct JournalRecoveryReport {
 enum class JournalFaultPoint { BeforeWrite, AfterWriteBeforeFlush };
 class EventJournal final {
 public:
+ static constexpr std::uint64_t MaxFileBytes=8ull*1024*1024*1024;
+ static constexpr std::uint32_t MaxRecordPayloadBytes=64u*1024*1024;
  using FaultInjector=std::function<bool(JournalFaultPoint)>;
  explicit EventJournal(std::filesystem::path file,FaultInjector faultInjector={});
  bool Append(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence=nullptr);
@@ -30,6 +33,8 @@ public:
  bool Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error) const;
  bool Rewrite(const std::vector<JournalRecord>& records,std::string& error);
  std::uint64_t LastSequence() const noexcept;
+ // Peak parser-owned type+payload bytes retained for the most recent Replay.
+ std::size_t LastReplayPeakBufferedBytes() const noexcept { return lastReplayPeakBufferedBytes_.load(std::memory_order_relaxed); }
  const std::filesystem::path& Path() const noexcept { return file_; }
 private:
  JournalRecoveryReport RecoverIncompleteTail();
@@ -39,6 +44,7 @@ private:
  JournalAppendStatus lastAppendStatus_=JournalAppendStatus::Committed;
  JournalRecoveryReport recoveryReport_{};
  bool healthy_=true;
+ mutable std::atomic<std::size_t> lastReplayPeakBufferedBytes_{0};
  FaultInjector faultInjector_;
 };
 } // namespace GPlatform::Events
