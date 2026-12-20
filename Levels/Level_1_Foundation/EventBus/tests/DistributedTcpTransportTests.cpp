@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <thread>
+#include <future>
 #include <vector>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -33,4 +34,22 @@ int main(){
  TcpTransport transport(config);const std::array<std::byte,3>payload{std::byte{1},std::byte{2},std::byte{3}};std::string error;
  for(int i=0;i<2;++i){assert(transport.Send(payload,error));std::vector<std::byte>received;assert(transport.Receive(received,error));assert(received.size()==payload.size()&&received[0]==payload[0]&&received[2]==payload[2]);}
  transport.Close();server.join();close(listener);
+ // A peer that accepts but never reads must not pin a cancellable TCP send
+ // beyond the supplied absolute deadline.
+ const int stalledListener=socket(AF_INET,SOCK_STREAM,0);assert(stalledListener>=0);
+ int smallReceiveBuffer=1024;setsockopt(stalledListener,SOL_SOCKET,SO_RCVBUF,&smallReceiveBuffer,sizeof(smallReceiveBuffer));
+ int stalledReuse=1;setsockopt(stalledListener,SOL_SOCKET,SO_REUSEADDR,&stalledReuse,sizeof(stalledReuse));
+ sockaddr_in stalledAddress{};stalledAddress.sin_family=AF_INET;stalledAddress.sin_addr.s_addr=htonl(INADDR_LOOPBACK);stalledAddress.sin_port=0;
+ assert(bind(stalledListener,reinterpret_cast<sockaddr*>(&stalledAddress),sizeof(stalledAddress))==0);
+ socklen_t stalledAddressSize=sizeof(stalledAddress);assert(getsockname(stalledListener,reinterpret_cast<sockaddr*>(&stalledAddress),&stalledAddressSize)==0);assert(listen(stalledListener,1)==0);
+ std::promise<void>acceptedPromise;auto accepted=acceptedPromise.get_future();
+ std::thread stalledServer([&]{const int client=accept(stalledListener,nullptr,nullptr);assert(client>=0);acceptedPromise.set_value();std::this_thread::sleep_for(std::chrono::seconds(1));shutdown(client,SHUT_RDWR);close(client);});
+ TcpTransportConfig stalledConfig;stalledConfig.host="127.0.0.1";stalledConfig.port=ntohs(stalledAddress.sin_port);stalledConfig.maxFrameBytes=32u*1024u*1024u;stalledConfig.ioTimeout=std::chrono::seconds(5);stalledConfig.keepAlive=false;
+ TcpTransport stalledTransport(stalledConfig);std::vector<std::byte>largeFrame(24u*1024u*1024u,std::byte{0x5a});std::string stalledError;bool stalledSent=true;
+ const auto sendStarted=std::chrono::steady_clock::now();const auto sendDeadline=sendStarted+std::chrono::milliseconds(250);
+ std::thread stalledSender([&]{stalledSent=stalledTransport.Send(largeFrame,stalledError,std::stop_token{},sendDeadline);});
+ assert(accepted.wait_for(std::chrono::seconds(2))==std::future_status::ready);stalledSender.join();
+ assert(!stalledSent&&std::chrono::steady_clock::now()-sendStarted<std::chrono::seconds(2));
+ stalledServer.join();stalledTransport.Close();close(stalledListener);
+
 }
