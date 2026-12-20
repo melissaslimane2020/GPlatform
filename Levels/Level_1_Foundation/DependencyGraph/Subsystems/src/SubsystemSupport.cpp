@@ -1,5 +1,6 @@
 #include "GPlatform/Subsystems/Diagnostics.hpp"
 #include "GPlatform/Subsystems/Utilities.hpp"
+#include <algorithm>
 #include <charconv>
 #include <exception>
 namespace GPlatform::Subsystems {
