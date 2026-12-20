@@ -1,14 +1,29 @@
 #include "ResourceSubsystemAdapter.hpp"
+#include <set>
 #include <string>
+#include <vector>
 namespace GPlatform::Subsystems::Integrations {
 GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
 ResourceSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,const Scene::WorldResourceOwnership& resources) {
  using namespace GPlatform::DependencyGraph;
- const auto stats=resources.Stats();Node n;n.id="memory/world-resource-ownership";n.kind="resource-ownership";n.label="World resource ownership";n.version="1.0.0";
- n.source={"MemoryResources","WorldResourceOwnership",""};
- n.properties["owned_resources"]=std::to_string(stats.ownedResources);
- n.properties["active_leases"]=std::to_string(stats.activeLeases);
- n.properties["pending_release_resources"]=std::to_string(stats.pendingReleaseResources);
- return DomainGraphAdapter::Publish(store,std::move(n));
+ const auto stats=resources.Stats();const auto records=resources.SnapshotEntries();
+ std::vector<Node> nodes;std::vector<Edge> edges;std::set<std::uint64_t> worlds;
+ Node summary;summary.id="memory/world-resource-ownership";summary.kind="resource-ownership";summary.label="World resource ownership";summary.version="1.0.0";
+ summary.source={"MemoryResources","WorldResourceOwnership",""};
+ summary.properties["owned_resources"]=std::to_string(stats.ownedResources);
+ summary.properties["active_leases"]=std::to_string(stats.activeLeases);
+ summary.properties["pending_release_resources"]=std::to_string(stats.pendingReleaseResources);
+ nodes.push_back(std::move(summary));
+ for(const auto& record:records){
+  worlds.insert(record.ownerWorld);
+  Node resource;resource.id="resource/"+record.key;resource.kind="resource-instance";resource.label=record.key;resource.source={"MemoryResources",record.key,""};
+  resource.properties["resource_type"]=record.resourceType;resource.properties["owner_world"]=std::to_string(record.ownerWorld);
+  resource.properties["leases"]=std::to_string(record.leases);resource.properties["owner_active"]=record.ownerActive?"true":"false";
+  nodes.push_back(std::move(resource));
+  Edge inventory;inventory.id="resource-inventory/"+record.key;inventory.from="memory/world-resource-ownership";inventory.to="resource/"+record.key;inventory.type=EdgeType::Contains;inventory.source={"MemoryResources",record.key,""};inventory.reason="Resource ownership inventory entry.";edges.push_back(std::move(inventory));
+  Edge ownership;ownership.id="world-resource/"+std::to_string(record.ownerWorld)+"/"+record.key;ownership.from="world/"+std::to_string(record.ownerWorld);ownership.to="resource/"+record.key;ownership.type=EdgeType::Contains;ownership.source={"WorldResourceOwnership",record.key,""};ownership.reason="World owns this resource until release and outstanding leases complete.";edges.push_back(std::move(ownership));
+ }
+ for(const auto worldId:worlds){Node world;world.id="world/"+std::to_string(worldId);world.kind="world";world.label="World "+std::to_string(worldId);world.source={"WorldResourceOwnership",std::to_string(worldId),""};nodes.push_back(std::move(world));}
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
 }
 }
