@@ -127,7 +127,7 @@ public:
   if(!c.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"Distributed publication requires an explicit monotonic sequence");c.MarkPublished();auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");
+  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
   else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
@@ -140,7 +140,7 @@ public:
   envelope.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
   envelope.traceFlags=c.traceFlags;envelope.priority=c.priority;envelope.classification=static_cast<std::uint8_t>(c.classification);
   envelope.type=c.eventType;envelope.source=c.source;envelope.producerId=c.producerId;envelope.tenantId=c.tenantId;
-  envelope.workspaceId=c.workspaceId;envelope.channel=c.channel;envelope.partitionKey=c.partitionKey;
+  envelope.workspaceId=c.workspaceId;envelope.projectId=c.projectId;envelope.channel=c.channel;envelope.partitionKey=c.partitionKey;
   envelope.idempotencyKey=c.idempotencyKey;envelope.traceIdHex=c.traceIdHex;envelope.spanId=c.spanId;
   envelope.parentSpanId=c.parentSpanId;envelope.payload=std::move(payload);
   std::vector<std::byte>body,frame;constexpr std::size_t maxFrame=64u*1024u*1024u;
@@ -262,7 +262,7 @@ public:
   if(!decoded)return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Distributed event payload could not be decoded":error);
   EventContext c;c.id=envelope.id;c.sequence=envelope.sequence;c.schemaVersion=envelope.schemaVersion;
   c.eventType=envelope.type;c.source=envelope.source;c.producerId=envelope.producerId;c.tenantId=envelope.tenantId;
-  c.workspaceId=envelope.workspaceId;c.channel=envelope.channel;c.partitionKey=envelope.partitionKey;
+  c.workspaceId=envelope.workspaceId;c.projectId=envelope.projectId;c.channel=envelope.channel;c.partitionKey=envelope.partitionKey;
   c.idempotencyKey=envelope.idempotencyKey;c.traceIdHex=envelope.traceIdHex;c.spanId=envelope.spanId;
   c.parentSpanId=envelope.parentSpanId;c.correlationId=envelope.correlationId;c.causationId={envelope.causationId};
   c.createdAt=std::chrono::system_clock::time_point{std::chrono::milliseconds{envelope.createdAtUnixMs}};
@@ -387,7 +387,7 @@ private:
  static void Deactivate(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<Slot>> all;{std::scoped_lock lock(s->mutex);for(auto&[t,v]:s->slots){(void)t;all.insert(all.end(),v.begin(),v.end());}s->slots.clear();}for(auto&x:all){std::scoped_lock g(*x->gate);x->active->store(false);}}
  template<class T>static EventResult Dispatch(const std::shared_ptr<State>&s,const T&e,const EventContext&original,EventPrincipal p,bool duringDrain){
   s->activeDispatches++;DispatchGuard guard(s);DispatchDepthGuard depth;EventContext c=original;if(s->stopping.load()&&!duringDrain)return EventResult::Failure(EventStatus::Stopped,"Event bus is stopped");
-  if(!s->router.Allows(std::type_index(typeid(T)),c.channel)){s->metrics.Rejected();return EventResult::Failure(EventStatus::Rejected,"No configured route matches the event channel");}
+  if(!s->router.Allows(std::type_index(typeid(T)),c,false)){s->metrics.Rejected();return EventResult::Failure(EventStatus::Rejected,"No configured route matches the event channel");}
   if(p.subject.empty())p.subject=c.producerId;std::string error;if(!c.Validate(error,s->config.requireSource)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::ValidationFailed,error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"rejected",r.message});return r;}
   if(s->config.accessController){if(!s->config.accessController->Authenticate(p,error)){s->metrics.Rejected();auto r=EventResult::Failure(EventStatus::Unauthorized,error.empty()?"Producer authentication failed":error);s->history.Append({c,r.status,0,r.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,"denied",r.message});return r;}}
   else if(s->config.requireAuthenticatedProducer){s->metrics.Rejected();return EventResult::Failure(EventStatus::Unauthorized,"Authenticated publishing requires an access controller");}
