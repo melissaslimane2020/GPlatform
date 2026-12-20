@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 namespace GPlatform::Events::Distributed {
-inline bool SendOutboxEvent(Node&node,const OutboxEvent&event,std::span<const std::byte>proof,std::string&error,std::size_t maxFrameBytes=16u*1024u*1024u){
+inline bool SendOutboxEvent(Node&node,const OutboxEvent&event,std::span<const std::byte>proof,std::string&error,std::size_t maxFrameBytes=1024u*1024u){
  if(!node.Valid()||event.destinationPeer.empty()||event.destinationTopic.empty()||!event.id||!event.sequence){error="Outbox event has no valid distributed destination or identity";return false;}
  EventEnvelope envelope;envelope.id=event.id;envelope.sequence=event.sequence;envelope.schemaVersion=event.schemaVersion;
  envelope.correlationId=event.correlationId;envelope.causationId=event.causationId;envelope.createdAtUnixMs=event.createdAtUnixMs;envelope.publishedAtUnixMs=event.publishedAtUnixMs;
