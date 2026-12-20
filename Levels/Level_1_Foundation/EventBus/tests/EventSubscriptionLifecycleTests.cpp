@@ -105,6 +105,50 @@ int main() {
 
     {
         EventBus bus;
+        int calls=0;
+        auto subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){++calls;});
+        assert(subscription.Pause());
+        assert(bus.Publish(OrderedEvent{}).status==EventStatus::NoSubscribers);
+        assert(calls==0);
+        assert(subscription.Resume());
+        assert(bus.Publish(OrderedEvent{}).delivered==1);
+        assert(calls==1);
+        assert(subscription.WaitForIdle(100ms));
+        assert(subscription.ResetAndWait(100ms));
+        assert(!subscription.IsActive());
+        assert(bus.Publish(OrderedEvent{}).status==EventStatus::NoSubscribers);
+    }
+
+    {
+        EventBus bus;
+        std::atomic<bool>entered{false},release{false};
+        auto subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){
+            entered.store(true,std::memory_order_release);
+            while(!release.load(std::memory_order_acquire))std::this_thread::yield();
+        });
+        std::thread publisher([&]{(void)bus.Publish(OrderedEvent{});});
+        while(!entered.load(std::memory_order_acquire))std::this_thread::yield();
+        std::atomic<bool>waitFinished{false};
+        std::thread waiter([&]{assert(subscription.ResetAndWait(2s));waitFinished.store(true,std::memory_order_release);});
+        std::this_thread::sleep_for(20ms);
+        assert(!waitFinished.load(std::memory_order_acquire));
+        release.store(true,std::memory_order_release);
+        waiter.join();publisher.join();
+        assert(waitFinished.load(std::memory_order_acquire));
+    }
+
+    {
+        EventBus bus;
+        EventSubscription subscription;
+        bool selfWaitResult=true;
+        subscription=bus.Subscribe<OrderedEvent>([&](const OrderedEvent&){selfWaitResult=subscription.ResetAndWait(100ms);});
+        (void)bus.Publish(OrderedEvent{});
+        assert(!selfWaitResult);
+        assert(!subscription.IsActive());
+    }
+
+    {
+        EventBus bus;
         std::atomic<int> onceCalls{0};
         auto once = bus.Subscribe<ConcurrentEvent>(
             [&](const ConcurrentEvent&) { onceCalls.fetch_add(1); },
