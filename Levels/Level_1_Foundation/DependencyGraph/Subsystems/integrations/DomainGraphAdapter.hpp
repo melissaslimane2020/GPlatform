@@ -3,6 +3,7 @@
 #include "GPlatform/DependencyGraph/GraphIngestion.hpp"
 #include "GPlatform/Subsystems/Subsystems.hpp"
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,9 +30,10 @@ public:
  static GraphResult PublishBatch(GPlatform::DependencyGraph::SnapshotStore& store,
   std::vector<GPlatform::DependencyGraph::Node> nodes,
   std::vector<GPlatform::DependencyGraph::Edge> edges,
-  std::optional<GPlatform::DependencyGraph::Context> context = std::nullopt) {
+  std::optional<GPlatform::DependencyGraph::Context> context = std::nullopt,
+  std::set<std::string> replaceEdgeSources = {}) {
   using namespace GPlatform::DependencyGraph;
-  IngestionBatch batch;batch.nodes=std::move(nodes);batch.context=std::move(context);batch.edges.reserve(edges.size());
+  IngestionBatch batch;batch.nodes=std::move(nodes);batch.context=std::move(context);batch.replace_edge_sources=std::move(replaceEdgeSources);batch.edges.reserve(edges.size());
   for(auto& edge:edges){IngestionEdge item;item.from_node=edge.from;item.to_node=edge.to;item.edge=std::move(edge);batch.edges.push_back(std::move(item));}
   auto ingested=GraphIngestion::Ingest(store,batch);if(!ingested)return GraphResult::Failure(ingested.Failure());return GraphResult::Success(ingested.Value().snapshot);
  }
