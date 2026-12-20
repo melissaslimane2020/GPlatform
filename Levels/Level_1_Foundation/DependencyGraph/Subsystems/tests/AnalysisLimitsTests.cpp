@@ -4,7 +4,7 @@ using namespace GPlatform::DependencyGraph;
 static Node N(const std::string&id){Node n;n.id=id;n.kind="test";n.source={"analysis-limits",id,"1"};return n;}
 static Edge E(const std::string&id,const std::string&from,const std::string&to){Edge e;e.id=id;e.from=from;e.to=to;e.type=EdgeType::Requires;e.source={"analysis-limits",id,"1"};return e;}
 int main(){
- SnapshotStore store;auto tx=store.BeginTransaction();for(int i=0;i<4;++i)assert(tx.AddNode(N("n"+std::to_string(i))));for(int i=1;i<4;++i)assert(tx.AddEdge(E("e"+std::to_string(i),"n"+std::to_string(i),"n"+std::to_string(i-1))));auto snapshot=tx.Commit();assert(snapshot);
+ SnapshotStore store;auto tx=store.BeginTransaction();for(int i=0;i<4;++i)assert(tx.AddNode(N("n"+std::to_string(i))));for(int i=1;i<4;++i)assert(tx.AddEdge(E("e"+std::to_string(i),"n"+std::to_string(i-1),"n"+std::to_string(i))));auto snapshot=tx.Commit();assert(snapshot);
  AnalysisOptions options;auto ancestors=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(ancestors&&ancestors.Value().size()==3);
  auto descendants=BoundedGraphAnalyzer::Descendants(*snapshot.Value(),"n0",{},options);assert(descendants&&descendants.Value().size()==3);
  options.max_depth=1;auto depthLimited=BoundedGraphAnalyzer::Ancestors(*snapshot.Value(),"n3",{},options);assert(!depthLimited&&depthLimited.Failure().code==ErrorCode::ResourceLimitExceeded);
