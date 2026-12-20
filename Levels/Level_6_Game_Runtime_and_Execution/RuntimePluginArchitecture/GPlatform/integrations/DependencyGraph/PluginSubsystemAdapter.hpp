@@ -2,6 +2,7 @@
 #include "GPlatform/Subsystems/Subsystems.hpp"
 #include "GPlatform/DependencyGraph/Graph.hpp"
 #include "GPlatform/Runtime/RuntimePluginManager.hpp"
+#include <vector>
 namespace GPlatform::Subsystems::Integrations {
 class PluginSubsystemAdapter final {
 public:
