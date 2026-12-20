@@ -650,7 +650,7 @@ Distributed publish APIs require an explicit matching route. Confidential and Re
 - Pause blocks new callback admissions; Resume reopens admission.
 - Reset prevents new admissions but does not wait for already admitted callbacks.
 - WaitForIdle(timeout) waits for admitted callbacks and bounded admission waiters. ResetAndWait(timeout) closes admission then waits. Calling it from the same subscription callback returns false rather than deadlocking.
-- maxInFlight bounds simultaneous callbacks per consumer. maxPendingDeliveries bounds publishers waiting for that consumer in a FIFO admission queue, and admissionTimeout bounds their wait. Admission overflow/timeout is counted in consumerAdmissionRejected.
+- By default maxInFlight is 16, maxPendingDeliveries is 128, and admissionTimeout is 250 ms per consumer. These values are configurable per subscription. maxPendingDeliveries bounds publishers waiting for that consumer in a FIFO admission queue, and admissionTimeout bounds their wait. Admission overflow/timeout is counted in consumerAdmissionRejected.
 - Each subscription has an independent retryPolicy. Callback failures are retried within that budget and backoff; slowCallbackThreshold records slow consumer callbacks in slowCallbacks. Callback execution itself cannot be forcibly interrupted by C++; admissionTimeout is an admission wait timeout, not a preemption mechanism.
 
 ### Priority aging
