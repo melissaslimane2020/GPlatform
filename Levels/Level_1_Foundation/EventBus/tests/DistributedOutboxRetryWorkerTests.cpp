@@ -101,5 +101,13 @@ int main(){
   assert(bus.Publish(1).status==EventStatus::Delivered);assert(callbackStatus==EventShutdownStatus::ReentrantCall);
   assert(bus.ShutdownForStatus(std::chrono::seconds(2))==EventShutdownStatus::Stopped);
  }
+
+ {
+  EventOutbox outbox(path);OutboxEvent expiring;expiring.id={84};expiring.type="deadline.sender";expiring.sequence=8;assert(outbox.Append(expiring));
+  EventRetryPolicy policy;policy.maxAttempts=1;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
+  std::promise<void>cancelledPromise;auto cancelled=cancelledPromise.get_future();
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point){while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));error="attempt deadline cancellation observed";cancelledPromise.set_value();return false;}),policy,std::chrono::milliseconds(60),{},std::chrono::milliseconds(1));
+  assert(cancelled.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(worker.StopFor(std::chrono::seconds(1)));
+ }
  std::filesystem::remove(path,ec);
 }
