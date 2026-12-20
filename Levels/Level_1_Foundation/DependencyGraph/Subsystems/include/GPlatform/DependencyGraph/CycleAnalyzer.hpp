@@ -17,6 +17,12 @@ struct CycleDiagnostic {
 };
 class CycleAnalyzer final {
 public:
+ static Result<std::vector<CycleDiagnostic>> Analyze(const Transaction& transaction,
+  const std::set<EdgeType>& types={EdgeType::Requires,EdgeType::OptionalRequires,EdgeType::BuildsOn,EdgeType::LoadsAfter,EdgeType::InitializesAfter}) {
+  if(!transaction.IsOpen())return Result<std::vector<CycleDiagnostic>>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot analyze a closed graph transaction"));
+  Snapshot draft("draft-"+std::to_string(transaction.BaseRevision()),transaction.BaseRevision()+1,transaction.DraftContext(),transaction.DraftNodes(),transaction.DraftEdges());
+  return Analyze(draft,types);
+ }
  static Result<std::vector<CycleDiagnostic>> Analyze(const Snapshot& snapshot,
   const std::set<EdgeType>& types={EdgeType::Requires,EdgeType::OptionalRequires,EdgeType::BuildsOn,EdgeType::LoadsAfter,EdgeType::InitializesAfter}) {
   std::map<std::string,std::vector<const Edge*>> adjacency;
