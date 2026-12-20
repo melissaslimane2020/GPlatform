@@ -16,6 +16,7 @@ int main(){
  EventRouteRule v2=v1;v2.version=2;v2.tenantId="tenant-b";assert(versioned.AddRule(typeid(RoutedContractEvent),v2));
  assert(!versioned.Allows(typeid(RoutedContractEvent),routeContext,true));auto deniedRoute=versioned.Explain(typeid(RoutedContractEvent),routeContext,true);assert(!deniedRoute.allowed&&deniedRoute.ruleVersion==2&&!deniedRoute.reason.empty());routeContext.tenantId="tenant-b";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));auto allowedRoute=versioned.Explain(typeid(RoutedContractEvent),routeContext,true);assert(allowedRoute.allowed&&allowedRoute.ruleVersion==2);
  assert(!versioned.AddRule(typeid(RoutedContractEvent),v1));
+ EventRouter fieldRouter;EventRouteRule fieldRule;fieldRule.version=1;fieldRule.channel="events";fieldRule.allowedFields={"permitted"};assert(fieldRouter.AddRule(typeid(RoutedContractEvent),fieldRule));auto fieldDenied=fieldRouter.Explain(typeid(RoutedContractEvent),routeContext,true,{"secret"},true);assert(!fieldDenied.allowed&&fieldDenied.reason.find("schema fields")!=std::string::npos);assert(!fieldRouter.Explain(typeid(RoutedContractEvent),routeContext,true,{},true).allowed);
  EventBus bus;assert(bus.Schemas().Register<RoutedContractEvent>());
  auto descriptor=bus.Schemas().Find<RoutedContractEvent>();assert(descriptor&&descriptor->version==3&&descriptor->durable);
  std::string error;assert(!bus.Schemas().Validate(RoutedContractEvent{1},2,error));assert(error=="Event schema version mismatch");
