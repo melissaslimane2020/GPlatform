@@ -5,9 +5,33 @@
 namespace GPlatform::Editor {
 namespace {
 constexpr wchar_t WindowClassName[]=L"GPlatform.DependencyGraphExplorer";
-constexpr int QueryId=1,KindId=2,SourceId=3,EdgeTypeId=4,SearchId=5,ListId=6,DetailsId=7,ImpactId=8,CompareId=9,RefreshId=10,StatusId=11;
+constexpr int QueryId=1,KindId=2,SourceId=3,EdgeTypeId=4,SearchId=5,ListId=6,DetailsId=7,ImpactId=8,CompareId=9,RefreshId=10,StatusId=11,PathTargetId=12,PathId=13,ConflictsId=14,DiagnosticsId=15;
 HWND Control(DWORD ex,const wchar_t* klass,const wchar_t* text,DWORD style,int x,int y,int w,int h,HWND parent,int id,HINSTANCE instance){
  return CreateWindowExW(ex,klass,text,style,x,y,w,h,parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance,nullptr);
+
+void GraphExplorerPanel::ShowPaths(){
+ if(!selected_||!selected_->node||!current_){SetDetails(L"Select a source node before finding paths.");return;}
+ const auto target=Utf8(pathTarget_);if(target.empty()){SetDetails(L"Enter a target node ID.");return;}
+ GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;options.max_results=256;
+ auto paths=GPlatform::DependencyGraph::GraphExplorerQuery::Paths(*current_,selected_->id,target,options,64);
+ if(!paths){SetDetails(Wide(paths.Failure().message));return;}
+ std::wstringstream out;out<<L"DEPENDENCY PATHS: "<<Wide(selected_->id)<<L" -> "<<Wide(target)<<L"\nPaths found: "<<paths.Value().size()<<L"\n\n";
+ for(std::size_t i=0;i<paths.Value().size();++i){out<<L"Path "<<(i+1)<<L": ";for(std::size_t j=0;j<paths.Value()[i].nodes.size();++j){if(j)out<<L" -> ";out<<Wide(paths.Value()[i].nodes[j]);}out<<L"\n";}
+ SetDetails(out.str());
+}
+void GraphExplorerPanel::ShowConflicts(){
+ if(!current_)return;const auto conflicts=GPlatform::DependencyGraph::GraphExplorerQuery::Conflicts(*current_);std::wstringstream out;out<<L"CONFLICTS\nFound: "<<conflicts.size()<<L"\n\n";
+ for(const auto& conflict:conflicts)out<<Wide(conflict.left_id)<<L" conflicts with "<<Wide(conflict.right_id)<<L"\nRelation: "<<Wide(conflict.relation_id)<<L"\n"<<Wide(conflict.reason)<<L"\n\n";
+ SetDetails(out.str());
+}
+void GraphExplorerPanel::ShowDiagnostics(){
+ if(!current_)return;const auto audit=store_?store_->AuditTrail():std::shared_ptr<const GPlatform::DependencyGraph::GraphAuditTrail>{};
+ const auto diagnostics=GPlatform::DependencyGraph::GraphExplorerQuery::Diagnostics(*current_,audit.get());std::wstringstream out;out<<L"GRAPH DIAGNOSTICS\nCount: "<<diagnostics.size()<<L"\n\n";
+ for(const auto& diagnostic:diagnostics){out<<Wide(diagnostic.code)<<L" ["<<static_cast<unsigned>(diagnostic.severity)<<L"]\n"<<Wide(diagnostic.subject_id)<<L": "<<Wide(diagnostic.message)<<L"\n"<<Wide(diagnostic.recommended_action)<<L"\n\n";}
+ if(diagnostics.empty())out<<L"No source-trust or audit-integrity diagnostics were found.";
+ SetDetails(out.str());
+}
+
 }
 std::wstring Wide(const std::string& value){
  if(value.empty())return {};const int size=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),static_cast<int>(value.size()),nullptr,0);
@@ -50,6 +74,10 @@ void GraphExplorerPanel::CreateControls(){
  details_=Control(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY|WS_VSCROLL,0,0,480,400,window_,DetailsId,instance_);
  impact_=Control(0,L"BUTTON",L"Impact analysis",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,130,28,window_,ImpactId,instance_);
  compare_=Control(0,L"BUTTON",L"Compare snapshots",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,150,28,window_,CompareId,instance_);
+ pathTarget_=Control(WS_EX_CLIENTEDGE,L"EDIT",L"Target node ID",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,0,0,160,24,window_,PathTargetId,instance_);
+ pathButton_=Control(0,L"BUTTON",L"Find paths",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,90,28,window_,PathId,instance_);
+ conflictsButton_=Control(0,L"BUTTON",L"Conflicts",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,90,28,window_,ConflictsId,instance_);
+ diagnosticsButton_=Control(0,L"BUTTON",L"Diagnostics",WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_PUSHBUTTON,0,0,100,28,window_,DiagnosticsId,instance_);
  status_=Control(0,L"STATIC",L"No graph store connected.",WS_CHILD|WS_VISIBLE|SS_LEFT,0,0,800,22,window_,StatusId,instance_);
 }
 void GraphExplorerPanel::Layout(){
@@ -57,7 +85,7 @@ void GraphExplorerPanel::Layout(){
  MoveWindow(query_,margin,top,220,24,TRUE);MoveWindow(kind_,margin+228,top,120,24,TRUE);MoveWindow(source_,margin+356,top,145,24,TRUE);MoveWindow(edgeType_,margin+509,top,160,180,TRUE);MoveWindow(search_,margin+677,top,78,26,TRUE);MoveWindow(refresh_,margin+763,top,78,26,TRUE);
  const int bodyTop=top+36,bodyHeight=(std::max)(100,height-bodyTop-58),leftWidth=(width-3*margin)/2;
  MoveWindow(list_,margin,bodyTop,leftWidth,bodyHeight,TRUE);MoveWindow(details_,2*margin+leftWidth,bodyTop,width-3*margin-leftWidth,bodyHeight,TRUE);
- MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(status_,margin+300,bodyTop+bodyHeight+10,width-margin-300,24,TRUE);
+ MoveWindow(impact_,margin,bodyTop+bodyHeight+8,130,28,TRUE);MoveWindow(compare_,margin+138,bodyTop+bodyHeight+8,150,28,TRUE);MoveWindow(pathTarget_,margin+296,bodyTop+bodyHeight+10,150,24,TRUE);MoveWindow(pathButton_,margin+454,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(conflictsButton_,margin+548,bodyTop+bodyHeight+8,86,28,TRUE);MoveWindow(diagnosticsButton_,margin+642,bodyTop+bodyHeight+8,98,28,TRUE);MoveWindow(status_,margin+748,bodyTop+bodyHeight+10,width-margin-748,24,TRUE);
 }
 LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lParam){
  switch(message){
@@ -69,6 +97,9 @@ LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lPar
    case ListId:if(HIWORD(wParam)==LBN_SELCHANGE)SelectCurrent();return 0;
    case ImpactId:ShowImpact();return 0;
    case CompareId:ShowComparison();return 0;
+   case PathId:ShowPaths();return 0;
+   case ConflictsId:ShowConflicts();return 0;
+   case DiagnosticsId:ShowDiagnostics();return 0;
   }break;
  case WM_CLOSE:ShowWindow(window_,SW_HIDE);return 0;
  }
