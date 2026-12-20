@@ -6,6 +6,7 @@
 #include <cassert>
 #include <filesystem>
 #include <memory>
+#include <vector>
 using namespace GPlatform::Events;
 class FailingTransport final:public Distributed::Transport{
 public:bool Send(std::span<const std::byte>,std::string&e)override{e="simulated connection loss";return false;}

@@ -1,6 +1,7 @@
 #include "GPlatform/Events/Distributed/PeerStateStore.hpp"
 #include <stdexcept>
 #include <span>
+#include <utility>
 namespace GPlatform::Events::Distributed {namespace {
 void Put(std::vector<std::byte>&o,std::uint64_t v,unsigned n){for(unsigned i=0;i<n;++i)o.push_back(static_cast<std::byte>((v>>(8*i))&255));}
 bool Get(std::span<const std::byte>b,std::size_t&p,std::uint64_t&v,unsigned n){if(p+n>b.size())return false;v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(std::to_integer<unsigned char>(b[p++]))<<(8*i);return true;}
