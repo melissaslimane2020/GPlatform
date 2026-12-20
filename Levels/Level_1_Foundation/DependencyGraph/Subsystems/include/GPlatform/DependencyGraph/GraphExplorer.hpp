@@ -33,18 +33,13 @@ public:
   std::vector<std::string> nodes,edges;
   for(const auto&[id,node]:snapshot.Nodes())if(Matches(node,filter))nodes.push_back(id);
   std::vector<const Edge*> candidates;
-  if(!filter.source_system.empty())candidates=snapshot.EdgesBySource(filter.source_system);
+  if(!filter.context_key.empty())candidates=snapshot.EdgesByContext(filter.context_key);
+  else if(!filter.source_system.empty())candidates=snapshot.EdgesBySource(filter.source_system);
   else if(filter.edge_type)candidates=snapshot.OutgoingByType(*filter.edge_type);
-  else if(!filter.context_key.empty())candidates=snapshot.EdgesByContext(filter.context_key);
   else for(const auto&[_,edge]:snapshot.Edges())candidates.push_back(&edge);
   for(const auto* edge:candidates){
    if(filter.edge_type&&edge->type!=*filter.edge_type)continue;
    if(!filter.source_system.empty()&&edge->source.system!=filter.source_system)continue;
-   if(!filter.context_key.empty()){
-    const auto& key=filter.context_key;
-    const bool match=std::find(snapshot.EdgesByContext(key).begin(),snapshot.EdgesByContext(key).end(),edge)!=snapshot.EdgesByContext(key).end();
-    if(!match)continue;
-   }
    if(!filter.query.empty()&&edge->id.find(filter.query)==std::string::npos&&edge->from.find(filter.query)==std::string::npos&&edge->to.find(filter.query)==std::string::npos&&edge->reason.find(filter.query)==std::string::npos)continue;
    edges.push_back(edge->id);
   }
