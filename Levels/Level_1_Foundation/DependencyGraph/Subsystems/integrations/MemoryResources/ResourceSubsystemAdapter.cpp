@@ -26,4 +26,23 @@ ResourceSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& sto
  for(const auto worldId:worlds){Node world;world.id="world/"+std::to_string(worldId);world.kind="world";world.label="World "+std::to_string(worldId);world.source={"WorldResourceOwnership",std::to_string(worldId),""};nodes.push_back(std::move(world));}
  return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
 }
+GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
+ResourceSubsystemAdapter::PublishAssets(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::Resources::SnapshotAssetDependencyGraph& sourceGraph) {
+ using namespace GPlatform::DependencyGraph;
+ if(!sourceGraph.Valid())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Asset dependency graph is invalid",sourceGraph.error));
+ if(sourceGraph.genericNodes.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Asset dependency graph has no canonical generic nodes"));
+ auto key=[](const GPlatform::Resources::SnapshotGenericDependencyIdentity& identity){return "asset/"+std::to_string(identity.resourceType.size())+":"+identity.resourceType+"/"+std::to_string(identity.assetId.size())+":"+identity.assetId+"/"+std::to_string(identity.variant.size())+":"+identity.variant;};
+ std::vector<Node> nodes;std::vector<Edge> edges;nodes.reserve(sourceGraph.genericNodes.size());edges.reserve(sourceGraph.genericEdges.size());
+ for(const auto& identity:sourceGraph.genericNodes){
+  if(identity.resourceType.empty()||identity.assetId.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Asset dependency node identity is incomplete",identity.assetId));
+  Node node;node.id=key(identity);node.kind="asset:"+identity.resourceType;node.label=identity.assetId;node.source={"AssetRegistry",identity.assetId,std::to_string(sourceGraph.snapshotGeneration)};
+  node.properties["variant"]=identity.variant;node.properties["snapshot_generation"]=std::to_string(sourceGraph.snapshotGeneration);
+  for(const auto& typed:sourceGraph.nodes)if(typed.assetId==identity.assetId){node.version=std::to_string(typed.assetRevision);node.properties["estimated_cpu_bytes"]=std::to_string(typed.estimatedCpuBytes);break;}
+  nodes.push_back(std::move(node));
+ }
+ for(const auto& dependency:sourceGraph.genericEdges){
+  Edge edge;edge.id="asset-dependency/"+key(dependency.parent)+"->"+key(dependency.dependency);edge.from=key(dependency.parent);edge.to=key(dependency.dependency);edge.type=EdgeType::Requires;edge.source={"SnapshotAssetDependencyGraph",dependency.parent.assetId,std::to_string(sourceGraph.snapshotGeneration)};edge.reason="ResourceManagementPipeline snapshot dependency topology.";edges.push_back(std::move(edge));
+ }
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
+}
 }
