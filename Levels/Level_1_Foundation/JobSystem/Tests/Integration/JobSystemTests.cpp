@@ -181,6 +181,29 @@ int main()
     Require(tenantOrder[0] == 101 && tenantOrder[1] == 202);
     Require(tenantJobs.Shutdown().completed);
 
+    // Tenant queue quotas reject excess queued work without affecting other tenants.
+    GPlatform::Core::JobSystem tenantQuotaJobs;
+    Require(tenantQuotaJobs.ConfigureTenantQueueQuota(2));
+    Require(tenantQuotaJobs.Start(1));
+    std::promise<void> quotaGate;
+    auto quotaRelease = quotaGate.get_future().share();
+    std::promise<void> quotaBlockerStarted;
+    auto quotaBlockerStartedFuture = quotaBlockerStarted.get_future();
+    auto quotaBlocker = tenantQuotaJobs.Submit([quotaRelease, &quotaBlockerStarted]
+    { quotaBlockerStarted.set_value(); quotaRelease.wait(); });
+    quotaBlockerStartedFuture.wait();
+    auto quotaTaskA = tenantQuotaJobs.SubmitForTenant(303, [] {});
+    auto quotaTaskB = tenantQuotaJobs.SubmitForTenant(303, [] {});
+    bool tenantQuotaRejected = false;
+    try { (void)tenantQuotaJobs.SubmitForTenant(303, [] {}); }
+    catch (const std::runtime_error&) { tenantQuotaRejected = true; }
+    Require(tenantQuotaRejected);
+    quotaGate.set_value();
+    quotaBlocker.get();
+    quotaTaskA.get();
+    quotaTaskB.get();
+    Require(tenantQuotaJobs.Shutdown().completed);
+
     // Job groups own an independent submission scope, batch, counters and close state.
     GPlatform::Core::JobGroup group(jobs);
     std::atomic<int> groupedCompleted{0};
