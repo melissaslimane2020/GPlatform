@@ -89,9 +89,9 @@ int main(){
   std::promise<void>enteredPromise,releasePromise;auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();
   auto retry=bus.StartDistributedOutboxRetry(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after bounded bus shutdown";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
   assert(retry&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);
-  const auto started=std::chrono::steady_clock::now();assert(!bus.ShutdownFor(std::chrono::milliseconds(30)));
+  const auto started=std::chrono::steady_clock::now();assert(bus.ShutdownForStatus(std::chrono::milliseconds(30))==EventShutdownStatus::TimedOut);
   assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(300));
-  releasePromise.set_value();assert(bus.ShutdownFor(std::chrono::seconds(2)));assert(bus.Snapshot().state==EventBusState::Stopped);
+  releasePromise.set_value();assert(bus.ShutdownForStatus(std::chrono::seconds(2))==EventShutdownStatus::Stopped);assert(bus.Snapshot().state==EventBusState::Stopped);
  }
  std::filesystem::remove(path,ec);
 }
