@@ -25,7 +25,7 @@ public:
  bool Start(std::size_t workerCount=0);JobSystemShutdownReport Shutdown(std::chrono::milliseconds timeout=std::chrono::seconds(30))noexcept;
  bool IsRunning()const noexcept;std::size_t PendingCount()const noexcept;std::size_t WorkerCount()const noexcept;std::size_t StealCount()const noexcept;
  bool ConfigureWorkerScaling(std::size_t minimumWorkers,std::size_t maximumWorkers,std::size_t pendingJobsPerWorker=2,std::chrono::milliseconds idleRetirementTimeout=std::chrono::milliseconds(500))noexcept;
- bool WorkerScalingEnabled()const noexcept;bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,std::size_t highWatermarkPercent=90,std::size_t lowWatermarkPercent=60)noexcept;
+ bool WorkerScalingEnabled()const noexcept;bool ConfigurePriorityAging(std::chrono::milliseconds promotionInterval)noexcept;bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,std::size_t highWatermarkPercent=90,std::size_t lowWatermarkPercent=60)noexcept;
  QueueBackpressureSnapshot BackpressureSnapshot()const noexcept;void SetFailureHandler(FailureHandler handler);std::uint64_t FailureCount()const noexcept;std::size_t CurrentWorkerIndex()const noexcept;
  template<class F,class...A>auto Submit(F&&f,A&&...a){return Submit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobPriority p,F&&f,A&&...a){return Submit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);}
@@ -52,14 +52,14 @@ public:
   auto future=task->get_future();if(!TryEnqueue(QueuedJob{[task]{(*task)();},af.workerMask,p}))return std::nullopt;return std::optional<std::future<R>>(std::move(future));
  }
 private:
- struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;};
+ struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::chrono::steady_clock::time_point enqueuedAt{};};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
  std::atomic<std::uint64_t>m_nextJobId{1};mutable std::mutex m_mutex;std::mutex m_lifecycleMutex;std::condition_variable m_condition,m_spaceCondition;
  bool m_accepting{false},m_stopping{false};std::vector<std::unique_ptr<WorkerQueue>>m_queues;std::vector<std::thread>m_workers;std::array<std::atomic<bool>,32>m_workerExited{};std::array<std::size_t,32>m_nextPriority{};
  std::size_t m_exitedWorkers{},m_totalStartedWorkers{};std::atomic<std::size_t>m_activeWorkerCount{0},m_pendingJobs{0},m_nextQueue{0},m_stealCount{0};
- std::size_t m_minWorkerCount{1},m_maxWorkerCount{32},m_pendingJobsPerWorker{2};std::chrono::milliseconds m_idleRetirementTimeout{500};
+ std::size_t m_minWorkerCount{1},m_maxWorkerCount{32},m_pendingJobsPerWorker{2};std::chrono::milliseconds m_idleRetirementTimeout{500},m_priorityAgingInterval{250};
  std::size_t m_maxPendingJobs{static_cast<std::size_t>(-1)},m_highWatermarkPercent{90},m_lowWatermarkPercent{60};std::atomic<std::size_t>m_blockedProducers{0},m_rejectedSubmissions{0};std::atomic<bool>m_backpressureActive{false};
  mutable std::mutex m_failureMutex;FailureHandler m_failureHandler;std::atomic<std::uint64_t>m_failureCount{0};
 };
