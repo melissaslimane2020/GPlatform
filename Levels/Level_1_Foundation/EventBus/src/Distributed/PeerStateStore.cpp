@@ -67,6 +67,11 @@ bool PeerStateStore::Compact(const std::filesystem::path&backupPath,std::string&
 bool PeerStateStore::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
  std::scoped_lock lock(mutex_);if(!journal_.RestoreFrom(backupPath,error))return false;return Load();
 }
+PeerStateRetentionMetrics PeerStateStore::RetentionMetrics(const std::string&peer)const{
+ std::scoped_lock lock(mutex_);PeerStateRetentionMetrics metrics;metrics.retainedBytes=RetainedBytesForPeerLocked(peer);
+ for(const auto&[scope,events]:processed_)if(scope.peer==peer){++metrics.processedScopes;metrics.eventIdentities+=events.size();}
+ std::set<std::string>topics;for(const auto&[key,seq]:sent_){(void)seq;if(key.first==peer)topics.insert(key.second);}for(const auto&[key,seq]:received_){(void)seq;if(key.first==peer)topics.insert(key.second);}metrics.topics=topics.size();return metrics;
+}
 JournalStorageMetrics PeerStateStore::StorageMetrics()const noexcept{return journal_.StorageMetrics();}
 std::size_t PeerStateStore::PeerCount()const{std::scoped_lock l(mutex_);std::set<std::string>peers;for(const auto&[key,value]:sent_){(void)value;peers.insert(key.first);}for(const auto&[key,value]:received_){(void)value;peers.insert(key.first);}for(const auto&[key,value]:last_){(void)value;peers.insert(key.peer);}for(const auto&[key,value]:processed_){(void)value;peers.insert(key.peer);}return peers.size();}
 } // namespace GPlatform::Events::Distributed
