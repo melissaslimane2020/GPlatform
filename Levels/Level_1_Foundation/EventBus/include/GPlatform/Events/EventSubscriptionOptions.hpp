@@ -1,6 +1,7 @@
 #pragma once
 #include "EventPriority.hpp"
 #include "EventSecurity.hpp"
+#include "EventRetryPolicy.hpp"
 #include <chrono>
 #include <cstddef>
 #include <limits>
@@ -12,10 +13,11 @@ struct EventSubscriptionOptions {
  EventPrincipal principal;
  std::size_t maxInFlight=std::numeric_limits<std::size_t>::max();
  std::size_t maxPendingDeliveries=0;
+ EventRetryPolicy retryPolicy{1,std::chrono::milliseconds{0},std::chrono::milliseconds{0},1.0,0.0};
  std::chrono::milliseconds admissionTimeout{0};
  std::chrono::milliseconds slowCallbackThreshold{100};
  std::uint32_t schemaVersion=0;
- bool Valid()const noexcept{return maxInFlight>0&&admissionTimeout.count()>=0&&slowCallbackThreshold.count()>=0&&static_cast<unsigned>(priority)<=4;}
+ bool Valid()const noexcept{return maxInFlight>0&&admissionTimeout.count()>=0&&slowCallbackThreshold.count()>=0&&retryPolicy.Valid()&&static_cast<unsigned>(priority)<=4;}
  bool Matches(const EventContext&c)const noexcept{return(channel.empty()||channel==c.channel)&&(source.empty()||source==c.source)&&(tenantId.empty()||tenantId==c.tenantId)&&(workspaceId.empty()||workspaceId==c.workspaceId)&&(projectId.empty()||projectId==c.projectId);}
 };
 }
