@@ -221,6 +221,11 @@ int main()
         assert(snapshot.Value()->FindNode("asset/4:mesh/10:mesh-asset/0:"));
         assert(snapshot.Value()->FindNode("asset/7:texture/13:texture-asset/6:albedo"));
         assert(snapshot.Value()->Outgoing("asset/4:mesh/10:mesh-asset/0:").size() == 1);
+        assetGraph.genericNodes = {mesh};
+        assetGraph.genericEdges.clear();
+        auto refreshed = ResourceSubsystemAdapter::PublishAssets(graph, assetGraph);
+        assert(refreshed && refreshed.Value()->Outgoing("asset/4:mesh/10:mesh-asset/0:").empty());
+        assert(refreshed.Value()->FindNode("asset/7:texture/13:texture-asset/6:albedo")->properties.at("ingestion.active") == "false");
     }
     {
         DependencyGraph::SnapshotStore graph;
