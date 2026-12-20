@@ -68,12 +68,14 @@ int main(){
  for(const auto& event:events.Value()){assert(!event.resource.empty());assert(event.principal=="operator-1"||event.principal=="viewer-1"||event.principal=="writer-1"||event.principal=="cross-tenant"||event.principal=="no-correlation");if(event.principal=="operator-1")assert(event.correlation_id=="request-123");if(event.principal=="no-correlation")assert(event.correlation_id.empty());}
  auto exported=service.ExportAudit(operatorPrincipal);assert(exported);assert(exported.Value().find("vulkan")==std::string::npos);assert(exported.Value().find("do-not-log-this")==std::string::npos);assert(exported.Value().find("profile-secret-leak")==std::string::npos);
  assert(!service.QueryAudit(deniedPrincipal));
+ ConfigurationPrincipal noSubject=operatorPrincipal;noSubject.subject.clear();noSubject.correlation_id="request-no-subject";
+ assert(!service.Set(key,"missing-principal-subject",noSubject));
  assert(!service.GetSecret(secretPath,deniedPrincipal));
  assert(!service.EraseSecret(secretPath,deniedPrincipal));
  assert(service.EraseSecret(secretPath,operatorPrincipal));
  assert(!service.GetSecret(secretPath,operatorPrincipal));
  auto secretAuthorizationEvents=service.QueryAudit(operatorPrincipal);assert(secretAuthorizationEvents);
- assert(secretAuthorizationEvents.Value().size()==21);
+ assert(secretAuthorizationEvents.Value().size()==22);
  auto secretAuthorizationExport=service.ExportAudit(operatorPrincipal);assert(secretAuthorizationExport);
  assert(secretAuthorizationExport.Value().find("do-not-log-this")==std::string::npos);
  std::filesystem::remove(path,ec);std::filesystem::remove(importFile,ec);std::filesystem::remove(secretImportFile,ec);return 0;
