@@ -16,10 +16,10 @@ struct EventSchemaField {
  bool hasDefault=false;
  std::string defaultValue;
  std::vector<std::string> enumValues;
- DataClassification classification=DataClassification::Internal;
- std::uint32_t retentionDays=0;
  std::string minimum;
  std::string maximum;
+ DataClassification classification=DataClassification::Internal;
+ std::uint32_t retentionDays=0;
  bool Valid()const noexcept{return !name.empty()&&!type.empty()&&name.size()<=65535&&type.size()<=65535&&defaultValue.size()<=65535&&minimum.size()<=65535&&maximum.size()<=65535&&enumValues.size()<=65536&&static_cast<unsigned>(classification)<=3&&std::all_of(enumValues.begin(),enumValues.end(),[](const auto&v){return v.size()<=65535;});
 };
 struct EventSchemaDescriptor {
@@ -30,9 +30,9 @@ struct EventSchemaDescriptor {
  std::size_t maxPayloadBytes=1024*1024;
  bool durable=false;
  std::uint32_t retentionDays=0;
+ std::vector<EventSchemaField> fields;
  EventDeletionPolicy deletionPolicy=EventDeletionPolicy::Retain;
  std::vector<std::string> allowedConsumers;
- std::vector<EventSchemaField> fields;
  bool Valid()const noexcept{
   if(name.empty()||owner.empty()||name.size()>65535||owner.size()>65535||fields.size()>65536||version==0||maxPayloadBytes==0||maxPayloadBytes>64u*1024u*1024u||
      static_cast<unsigned>(compatibility)>3||static_cast<unsigned>(classification)>3||static_cast<unsigned>(deletionPolicy)>2||allowedConsumers.size()>4096||
