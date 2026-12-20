@@ -12,6 +12,9 @@
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 using namespace GPlatform::Events;
 namespace {
 bool Transfer(int fd,void*data,std::size_t size,bool sendMode){
