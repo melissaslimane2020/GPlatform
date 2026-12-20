@@ -31,10 +31,22 @@ public:
  template<class F,class...A>auto Submit(JobPriority p,F&&f,A&&...a){return Submit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,F&&f,A&&...a){return Submit(af,JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,JobPriority p,F&&f,A&&...a){
-  using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
-  auto bound=std::bind(std::forward<F>(f),std::forward<A>(a)...);
-  auto task=std::make_shared<std::packaged_task<R()>>([this,bound=std::move(bound),id,p]()mutable->R{try{if constexpr(std::is_void_v<R>){std::invoke(bound);return;}else return std::invoke(bound);}catch(...){ReportFailure(id,p,std::current_exception());throw;}});
-  auto future=task->get_future();Enqueue(QueuedJob{[task]{(*task)();},af.workerMask,p});return future;
+  return SubmitImpl(af,p,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitWithStartDeadline(
+     std::chrono::steady_clock::time_point deadline,F&&f,A&&...a){
+  return SubmitWithStartDeadline(JobAffinity::Any(),JobPriority::Normal,deadline,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitWithStartDeadline(
+     JobPriority p,std::chrono::steady_clock::time_point deadline,F&&f,A&&...a){
+  return SubmitWithStartDeadline(JobAffinity::Any(),p,deadline,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitWithStartDeadline(
+     JobAffinity af,JobPriority p,std::chrono::steady_clock::time_point deadline,
+     F&&f,A&&...a){
+  return SubmitImpl(af,p,deadline,std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto TrySubmit(F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
   return TrySubmit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);
@@ -52,6 +64,26 @@ public:
   auto future=task->get_future();if(!TryEnqueue(QueuedJob{[task]{(*task)();},af.workerMask,p}))return std::nullopt;return std::optional<std::future<R>>(std::move(future));
  }
 private:
+ template<class F,class...A>auto SubmitImpl(
+     JobAffinity affinity,JobPriority priority,
+     std::optional<std::chrono::steady_clock::time_point> startDeadline,
+     F&&f,A&&...a){
+  using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;
+  const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
+  auto bound=std::bind(std::forward<F>(f),std::forward<A>(a)...);
+  auto task=std::make_shared<std::packaged_task<R()>>(
+   [this,bound=std::move(bound),id,priority,startDeadline]()mutable->R{
+    try{
+     if(startDeadline&&std::chrono::steady_clock::now()>=*startDeadline)
+      throw JobDeadlineExceeded();
+     if constexpr(std::is_void_v<R>){std::invoke(bound);return;}
+     else return std::invoke(bound);
+    }catch(...){ReportFailure(id,priority,std::current_exception());throw;}
+   });
+  auto future=task->get_future();
+  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority});
+  return future;
+ }
  struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::chrono::steady_clock::time_point enqueuedAt{};};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
