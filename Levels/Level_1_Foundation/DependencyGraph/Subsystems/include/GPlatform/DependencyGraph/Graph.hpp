@@ -349,6 +349,7 @@ inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context
  for(const auto&[id,edge]:previous->Edges())if(!next->FindEdge(id)){event.removed_edge_ids.push_back(id);addSource(edge.source);}
  if(!event.sources.empty())event.source=event.sources.front();
  RecordGraphAudit(audit_,event,actor,approved);
+ current_=next;
  try{events_.Publish(std::move(event));}catch(...){/* Event delivery must never turn an already-published snapshot into a reported commit failure. */}return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
