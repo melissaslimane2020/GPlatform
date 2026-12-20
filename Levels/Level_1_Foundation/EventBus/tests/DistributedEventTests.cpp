@@ -73,6 +73,22 @@ int main(){
   std::filesystem::remove(compactBackup);std::filesystem::remove(quotaPath);
  }
 
+
+ // Long peer/scope/topic identifiers exercise the per-peer byte budget independently
+ // of the fixed scope and topic count ceilings.
+ {
+  const auto bytePath=std::filesystem::temp_directory_path()/("gplatform-peer-byte-quota-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
+  std::string longPeer(4096,'p'),consumer(4096,'c');std::string byteError;
+  {
+   PeerStateStore quota(bytePath);
+   for(std::size_t i=0;i<PeerStateStore::MaxScopesPerPeer;++i){std::string partition(4096,'x');const auto suffix=std::to_string(i);partition.replace(4096-suffix.size(),suffix.size(),suffix);assert(quota.CommitProcessed(longPeer,partition,consumer,EventId{i+1},i+1));}
+   bool rejected=false;
+   for(std::size_t i=0;i<PeerStateStore::MaxTopicsPerPeer;++i){std::string topic(4096,'t');const auto suffix=std::to_string(i);topic.replace(4096-suffix.size(),suffix.size(),suffix);if(!quota.CommitSent(longPeer,topic,i+1)){rejected=true;break;}}
+   const auto metrics=quota.RetentionMetrics(longPeer);assert(rejected);assert(metrics.processedScopes==PeerStateStore::MaxScopesPerPeer);assert(metrics.topics<PeerStateStore::MaxTopicsPerPeer);assert(metrics.retainedBytes<=PeerStateStore::MaxRetainedBytesPerPeer);
+  }
+  std::filesystem::remove(bytePath);
+ }
+
  auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
  GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;
