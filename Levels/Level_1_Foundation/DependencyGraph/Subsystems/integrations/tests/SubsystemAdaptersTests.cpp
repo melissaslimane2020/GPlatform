@@ -263,9 +263,47 @@ int main()
     }
     {
         DependencyGraph::SnapshotStore graph;
+        DependencyGraph::Context invalidContext;
+        const auto before = graph.Current();
+        auto rejected = PlatformSubsystemAdapter::Publish(graph, invalidContext);
+        assert(!rejected && rejected.Failure().code == DependencyGraph::ErrorCode::InvalidArgument);
+        assert(graph.Current()->Revision() == before->Revision());
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        DependencyGraph::Context context;
+        context.project = "adapter-project"; context.platform = "windows"; context.architecture = "x64";
+        auto first = PlatformSubsystemAdapter::Publish(graph, context);
+        assert(first && first.Value()->FindNode("platform/windows"));
+        context.capabilities.insert("raytracing");
+        auto updated = PlatformSubsystemAdapter::Publish(graph, context);
+        assert(updated && updated.Value()->Revision() == first.Value()->Revision() + 1);
+        assert(updated.Value()->FindNode("platform/windows")->properties.at("capability.raytracing") == "available");
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
         Audio::AudioEngine engine;
         auto snapshot = AudioSubsystemAdapter::Publish(graph, engine);
         assert(snapshot && snapshot.Value()->FindNode("audio/engine/" + std::to_string(engine.GetId())));
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        Runtime::RuntimePluginInfo core; core.id = "core"; core.name = "Core"; core.versionMajor = 1;
+        Runtime::RuntimePluginInfo renderer; renderer.id = "renderer"; renderer.name = "Renderer"; renderer.versionMajor = 2;
+        renderer.dependencies = {"core"};
+        const std::vector<Runtime::RuntimePluginInfo> inventory{renderer, core};
+        auto snapshot = PluginSubsystemAdapter::PublishInventory(graph, inventory);
+        assert(snapshot && snapshot.Value()->FindNode("plugin/renderer") && snapshot.Value()->FindNode("plugin/core"));
+        assert(snapshot.Value()->FindEdge("plugin/renderer.requires.core"));
+        DependencyGraph::SnapshotStore missingGraph;
+        const auto before = missingGraph.Current();
+        auto missing = PluginSubsystemAdapter::PublishInventory(missingGraph, {renderer});
+        assert(!missing && missing.Failure().code == DependencyGraph::ErrorCode::NotFound);
+        assert(missingGraph.Current()->Revision() == before->Revision());
+        DependencyGraph::SnapshotStore duplicateGraph;
+        auto duplicate = PluginSubsystemAdapter::PublishInventory(duplicateGraph, {core, core});
+        assert(!duplicate && duplicate.Failure().code == DependencyGraph::ErrorCode::AlreadyExists);
+        assert(duplicateGraph.Current()->Revision() == 0);
     }
     {
         DependencyGraph::SnapshotStore graph;
