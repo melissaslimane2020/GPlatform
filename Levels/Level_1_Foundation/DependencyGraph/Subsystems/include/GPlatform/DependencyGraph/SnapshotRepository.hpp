@@ -10,6 +10,7 @@
 namespace GPlatform::DependencyGraph {
 namespace snapshot_repository_detail {
 inline constexpr std::uint64_t MaxCollection=1000000,MaxString=16*1024*1024;
+inline bool ValidSnapshotId(const std::string& id){return !id.empty()&&id.size()<=256&&std::all_of(id.begin(),id.end(),[](unsigned char ch){return std::isalnum(ch)||ch=='-'||ch=='_';});}
 inline bool WriteU64(std::ostream& out,std::uint64_t value){for(unsigned i=0;i<8;++i){const char b=static_cast<char>((value>>(i*8))&0xff);out.write(&b,1);}return static_cast<bool>(out);}
 inline bool ReadU64(std::istream& in,std::uint64_t& value){value=0;for(unsigned i=0;i<8;++i){char b{};if(!in.read(&b,1))return false;value|=static_cast<std::uint64_t>(static_cast<unsigned char>(b))<<(i*8);}return true;}
 inline bool WriteString(std::ostream& out,const std::string& value){return WriteU64(out,value.size())&&(out.write(value.data(),static_cast<std::streamsize>(value.size())),static_cast<bool>(out));}
@@ -50,15 +51,16 @@ class SnapshotRepository final {
 public:
  explicit SnapshotRepository(std::filesystem::path root,SnapshotRetentionPolicy policy={}):root_(std::move(root)),retention_(policy){}
  Result<void> Save(const SnapshotPtr& snapshot){
-  if(!snapshot)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Cannot persist an empty snapshot"));
+  if(!snapshot)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Cannot persist an empty snapshot"));if(!snapshot_repository_detail::ValidSnapshotId(snapshot->Id()))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot ID is not a safe repository filename",snapshot->Id()));
   std::error_code ec;std::filesystem::create_directories(root_,ec);if(ec)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot create snapshot repository: "+ec.message()));
   const auto destination=FileFor(snapshot->Id());if(std::filesystem::exists(destination,ec))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Snapshot already exists",snapshot->Id()));
   const auto temporary=destination.string()+".tmp-"+detail::NewStoreIdentity();{std::ofstream out(temporary,std::ios::binary|std::ios::trunc);if(!out||!snapshot_repository_detail::WriteSnapshot(out,*snapshot)){out.close();std::filesystem::remove(temporary,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot serialization failed",snapshot->Id()));}out.flush();if(!out){out.close();std::filesystem::remove(temporary,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot flush failed",snapshot->Id()));}}
-  std::filesystem::rename(temporary,destination,ec);if(ec){std::filesystem::remove(temporary,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Atomic snapshot publish failed: "+ec.message(),snapshot->Id()));}
+  std::filesystem::rename(temporary,destination,ec);if(ec){const auto message=ec.message();std::error_code cleanupError;std::filesystem::remove(temporary,cleanupError);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Atomic snapshot publish failed: "+message,snapshot->Id()));}
   const auto history=root_/"history.log";{std::ofstream log(history,std::ios::app);if(!log){std::filesystem::remove(destination,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot append snapshot audit history",snapshot->Id()));}log<<snapshot->Revision()<<' '<<snapshot->Id()<<' '<<GraphFingerprint::Compute(*snapshot)<<'\n';log.flush();if(!log){log.close();std::filesystem::remove(destination,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot audit history write failed",snapshot->Id()));}}
   auto pruned=Prune();if(!pruned)return pruned;return Result<void>::Success();
  }
  Result<SnapshotPtr> Load(const std::string& id)const{
+  if(!snapshot_repository_detail::ValidSnapshotId(id))return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot ID is not a safe repository filename",id));
   std::ifstream in(FileFor(id),std::ios::binary);if(!in)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::NotFound,"Historical snapshot not found",id));
   auto decoded=snapshot_repository_detail::ReadSnapshot(in);if(!decoded||decoded->id!=id)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot file is corrupt or incompatible",id));auto snapshot=SnapshotPtr(new Snapshot(std::move(decoded->id),decoded->revision,std::move(decoded->context),std::move(decoded->nodes),std::move(decoded->edges)));return Result<SnapshotPtr>::Success(std::move(snapshot));
  }
