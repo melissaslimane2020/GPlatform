@@ -290,7 +290,7 @@ public:
   auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
   if(state_->config.requireRegisteredSchemas&&!schema)return{};
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return{};
+  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return{};
   std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
   if(state_->config.accessController){
     if(!state_->config.accessController->Authenticate(principal,error))return{};
