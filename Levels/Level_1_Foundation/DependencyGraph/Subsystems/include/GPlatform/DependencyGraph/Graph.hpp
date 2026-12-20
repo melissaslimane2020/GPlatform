@@ -31,17 +31,18 @@ public:
  explicit operator bool()const noexcept{return ok_;} const Error& Failure()const{return error_.value();}
 };
 enum class EdgeType { Requires, Uses, BuildsOn, LoadsAfter, InitializesAfter, References, Contains, ConflictsWith, Provides, OptionalRequires, Replaces };
-enum class ConstraintType { RequiresFeature, PlatformEquals, ArchitectureEquals, BuildConfigurationEquals, ProjectEquals, RuntimeEnvironmentEquals, VersionAtLeast, VersionAtMost, RequiresNode, ConflictsWithNode };
+enum class ConstraintType { RequiresFeature, PlatformEquals, ArchitectureEquals, BuildConfigurationEquals, ProjectEquals, RuntimeEnvironmentEquals, RequiresCapability, PropertyEquals, VersionAtLeast, VersionAtMost, RequiresNode, ConflictsWithNode };
 struct Source {std::string system,record_id,revision;};
-struct Constraint {std::string id;ConstraintType type{ConstraintType::RequiresFeature};std::string expected,target_node,explanation;};
+struct ConstraintScope {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;};
+struct Constraint {std::string id;ConstraintType type{ConstraintType::RequiresFeature};std::string expected,target_node,explanation;ConstraintScope scope;};
 struct Node {std::string id,kind,label,version;Source source;std::map<std::string,std::string> properties;std::vector<Constraint> constraints;};
 struct Edge {std::string id,from,to;EdgeType type{EdgeType::Requires};Source source;std::string reason;std::map<std::string,std::string> properties;std::vector<Constraint> constraints;};
-struct Context {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;std::map<std::string,std::string> properties;};
+struct Context {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;std::map<std::string,std::string> properties;std::set<std::string> capabilities;};
 
 namespace detail {
 inline Error MakeError(ErrorCode c,std::string m,std::string s={}){return{c,std::move(m),std::move(s)};}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
-inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
+inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}\ninline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
 inline std::optional<std::array<std::uint64_t,3>> Version(const std::string& s){
  std::array<std::uint64_t,3> v{};std::size_t b=0;
  for(std::size_t n=0;n<3;++n){auto e=s.find('.',b);if((n<2&&e==std::string::npos)||(n==2&&e!=std::string::npos))return{};auto t=s.substr(b,e==std::string::npos?s.size()-b:e-b);if(t.empty())return{};auto r=std::from_chars(t.data(),t.data()+t.size(),v[n]);if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())return{};b=e==std::string::npos?s.size():e+1;}return v;
@@ -53,13 +54,15 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
   std::set<std::string> ids;
   for(const auto&x:n.constraints){
    if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Constraint IDs must be unique and valid",id));
-   switch(x.type){
+   if(!Active(x.scope,c))continue;\n   switch(x.type){
    case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Required feature is disabled: "+x.expected,id));break;
    case ConstraintType::PlatformEquals:if(c.platform!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Platform constraint failed",id));break;
    case ConstraintType::ArchitectureEquals:if(c.architecture!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Architecture constraint failed",id));break;
    case ConstraintType::BuildConfigurationEquals:if(c.build_configuration!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Build configuration constraint failed",id));break;
    case ConstraintType::ProjectEquals:if(c.project!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Project constraint failed",id));break;
    case ConstraintType::RuntimeEnvironmentEquals:if(c.runtime_environment!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Runtime environment constraint failed",id));break;
+   case ConstraintType::RequiresCapability:if(x.expected.empty()||!c.capabilities.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Required capability is unavailable: "+x.expected,id));break;
+   case ConstraintType::PropertyEquals:{auto i=c.properties.find(x.target_node);if(i==c.properties.end()||i->second!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Context property constraint failed: "+x.target_node,id));break;}
    case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:{int cmp=CompareVersion(n.version,x.expected);if(cmp==2||(x.type==ConstraintType::VersionAtLeast&&cmp<0)||(x.type==ConstraintType::VersionAtMost&&cmp>0))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Version constraint failed",id));break;}
    case ConstraintType::RequiresNode:if(!nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Required node missing: "+x.target_node,id));break;
    case ConstraintType::ConflictsWithNode:if(nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Conflicting node exists: "+x.target_node,id));break;
@@ -77,7 +80,7 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  for(const auto&[id,e]:edges){
   std::set<std::string> constraintIds;
   for(const auto& x:e.constraints){
-   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge constraint IDs must be unique and valid",id));
+   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge constraint IDs must be unique and valid",id));\n   if(!Active(x.scope,c))continue;
    const auto* target=nodes.contains(e.to)?&nodes.at(e.to):nullptr;
    switch(x.type){
     case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge requires disabled feature: "+x.expected,id));break;
@@ -86,6 +89,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
     case ConstraintType::BuildConfigurationEquals:if(c.build_configuration!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge build configuration constraint failed",id));break;
     case ConstraintType::ProjectEquals:if(c.project!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge project constraint failed",id));break;
     case ConstraintType::RuntimeEnvironmentEquals:if(c.runtime_environment!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge runtime environment constraint failed",id));break;
+    case ConstraintType::RequiresCapability:if(x.expected.empty()||!c.capabilities.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge requires unavailable capability: "+x.expected,id));break;
+    case ConstraintType::PropertyEquals:{auto i=c.properties.find(x.target_node);if(i==c.properties.end()||i->second!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge context property constraint failed: "+x.target_node,id));break;}
     case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:{int cmp=target?CompareVersion(target->version,x.expected):2;if(cmp==2||(x.type==ConstraintType::VersionAtLeast&&cmp<0)||(x.type==ConstraintType::VersionAtMost&&cmp>0))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge target version constraint failed",id));break;}
     case ConstraintType::RequiresNode:if(!nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge requires missing node: "+x.target_node,id));break;
     case ConstraintType::ConflictsWithNode:if(nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge conflicts with node: "+x.target_node,id));break;
