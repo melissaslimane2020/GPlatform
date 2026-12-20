@@ -438,7 +438,15 @@ private:
       ++slot->inFlight;admitted=true;
      }
     }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
-    {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold)s->metrics.SlowCallback();}
+    {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
+     for(std::uint32_t attempt=1;attempt<=slot->options.retryPolicy.maxAttempts;++attempt){
+      try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}r.message.clear();break;}
+      catch(const std::exception&x){s->metrics.Failed();r.message=x.what();}
+      catch(...){s->metrics.Failed();r.message="Unknown listener/filter exception";}
+      if(attempt<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attempt,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
+      else failed=true;
+     }
+     if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold)s->metrics.SlowCallback();}
    }
    r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
