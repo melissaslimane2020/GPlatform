@@ -9,7 +9,7 @@ SceneSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,
  const auto* activeScene=manager.GetCurrentScene();
  const auto& sourceGraph=manager.GetDependencyGraph();
  const auto& sceneIds=sourceGraph.RegisteredSceneIds();
- if(sceneIds.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::NotFound,"SceneManager has no registered scenes"));
+ // An empty owner inventory is a valid state: publishing it retires stale scene nodes and edges.
  std::vector<Node> nodes;std::vector<Edge> edges;nodes.reserve(sceneIds.size());
  const std::string activeId=activeScene?activeScene->id:std::string{};
  for(const auto& id:sceneIds){
