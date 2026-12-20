@@ -301,6 +301,20 @@ int main()
     Require(writers.executionBatches == 2);
     Require(maximumActiveWriters.load(std::memory_order_relaxed) == 1);
 
+    // Coordinator execution is an external-thread operation because it waits
+    // for submitted futures. Reject worker callers before changing coordinator state.
+    GPlatform::Core::RuntimeTaskCoordinator workerCoordinator;
+    Require(workerCoordinator.RegisterTask("worker-coordinator-task", {}, {}, [] {}));
+    auto workerCoordinatorCall = jobs.Submit([&]
+    {
+        bool rejectedWorkerCall = false;
+        try { (void)workerCoordinator.Execute(jobs); }
+        catch (const std::logic_error&) { rejectedWorkerCall = true; }
+        return rejectedWorkerCall;
+    });
+    Require(workerCoordinatorCall.get());
+    Require(!workerCoordinator.IsExecuting());
+
     // A failed batch is fully joined and prevents dependent batches from running.
     GPlatform::Core::RuntimeTaskCoordinator failing;
     std::atomic<bool> dependentRan{false};
