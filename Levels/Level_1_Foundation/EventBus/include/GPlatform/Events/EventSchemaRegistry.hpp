@@ -176,13 +176,34 @@ private:
   return out;
  }
  static bool DecodeDescriptor(std::span<const std::byte>in,EventSchemaDescriptor&d){
+  constexpr std::size_t maxDescriptorBytes=4u*1024u*1024u;
   std::size_t p=0;std::uint64_t version,compat,classification,maxBytes,durable,retention,count;
-  if(!GetString(in,p,d.name)||!GetString(in,p,d.owner)||!Get(in,p,version,4)||!Get(in,p,compat,1)||!Get(in,p,classification,1)||!Get(in,p,maxBytes,8)||!Get(in,p,durable,1)||!Get(in,p,retention,4)||!Get(in,p,count,4)||version>UINT32_MAX||maxBytes>64u*1024u*1024u||durable>1||retention>UINT32_MAX||count>65536)return false;
+  if(!GetString(in,p,d.name)||!GetString(in,p,d.owner)||d.name.size()>512||d.owner.size()>65535)return false;
+  std::size_t metadataBytes=d.name.size()+d.owner.size();
+  const auto account=[&](std::size_t n){if(n>maxDescriptorBytes-metadataBytes)return false;metadataBytes+=n;return true;};
+  if(!Get(in,p,version,4)||!Get(in,p,compat,1)||!Get(in,p,classification,1)||!Get(in,p,maxBytes,8)||!Get(in,p,durable,1)||!Get(in,p,retention,4)||!Get(in,p,count,4)||
+     version>UINT32_MAX||maxBytes>64u*1024u*1024u||durable>1||retention>UINT32_MAX||count>8192)return false;
   d.version=static_cast<std::uint32_t>(version);d.compatibility=static_cast<SchemaCompatibility>(compat);d.classification=static_cast<DataClassification>(classification);d.maxPayloadBytes=static_cast<std::size_t>(maxBytes);d.durable=durable!=0;d.retentionDays=static_cast<std::uint32_t>(retention);
   d.fields.clear();d.fields.reserve(static_cast<std::size_t>(count));
-  for(std::uint64_t i=0;i<count;++i){EventSchemaField f;std::uint64_t required,hasDefault,enums;if(!GetString(in,p,f.name)||!GetString(in,p,f.type)||!GetString(in,p,f.defaultValue)||!GetString(in,p,f.minimum)||!GetString(in,p,f.maximum)||!Get(in,p,required,1)||!Get(in,p,hasDefault,1)||!Get(in,p,enums,4)||required>1||hasDefault>1||enums>65536)return false;f.required=required!=0;f.hasDefault=hasDefault!=0;for(std::uint64_t j=0;j<enums;++j){std::string v;if(!GetString(in,p,v))return false;f.enumValues.push_back(std::move(v));}d.fields.push_back(std::move(f));}
-  if(p<in.size()){std::uint64_t marker,deletion,consumers,fieldCount;if(!Get(in,p,marker,4)||(marker!=0x31534745&&marker!=0x32534745)||!Get(in,p,deletion,1)||deletion>2||!Get(in,p,consumers,4)||consumers>4096)return false;d.deletionPolicy=static_cast<EventDeletionPolicy>(deletion);for(std::uint64_t i=0;i<consumers;++i){std::string consumer;if(!GetString(in,p,consumer))return false;d.allowedConsumers.push_back(std::move(consumer));}if(!Get(in,p,fieldCount,4)||fieldCount!=d.fields.size())return false;for(auto&field:d.fields){std::uint64_t classification,retention;if(!Get(in,p,classification,1)||classification>3||!Get(in,p,retention,4)||retention>UINT32_MAX)return false;field.classification=static_cast<DataClassification>(classification);field.retentionDays=static_cast<std::uint32_t>(retention);}if(marker==0x32534745){std::uint64_t contextBytes;if(!Get(in,p,contextBytes,4)||contextBytes>1024*1024)return false;d.maxContextBytes=static_cast<std::size_t>(contextBytes);}}
-  return p==in.size();
+  for(std::uint64_t i=0;i<count;++i){
+   EventSchemaField f;std::uint64_t required,hasDefault,enums;
+   if(!GetString(in,p,f.name)||!GetString(in,p,f.type)||!GetString(in,p,f.defaultValue)||!GetString(in,p,f.minimum)||!GetString(in,p,f.maximum)||
+      !account(f.name.size())||!account(f.type.size())||!account(f.defaultValue.size())||!account(f.minimum.size())||!account(f.maximum.size())||
+      !Get(in,p,required,1)||!Get(in,p,hasDefault,1)||!Get(in,p,enums,4)||required>1||hasDefault>1||enums>4096)return false;
+   f.required=required!=0;f.hasDefault=hasDefault!=0;
+   for(std::uint64_t j=0;j<enums;++j){std::string value;if(!GetString(in,p,value)||!account(value.size()))return false;f.enumValues.push_back(std::move(value));}
+   d.fields.push_back(std::move(f));
+  }
+  if(p<in.size()){
+   std::uint64_t marker,deletion,consumers,fieldCount;
+   if(!Get(in,p,marker,4)||(marker!=0x31534745&&marker!=0x32534745)||!Get(in,p,deletion,1)||deletion>2||!Get(in,p,consumers,4)||consumers>4096)return false;
+   d.deletionPolicy=static_cast<EventDeletionPolicy>(deletion);
+   for(std::uint64_t i=0;i<consumers;++i){std::string consumer;if(!GetString(in,p,consumer)||consumer.size()>256||!account(consumer.size()))return false;d.allowedConsumers.push_back(std::move(consumer));}
+   if(!Get(in,p,fieldCount,4)||fieldCount!=d.fields.size())return false;
+   for(auto&field:d.fields){std::uint64_t fieldClass,fieldRetention;if(!Get(in,p,fieldClass,1)||fieldClass>3||!Get(in,p,fieldRetention,4)||fieldRetention>UINT32_MAX)return false;field.classification=static_cast<DataClassification>(fieldClass);field.retentionDays=static_cast<std::uint32_t>(fieldRetention);}
+   if(marker==0x32534745){std::uint64_t contextBytes;if(!Get(in,p,contextBytes,4)||contextBytes>1024*1024)return false;d.maxContextBytes=static_cast<std::size_t>(contextBytes);}
+  }
+  return p==in.size()&&d.Valid();
  }
  mutable std::mutex mutex_;
  std::unordered_map<std::type_index,std::map<std::uint32_t,Entry>>entries_;
