@@ -11,11 +11,14 @@
 #include "EventSubscriptionOptions.hpp"
 #include "EventRouter.hpp"
 #include "EventOutbox.hpp"
+#include "EventDeliveryExecutor.hpp"
+#include "EventRetryPolicy.hpp"
 #include "EventSerializer.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <concepts>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -27,6 +30,8 @@
 #include <vector>
 namespace GPlatform::Events {
 enum class EventBusState{Created,Running,Stopping,Stopped};
+struct EventDurableReplayReport{std::size_t examined=0,matched=0,delivered=0,failed=0,remaining=0;};
+struct EventDurableReceipt{EventId eventId{};bool persisted=false;EventDeliveryReceipt delivery{};explicit operator bool()const noexcept{return persisted;}};
 struct EventBusSnapshot{EventBusState state=EventBusState::Created;EventMetricsSnapshot metrics{};EventQueueMetricsSnapshot queueMetrics{};std::size_t subscriptions=0,queued=0,workers=0,historyRecords=0;};
 class EventBus final{
  struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0;std::function<void(const void*)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
@@ -56,6 +61,82 @@ public:
   auto r=Dispatch<T>(state_,e,c,std::move(p),false);if(r.status==EventStatus::Unauthorized){(void)outbox.Acknowledge(c.id);return r;}
   if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return{EventStatus::Stored,r.delivered,"Delivered locally; durable acknowledgement failed and replay may redeliver",c.sequence};}
   if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
+ }
+ template<class T>EventDurableReceipt PublishDurableAsync(
+  T event,EventContext c,EventOutbox&outbox,const EventSerializer<T>&serializer,
+  EventDeliveryExecutor&executor,EventRetryPolicy policy,
+  std::function<void(const EventResult&,std::uint32_t)> completion={},EventPrincipal principal={}){
+  if(!policy.Valid())return{};
+  if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();
+  auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
+  if(state_->config.requireRegisteredSchemas&&!schema)return{};
+  if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return{};}
+  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return{};
+  std::string error;if(!c.Validate(error,state_->config.requireSource))return{};
+  if(state_->config.accessController){
+    if(!state_->config.accessController->Authenticate(principal,error))return{};
+    EventAuthorizationRequest request;request.operation=EventOperation::Publish;request.principal=principal;
+    request.eventType=c.eventType;request.channel=c.channel;request.context=c;
+    if(!state_->config.accessController->Authorize(request,error))return{};
+  }else if(state_->config.requireAuthenticatedProducer)return{};
+  std::vector<std::byte>bytes;
+  try{if(!serializer.Encode(event,bytes,error))return{};}catch(...){return{};}
+  if(schema&&(bytes.size()>schema->maxPayloadBytes||
+      static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))return{};
+  if(state_->config.validateSchemas){try{if(!state_->schemas.Validate(event,c.schemaVersion,error))return{};}catch(...){return{};}}
+  OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;
+  item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.channel=c.channel;item.partitionKey=c.partitionKey;
+  item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;
+  item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;
+  item.sequence=c.sequence;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
+  item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
+  item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);item.payload=bytes;
+  if(!outbox.Append(std::move(item)))return{};
+  auto payload=std::make_shared<T>(std::move(event));auto delivered=std::make_shared<std::atomic_bool>(false);
+  const auto id=c.id;const auto type=c.eventType;auto state=state_;
+  auto receipt=executor.Submit(id,type,[state,payload,c,principal,&outbox,delivered](){
+    if(delivered->load(std::memory_order_acquire)){
+      if(outbox.Acknowledge(c.id))return EventResult{EventStatus::Delivered,1,"delivery acknowledged after retry",c.sequence};
+      return EventResult::Failure(EventStatus::StorageFailed,"Delivery succeeded but durable acknowledgement is still pending");
+    }
+    auto result=Dispatch<T>(state,*payload,c,principal,false);
+    if(result.status==EventStatus::Delivered){
+      delivered->store(true,std::memory_order_release);
+      if(outbox.Acknowledge(c.id))return result;
+      return EventResult::Failure(EventStatus::StorageFailed,"Delivery succeeded but outbox acknowledgement failed");
+    }
+    if(result.status==EventStatus::NoSubscribers||result.status==EventStatus::SchemaIncompatible)
+      return EventResult::Failure(EventStatus::ListenerFailed,"No compatible subscriber is currently available");
+    return result;
+  },policy,std::move(completion),std::move(bytes));
+  return{id,true,receipt};
+ }
+
+ template<class T> requires std::default_initializable<T>
+ EventDurableReplayReport ReplayDurable(
+  EventOutbox&outbox,const EventSerializer<T>&serializer,EventPrincipal principal={}){
+  EventDurableReplayReport report;auto current=state_->schemas.Find<T>();
+  for(const auto&item:outbox.Pending()){
+    ++report.examined;if(!current||item.type!=current->name||
+      !state_->schemas.Compatible<T>(item.schemaVersion,current->version)){++report.remaining;continue;}
+    ++report.matched;T event{};std::string error;bool decoded=false;
+    try{decoded=serializer.Decode(item.payload,event,error);}catch(...){decoded=false;}
+    if(!decoded){++report.failed;++report.remaining;continue;}
+    EventContext c;c.id=item.id;c.sequence=item.sequence;c.schemaVersion=item.schemaVersion;
+    c.eventType=item.type;c.source=item.source;c.producerId=item.producerId;c.channel=item.channel;
+    c.tenantId=item.tenantId;c.workspaceId=item.workspaceId;c.partitionKey=item.partitionKey;
+    c.idempotencyKey=item.idempotencyKey;c.traceIdHex=item.traceIdHex;c.spanId=item.spanId;
+    c.parentSpanId=item.parentSpanId;c.correlationId=item.correlationId;c.causationId={item.causationId};
+    c.createdAt=std::chrono::system_clock::time_point{std::chrono::milliseconds{item.createdAtUnixMs}};
+    c.publishedAtUtc=std::chrono::system_clock::time_point{std::chrono::milliseconds{item.publishedAtUnixMs}};
+    c.traceFlags=item.traceFlags;c.priority=item.priority;c.classification=static_cast<DataClassification>(item.classification);c.MarkPublished();
+    auto result=Dispatch<T>(state_,event,c,principal,false);
+    if(result.status==EventStatus::Delivered){
+      if(outbox.Acknowledge(item.id))++report.delivered;
+      else{++report.failed;++report.remaining;}
+    }else{++report.failed;++report.remaining;}
+  }
+  return report;
  }
  EventMiddlewarePipeline& Middleware()noexcept{return state_->middleware;}EventSchemaRegistry& Schemas()noexcept{return state_->schemas;}EventRouter& Router()noexcept{return state_->router;}
  EventMetricsSnapshot Metrics()const noexcept{return state_->metrics.Snapshot();}std::vector<EventHistoryRecord> History(const EventHistoryFilter&f={})const{return state_->history.Query(f);}
