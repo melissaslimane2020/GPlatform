@@ -12,7 +12,7 @@ template<>struct GPlatform::Events::EventSchema<RoutedContractEvent>{
 };
 int main(){
  EventRouter versioned;EventRouteRule v1;v1.version=1;v1.channel="events";v1.tenantId="tenant-a";assert(versioned.AddRule(typeid(RoutedContractEvent),v1));
- EventContext routeContext;routeContext.channel="events";routeContext.tenantId="tenant-a";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));
+ EventContext routeContext;routeContext.channel="events";routeContext.tenantId="tenant-a";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));assert(!versioned.Allows(typeid(RoutedContractEvent),"events"));
  EventRouteRule v2=v1;v2.version=2;v2.tenantId="tenant-b";assert(versioned.AddRule(typeid(RoutedContractEvent),v2));
  assert(!versioned.Allows(typeid(RoutedContractEvent),routeContext,true));routeContext.tenantId="tenant-b";assert(versioned.Allows(typeid(RoutedContractEvent),routeContext,true));
  assert(!versioned.AddRule(typeid(RoutedContractEvent),v1));
