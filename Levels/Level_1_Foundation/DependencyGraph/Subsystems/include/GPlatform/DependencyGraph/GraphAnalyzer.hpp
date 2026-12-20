@@ -151,7 +151,7 @@ public:
    if(seen.size()>options.max_results)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Result limit exceeded",id));
    for(const auto* edge:snapshot.Outgoing(node))if((types.empty()||types.contains(edge->type))&&seen.insert(edge->to).second)queue.push({edge->to,depth+1});
   }
-  return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
+  return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
  static Result<std::vector<DependencyPath>> Paths(const Snapshot& snapshot,const std::string& from,const std::string& to,const std::set<EdgeType>& types,std::size_t limit,const AnalysisOptions& options){
   if(!snapshot.FindNode(from)||!snapshot.FindNode(to))return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::NotFound,"Path endpoint not found",!snapshot.FindNode(from)?from:to));
