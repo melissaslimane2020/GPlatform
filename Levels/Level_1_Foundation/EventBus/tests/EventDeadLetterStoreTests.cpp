@@ -52,6 +52,32 @@ int main(){
  }
  std::filesystem::remove(quotaPath,ec);std::filesystem::remove(quotaPath.string()+".redrive",ec);
 
+
+ // Diagnostic context survives restart while Confidential/Restricted payloads are redacted.
+ auto metadataPath=std::filesystem::temp_directory_path()/"gplatform-deadletters-metadata.bin";std::filesystem::remove(metadataPath,ec);std::filesystem::remove(metadataPath.string()+".redrive",ec);
+ const auto metadataId=NextEventId();
+ {
+  EventDeadLetterStore metadataStore(metadataPath);
+  EventContext context;context.id=metadataId;context.eventType="PaymentSettlement";context.source="Billing.Worker";context.schemaVersion=7;context.tenantId="tenant-42";context.workspaceId="workspace-9";context.projectId="project-3";context.partitionKey="partition-east";context.traceId=0x12345678;context.correlationId=0xabcdef;context.traceIdHex="0123456789abcdef0123456789abcdef";context.spanId="0123456789abcdef";context.parentSpanId="fedcba9876543210";context.classification=DataClassification::Confidential;
+  EventRetryPolicy retry;retry.maxAttempts=9;retry.initialDelay=std::chrono::milliseconds(25);retry.maxDelay=std::chrono::milliseconds(2500);retry.multiplier=3.0;retry.jitterRatio=0.15;
+  auto diagnostic=MakeDeadLetter(context,"database constraint violation",4,std::vector<std::byte>(128,std::byte{0x5a}),"PermanentDatabaseConstraint",retry);
+  assert(metadataStore.Put(std::move(diagnostic)));
+ }
+ {
+  EventDeadLetterStore metadataStore(metadataPath);auto page=metadataStore.List(DeadLetterFilter{"PaymentSettlement"},0,4);assert(page.items.size()==1);
+  const auto&d=page.items.front();assert(d.source=="Billing.Worker"&&d.schemaVersion==7&&d.tenantId=="tenant-42"&&d.workspaceId=="workspace-9"&&d.projectId=="project-3"&&d.partitionKey=="partition-east");assert(d.traceId==0x12345678&&d.correlationId==0xabcdef&&d.traceIdHex=="0123456789abcdef0123456789abcdef"&&d.spanId=="0123456789abcdef"&&d.parentSpanId=="fedcba9876543210");assert(d.failureCategory=="PermanentDatabaseConstraint"&&d.attempts==4);assert(d.retryPolicy.maxAttempts==9&&d.retryPolicy.initialDelay==std::chrono::milliseconds(25)&&d.retryPolicy.maxDelay==std::chrono::milliseconds(2500)&&d.retryPolicy.multiplier==3.0&&d.retryPolicy.jitterRatio==0.15);assert(d.classification==DataClassification::Confidential&&d.payloadRedacted&&d.payload.empty()&&d.originalPayloadBytes==128);
+ }
+ std::filesystem::remove(metadataPath,ec);std::filesystem::remove(metadataPath.string()+".redrive",ec);
+
+ // Public payloads remain available under the default Internal persistence ceiling.
+ auto publicPath=std::filesystem::temp_directory_path()/"gplatform-deadletters-public.bin";std::filesystem::remove(publicPath,ec);std::filesystem::remove(publicPath.string()+".redrive",ec);
+ {
+  EventDeadLetterStore publicStore(publicPath);EventContext context;context.id=NextEventId();context.eventType="PublicTelemetry";context.source="Telemetry";context.classification=DataClassification::Public;
+  auto letter=MakeDeadLetter(context,"delivery timeout",2,std::vector<std::byte>(16,std::byte{0x2a}),"TransientTransport");
+  assert(publicStore.Put(std::move(letter)));auto restored=publicStore.Snapshot();assert(restored.size()==1&&!restored[0].payloadRedacted&&restored[0].payload.size()==16&&restored[0].originalPayloadBytes==16);
+ }
+ std::filesystem::remove(publicPath,ec);std::filesystem::remove(publicPath.string()+".redrive",ec);
+
  // The configured retention policy is directly executable and creates a recovery backup.
  auto configuredPath=std::filesystem::temp_directory_path()/"gplatform-deadletters-configured-retention.bin";std::filesystem::remove(configuredPath,ec);std::filesystem::remove(configuredPath.string()+".redrive",ec);
  {
