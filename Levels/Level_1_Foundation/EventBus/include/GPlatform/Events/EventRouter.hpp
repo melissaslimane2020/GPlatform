@@ -39,7 +39,7 @@ public:
  }
  bool RemoveRule(std::type_index type,std::uint64_t version){
   std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return false;
-  auto&v=i->second;auto old=v.size();std::erase_if(v,[&](const auto&r){return r.version==version;});if(v.empty()){rules_.erase(i);activeRuleVersion_.erase(type);}return v.size()!=old;
+  auto&v=i->second;const auto old=v.size();std::erase_if(v,[&](const auto&r){return r.version==version;});const bool changed=v.size()!=old;if(v.empty()){rules_.erase(i);activeRuleVersion_.erase(type);}return changed;
  }
  void SetAllowUnregisteredLocal(bool allow)noexcept{std::scoped_lock lock(mutex_);allowUnregisteredLocal_=allow;}
  bool Remove(std::type_index type,std::string_view channel){
