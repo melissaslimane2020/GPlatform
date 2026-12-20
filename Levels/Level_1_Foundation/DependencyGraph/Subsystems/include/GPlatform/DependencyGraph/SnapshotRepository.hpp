@@ -28,19 +28,20 @@ inline bool ReadConstraints(std::istream& i,std::vector<Constraint>& values){std
 inline bool WriteContext(std::ostream& o,const Context& c){return WriteString(o,c.project)&&WriteString(o,c.platform)&&WriteString(o,c.architecture)&&WriteString(o,c.build_configuration)&&WriteString(o,c.runtime_environment)&&WriteStrings(o,c.features)&&WriteMap(o,c.properties)&&WriteStrings(o,c.capabilities);}
 inline bool ReadContext(std::istream& i,Context& c){return ReadString(i,c.project)&&ReadString(i,c.platform)&&ReadString(i,c.architecture)&&ReadString(i,c.build_configuration)&&ReadString(i,c.runtime_environment)&&ReadStrings(i,c.features)&&ReadMap(i,c.properties)&&ReadStrings(i,c.capabilities);}
 inline bool WriteSnapshot(std::ostream& o,const Snapshot& s,const std::string& schemaVersion,const std::string& policyVersion){
- o.write("GPGSNAP01",9);if(!o||!WriteString(o,schemaVersion)||!WriteString(o,policyVersion)||!WriteString(o,s.Id())||!WriteU64(o,s.Revision())||!WriteContext(o,s.GetContext())||!WriteU64(o,s.Nodes().size()))return false;
+ o.write("GPGSNAP02",9);if(!o||!WriteString(o,schemaVersion)||!WriteString(o,policyVersion)||!WriteString(o,s.Id())||!WriteU64(o,s.Revision())||!WriteContext(o,s.GetContext())||!WriteU64(o,s.Nodes().size()))return false;
  for(const auto&[_,n]:s.Nodes())if(!WriteString(o,n.id)||!WriteString(o,n.kind)||!WriteString(o,n.label)||!WriteString(o,n.version)||!WriteSource(o,n.source)||!WriteMap(o,n.properties)||!WriteConstraints(o,n.constraints))return false;
- if(!WriteU64(o,s.Edges().size()))return false;for(const auto&[_,e]:s.Edges())if(!WriteString(o,e.id)||!WriteString(o,e.from)||!WriteString(o,e.to)||!WriteU64(o,static_cast<std::uint64_t>(e.type))||!WriteSource(o,e.source)||!WriteString(o,e.reason)||!WriteMap(o,e.properties)||!WriteConstraints(o,e.constraints))return false;return static_cast<bool>(o);
+ if(!WriteU64(o,s.Edges().size()))return false;for(const auto&[_,e]:s.Edges())if(!WriteString(o,e.id)||!WriteString(o,e.from)||!WriteString(o,e.to)||!WriteU64(o,static_cast<std::uint64_t>(e.type))||!WriteSource(o,e.source)||!WriteString(o,e.reason)||!WriteMap(o,e.properties)||!WriteConstraints(o,e.constraints))return false;return WriteString(o,GraphFingerprint::Compute(s))&&static_cast<bool>(o);
 }
-struct DecodedSnapshot { std::string schema_version,policy_version,id; std::uint64_t revision{}; Context context; std::map<std::string,Node> nodes; std::map<std::string,Edge> edges; };
+struct DecodedSnapshot { std::string schema_version,policy_version,id; std::uint64_t revision{}; Context context; std::map<std::string,Node> nodes; std::map<std::string,Edge> edges; std::string fingerprint; };
 inline std::optional<DecodedSnapshot> ReadSnapshot(std::istream& i){
- char magic[9]{};if(!i.read(magic,9)||std::string(magic,9)!="GPGSNAP01")return{};std::string schema,policy,id;std::uint64_t revision{},count{};Context context;std::map<std::string,Node> nodes;std::map<std::string,Edge> edges;
+ char magic[9]{};if(!i.read(magic,9))return{};const std::string format(magic,9);if(format!="GPGSNAP01"&&format!="GPGSNAP02")return{};std::string schema,policy,id,fingerprint;std::uint64_t revision{},count{};Context context;std::map<std::string,Node> nodes;std::map<std::string,Edge> edges;
  if(!ReadString(i,schema)||schema.empty()||!ReadString(i,policy)||policy.empty()||!ReadString(i,id)||!ReadU64(i,revision)||!ReadContext(i,context)||!ReadU64(i,count)||count>MaxCollection)return{};
  for(std::uint64_t n=0;n<count;++n){Node node;if(!ReadString(i,node.id)||!ReadString(i,node.kind)||!ReadString(i,node.label)||!ReadString(i,node.version)||!ReadSource(i,node.source)||!ReadMap(i,node.properties)||!ReadConstraints(i,node.constraints)||!nodes.emplace(node.id,std::move(node)).second)return{};}
  if(!ReadU64(i,count)||count>MaxCollection)return{};
  for(std::uint64_t n=0;n<count;++n){Edge edge;std::uint64_t type{};if(!ReadString(i,edge.id)||!ReadString(i,edge.from)||!ReadString(i,edge.to)||!ReadU64(i,type)||type>static_cast<std::uint64_t>(EdgeType::Replaces)||!ReadSource(i,edge.source)||!ReadString(i,edge.reason)||!ReadMap(i,edge.properties)||!ReadConstraints(i,edge.constraints))return{};edge.type=static_cast<EdgeType>(type);if(!edges.emplace(edge.id,std::move(edge)).second)return{};}
+ if(format=="GPGSNAP02"&&!ReadString(i,fingerprint))return{};
  if(i.peek()!=std::char_traits<char>::eof()||!detail::Validate(context,nodes,edges))return{};
- return DecodedSnapshot{std::move(schema),std::move(policy),std::move(id),revision,std::move(context),std::move(nodes),std::move(edges)};
+ return DecodedSnapshot{std::move(schema),std::move(policy),std::move(id),revision,std::move(context),std::move(nodes),std::move(edges),std::move(fingerprint)};
 }
 }
 struct SnapshotMetadata { std::string id,fingerprint,schema_version,policy_version;std::uint64_t revision{}; };
