@@ -2,6 +2,7 @@
 #include "Graph.hpp"
 #include "SourceTrust.hpp"
 #include <cstdint>
+#include <iosfwd>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -22,6 +23,8 @@ class GraphAuditTrail final {
 public:
  std::vector<GraphAuditEntry> Entries()const;
  bool Verify()const;
+ GPlatform::DependencyGraph::Result<void> Save(std::ostream& output)const;
+ static GPlatform::DependencyGraph::Result<std::shared_ptr<GraphAuditTrail>> Load(std::istream& input);
 };
 std::shared_ptr<GraphAuditTrail> CreateGraphAuditTrail();
 void RecordGraphAudit(const std::shared_ptr<GraphAuditTrail>& trail,const GraphEvent& event,const std::string& actor,bool approved);
