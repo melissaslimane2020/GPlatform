@@ -1,6 +1,7 @@
 #pragma once
 #include "Graph.hpp"
 #include <algorithm>
+#include <charconv>
 #include <map>
 #include <set>
 #include <string>
@@ -51,7 +52,11 @@ class DependencyResolver final {
   for(const auto&[_,e]:s.Edges())if(e.type==EdgeType::Provides&&e.to==capability){
    auto n=s.FindNode(e.from);if(n&&VersionAllowed(*n,req))out.push_back(n);
   }
+  auto sourceRank=[&](const Node* n){auto i=std::find(policy.preferred_sources.begin(),policy.preferred_sources.end(),n->source.system);return i==policy.preferred_sources.end()?policy.preferred_sources.size():static_cast<std::size_t>(i-policy.preferred_sources.begin());};
+  auto priority=[&](const Node* n){auto i=n->properties.find(policy.priority_property);if(i==n->properties.end())return 0;int value=0;auto r=std::from_chars(i->second.data(),i->second.data()+i->second.size(),value);return r.ec==std::errc{}&&r.ptr==i->second.data()+i->second.size()?value:0;};
   std::sort(out.begin(),out.end(),[&](const Node*a,const Node*b){
+   const auto ar=sourceRank(a),br=sourceRank(b);if(ar!=br)return ar<br;
+   const auto ap=priority(a),bp=priority(b);if(ap!=bp)return ap>bp;
    if(policy.preference==ProviderPreference::LexicographicId)return a->id<b->id;
    int c=detail::CompareVersion(a->version,b->version);
    if(c!=0&&c!=2)return policy.preference==ProviderPreference::HighestVersion?c>0:c<0;
