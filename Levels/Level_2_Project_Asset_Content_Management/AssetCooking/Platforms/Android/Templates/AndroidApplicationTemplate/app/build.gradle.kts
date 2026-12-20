@@ -16,6 +16,7 @@ android {
         applicationId = "com.gplatform.exportedgame"
         minSdk = 29
         targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "1.0"
 
@@ -99,6 +100,9 @@ android {
 
 dependencies {
     implementation("androidx.games:games-activity:4.4.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 // The export manifest is the source of truth for ABI/native artifact identity.
