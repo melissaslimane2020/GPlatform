@@ -17,5 +17,9 @@ int main(){
  auto allPaths=GraphAnalyzer::Paths(*pathSnapshot.Value(),"path-root","path-target",{},2);assert(allPaths&&allPaths.Value().size()==2);auto impactPaths=GraphAnalyzer::AnalyzeImpact(*pathSnapshot.Value(),"path-target");assert(impactPaths&&impactPaths.Value().evidence_paths.size()==3);auto shortest=GraphAnalyzer::FindPath(*pathSnapshot.Value(),"path-root","path-target");assert(shortest&&shortest.Value().edges.size()==2&&shortest.Value().reasons.size()==2);
  AnalysisOptions pathBudget;pathBudget.max_visited_nodes=1;auto edgeLimited=GraphAnalyzer::Paths(*pathSnapshot.Value(),"path-root","path-target",{},8,pathBudget);assert(!edgeLimited&&edgeLimited.Failure().code==ErrorCode::ResourceLimitExceeded);
  AnalysisOptions pathCancelled;pathCancelled.cancellation.Cancel();auto cancelledPaths=GraphAnalyzer::Paths(*pathSnapshot.Value(),"path-root","path-target",{},8,pathCancelled);assert(!cancelledPaths&&cancelledPaths.Failure().code==ErrorCode::Cancelled);
+ constexpr int deepNodeCount=8192;SnapshotStore deepStore;auto deepTx=deepStore.BeginTransaction();
+ for(int i=0;i<deepNodeCount;++i){const auto id="deep-"+std::to_string(i);Node n;n.id=id;n.kind="test";n.source={"deep-scc-tests",id,"1"};assert(deepTx.AddNode(std::move(n)));}
+ for(int i=0;i+1<deepNodeCount;++i){const auto id="deep-edge-"+std::to_string(i);Edge e;e.id=id;e.from="deep-"+std::to_string(i);e.to="deep-"+std::to_string(i+1);e.type=EdgeType::Requires;e.source={"deep-scc-tests",id,"1"};assert(deepTx.AddEdge(std::move(e)));}
+ auto deepSnapshot=deepTx.Commit();assert(deepSnapshot);auto deepComponents=GraphAnalyzer::StronglyConnectedComponents(*deepSnapshot.Value(),{EdgeType::Requires});assert(deepComponents&&deepComponents.Value().size()==deepNodeCount);for(const auto& component:deepComponents.Value())assert(component.size()==1);
  return 0;
 }
