@@ -44,7 +44,7 @@ public:
    edges.push_back(edge->id);
   }
   GraphExplorerPage page;page.snapshot_id=snapshot.Id();page.revision=snapshot.Revision();page.total_nodes=nodes.size();page.total_edges=edges.size();
-  const auto end=(std::min)(filter.offset+filter.page_size,(std::max)(nodes.size(),edges.size()));
+  const auto maximum=(std::max)(nodes.size(),edges.size());const auto end=filter.offset>=maximum?maximum:filter.offset+(std::min)(filter.page_size,maximum-filter.offset);
   const auto nodeEnd=(std::min)(end,nodes.size()),edgeEnd=(std::min)(end,edges.size());
   if(filter.offset<nodes.size())page.node_ids.assign(nodes.begin()+static_cast<std::ptrdiff_t>(filter.offset),nodes.begin()+static_cast<std::ptrdiff_t>(nodeEnd));
   if(filter.offset<edges.size())page.edge_ids.assign(edges.begin()+static_cast<std::ptrdiff_t>(filter.offset),edges.begin()+static_cast<std::ptrdiff_t>(edgeEnd));
