@@ -13,6 +13,13 @@ public:bool Send(std::span<const std::byte>,std::string&e)override{e="simulated 
  bool Receive(std::vector<std::byte>&,std::string&e)override{e="simulated connection loss";return false;}
  void Close()noexcept override{}
 };
+class FrameTransport final:public Distributed::Transport{
+public:explicit FrameTransport(std::vector<std::byte> f):frame(std::move(f)){}
+ bool Send(std::span<const std::byte>,std::string&)override{return true;}
+ bool Receive(std::vector<std::byte>&out,std::string&)override{out=frame;return true;}
+ void Close()noexcept override{}
+ std::vector<std::byte>frame;
+};
 class AllowSecurity final:public Distributed::SecurityProvider{
 public:bool Authenticate(std::string_view,std::span<const std::byte>)override{return true;}
  bool Authorize(std::string_view,std::string_view)override{return true;}
@@ -65,4 +72,43 @@ int main(){
   assert(recoveredDlq.Snapshot().front().id==EventId{21});
  }
  std::filesystem::remove(peerPath);std::filesystem::remove(outboxPath);std::filesystem::remove(dlqPath);
+
+ // Node outbound sequence reservation survives process restart and is made
+ // before transport I/O. A retransmission with the same data-frame sequence
+ // remains legal after restart.
+ auto nodePath=root/"gplatform-node-sequence-test.journal";std::filesystem::remove(nodePath);
+ std::vector<std::byte> nodeFrame;Distributed::FrameHeader nodeHeader;nodeHeader.sequence=7;nodeHeader.flags=2;
+ assert(Distributed::EncodeFrame(nodeHeader,std::vector<std::byte>{std::byte{9}},nodeFrame,1024));
+ {
+  auto durable=std::make_shared<Distributed::PeerStateStore>(nodePath);
+  Distributed::Node node(Distributed::Config{},std::make_shared<FailingTransport>(),std::make_shared<AllowSecurity>(),durable);
+  std::string error;assert(!node.Send("peer-z","topic-z",{},nodeFrame,error));
+  assert(durable->LastSentSequence("peer-z","topic-z")==7);
+ }
+ {
+  auto durable=std::make_shared<Distributed::PeerStateStore>(nodePath);
+  assert(durable->LastSentSequence("peer-z","topic-z")==7);
+  Distributed::Node node(Distributed::Config{},std::make_shared<FailingTransport>(),std::make_shared<AllowSecurity>(),durable);
+  std::string error;assert(!node.Send("peer-z","topic-z",{},nodeFrame,error));
+ }
+ // A received frame is not committed as consumed until the caller commits
+ // processing. This keeps a crash between Receive and business processing
+ // from losing the event; a committed high-water mark survives restart.
+ auto receivePath=root/"gplatform-node-receive-test.journal";std::filesystem::remove(receivePath);
+ std::vector<std::byte> inbound;Distributed::FrameHeader inboundHeader;inboundHeader.sequence=11;inboundHeader.flags=2;
+ assert(Distributed::EncodeFrame(inboundHeader,std::vector<std::byte>{std::byte{4}},inbound,1024));
+ {
+  auto durable=std::make_shared<Distributed::PeerStateStore>(receivePath);
+  Distributed::Node node(Distributed::Config{},std::make_shared<FrameTransport>(inbound),std::make_shared<AllowSecurity>(),durable);
+  std::vector<std::byte> payload;std::string error;Distributed::FrameHeader received;
+  assert(node.Receive("peer-r","topic-r",{},payload,error,&received));
+  assert(durable->LastReceivedSequence("peer-r","topic-r")==0);
+  assert(node.CommitReceivedSequence("peer-r","topic-r",received.sequence));
+ }
+ {
+  auto durable=std::make_shared<Distributed::PeerStateStore>(receivePath);
+  assert(durable->LastReceivedSequence("peer-r","topic-r")==11);
+ }
+ std::filesystem::remove(nodePath);std::filesystem::remove(receivePath);
+
 }
