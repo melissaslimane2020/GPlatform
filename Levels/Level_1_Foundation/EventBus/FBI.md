@@ -392,3 +392,5 @@
 - **التحقق:** أضيفت اختبارات لهذه الحالات، لكنها لم تُشغّل في هذه الجولة؛ لا يوجد ادعاء build/CTest ناجح. كما أن retry backoff لكل subscription ما زال يحدث داخل dispatch thread، وهو قيد موثق وليس timeout لإيقاف callback.
 
 - **حماية استعادة Schema Registry:** طُبقت ميزانية 4 MiB أثناء فك سجلات الكتالوج نفسها، مع حد 8,192 descriptor fields و4,096 enum values لكل حقل و4,096 consumer entries، قبل reserve/الاحتفاظ بالمصفوفات؛ أي إن التحقق لا يعتمد فقط على EventSchemaDescriptor::Valid بعد فك سجل كبير بالفعل.
+
+- **فحص مكونات معزول بعد الإصلاحات:** جُمعت نسخة مركزة من EventRouter/EventSchema/EventQueue بمترجم C++20 مع `-Wall -Wextra -Wpedantic -Werror` وASan/UBSan. نجحت اختبارات السلوك الخاصة بالـdeny للبيانات الحساسة، وأولوية النطاق الأكثر تحديداً وتعارض allowlists، وحدود schema metadata، وDropOldest حسب أدنى أولوية، وعدم تجويع Background تحت ضخ Critical. هذا harness مكوناتي معزول وليس بناء CMake الكامل للمستودع أو تشغيل CTest، كما أنه لا يغطي EventBus integration أو EventSchemaRegistry journal recovery.
