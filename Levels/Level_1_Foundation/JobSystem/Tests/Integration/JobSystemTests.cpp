@@ -321,5 +321,33 @@ int main()
     Require(!recoveredSnapshot.backpressured);
     Require(backpressureJobs.Shutdown().completed);
 
+    // A worker must not block while recursively submitting into its own full
+    // bounded queue. TrySubmit provides a non-blocking admission path.
+    GPlatform::Core::JobSystem nestedBackpressureJobs;
+    Require(nestedBackpressureJobs.ConfigureQueueBackpressure(1, 100, 50));
+    Require(nestedBackpressureJobs.Start(1));
+    std::promise<void> nestedStarted;
+    auto nestedStartedFuture = nestedStarted.get_future();
+    std::promise<void> releaseNested;
+    auto releaseNestedFuture = releaseNested.get_future().share();
+    std::atomic<bool> workerSubmissionRejected{false};
+    auto nestedProducer = nestedBackpressureJobs.Submit([&]
+    {
+        nestedStarted.set_value();
+        releaseNestedFuture.wait();
+        try { (void)nestedBackpressureJobs.Submit([] {}); }
+        catch (const std::runtime_error&) { workerSubmissionRejected.store(true, std::memory_order_release); }
+    });
+    nestedStartedFuture.wait();
+    auto capacityFiller = nestedBackpressureJobs.Submit([] { return 17; });
+    auto rejectedWithoutBlocking = nestedBackpressureJobs.TrySubmit([] { return 23; });
+    Require(!rejectedWithoutBlocking.has_value());
+    Require(nestedBackpressureJobs.BackpressureSnapshot().rejectedSubmissions == 1);
+    releaseNested.set_value();
+    nestedProducer.get();
+    Require(workerSubmissionRejected.load(std::memory_order_acquire));
+    Require(capacityFiller.get() == 17);
+    Require(nestedBackpressureJobs.Shutdown().completed);
+
     return 0;
 }
