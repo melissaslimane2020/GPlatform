@@ -97,6 +97,8 @@ public:
    if(std::chrono::steady_clock::now()>=deadline)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::Timeout,"Path search exceeded its time budget",from));
    const auto node=queue.front();queue.pop();
    for(const auto& edgeId:s.OutgoingIds(node)){
+    if(options.cancellation.IsCancellationRequested())return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::Cancelled,"Path search was cancelled",from));
+    if(std::chrono::steady_clock::now()>=deadline)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::Timeout,"Path search exceeded its time budget",from));
     if(++scanned>options.max_visited_nodes)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path search edge-scan limit exceeded",from));
     const auto* edge=s.FindEdge(edgeId);if(!edge||!Includes(types,edge->type)||!visited.insert(edge->to).second)continue;
     const auto nextDepth=depth[node]+1;if(nextDepth>options.max_depth)return Result<DependencyPath>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path search depth limit exceeded",from));
@@ -117,7 +119,7 @@ public:
   auto direct=OrderedEdges(s,id,false,types);auto ancestors=Ancestors(s,id,types);
   if(!ancestors)return Result<ImpactReport>::Failure(ancestors.Failure());
   ImpactReport r;r.subject=id;for(auto e:direct)r.directly_related.push_back(e->from);r.transitively_affected=ancestors.Value();
-  for(const auto& consumer:r.transitively_affected){auto p=FindPath(s,consumer,id,types);if(p)r.evidence_paths.push_back(std::move(p.Value()));}
+  for(const auto& consumer:r.transitively_affected){auto p=FindPath(s,consumer,id,types);if(!p)return Result<ImpactReport>::Failure(p.Failure());r.evidence_paths.push_back(std::move(p.Value()));}
   return Result<ImpactReport>::Success(std::move(r));
  }
  static GraphDifference Compare(const Snapshot& a,const Snapshot& b) {
