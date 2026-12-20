@@ -42,7 +42,8 @@ struct Context {std::string project,platform,architecture,build_configuration,ru
 namespace detail {
 inline Error MakeError(ErrorCode c,std::string m,std::string s={}){return{c,std::move(m),std::move(s)};}
 inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
-inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}\ninline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
+inline bool Active(const ConstraintScope& s,const Context& c){if(!s.project.empty()&&s.project!=c.project)return false;if(!s.platform.empty()&&s.platform!=c.platform)return false;if(!s.architecture.empty()&&s.architecture!=c.architecture)return false;if(!s.build_configuration.empty()&&s.build_configuration!=c.build_configuration)return false;if(!s.runtime_environment.empty()&&s.runtime_environment!=c.runtime_environment)return false;for(const auto& f:s.features)if(!c.features.contains(f))return false;return true;}
+inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
 inline std::optional<std::array<std::uint64_t,3>> Version(const std::string& s){
  std::array<std::uint64_t,3> v{};std::size_t b=0;
  for(std::size_t n=0;n<3;++n){auto e=s.find('.',b);if((n<2&&e==std::string::npos)||(n==2&&e!=std::string::npos))return{};auto t=s.substr(b,e==std::string::npos?s.size()-b:e-b);if(t.empty())return{};auto r=std::from_chars(t.data(),t.data()+t.size(),v[n]);if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())return{};b=e==std::string::npos?s.size():e+1;}return v;
@@ -54,7 +55,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
   std::set<std::string> ids;
   for(const auto&x:n.constraints){
    if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Constraint IDs must be unique and valid",id));
-   if(!Active(x.scope,c))continue;\n   switch(x.type){
+   if(!Active(x.scope,c))continue;
+   switch(x.type){
    case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Required feature is disabled: "+x.expected,id));break;
    case ConstraintType::PlatformEquals:if(c.platform!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Platform constraint failed",id));break;
    case ConstraintType::ArchitectureEquals:if(c.architecture!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Architecture constraint failed",id));break;
@@ -80,7 +82,8 @@ inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& 
  for(const auto&[id,e]:edges){
   std::set<std::string> constraintIds;
   for(const auto& x:e.constraints){
-   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge constraint IDs must be unique and valid",id));\n   if(!Active(x.scope,c))continue;
+   if(!ValidId(x.id)||!constraintIds.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge constraint IDs must be unique and valid",id));
+   if(!Active(x.scope,c))continue;
    const auto* target=nodes.contains(e.to)?&nodes.at(e.to):nullptr;
    switch(x.type){
     case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Edge requires disabled feature: "+x.expected,id));break;
