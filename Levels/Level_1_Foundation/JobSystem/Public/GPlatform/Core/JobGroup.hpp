@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <stop_token>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 namespace GPlatform::Core {
@@ -26,7 +27,12 @@ public:
  }
  JobBatchResult SubmitBatch(std::vector<std::function<void(std::stop_token)>>,JobPriority=JobPriority::Normal);
  bool Cancel()noexcept{bool v=m_state->stop.request_stop();std::scoped_lock l(m_state->mutex);m_state->stats.stopRequested=true;return v;}
- void Wait()const{std::unique_lock l(m_state->mutex);m_state->condition.wait(l,[&]{return m_state->stats.outstanding==0;});}
+ void Wait()const{
+  std::unique_lock l(m_state->mutex);
+  if(m_state->stats.outstanding!=0&&m_jobs.CurrentWorkerIndex()!=JobSystem::ExternalThreadIndex)
+   throw std::logic_error("JobGroup::Wait cannot block a JobSystem worker while group work is outstanding");
+  m_state->condition.wait(l,[&]{return m_state->stats.outstanding==0;});
+ }
  void CloseAndWait(){{std::scoped_lock l(m_state->mutex);m_state->stats.accepting=false;}Wait();}
  JobGroupSnapshot Snapshot()const{std::scoped_lock l(m_state->mutex);auto s=m_state->stats;s.completed=!s.accepting&&s.outstanding==0;return s;}
 private:JobSystem&m_jobs;std::shared_ptr<State>m_state;
