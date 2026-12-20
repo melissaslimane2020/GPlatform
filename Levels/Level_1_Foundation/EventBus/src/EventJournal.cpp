@@ -90,7 +90,18 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  Put(out,Magic,4);Put(out,Version,2);Put(out,type.size(),2);Put(out,payload.size(),4);Put(out,seq,8);Put(out,crc,4);
  out.write(type.data(),static_cast<std::streamsize>(type.size()));if(!payload.empty())out.write(reinterpret_cast<const char*>(payload.data()),static_cast<std::streamsize>(payload.size()));
  out.flush();const bool writeOk=static_cast<bool>(out);out.close();const bool closeOk=static_cast<bool>(out);
- if(!writeOk||!closeOk){std::filesystem::resize_file(file_,oldSize,ec);if(!ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
+ if(!writeOk||!closeOk){
+  std::filesystem::resize_file(file_,oldSize,ec);
+  if(!ec){
+#ifdef _WIN32
+   HANDLE rollbackHandle=CreateFileW(file_.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+   if(rollbackHandle!=INVALID_HANDLE_VALUE){const BOOL rollbackFlushed=FlushFileBuffers(rollbackHandle);CloseHandle(rollbackHandle);if(rollbackFlushed)return lastAppendStatus_=JournalAppendStatus::NotCommitted;}
+#else
+   const int rollbackFd=::open(file_.c_str(),O_RDWR);if(rollbackFd>=0){const int rollbackFlushed=::fsync(rollbackFd);::close(rollbackFd);if(rollbackFlushed==0)return lastAppendStatus_=JournalAppendStatus::NotCommitted;}
+#endif
+  }
+  healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
+ }
  bool durable=!(faultInjector_&&faultInjector_(JournalFaultPoint::AfterWriteBeforeFlush));
 if(durable){
 #ifdef _WIN32
