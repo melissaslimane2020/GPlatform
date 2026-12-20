@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
+#include "../Persistence/AuthenticatedStoreCapability.hpp"
 #include <vector>
 #include <limits>
 #include <utility>
@@ -89,7 +90,7 @@ ConfigurationResult<void> ConfigurationService::EnableProductionMode() {
     std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
     if (!policy_provider_ || !policy_provider_->IsFailClosed() || !audit_store_ || !audit_store_->IsDurable() ||
-        !store_ || !store_->HasTrustedAuthenticatedIntegrityCapability() ||
+        !store_ || !IsTrustedAuthenticatedConfigurationStore(store_.get()) ||
         !backup_repository_ || !backup_repository_->SupportsAuthenticatedIntegrity())
         return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
             "Production mode requires fail-closed policy, durable audit, authenticated primary storage, and authenticated backup storage");
