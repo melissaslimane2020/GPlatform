@@ -64,6 +64,19 @@ JournalRecoveryReport EventJournal::RecoverIncompleteTail(){
  auto backup=file_;backup+=std::string(".tail-backup.")+std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
  std::error_code ec;std::filesystem::copy_file(file_,backup,std::filesystem::copy_options::none,ec);
  if(ec)throw std::runtime_error("Cannot back up journal before tail repair: "+ec.message());
+#ifdef _WIN32
+ HANDLE backupHandle=CreateFileW(backup.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(backupHandle==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot open journal backup for durable flush");
+ const BOOL backupFlushed=FlushFileBuffers(backupHandle);CloseHandle(backupHandle);if(!backupFlushed)throw std::runtime_error("Cannot durably flush journal backup");
+#else
+ const int backupFd=::open(backup.c_str(),O_RDONLY);if(backupFd<0)throw std::runtime_error("Cannot open journal backup for durable flush");
+ const int backupFlushed=::fsync(backupFd);::close(backupFd);if(backupFlushed!=0)throw std::runtime_error("Cannot durably flush journal backup");
+ auto backupParent=file_.parent_path();if(backupParent.empty())backupParent=".";int backupDir=::open(backupParent.c_str(),O_RDONLY
+#ifdef O_DIRECTORY
+ |O_DIRECTORY
+#endif
+ );if(backupDir<0)throw std::runtime_error("Cannot open journal directory for durable backup");const int backupDirFlushed=::fsync(backupDir);::close(backupDir);if(backupDirFlushed!=0)throw std::runtime_error("Cannot durably record journal backup directory entry");
+#endif
  std::filesystem::resize_file(file_,scan.lastGoodOffset,ec);
  if(ec)throw std::runtime_error("Cannot truncate incomplete journal tail: "+ec.message());
 #ifdef _WIN32
