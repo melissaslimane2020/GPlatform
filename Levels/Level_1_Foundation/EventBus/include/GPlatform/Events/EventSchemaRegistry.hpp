@@ -68,6 +68,7 @@ public:
   bool valid=true;const bool replayed=schemaJournal_->Replay([&](const JournalRecord&r){
    if(r.type!="SchemaDescriptor"){error="Unexpected schema catalog journal record";valid=false;return false;}
    EventSchemaDescriptor d;if(!DecodeDescriptor(r.payload,d)||!d.Valid()){error="Invalid persisted event schema descriptor";valid=false;return false;}
+   for(const auto&[key,existing]:archived_){(void)key;if(existing.name==d.name&&existing.owner!=d.owner){error="Persisted schema name has conflicting owners";valid=false;return false;}}
    auto key=std::make_pair(d.name,d.version);auto i=archived_.find(key);
    if(i!=archived_.end()&&EncodeDescriptor(i->second)!=EncodeDescriptor(d)){error="Conflicting persisted schema identity";valid=false;return false;}
    archived_[std::move(key)]=std::move(d);return true;
@@ -100,6 +101,8 @@ public:
    if(d.compatibility==SchemaCompatibility::Full&&(!CanReadOlder(d,*previous)||!CanReadNewer(*previous,d)))return false;
   }
   for(const auto&[type,items]:entries_){if(type==std::type_index(typeid(T)))continue;for(const auto&[v,e]:items){(void)v;if(e.descriptor.name==d.name)return false;}}
+  for(const auto&[type,name]:typeNames_)if(type!=std::type_index(typeid(T))&&name==d.name)return false;
+  for(const auto&[key,archived]:archived_){(void)key;if(archived.name==d.name&&archived.owner!=d.owner)return false;}
   if(schemaJournal_){
    auto key=std::make_pair(d.name,d.version);auto old=archived_.find(key);
    if(old!=archived_.end()){if(EncodeDescriptor(old->second)!=EncodeDescriptor(d))return false;}
