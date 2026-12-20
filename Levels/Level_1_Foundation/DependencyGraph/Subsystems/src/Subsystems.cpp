@@ -46,6 +46,7 @@ std::vector<SubsystemError> ShutdownCoordinator::Shutdown(const SubsystemRegistr
  return failures;
 }
 Result<void>SubsystemRecovery::Quarantine(const SubsystemId&i,std::map<SubsystemId,LifecycleState>&s){auto f=s.find(i);if(f==s.end())return Result<void>::Failure(err(ErrorCode::NotFound,"Unknown subsystem",i));f->second=LifecycleState::Quarantined;return Result<void>::Success();}Result<void>SubsystemRecovery::Reset(const SubsystemId&i,std::map<SubsystemId,LifecycleState>&s){auto f=s.find(i);if(f==s.end())return Result<void>::Failure(err(ErrorCode::NotFound,"Unknown subsystem",i));if(f->second!=LifecycleState::Failed&&f->second!=LifecycleState::Quarantined)return Result<void>::Failure(err(ErrorCode::InvalidState,"Subsystem is not recoverable",i));f->second=LifecycleState::Registered;return Result<void>::Success();}
+LifecycleOrchestrator::~LifecycleOrchestrator() noexcept{if(registry_lease_){try{(void)Shutdown();}catch(...){registry_.EndLifecycle();registry_lease_=false;}}}
 void LifecycleOrchestrator::ChangeState(const SubsystemId&i,LifecycleState n){
  auto old=states_[i];if(old==n)return;states_[i]=n;
  std::vector<std::function<void(const SubsystemId&,LifecycleState,LifecycleState)>> callbacks;
