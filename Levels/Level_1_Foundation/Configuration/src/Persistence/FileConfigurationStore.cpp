@@ -6,6 +6,7 @@
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/ConfigurationSecretValue.hpp"
+#include "AuthenticatedStoreCapability.hpp"
 
 #include <atomic>
 #include <algorithm>
@@ -661,7 +662,7 @@ ConfigurationResult<ConfigurationSnapshot> ParseSnapshotFile(const std::string& 
     return snapshot;
 }
 
-class FileStore final : public ConfigurationStore {
+class FileStore final : public ConfigurationStore, public AuthenticatedConfigurationStoreCapability {
     std::string path_;
     ConfigurationSaveFaultInjector faultInjector_;
     std::shared_ptr<ConfigurationSecretProtector> secretProtector_;
@@ -854,6 +855,9 @@ public:
     bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
     bool SupportsAuthenticatedIntegrity() const noexcept override {
         return authenticator_&&authenticator_->IsInitialized();
+    }
+    bool HasInitializedAuthenticator() const noexcept override {
+        return authenticator_ && authenticator_->IsInitialized();
     }
 
     ConfigurationResult<ConfigurationSnapshot> Load() override {
@@ -1196,10 +1200,12 @@ std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path, ConfigurationSaveFaultInjector faultInjector,
     std::shared_ptr<ConfigurationSecretProtector> secretProtector,
     std::shared_ptr<ConfigurationAuthenticator> authenticator) {
-    const bool authenticatedCapability = authenticator && authenticator->IsInitialized();
-    auto store = std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
+    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
         std::move(secretProtector), std::move(authenticator));
-    if (authenticatedCapability) store->trusted_authenticated_integrity_capability_ = true;
-    return store;
 }
+bool IsTrustedAuthenticatedConfigurationStore(const ConfigurationStore* store) noexcept {
+    const auto* capability = dynamic_cast<const AuthenticatedConfigurationStoreCapability*>(store);
+    return capability && capability->HasInitializedAuthenticator();
+}
+
 } // namespace GPlatform::Configuration
