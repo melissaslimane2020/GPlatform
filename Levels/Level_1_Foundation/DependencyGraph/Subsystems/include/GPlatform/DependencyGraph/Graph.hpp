@@ -7,6 +7,8 @@
 #include <cctype>
 #include <charconv>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -154,9 +156,51 @@ public:
  std::vector<const Edge*> Incoming(const std::string&id)const{std::vector<const Edge*>v;for(const auto&[_,e]:edges_)if(e.to==id)v.push_back(&e);return v;}
 };
 using SnapshotPtr=std::shared_ptr<const Snapshot>;
+struct GraphEvent {
+ std::string id,previous_snapshot_id,snapshot_id;
+ std::uint64_t revision{},logical_time{};
+ Source source;
+};
+class GraphEventBus final {
+ struct Pending {GraphEvent event;std::vector<std::uint64_t> targets;std::set<std::uint64_t> delivered;std::map<std::uint64_t,std::size_t> attempts;};
+ struct State {mutable std::mutex mutex;std::map<std::uint64_t,std::function<void(const GraphEvent&)>> callbacks;std::vector<Pending> pending;std::vector<GraphEvent> history;std::uint64_t next_id{1};};
+ std::shared_ptr<State> state_{std::make_shared<State>()};
+ std::mutex dispatch_mutex_;
+public:
+ class Subscription {
+  std::weak_ptr<State> state_;std::uint64_t id_{};
+  Subscription(std::weak_ptr<State> state,std::uint64_t id):state_(std::move(state)),id_(id){}
+  friend class GraphEventBus;
+ public:
+  Subscription()=default;Subscription(const Subscription&)=delete;Subscription& operator=(const Subscription&)=delete;
+  Subscription(Subscription&& other)noexcept:state_(std::move(other.state_)),id_(std::exchange(other.id_,0)){}
+  Subscription& operator=(Subscription&& other)noexcept{if(this!=&other){Reset();state_=std::move(other.state_);id_=std::exchange(other.id_,0);}return *this;}
+  ~Subscription(){Reset();}
+  void Reset()noexcept{if(!id_)return;if(auto state=state_.lock()){std::lock_guard lock(state->mutex);state->callbacks.erase(id_);}id_=0;state_.reset();}
+  explicit operator bool()const noexcept{return id_!=0&&!state_.expired();}
+ };
+ Subscription Subscribe(std::function<void(const GraphEvent&)> callback){if(!callback)return{};std::lock_guard lock(state_->mutex);const auto id=state_->next_id++;state_->callbacks.emplace(id,std::move(callback));return Subscription{state_,id};}
+ void Publish(GraphEvent event){std::lock_guard lock(state_->mutex);if(std::any_of(state_->history.begin(),state_->history.end(),[&](const auto& old){return old.id==event.id;}))return;state_->history.push_back(event);Pending pending;pending.event=std::move(event);for(const auto&[id,_]:state_->callbacks)pending.targets.push_back(id);if(!pending.targets.empty())state_->pending.push_back(std::move(pending));}
+ std::size_t DispatchPending(std::size_t maximum_events=64){
+  std::lock_guard dispatchLock(dispatch_mutex_);std::vector<std::pair<GraphEvent,std::vector<std::uint64_t>>> work;
+  {std::lock_guard lock(state_->mutex);for(std::size_t i=0;i<state_->pending.size()&&i<maximum_events;++i)work.push_back({state_->pending[i].event,state_->pending[i].targets});}
+  std::size_t deliveredCount=0;
+  for(const auto&[event,targets]:work)for(auto id:targets){
+   std::function<void(const GraphEvent&)> callback;bool done=false;
+   {std::lock_guard lock(state_->mutex);auto pending=std::find_if(state_->pending.begin(),state_->pending.end(),[&](const auto& item){return item.event.id==event.id;});if(pending==state_->pending.end())continue;done=pending->delivered.contains(id);auto found=state_->callbacks.find(id);if(found!=state_->callbacks.end())callback=found->second;else pending->delivered.insert(id);}
+   if(done||!callback)continue;
+   try{callback(event);std::lock_guard lock(state_->mutex);auto pending=std::find_if(state_->pending.begin(),state_->pending.end(),[&](const auto& item){return item.event.id==event.id;});if(pending!=state_->pending.end())pending->delivered.insert(id);++deliveredCount;}
+   catch(...){std::lock_guard lock(state_->mutex);auto pending=std::find_if(state_->pending.begin(),state_->pending.end(),[&](const auto& item){return item.event.id==event.id;});if(pending!=state_->pending.end())++pending->attempts[id];}
+  }
+  {std::lock_guard lock(state_->mutex);std::erase_if(state_->pending,[](const auto& pending){return pending.delivered.size()==pending.targets.size();});}
+  return deliveredCount;
+ }
+ std::size_t PendingCount()const{std::lock_guard lock(state_->mutex);return state_->pending.size();}
+ std::vector<GraphEvent> History()const{std::lock_guard lock(state_->mutex);return state_->history;}
+};
 class Transaction;
 class SnapshotStore final {
- mutable std::mutex mutex_;std::string store_id_;SnapshotPtr current_;
+ mutable std::mutex mutex_;std::string store_id_;SnapshotPtr current_;GraphEventBus events_;
  Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>);
  friend class Transaction;
 public:
@@ -188,9 +232,9 @@ public:
  void Rollback()noexcept{if(finished_)return;nodes_.clear();edges_.clear();finished_=true;store_=nullptr;}
 };
 inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e){
- auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());
- std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));
- auto rev=current_->Revision()+1;auto next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;return Result<SnapshotPtr>::Success(std::move(next));
+ auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());SnapshotPtr previous,next;
+ {std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));previous=current_;auto rev=current_->Revision()+1;next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;}
+ GraphEvent event;event.id=next->Id()+":committed";event.previous_snapshot_id=previous->Id();event.snapshot_id=next->Id();event.revision=next->Revision();event.logical_time=next->Revision();for(const auto&[_,node]:next->Nodes())if(!node.source.Empty()){event.source=node.source;break;}if(event.source.Empty())for(const auto&[_,edge]:next->Edges())if(!edge.source.Empty()){event.source=edge.source;break;}events_.Publish(std::move(event));return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
 }
