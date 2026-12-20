@@ -37,7 +37,7 @@ public:
    bool cyclic=component.size()>1;
    if(!cyclic&&!component.empty())for(const auto* e:adjacency[component.front()])if(e->to==component.front())cyclic=true;
    if(!cyclic)continue;
-   CycleDiagnostic d;d.component_nodes=component;d.blocks_execution_order=true;
+   CycleDiagnostic d;d.component_nodes=component;d.blocks_execution_order=std::all_of(component.begin(),component.end(),[&](const auto& node){for(const auto* edge:adjacency[node])if(members.contains(edge->to)&&!detail::Orders(edge->type))return false;return true;});
    std::map<std::string,int> color;std::vector<std::string> nodes,edges;
    auto find=[&](auto&& self,const std::string& v)->bool{
     color[v]=1;nodes.push_back(v);
