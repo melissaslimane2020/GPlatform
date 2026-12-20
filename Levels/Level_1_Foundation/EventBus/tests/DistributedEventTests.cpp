@@ -1,5 +1,7 @@
 #include <GPlatform/Events/Events.hpp>
 #include <cassert>
+#include <chrono>
+#include <filesystem>
 #include <memory>
 using namespace GPlatform::Events::Distributed;
 class Memory final:public Transport{public:bool Send(std::span<const std::byte>b,std::string&)override{sent.assign(b.begin(),b.end());return true;}bool Receive(std::vector<std::byte>&b,std::string&)override{b=inbound;return !b.empty();}void Close()noexcept override{closed=true;}std::vector<std::byte>sent,inbound;bool closed=false;};
@@ -13,6 +15,32 @@ int main(){
  detail::Put(legacyBytes,legacy.payload.size(),4);legacyBytes.insert(legacyBytes.end(),legacy.payload.begin(),legacy.payload.end());
  assert(DecodeEventEnvelope(legacyBytes,legacy,1024)&&legacy.projectId.empty());
  std::vector<std::byte>p{std::byte{1},std::byte{2}},frame;FrameHeader h;h.sequence=1;assert(EncodeFrame(h,p,frame,1024));FrameHeader d;std::span<const std::byte>v;assert(DecodeFrame(frame,d,v,1024)&&v.size()==2);auto bad=frame;bad.back()^=std::byte{1};assert(!DecodeFrame(bad,d,v,1024));auto t=std::make_shared<Memory>();Node n(Config{},t,std::make_shared<Security>());std::string e;assert(n.Send("peer","topic",{},frame,e));assert(!n.Send("peer","topic",{},frame,e));FrameHeader h2;h2.sequence=2;assert(EncodeFrame(h2,p,t->inbound,1024));std::vector<std::byte>got;assert(n.Receive("peer","topic",{},got,e)&&got==p);assert(!n.Receive("peer","topic",{},got,e));n.Stop();assert(t->closed);
+
+ // One peer may use independent sequence ranges on separate topics.
+ {
+  const auto statePath=std::filesystem::temp_directory_path()/
+   ("gplatform-peer-topic-sequences-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
+  auto state=std::make_shared<PeerStateStore>(statePath);
+  auto topicTransport=std::make_shared<Memory>();
+  Node topicNode(Config{},topicTransport,std::make_shared<Security>(),state);
+  FrameHeader topicA;topicA.sequence=100;std::vector<std::byte>frameA;
+  FrameHeader topicB;topicB.sequence=1;std::vector<std::byte>frameB;
+  assert(EncodeFrame(topicA,p,frameA,1024)&&EncodeFrame(topicB,p,frameB,1024));
+  std::string topicError;
+  assert(topicNode.Send("shared-peer","topic-A",{},frameA,topicError));
+  assert(topicNode.Send("shared-peer","topic-B",{},frameB,topicError));
+  topicTransport->inbound=frameA;std::vector<std::byte>topicPayload;
+  assert(topicNode.Receive("shared-peer","topic-A",{},topicPayload,topicError));
+  assert(topicNode.CommitReceivedSequence("shared-peer","topic-A",100));
+  topicTransport->inbound=frameB;
+  assert(topicNode.Receive("shared-peer","topic-B",{},topicPayload,topicError));
+  assert(topicNode.CommitReceivedSequence("shared-peer","topic-B",1));
+  assert(state->LastSentSequence("shared-peer","topic-A")==100);
+  assert(state->LastSentSequence("shared-peer","topic-B")==1);
+  assert(state->LastReceivedSequence("shared-peer","topic-A")==100);
+  assert(state->LastReceivedSequence("shared-peer","topic-B")==1);
+  topicNode.Stop();state.reset();std::filesystem::remove(statePath);
+ }
  auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
  GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;
