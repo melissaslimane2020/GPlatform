@@ -15,6 +15,7 @@ struct OrderedEvent { int value = 0; };
 struct ReentrantEvent { int depth = 0; };
 struct ConcurrentEvent { int value = 1; };
 struct ShutdownEvent {};
+struct SharedQuotaA{};struct SharedQuotaB{};
 
 int main() {
     {
