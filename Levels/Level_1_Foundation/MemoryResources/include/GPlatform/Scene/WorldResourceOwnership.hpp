@@ -2,7 +2,7 @@
 
 #include "GPlatform/Scene/WorldLifecycleManager.hpp"
 
-#include <cstddef>
+#include <algorithm>\n#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -10,7 +10,7 @@
 #include <string>
 #include <typeindex>
 #include <unordered_map>
-#include <utility>
+#include <utility>\n#include <vector>
 
 namespace GPlatform::Scene
 {
@@ -171,6 +171,17 @@ namespace GPlatform::Scene
         {
             std::scoped_lock lock(m_state->mutex);
             return m_state->entries.size();
+        }
+
+        [[nodiscard]] std::vector<WorldResourceOwnershipRecord> SnapshotEntries() const
+        {
+            std::vector<WorldResourceOwnershipRecord> result;
+            std::scoped_lock lock(m_state->mutex);
+            result.reserve(m_state->entries.size());
+            for (const auto& [key, entry] : m_state->entries)
+                result.push_back({key, entry.ownerWorld, entry.type.name(), entry.leases, entry.ownerActive});
+            std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.key < b.key; });
+            return result;
         }
 
         [[nodiscard]] WorldResourceOwnershipStats Stats() const noexcept
