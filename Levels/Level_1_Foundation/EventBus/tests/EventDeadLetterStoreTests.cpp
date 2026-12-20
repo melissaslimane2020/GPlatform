@@ -2,6 +2,7 @@
 #include <cassert>
 #include <chrono>
 #include <filesystem>
+#include <stdexcept>
 using namespace GPlatform::Events;
 int main(){
  const auto p=std::filesystem::temp_directory_path()/"gplatform-deadletters.bin";std::error_code ec;std::filesystem::remove(p,ec);std::filesystem::remove(p.string()+".redrive",ec);const auto id=NextEventId();const auto now=std::chrono::system_clock::now();
@@ -23,17 +24,17 @@ int main(){
   assert(admin.List(DeadLetterFilter{"ImportFailure"},0,10).totalMatches==1);
   assert(admin.Metrics().retainedPayloadBytes==0);
   assert(!admin.Retry(a,[](const DeadLetter&){return false;}));
-  assert(admin.Size()==4&&admin.RedriveHistory(a).size()==2);
+  assert(admin.Size()==4&&admin.RedriveHistory(a).size()==2);assert(!admin.Retry(d,[](const DeadLetter&)->bool{throw std::runtime_error("redrive exception");}));assert(admin.Size()==4&&admin.RedriveHistory(d).size()==2);
   assert(admin.Retry(a,[](const DeadLetter&){return true;}));
   assert(admin.Size()==3&&admin.RedriveHistory(a).size()==4);
   assert(admin.Erase(b));assert(admin.Size()==2);
-  assert(admin.AuditSnapshot(0,100).size()>=6);
+  assert(admin.AuditSnapshot(0,100).size()>=8);
  }
  {
   EventDeadLetterStore recovered(adminPath);
   assert(recovered.Size()==2);
   assert(recovered.RedriveHistory(NextEventId()).empty());
-  assert(recovered.Metrics().auditRecords>=6);
+  assert(recovered.Metrics().auditRecords>=8);
  }
  std::filesystem::remove(adminPath,ec);std::filesystem::remove(adminPath.string()+".redrive",ec);
 
