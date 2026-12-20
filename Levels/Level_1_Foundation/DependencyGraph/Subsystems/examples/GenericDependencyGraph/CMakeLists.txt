@@ -1,3 +1,3 @@
 add_executable(gplatform_generic_dependency_graph_example main.cpp)
-target_link_libraries(gplatform_generic_dependency_graph_example PRIVATE GPlatform::Subsystems)
+target_link_libraries(gplatform_generic_dependency_graph_example PRIVATE GPlatformDependencyGraphCore)
 target_compile_features(gplatform_generic_dependency_graph_example PRIVATE cxx_std_20)
