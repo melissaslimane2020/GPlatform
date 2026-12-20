@@ -20,6 +20,6 @@ PluginSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store
   for(const auto& dependency:plugin.dependencies){Edge edge;edge.id=n.id+".requires."+dependency;edge.from=n.id;edge.to="plugin/"+dependency;edge.type=EdgeType::Requires;edge.source={"RuntimePluginManager",plugin.id,n.version};edge.reason="Declared by the runtime plugin ABI descriptor.";edges.push_back(std::move(edge));}
   nodes.push_back(std::move(n));
  }
- return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges));
+ return DomainGraphAdapter::PublishBatch(store,std::move(nodes),std::move(edges),std::nullopt,{"RuntimePluginManager"});
 }
 }
