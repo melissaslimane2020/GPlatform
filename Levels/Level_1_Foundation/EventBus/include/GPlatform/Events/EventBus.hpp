@@ -424,8 +424,8 @@ private:
       if(slot->options.once)slot->active->store(false,std::memory_order_release);
       ++slot->inFlight;admitted=true;
      }
-    }if(!admitted)continue;InFlightGuard in(slot);
-    {CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}}
+    }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
+    {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;}}catch(const std::exception&x){failed=true;r.message=x.what();s->metrics.Failed();}catch(...){failed=true;r.message="Unknown listener/filter exception";s->metrics.Failed();}if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold)s->metrics.SlowCallback();}
    }
    r.status=failed?EventStatus::ListenerFailed:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers)));s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
