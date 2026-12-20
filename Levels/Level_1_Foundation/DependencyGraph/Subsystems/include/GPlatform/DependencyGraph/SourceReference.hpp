@@ -23,7 +23,8 @@ struct SourceReference {
   if(value.size()>maximum||(!value.empty()&&(std::isspace(static_cast<unsigned char>(value.front()))||std::isspace(static_cast<unsigned char>(value.back())))))return false;
   return std::none_of(value.begin(),value.end(),[](unsigned char ch){return std::iscntrl(ch)!=0;});
  }
- bool CanonicalIdentity()const noexcept{return !system.empty()&&!record_id.empty()&&CanonicalText(system,128)&&CanonicalText(record_id,256)&&CanonicalText(revision,128)&&CanonicalText(fingerprint,71)&&CanonicalText(captured_at_utc,20)&&CanonicalText(entity_uri,2048);}
+ static bool CanonicalToken(const std::string& value,std::size_t maximum)noexcept{return CanonicalText(value,maximum)&&std::none_of(value.begin(),value.end(),[](unsigned char ch){return std::isspace(ch)!=0;});}
+ bool CanonicalIdentity()const noexcept{return !system.empty()&&!record_id.empty()&&CanonicalToken(system,128)&&CanonicalToken(record_id,256)&&CanonicalToken(revision,128)&&CanonicalToken(fingerprint,71)&&CanonicalToken(captured_at_utc,20)&&CanonicalText(entity_uri,2048);}
  bool HasValidFingerprint()const noexcept{
   constexpr std::string_view prefix="sha256:";
   return fingerprint.size()==prefix.size()+64&&fingerprint.compare(0,prefix.size(),prefix.data(),prefix.size())==0&&
