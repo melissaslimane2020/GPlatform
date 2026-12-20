@@ -128,6 +128,7 @@ public:
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
   if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");
+  if(schema){std::vector<std::string>fields;for(const auto&field:schema->fields)fields.push_back(field.name);if(!state_->router.AllowsFields(std::type_index(typeid(T)),c,fields))return EventResult::Failure(EventStatus::Rejected,"Route policy excludes one or more schema fields");}
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
   else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
@@ -161,7 +162,8 @@ public:
   if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
   if(schema&&(c.eventType!=schema->name||payload.size()>schema->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))
    return EventResult::Failure(EventStatus::ValidationFailed,"Event does not satisfy its registered schema");
-  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches event");
+  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c,true))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches event");
+  if(schema){std::vector<std::string>fields;for(const auto&field:schema->fields)fields.push_back(field.name);if(!state_->router.AllowsFields(std::type_index(typeid(T)),c,fields))return EventResult::Failure(EventStatus::Rejected,"Route policy excludes one or more schema fields");}
   if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   if(state_->config.accessController){
    if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);
