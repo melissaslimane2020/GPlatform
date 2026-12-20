@@ -1,5 +1,8 @@
 #pragma once
+#include <algorithm>
+#include <cctype>
 #include <string>
+#include <string_view>
 
 namespace GPlatform::DependencyGraph {
 enum class SourceTrust { Unspecified, Unverified, Verified, Trusted, Revoked };
@@ -13,9 +16,45 @@ struct SourceReference {
  std::string entity_uri;
  SourceTrust trust{SourceTrust::Unverified};
  SourceStatus status{SourceStatus::Active};
+
  bool Empty()const noexcept{return system.empty()&&record_id.empty()&&revision.empty()&&fingerprint.empty()&&captured_at_utc.empty()&&entity_uri.empty()&&trust==SourceTrust::Unverified&&status==SourceStatus::Active;}
  bool CompleteIdentity()const noexcept{return !system.empty()&&!record_id.empty();}
- bool HasFetchableReference()const noexcept{return entity_uri.find("://")!=std::string::npos&&entity_uri.find(' ')==std::string::npos;}
- bool Verifiable()const noexcept{return CompleteIdentity()&&!fingerprint.empty()&&!revision.empty()&&!captured_at_utc.empty()&&HasFetchableReference()&&trust>=SourceTrust::Verified&&trust!=SourceTrust::Revoked&&status==SourceStatus::Active;}
+ bool HasValidFingerprint()const noexcept{
+  constexpr std::string_view prefix="sha256:";
+  return fingerprint.size()==prefix.size()+64&&fingerprint.compare(0,prefix.size(),prefix)==0&&
+   std::all_of(fingerprint.begin()+static_cast<std::ptrdiff_t>(prefix.size()),fingerprint.end(),[](unsigned char ch){return std::isxdigit(ch)!=0;});
+ }
+ bool HasValidCaptureTime()const noexcept{
+  if(captured_at_utc.size()!=20)return false;
+  constexpr std::size_t digits[]={0,1,2,3,5,6,8,9,11,12,14,15,17,18};
+  for(const auto index:digits)if(!std::isdigit(static_cast<unsigned char>(captured_at_utc[index])))return false;
+  if(captured_at_utc[4]!='-'||captured_at_utc[7]!='-'||captured_at_utc[10]!='T'||captured_at_utc[13]!=':'||captured_at_utc[16]!=':'||captured_at_utc[19]!='Z')return false;
+  const auto number=[&](std::size_t at){return (captured_at_utc[at]-'0')*10+(captured_at_utc[at+1]-'0');};
+  const int month=number(5),day=number(8),hour=number(11),minute=number(14),second=number(17);
+  return month>=1&&month<=12&&day>=1&&day<=31&&hour<=23&&minute<=59&&second<=59;
+ }
+ bool HasFetchableReference()const noexcept{
+  const auto separator=entity_uri.find("://");
+  if(separator==std::string::npos||separator==0||separator+3>=entity_uri.size())return false;
+  if(!std::isalpha(static_cast<unsigned char>(entity_uri.front())))return false;
+  for(std::size_t i=1;i<separator;++i){const auto ch=static_cast<unsigned char>(entity_uri[i]);if(!std::isalnum(ch)&&ch!='+'&&ch!='-'&&ch!='.')return false;}
+  const auto authorityEnd=entity_uri.find_first_of("/?#",separator+3);
+  const auto authority=entity_uri.substr(separator+3,authorityEnd==std::string::npos?std::string::npos:authorityEnd-(separator+3));
+  if(authority.empty())return false;
+  return std::none_of(entity_uri.begin(),entity_uri.end(),[](unsigned char ch){return std::isspace(ch)||std::iscntrl(ch)||ch=='\\';});
+ }
+ bool Verifiable()const noexcept{
+  return CompleteIdentity()&&!revision.empty()&&HasValidFingerprint()&&HasValidCaptureTime()&&HasFetchableReference()&&
+   (trust==SourceTrust::Verified||trust==SourceTrust::Trusted)&&status==SourceStatus::Active;
+ }
+ bool Valid()const noexcept{
+  if(Empty())return true;
+  if(!CompleteIdentity()||trust==SourceTrust::Unspecified||trust==SourceTrust::Revoked||status==SourceStatus::Invalidated)return false;
+  if(!fingerprint.empty()&&!HasValidFingerprint())return false;
+  if(!captured_at_utc.empty()&&!HasValidCaptureTime())return false;
+  if(!entity_uri.empty()&&!HasFetchableReference())return false;
+  if(trust==SourceTrust::Verified||trust==SourceTrust::Trusted)return Verifiable();
+  return true;
+ }
 };
 }
