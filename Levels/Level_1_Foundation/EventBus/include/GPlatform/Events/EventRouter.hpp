@@ -49,6 +49,7 @@ public:
  }
  bool HasRoutes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);auto r=rules_.find(type);return(i!=routes_.end()&&!i->second.empty())||(r!=rules_.end()&&!r->second.empty());}
  EventRouteDecision Explain(std::type_index type,const EventContext&context,bool requireExplicit=false,const std::vector<std::string>&schemaFields={},bool checkFields=false)const{
+  requireExplicit=requireExplicit||static_cast<unsigned>(context.classification)>=static_cast<unsigned>(DataClassification::Confidential);
   std::scoped_lock lock(mutex_);auto r=rules_.find(type);
   if(r!=rules_.end()){
    auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return{false,0,"scoped route policy has no active version"};
