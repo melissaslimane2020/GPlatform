@@ -49,7 +49,7 @@ int main(){
  // durable high-watermark remains after the 4,096-ID deduplication window rolls.
  {
   const auto quotaPath=std::filesystem::temp_directory_path()/("gplatform-peer-retention-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
-  const auto compactBackup=quotaPath.string()+".backup";std::filesystem::remove(compactBackup);
+  const auto compactBackup=quotaPath.string()+".backup";std::filesystem::remove(compactBackup);std::string quotaError;
   {
    PeerStateStore quota(quotaPath);
    for(std::uint64_t i=1;i<=PeerStateStore::MaxRememberedEventsPerScope+1;++i)assert(quota.CommitProcessed("bounded-peer","bounded-partition","bounded-consumer",EventId{i},i));
@@ -60,7 +60,7 @@ int main(){
    assert(quota.RetentionMetrics("scope-peer").processedScopes==PeerStateStore::MaxScopesPerPeer);
    for(std::size_t i=0;i<PeerStateStore::MaxTopicsPerPeer;++i)assert(quota.CommitSent("topic-peer","topic-"+std::to_string(i),i+1));
    assert(!quota.CommitSent("topic-peer","topic-overflow",9999));
-   assert(quota.Compact(compactBackup,error));
+   assert(quota.Compact(compactBackup,quotaError));
   }
   {
    PeerStateStore recovered(quotaPath);
