@@ -151,7 +151,9 @@ public:
    auto archived=archived_.find({name->second,version});return archived==archived_.end()?nullptr:&archived->second;
   };
   const auto*p=findDescriptor(producer);const auto*c=findDescriptor(consumer);if(!p||!c)return false;
-  return producer>consumer?CanReadNewer(*c,*p):CanReadOlder(*c,*p);
+  if(producer>consumer){if(p->compatibility!=SchemaCompatibility::Forward&&p->compatibility!=SchemaCompatibility::Full)return false;return CanReadNewer(*c,*p);}
+  if(c->compatibility!=SchemaCompatibility::Backward&&c->compatibility!=SchemaCompatibility::Full)return false;
+  return CanReadOlder(*c,*p);
  }
 private:
  static void Put(std::vector<std::byte>&out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.push_back(static_cast<std::byte>((value>>(i*8))&255));}
