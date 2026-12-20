@@ -2,7 +2,8 @@
 
 #include "GPlatform/Scene/WorldLifecycleManager.hpp"
 
-#include <algorithm>\n#include <cstddef>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -10,7 +11,8 @@
 #include <string>
 #include <typeindex>
 #include <unordered_map>
-#include <utility>\n#include <vector>
+#include <utility>
+#include <vector>
 
 namespace GPlatform::Scene
 {
