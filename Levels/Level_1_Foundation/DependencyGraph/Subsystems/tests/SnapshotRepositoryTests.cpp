@@ -5,7 +5,7 @@
 #include <iterator>
 using namespace GPlatform::DependencyGraph;
 int main(){
- SnapshotStore store;auto tx=store.BeginTransaction();Node n;n.id="persisted";n.kind="asset";assert(tx.AddNode(n));auto first=tx.Commit();assert(first);
+ SnapshotStore store;auto tx=store.BeginTransaction();Node n;n.id="persisted";n.kind="asset";n.source={"snapshot-tests","persisted","1"};assert(tx.AddNode(n));auto first=tx.Commit();assert(first);
  auto root=std::filesystem::temp_directory_path()/("gplatform-snapshot-test-"+detail::NewStoreIdentity());SnapshotRepository repository(root,{1});
  assert(repository.Save(first.Value()));auto loaded=repository.Load(first.Value()->Id());assert(loaded);
  assert(GraphFingerprint::Compute(*loaded.Value())==GraphFingerprint::Compute(*first.Value()));
