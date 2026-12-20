@@ -1,62 +1,30 @@
 #pragma once
-
-#include <atomic>
-#include <memory>
-#include <mutex>
+#include <chrono>
+#include <functional>
 #include <utility>
-
 namespace GPlatform::Events {
-
-// Reset prevents new callback admissions. A callback admitted before Reset may
-// finish afterwards; Reset deliberately never waits for user code to return.
 class EventSubscription final {
 public:
-    EventSubscription() = default;
-
-    EventSubscription(
-        std::shared_ptr<std::atomic_bool> active,
-        std::shared_ptr<std::recursive_mutex> admissionGate)
-        : active_(std::move(active)),
-          admissionGate_(std::move(admissionGate)) {}
-
-    EventSubscription(const EventSubscription&) = delete;
-    EventSubscription& operator=(const EventSubscription&) = delete;
-
-    EventSubscription(EventSubscription&&) noexcept = default;
-
-    EventSubscription& operator=(EventSubscription&& other) noexcept {
-        if (this != &other) {
-            Reset();
-            active_ = std::move(other.active_);
-            admissionGate_ = std::move(other.admissionGate_);
-        }
-        return *this;
-    }
-
-    ~EventSubscription() {
-        Reset();
-    }
-
-    void Reset() noexcept {
-        if (active_) {
-            if (admissionGate_) {
-                std::scoped_lock lock(*admissionGate_);
-                active_->store(false, std::memory_order_release);
-            } else {
-                active_->store(false, std::memory_order_release);
-            }
-        }
-        active_.reset();
-        admissionGate_.reset();
-    }
-
-    [[nodiscard]] bool IsActive() const noexcept {
-        return active_ && active_->load(std::memory_order_acquire);
-    }
-
+ EventSubscription()=default;
+ EventSubscription(std::function<void(bool)>setActive,std::function<void(bool)>setPaused,
+                   std::function<bool(std::chrono::milliseconds)>waitIdle)
+  :setActive_(std::move(setActive)),setPaused_(std::move(setPaused)),waitIdle_(std::move(waitIdle)),active_(true){}
+ EventSubscription(const EventSubscription&)=delete;EventSubscription&operator=(const EventSubscription&)=delete;
+ EventSubscription(EventSubscription&&other)noexcept{MoveFrom(std::move(other));}
+ EventSubscription&operator=(EventSubscription&&other)noexcept{if(this!=&other){Reset();MoveFrom(std::move(other));}return *this;}
+ ~EventSubscription(){Reset();}
+ void Reset()noexcept{if(active_&&setActive_){try{setActive_(false);}catch(...){}}active_=false;setActive_={};setPaused_={};waitIdle_={};}
+ bool ResetAndWait(std::chrono::milliseconds timeout=std::chrono::milliseconds::max())noexcept{
+  if(timeout.count()<0)return false;auto wait=waitIdle_;Reset();if(!wait)return true;try{return wait(timeout);}catch(...){return false;}
+ }
+ bool Pause()noexcept{if(!active_||!setPaused_)return false;try{setPaused_(true);return true;}catch(...){return false;}}
+ bool Resume()noexcept{if(!active_||!setPaused_)return false;try{setPaused_(false);return true;}catch(...){return false;}}
+ bool WaitForIdle(std::chrono::milliseconds timeout=std::chrono::milliseconds::max())const noexcept{
+  if(timeout.count()<0)return false;if(!waitIdle_)return true;try{return waitIdle_(timeout);}catch(...){return false;}
+ }
+ [[nodiscard]]bool IsActive()const noexcept{return active_;}
 private:
-    std::shared_ptr<std::atomic_bool> active_;
-    std::shared_ptr<std::recursive_mutex> admissionGate_;
+ void MoveFrom(EventSubscription&&o)noexcept{setActive_=std::move(o.setActive_);setPaused_=std::move(o.setPaused_);waitIdle_=std::move(o.waitIdle_);active_=o.active_;o.active_=false;}
+ std::function<void(bool)>setActive_,setPaused_;std::function<bool(std::chrono::milliseconds)>waitIdle_;bool active_=false;
 };
-
 } // namespace GPlatform::Events
