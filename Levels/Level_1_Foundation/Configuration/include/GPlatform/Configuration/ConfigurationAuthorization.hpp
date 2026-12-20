@@ -33,11 +33,20 @@ struct ConfigurationAuthorizationRequest {
 };
 
 class ConfigurationPolicy {
+    struct FailClosedPolicyTag {};
+    bool fail_closed_{false};
+
+    explicit ConfigurationPolicy(FailClosedPolicyTag) noexcept : fail_closed_(true) {}
+    friend class RoleBasedConfigurationPolicy;
+
+protected:
+    ConfigurationPolicy() noexcept = default;
+
 public:
     virtual ~ConfigurationPolicy() = default;
-    // Production bootstrap accepts only providers that explicitly attest to deny-by-default semantics.
-    // The default is false so legacy/custom providers fail closed until reviewed and opted in.
-    virtual bool IsFailClosed() const noexcept { return false; }
+    // This is deliberately non-virtual: custom providers cannot self-attest as fail-closed.
+    // Only the built-in, deny-by-default RBAC policy can construct the trusted capability.
+    bool IsFailClosed() const noexcept { return fail_closed_; }
     virtual bool Authorize(const ConfigurationAuthorizationRequest& request) const noexcept = 0;
 };
 
@@ -55,9 +64,7 @@ public:
     };
 
     explicit RoleBasedConfigurationPolicy(std::vector<Rule> rules)
-        : rules_(std::move(rules)) {}
-
-    bool IsFailClosed() const noexcept override { return true; }
+        : ConfigurationPolicy(FailClosedPolicyTag{}), rules_(std::move(rules)) {}
 
     bool Authorize(const ConfigurationAuthorizationRequest& request) const noexcept override {
         if (request.principal.subject.empty()) return false;
