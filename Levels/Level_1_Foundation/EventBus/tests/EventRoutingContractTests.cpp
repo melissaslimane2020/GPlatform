@@ -3,7 +3,8 @@
 #include <chrono>
 #include <string>
 using namespace GPlatform::Events;
-struct RoutedContractEvent{int value=0;};\nstruct UnregisteredRouteEvent{};
+struct RoutedContractEvent{int value=0;};
+struct UnregisteredRouteEvent{};
 template<>struct GPlatform::Events::EventSchema<RoutedContractEvent>{
  static constexpr std::uint32_t Version=3;
  static EventSchemaDescriptor Descriptor(){EventSchemaDescriptor d;d.name="foundation.routed-contract";d.owner="Level1.Foundation";d.version=Version;d.compatibility=SchemaCompatibility::Backward;d.classification=DataClassification::Confidential;d.maxPayloadBytes=4096;d.durable=true;d.retentionDays=30;d.deletionPolicy=EventDeletionPolicy::DeleteAfterRetention;EventSchemaField field;field.name="value";field.type="int";field.classification=DataClassification::Confidential;d.fields.push_back(field);d.allowedConsumers={"consumer-a"};return d;}
