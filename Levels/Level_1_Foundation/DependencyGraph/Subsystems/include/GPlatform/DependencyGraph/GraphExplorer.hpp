@@ -69,24 +69,35 @@ public:
   GraphNodeDetails details;details.node=*node;for(const auto* edge:snapshot.Incoming(id))details.incoming_edge_ids.push_back(edge->id);for(const auto* edge:snapshot.Outgoing(id))details.outgoing_edge_ids.push_back(edge->id);
   return Result<GraphNodeDetails>::Success(std::move(details));
  }
- static Result<ImpactReport> Impact(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types={}){return GraphAnalyzer::AnalyzeImpact(snapshot,id,types);}
+ static Result<ImpactReport> Impact(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types={},const AnalysisOptions& options={}){
+  if(!snapshot.FindNode(id))return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::NotFound,"Impact subject not found",id));
+  auto ancestors=BoundedGraphAnalyzer::Ancestors(snapshot,id,types,options);if(!ancestors)return Result<ImpactReport>::Failure(ancestors.Failure());
+  ImpactReport report;report.subject=id;for(const auto& edgeId:snapshot.IncomingIds(id)){const auto* edge=snapshot.FindEdge(edgeId);if(edge&&(types.empty()||types.contains(edge->type)))report.directly_related.push_back(edge->from);if(report.directly_related.size()>options.max_results)return Result<ImpactReport>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Impact direct-result limit exceeded",id));}
+  report.transitively_affected=ancestors.Value();return Result<ImpactReport>::Success(std::move(report));
+ }
  static GraphDifference Compare(const Snapshot& before,const Snapshot& after){return GraphAnalyzer::Compare(before,after);}
  static Result<std::vector<DependencyPath>> Paths(const Snapshot& snapshot,const std::string& from,const std::string& to,const AnalysisOptions& options={},std::size_t limit=64,const std::set<EdgeType>& types={}){return BoundedGraphAnalyzer::Paths(snapshot,from,to,types,limit,options);}
- static std::vector<GraphConflict> Conflicts(const Snapshot& snapshot){
-  std::vector<GraphConflict> conflicts;
-  for(const auto&[id,edge]:snapshot.Edges())if(edge.type==EdgeType::ConflictsWith)conflicts.push_back({edge.from,edge.to,id,edge.reason});
-  for(const auto&[id,node]:snapshot.Nodes())for(const auto& constraint:node.constraints)if(constraint.type==ConstraintType::ConflictsWithNode&&!constraint.target_node.empty())conflicts.push_back({id,constraint.target_node,constraint.id,constraint.explanation});
-  return conflicts;
+ static Result<std::vector<GraphConflict>> Conflicts(const Snapshot& snapshot,const AnalysisOptions& options={}){
+  if(options.max_visited_nodes==0||options.max_results==0||options.timeout.count()<=0)return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Conflict query limits must be positive"));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;std::size_t visited=0;std::vector<GraphConflict> conflicts;
+  const auto check=[&]()->std::optional<Error>{if(options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Conflict query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Conflict query exceeded its time budget");if(visited>options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Conflict query scan limit exceeded");return std::nullopt;};
+  for(const auto&[id,edge]:snapshot.Edges()){++visited;if(auto error=check())return Result<std::vector<GraphConflict>>::Failure(*error);if(edge.type==EdgeType::ConflictsWith){conflicts.push_back({edge.from,edge.to,id,edge.reason});if(conflicts.size()>options.max_results)return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Conflict result limit exceeded"));}}
+  for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<std::vector<GraphConflict>>::Failure(*error);for(const auto& constraint:node.constraints)if(constraint.type==ConstraintType::ConflictsWithNode&&!constraint.target_node.empty()){conflicts.push_back({id,constraint.target_node,constraint.id,constraint.explanation});if(conflicts.size()>options.max_results)return Result<std::vector<GraphConflict>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Conflict result limit exceeded"));}}
+  return Result<std::vector<GraphConflict>>::Success(std::move(conflicts));
  }
- static std::vector<Diagnostic> Diagnostics(const Snapshot& snapshot,const GraphAuditTrail* audit=nullptr){
-  std::vector<Diagnostic> diagnostics;
+ static Result<std::vector<Diagnostic>> Diagnostics(const Snapshot& snapshot,const GraphAuditTrail* audit=nullptr,const AnalysisOptions& options={}){
+  if(options.max_visited_nodes==0||options.max_results==0||options.timeout.count()<=0)return Result<std::vector<Diagnostic>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Diagnostic query limits must be positive"));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;std::size_t visited=0;std::vector<Diagnostic> diagnostics;
   const auto add=[&](const std::string& code,const std::string& subject,const SourceReference& source,const std::string& message){
    Diagnostic d;d.code=code;d.id=Diagnostic::StableId(code,subject);d.severity=source.trust==SourceTrust::Revoked?DiagnosticSeverity::Critical:DiagnosticSeverity::Warning;d.message=message;d.subject_id=subject;d.source=source;d.evidence_ids.push_back(subject);d.recommended_action="Verify the source record and its provenance before approval or export.";diagnostics.push_back(std::move(d));
   };
-  for(const auto&[id,node]:snapshot.Nodes()){if(node.source.trust==SourceTrust::Unverified)add("source.unverified",id,node.source,"Node source has not been independently verified.");if(node.source.status==SourceStatus::Stale)add("source.stale",id,node.source,"Node source is marked stale.");if(node.source.trust==SourceTrust::Revoked)add("source.revoked",id,node.source,"Node source has been revoked.");}
-  for(const auto&[id,edge]:snapshot.Edges()){if(edge.source.trust==SourceTrust::Unverified)add("source.unverified",id,edge.source,"Relationship source has not been independently verified.");if(edge.source.status==SourceStatus::Stale)add("source.stale",id,edge.source,"Relationship source is marked stale.");if(edge.source.trust==SourceTrust::Revoked)add("source.revoked",id,edge.source,"Relationship source has been revoked.");}
+  const auto check=[&]()->std::optional<Error>{if(options.cancellation.IsCancellationRequested())return detail::MakeError(ErrorCode::Cancelled,"Diagnostic query was cancelled");if(std::chrono::steady_clock::now()>=deadline)return detail::MakeError(ErrorCode::Timeout,"Diagnostic query exceeded its time budget");if(visited>options.max_visited_nodes)return detail::MakeError(ErrorCode::ResourceLimitExceeded,"Diagnostic query scan limit exceeded");return std::nullopt;};
+  for(const auto&[id,node]:snapshot.Nodes()){++visited;if(auto error=check())return Result<std::vector<Diagnostic>>::Failure(*error);if(node.source.trust==SourceTrust::Unverified)add("source.unverified",id,node.source,"Node source has not been independently verified.");if(node.source.status==SourceStatus::Stale)add("source.stale",id,node.source,"Node source is marked stale.");if(node.source.trust==SourceTrust::Revoked)add("source.revoked",id,node.source,"Node source has been revoked.");}
+  for(const auto&[id,edge]:snapshot.Edges()){++visited;if(auto error=check())return Result<std::vector<Diagnostic>>::Failure(*error);if(edge.source.trust==SourceTrust::Unverified)add("source.unverified",id,edge.source,"Relationship source has not been independently verified.");if(edge.source.status==SourceStatus::Stale)add("source.stale",id,edge.source,"Relationship source is marked stale.");if(edge.source.trust==SourceTrust::Revoked)add("source.revoked",id,edge.source,"Relationship source has been revoked.");}
+  if(diagnostics.size()>options.max_results)return Result<std::vector<Diagnostic>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Diagnostic result limit exceeded"));
   if(audit&&!audit->Verify()){Diagnostic d;d.code="audit.chain.invalid";d.id=Diagnostic::StableId(d.code,snapshot.Id());d.severity=DiagnosticSeverity::Critical;d.message="The graph audit chain failed its integrity check.";d.subject_id=snapshot.Id();d.recommended_action="Stop approval/export and investigate the audit trail.";diagnostics.push_back(std::move(d));}
-  return diagnostics;
+  if(diagnostics.size()>options.max_results)return Result<std::vector<Diagnostic>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Diagnostic result limit exceeded"));
+  return Result<std::vector<Diagnostic>>::Success(std::move(diagnostics));
  }
  static Explanation Explain(const Error& error){return DependencyGraph::Explain(error);}
 };
