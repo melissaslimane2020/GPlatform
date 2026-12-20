@@ -96,7 +96,7 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  std::scoped_lock lock(mutex_);
  if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>std::numeric_limits<std::uint32_t>::max())return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  if(!healthy_||lastSequence_==std::numeric_limits<std::uint64_t>::max())return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
- if(faultInjector_&&faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ if(faultInjector_){try{if(faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;}catch(...){return lastAppendStatus_=JournalAppendStatus::NotCommitted;}}
  std::error_code ec;const bool existed=std::filesystem::exists(file_);const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
@@ -115,7 +115,7 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
   }
   healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
  }
- bool durable=!(faultInjector_&&faultInjector_(JournalFaultPoint::AfterWriteBeforeFlush));
+ bool durable=true;if(faultInjector_){try{durable=!faultInjector_(JournalFaultPoint::AfterWriteBeforeFlush);}catch(...){durable=false;}}
 if(durable){
 #ifdef _WIN32
  HANDLE handle=CreateFileW(file_.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
