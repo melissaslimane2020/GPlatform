@@ -49,7 +49,11 @@ bool EventCheckpointStore::Compact(const std::filesystem::path&backupPath,std::s
  if(!state_){error="Checkpoint store is unavailable";return false;}std::scoped_lock lock(state_->mutex);
  if(!state_->journal.BackupTo(backupPath,error))return false;
  std::vector<JournalRecord>snapshot;snapshot.reserve(state_->checkpoints.size());
- for(const auto&[key,seq]:state_->checkpoints){const bool scoped=key.compare(0,5,std::string("\0GPCP",5))==0;auto payload=MakePayload(key,seq);snapshot.push_back({0,scoped?"ConsumerCheckpointScoped":"ConsumerCheckpoint",std::move(payload)});}
+ for(const auto&[key,seq]:state_->checkpoints){
+  const bool scoped=key.compare(0,5,std::string("\0GPCP",5))==0;std::string storedKey=key;
+  if(!scoped){if(key.size()<9||key.compare(0,5,std::string("\0GPLE",5))!=0){error="Invalid legacy checkpoint key during compaction";return false;}std::uint32_t length=0;for(unsigned i=0;i<4;++i)length|=static_cast<std::uint32_t>(static_cast<unsigned char>(key[5+i]))<<(8*i);if(length!=key.size()-9){error="Invalid legacy checkpoint key length during compaction";return false;}storedKey=key.substr(9);}
+  auto payload=MakePayload(storedKey,seq);snapshot.push_back({0,scoped?"ConsumerCheckpointScoped":"ConsumerCheckpoint",std::move(payload)});
+ }
  return state_->journal.Rewrite(snapshot,error);
 }
 bool EventCheckpointStore::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
