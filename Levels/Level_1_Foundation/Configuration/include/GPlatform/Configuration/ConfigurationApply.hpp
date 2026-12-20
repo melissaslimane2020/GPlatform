@@ -207,13 +207,16 @@ public:
         for (const auto& consumer : orderedResult.Value()) {
             const auto timeout = std::max(consumer->Timeout(), std::chrono::milliseconds::zero());
             const auto deadline = ConfigurationApplyConsumer::Clock::now() + timeout;
-            const ConfigurationApplyCancellationToken cancellation(deadline);\n            auto prepared = consumer->PrepareWithCancellation(changeSet, deadline, cancellation);
+            const ConfigurationApplyCancellationToken cancellation(deadline);
+            auto prepared = consumer->PrepareWithCancellation(changeSet, deadline, cancellation);
             if (prepared.consumer_id.empty()) prepared.consumer_id = consumer->Id();
             if (prepared.state != ConfigurationApplyState::Applied ||
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     prepared.state = ConfigurationApplyState::TimedOut;
-                if (prepared.state == ConfigurationApplyState::TimedOut)\n                    prepared.reason = "prepare_cooperative_deadline_exceeded";\n                else prepared.reason = "prepare_not_applied";
+                if (prepared.state == ConfigurationApplyState::TimedOut)
+                    prepared.reason = "prepare_cooperative_deadline_exceeded";
+                else prepared.reason = "prepare_not_applied";
                 result.consumers.push_back(prepared);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
@@ -231,7 +234,9 @@ public:
                 ConfigurationApplyConsumer::Clock::now() > deadline) {
                 if (ConfigurationApplyConsumer::Clock::now() > deadline)
                     applied.state = ConfigurationApplyState::TimedOut;
-                if (applied.state == ConfigurationApplyState::TimedOut)\n                    applied.reason = "apply_cooperative_deadline_exceeded";\n                else applied.reason = "apply_not_applied";
+                if (applied.state == ConfigurationApplyState::TimedOut)
+                    applied.reason = "apply_cooperative_deadline_exceeded";
+                else applied.reason = "apply_not_applied";
                 result.consumers.push_back(applied);
                 consumer->Rollback(changeSet);
                 for (auto it = staged.rbegin(); it != staged.rend(); ++it) (*it)->Rollback(changeSet);
