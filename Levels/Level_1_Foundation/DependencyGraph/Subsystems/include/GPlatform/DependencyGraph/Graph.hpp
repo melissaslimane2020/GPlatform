@@ -242,7 +242,7 @@ inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context
  if(event.source.Empty())for(const auto&[id,node]:previous->Nodes())if(!next->FindNode(id)){event.source=node.source;break;}
  if(event.source.Empty())for(const auto&[id,edge]:next->Edges()){const auto* before=previous->FindEdge(id);if(!before||before->from!=edge.from||before->to!=edge.to||before->type!=edge.type||before->reason!=edge.reason||before->properties!=edge.properties||before->constraints.size()!=edge.constraints.size()||sourceChanged(before->source,edge.source)){event.source=edge.source;break;}}
  if(event.source.Empty())for(const auto&[id,edge]:previous->Edges())if(!next->FindEdge(id)){event.source=edge.source;break;}
- events_.Publish(std::move(event));return Result<SnapshotPtr>::Success(std::move(next));
+ try{events_.Publish(std::move(event));}catch(...){/* Event delivery must never turn an already-published snapshot into a reported commit failure. */}return Result<SnapshotPtr>::Success(std::move(next));
 }
 inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
 }
