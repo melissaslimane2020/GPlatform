@@ -623,3 +623,46 @@ auto node = std::make_shared<Distributed::Node>(
 - عند استنفاد المحاولات لا يُسقط الحدث. يجب أن ينجح حفظه في DLQ قبل تأكيد إزالته من Outbox.
 - اختبارات العامل تغطي فشل الإرسال، واستعادة عدد المحاولات بعد إعادة فتح Journal، والاستنفاد والعزل، وإعادة التفعيل اليدوية. واختبار TCP يغطي framing وإعادة الاتصال بعد قطع الطرف المقابل عبر loopback.
 
+
+---
+
+## P2 governance, scoped routing, consumer isolation and fair scheduling
+
+### Schema ownership and privacy contract
+
+- Every registered schema must have a stable non-empty owner. The owner is supplied to the access controller in EventAuthorizationRequest::schemaOwner for publish, subscribe, delivery and deletion decisions.
+- Schema-level and field-level DataClassification are persisted in the schema catalog. The schema classification must cover every field classification. A confidential or restricted schema must declare a non-empty, unique allowedConsumers list; delivery rejects subscribers whose consumerId is not listed.
+- Confidential/restricted events require a registered schema even when requireRegisteredSchemas is disabled. Their context classification must be at least the schema classification.
+- Confidential metadata is redacted from EventHistory; restricted history additionally clears tenant, workspace, project, partition and channel identifiers. Event diagnostics do not export serialized payloads.
+- DeleteOnRequest is enforced through EventBus::DeleteDurableEvent, which requires authentication and a successful EventOperation::Delete authorization decision. DeleteAfterRetention stores an expiry timestamp in Outbox v5 records; field-level retention uses the strictest declared period. EventOutbox::Expire(nowUnixMs) journals deletion before removing expired records. Distributed retry and replay paths invoke expiry maintenance.
+- Outbox v2/v3/v4 records remain readable; v5 adds project scope and expiry. Distributed envelope v1 remains readable; v2 carries project scope.
+
+**Storage boundary:** field classifications are policy metadata; the EventSerializer contract still owns payload encoding. EventHistory never stores payload bytes, but the Outbox journal stores serialized payload bytes as supplied by the serializer. This change does not claim automatic field-by-field payload encryption or redaction at rest; applications that require encrypted journals must provide an encrypted storage/filesystem layer.
+
+### Versioned scoped routing
+
+EventRouter::AddRule(type, EventRouteRule) installs a monotonic route-policy version. Rules can constrain channel, tenant, workspace, project, partition prefix, schema-version range and allowed schema fields. Only the active highest rule version is evaluated; stale versions cannot roll back the active policy. RemoveRule of the active version leaves older rules inactive rather than silently restoring them.
+
+Distributed publish APIs require an explicit matching route. Context-free Allows(type, channel) fails closed if scoped rules exist. Local dispatch retains an explicit configurable fallback through SetAllowUnregisteredLocal(false) for deny-by-default deployments. Project scope is validated in EventContext, carried in distributed envelope v2, and persisted in Outbox v5.
+
+### Subscription lifecycle and per-consumer quotas
+
+- Pause blocks new callback admissions; Resume reopens admission.
+- Reset prevents new admissions but does not wait for already admitted callbacks.
+- WaitForIdle(timeout) waits for admitted callbacks and bounded admission waiters. ResetAndWait(timeout) closes admission then waits. Calling it from the same subscription callback returns false rather than deadlocking.
+- maxInFlight bounds simultaneous callbacks per consumer. maxPendingDeliveries bounds publishers waiting for that consumer, and admissionTimeout bounds their wait. Admission overflow/timeout is counted in consumerAdmissionRejected.
+- Each subscription has an independent retryPolicy. Callback failures are retried within that budget and backoff; slowCallbackThreshold records slow consumer callbacks in slowCallbacks. Callback execution itself cannot be forcibly interrupted by C++; admissionTimeout is an admission wait timeout, not a preemption mechanism.
+
+### Priority aging
+
+PublishAsync now passes all five EventPriority levels to EventQueue. The queue uses weighted aging: every 250 ms a queued entry is promoted by one effective priority level, capped at Critical; equal effective priorities are served oldest-first. This prevents a continuously replenished critical stream from starving old Background/Low work. DropOldest and non-draining close continue to protect Critical entries.
+
+### Regression coverage added
+
+- EventRoutingContractTests: scoped tenant/workspace/project/partition/schema routes, monotonic rule versions, deny-by-default, schema consumer allowlists and confidential-history redaction.
+- EventSubscriptionLifecycleTests: pause/resume, wait and reset-and-wait, self-wait deadlock protection, bounded admission, independent callback retries and slow-consumer metrics.
+- EventQueueTests: aged Background work overtakes newer Critical work after its aging budget.
+- EventSchemaRegistryPersistenceTests: privacy/retention metadata survives catalog recovery and classification downgrades are rejected.
+- EventOutboxTests: project scope, expiry persistence and durable expiration.
+- EventSecurityTests: schema-owner propagation and authorized request-driven deletion.
+
