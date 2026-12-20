@@ -524,3 +524,60 @@ EventBus يجعل GPlatform منظومة مترابطة دون أن يجعل م�
 EventBus هو اللغة الحدثية المشتركة التي تسمح لأجزاء GPlatform بأن تتعاون دون أن تفقد استقلالها. يجب أن يكون سريعاً عندما يكون المسار محلياً، موثوقاً عندما يكون الحدث حرجاً، مرناً عند التوسع، صريحاً بشأن ضماناته، وآمناً في كل حدود الثقة.
 
 **الحدث حقيقة ذات عقد وهوية ومسار ومسؤولية. وEventBus هو النظام الذي يجعل انتقال هذه الحقيقة بين أجزاء المنصة أمراً يمكن الوثوق به وقياسه والتحكم فيه.**
+
+
+## Operational integration: durable distributed retry worker and TCP transport
+
+The distributed Outbox now persists delivery-attempt state independently from the immutable event identity. The append-only journal records the attempt count, last-attempt timestamp, ACK deadline, next-attempt timestamp, and last transport error. These retry fields are deliberately excluded from Outbox idempotency comparison. Existing Outbox event record formats `0x32425047` and `0x33425047` remain readable; retry state is stored as separate journal records.
+
+`PublishDistributedDurable` persists the initial attempt before sending. If the transport rejects the initial send, the event remains durable and the result is `Stored` with the retry scheduled; callers must not republish the same event as a way to force a retry.
+
+Start one background retry worker for each Outbox after configuring the destination sender. The worker scans due records, persists the next attempt before transport I/O, waits through the ACK deadline, applies the configured exponential backoff/jitter, and never deletes an event merely because the attempt budget was exhausted. A successfully validated processing ACK removes the record and wakes the worker. On exhaustion, the callback must persist the event in a durable dead-letter store and return true; the worker then acknowledges the Outbox record. If no durable quarantine succeeds, the record is parked with its last error and can be explicitly redriven using `EventOutbox::ResetRetry`.
+
+```cpp
+auto retryWorker = eventBus.StartDistributedOutboxRetry(
+    outbox,
+    [&](const OutboxEvent& item, std::string& error) {
+        auto& node = nodeFor(item.destinationPeer);
+        auto proof = proofFor(item.destinationPeer, item.destinationTopic);
+        return Distributed::SendOutboxEvent(node, item, proof, error);
+    },
+    EventRetryPolicy{},
+    std::chrono::seconds(3),
+    [&](const OutboxEvent& item, std::string& reason) {
+        DeadLetter letter;
+        letter.id = item.id;
+        letter.type = item.type;
+        letter.reason = reason;
+        letter.attempts = item.retryAttempts;
+        letter.payload = item.payload;
+        return deadLetterStore.Put(std::move(letter));
+    });
+```
+
+The EventBus owns and stops the worker during shutdown. The Outbox must outlive the EventBus worker. Sender callbacks must use bounded network timeouts and keep their referenced Node/security objects alive until the EventBus has stopped. Only one retry worker is registered per Outbox instance; its sender callback is responsible for routing each event using the persisted `destinationPeer` and `destinationTopic`.
+
+### TCP stream adapter
+
+`Distributed/TcpTransport.hpp` provides a concrete client-side TCP stream adapter. It uses a four-byte network-order frame-length prefix, bounded frame sizes, connect/read/write timeouts, TCP keepalive and TCP_NODELAY options, full-read/full-write loops, and reconnect attempts after a broken connection. The peer endpoint must speak the same length-prefixed framing protocol. The adapter is suitable for a single configured remote endpoint; use a peer-to-Node resolver when an Outbox contains multiple destinations.
+
+```cpp
+Distributed::TcpTransportConfig transportConfig;
+transportConfig.host = "127.0.0.1";
+transportConfig.port = 7400;
+transportConfig.maxFrameBytes = 16u * 1024u * 1024u;
+transportConfig.ioTimeout = std::chrono::seconds(3);
+auto transport = std::make_shared<Distributed::TcpTransport>(transportConfig);
+auto node = std::make_shared<Distributed::Node>(
+    Distributed::Config{}, transport, securityProvider);
+```
+
+The TCP adapter is a transport, not a TLS implementation: TCP keepalive is an OS-level liveness aid, not an application heartbeat, and it does not encrypt bytes by itself. Production deployments must provide authenticated frame protection through a cryptographic `SecurityProvider` and/or place the stream inside a properly verified TLS tunnel. The default `ProtectFrame` and `VerifyFrame` methods fail closed; a provider that merely copies bytes is not encryption and must not be treated as secure.
+
+### Retry-state operations and operator recovery
+
+- `RecordAttempt` appends the incremented attempt and ACK/next-retry deadlines before the sender is invoked.
+- `ScheduleRetry` persists a transport failure and the next due time without changing the immutable event identity.
+- `ResetRetry` is an explicit operator redrive operation. It resets the attempt counter and makes the existing event eligible immediately; it does not create a new event ID or payload.
+- A max-attempt event is retained, not discarded. A durable DLQ callback must complete before the Outbox record is acknowledged.
+- Retry-worker tests cover send failure followed by retry, attempt persistence, exhaustion/quarantine, operator reset, and ACK/removal behavior. TCP transport tests exercise the length-prefixed stream over loopback.
