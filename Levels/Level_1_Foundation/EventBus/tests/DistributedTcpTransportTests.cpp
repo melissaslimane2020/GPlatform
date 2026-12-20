@@ -52,4 +52,24 @@ int main(){
  assert(!stalledSent&&std::chrono::steady_clock::now()-sendStarted<std::chrono::seconds(2));
  stalledServer.join();stalledTransport.Close();close(stalledListener);
 
+
+ // Close must shutdown a socket to wake concurrent blocked send/receive,
+ // but defer the native close until both operations have released their guards.
+ const int closeListener=socket(AF_INET,SOCK_STREAM,0);assert(closeListener>=0);
+ sockaddr_in closeAddress{};closeAddress.sin_family=AF_INET;closeAddress.sin_addr.s_addr=htonl(INADDR_LOOPBACK);closeAddress.sin_port=0;
+ assert(bind(closeListener,reinterpret_cast<sockaddr*>(&closeAddress),sizeof(closeAddress))==0);
+ socklen_t closeAddressSize=sizeof(closeAddress);assert(getsockname(closeListener,reinterpret_cast<sockaddr*>(&closeAddress),&closeAddressSize)==0);assert(listen(closeListener,1)==0);
+ std::promise<void>closeAcceptedPromise;auto closeAccepted=closeAcceptedPromise.get_future();
+ std::thread closeServer([&]{const int client=accept(closeListener,nullptr,nullptr);assert(client>=0);closeAcceptedPromise.set_value();std::this_thread::sleep_for(std::chrono::milliseconds(400));shutdown(client,SHUT_RDWR);close(client);});
+ TcpTransportConfig closeConfig;closeConfig.host="127.0.0.1";closeConfig.port=ntohs(closeAddress.sin_port);closeConfig.maxFrameBytes=32u*1024u*1024u;closeConfig.ioTimeout=std::chrono::seconds(5);closeConfig.keepAlive=false;
+ TcpTransport closingTransport(closeConfig);std::vector<std::byte>closeFrame(24u*1024u*1024u,std::byte{0x33});std::string closeSendError,closeReceiveError;bool closeSendResult=true,closeReceiveResult=true;
+ std::thread closeSender([&]{closeSendResult=closingTransport.Send(closeFrame,closeSendError);});
+ std::thread closeReceiver([&]{std::vector<std::byte>inbound;closeReceiveResult=closingTransport.Receive(inbound,closeReceiveError);});
+ assert(closeAccepted.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+ const auto closeStarted=std::chrono::steady_clock::now();closingTransport.Close();
+ closeSender.join();closeReceiver.join();
+ assert(!closeSendResult&&!closeReceiveResult);
+ assert(std::chrono::steady_clock::now()-closeStarted<std::chrono::seconds(2));
+ std::string afterCloseError;assert(!closingTransport.Send(payload,afterCloseError));
+ closeServer.join();close(closeListener);
 }
