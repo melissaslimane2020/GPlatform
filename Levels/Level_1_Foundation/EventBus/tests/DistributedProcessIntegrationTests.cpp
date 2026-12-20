@@ -1,6 +1,7 @@
 #include <GPlatform/Events/Distributed/DistributedEventNode.hpp>
 #include <GPlatform/Events/Distributed/DistributedEventAcknowledgement.hpp>
 #include <GPlatform/Events/EventOutbox.hpp>
+#include <array>
 #include <cassert>
 #include <cerrno>
 #include <filesystem>
@@ -15,8 +16,9 @@ using namespace GPlatform::Events;
 namespace {
 bool Transfer(int fd,void*data,std::size_t size,bool sendMode){
  auto*p=static_cast<unsigned char*>(data);std::size_t done=0;
- while(done<size){ssize_t n=sendMode?::send(fd,p+done,size-done,MSG_NOSIGNAL):::recv(fd,p+done,size-done,0);if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;
+ while(done<size){ssize_t n=0;if(sendMode)n=static_cast<ssize_t>(::send(fd,p+done,size-done,MSG_NOSIGNAL));else n=static_cast<ssize_t>(::recv(fd,p+done,size-done,0));if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;
 }
+bool PipeTransfer(int fd,void*data,std::size_t size,bool writeMode){auto*p=static_cast<unsigned char*>(data);std::size_t done=0;while(done<size){ssize_t n=writeMode?::write(fd,p+done,size-done):::read(fd,p+done,size-done);if(n<=0)return false;done+=static_cast<std::size_t>(n);}return true;}
 class SocketTransport final:public Distributed::Transport{
 public:explicit SocketTransport(int fd):fd_(fd){}~SocketTransport()override{Close();}
  bool Send(std::span<const std::byte> frame,std::string&error)override{if(!Transfer(fd_,const_cast<std::byte*>(frame.data()),frame.size(),true)){error="socket send failed";return false;}return true;}
@@ -48,7 +50,7 @@ void ChildReceiveAndCommit(int fd,const std::filesystem::path&peerPath,bool send
   usleep(120000);
   Distributed::ProcessingAcknowledgement ack{EventId{501},1,"receiver","partition","consumer",Distributed::AcknowledgementKind::Duplicate};
   std::vector<std::byte>bytes;if(!Distributed::EncodeAcknowledgement(ack,bytes))_exit(25);
-  std::uint32_t n=static_cast<std::uint32_t>(bytes.size());if(!Transfer(ackFd,&n,sizeof(n),true)||!Transfer(ackFd,bytes.data(),bytes.size(),true))_exit(26);
+  std::uint32_t n=static_cast<std::uint32_t>(bytes.size());if(!PipeTransfer(ackFd,&n,sizeof(n),true)||!PipeTransfer(ackFd,bytes.data(),bytes.size(),true))_exit(26);
  }
  _exit(0);
 }
@@ -71,7 +73,7 @@ int main(){
  ::close(second[1]);::close(ackPipe[1]);
  {auto senderStore=std::make_shared<Distributed::PeerStateStore>(senderPath);auto transport=std::make_shared<SocketTransport>(second[0]);Distributed::Node sender(Distributed::Config{},transport,std::make_shared<AllowSecurity>(),senderStore);std::string error;assert(sender.Send("receiver","events",{},frame,error));}
  assert(outbox.Size()==1); // never delete before a valid ACK arrives
- std::uint32_t ackSize=0;assert(Transfer(ackPipe[0],&ackSize,sizeof(ackSize),false));assert(ackSize<65536);std::vector<std::byte>ackBytes(ackSize);assert(Transfer(ackPipe[0],ackBytes.data(),ackBytes.size(),false));
+ std::uint32_t ackSize=0;assert(PipeTransfer(ackPipe[0],&ackSize,sizeof(ackSize),false));assert(ackSize<65536);std::vector<std::byte>ackBytes(ackSize);assert(PipeTransfer(ackPipe[0],ackBytes.data(),ackBytes.size(),false));
  Distributed::ProcessingAcknowledgement ack;assert(Distributed::DecodeAcknowledgement(ackBytes,ack));assert(ack.eventId==item.id&&ack.sequence==1&&ack.peerId=="receiver"&&ack.kind==Distributed::AcknowledgementKind::Duplicate);
  assert(outbox.Acknowledge(ack.eventId));assert(outbox.Size()==0);::close(ackPipe[0]);assert(::waitpid(child,&status,0)==child&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
  // A corrupted frame is rejected by the receiver integrity check.
