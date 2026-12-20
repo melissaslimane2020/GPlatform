@@ -6,7 +6,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[6]
-TEMPLATE = ROOT / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate/app/build.gradle.kts"
+ANDROID_TEMPLATE = ROOT / "Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate"
+TEMPLATE = ANDROID_TEMPLATE / "app/build.gradle.kts"
+JAVA_BRIDGE = ANDROID_TEMPLATE / "app/src/main/java/com/gplatform/configuration/ConfigurationSecretBridge.java"
+NATIVE_HOST = ANDROID_TEMPLATE / "app/src/main/cpp/GameActivityHost.cpp"
 
 
 class AndroidGradleContractTests(unittest.TestCase):
@@ -19,6 +22,20 @@ class AndroidGradleContractTests(unittest.TestCase):
         self.assertIn('version = "3.31.6"', self.script)
         self.assertIn('path = file("src/main/cpp/CMakeLists.txt")', self.script)
         self.assertIn('implementation("androidx.games:games-activity:4.4.2")', self.script)
+
+    def test_keystore_bridge_is_in_the_real_application_main_source_set(self):
+        self.assertTrue(JAVA_BRIDGE.is_file(), "Keystore bridge must be packaged from app/src/main/java")
+        self.assertNotIn("sourceSets", self.script,
+                         "Custom source sets require an explicit bridge inclusion contract")
+
+    def test_native_keystore_initialization_precedes_runtime_creation(self):
+        native = NATIVE_HOST.read_text(encoding="utf-8")
+        initialize = native.find("initializeConfigurationSecretBridge(app)")
+        create_runtime = native.find("api->create(&hostInfo, &runtime)")
+        self.assertGreaterEqual(initialize, 0)
+        self.assertGreater(create_runtime, initialize,
+                           "JNI Keystore initialization must precede runtime configuration loading")
+        self.assertIn("secret configuration operations will fail closed", native)
 
     def test_profile_variant_is_release_optimized_but_debuggable(self):
         self.assertIn('create("profile")', self.script)

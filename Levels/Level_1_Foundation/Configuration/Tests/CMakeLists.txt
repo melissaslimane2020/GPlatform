@@ -1,6 +1,9 @@
 add_test(NAME GPlatformConfigurationAndroidBridgeParity
     COMMAND ${CMAKE_COMMAND}
         -P "${CMAKE_CURRENT_SOURCE_DIR}/VerifyAndroidBridgeParity.cmake")
+add_test(NAME GPlatformConfigurationAndroidApplicationIntegration
+    COMMAND ${CMAKE_COMMAND}
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/VerifyAndroidApplicationIntegration.cmake")
 
 add_executable(GPlatformConfigurationTests Unit/ConfigurationServiceTests.cpp)
 target_link_libraries(GPlatformConfigurationTests PRIVATE GPlatform::Configuration)

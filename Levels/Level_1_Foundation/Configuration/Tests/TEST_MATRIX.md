@@ -15,7 +15,8 @@ This matrix is the authoritative classification of every checked-in test source 
 | `Security/ConfigurationBackupRepositoryTests.cpp` | Modern Active | `GPlatformConfigurationBackupRepositoryTests`; versioned snapshots, retention, selective restore and revision binding |
 | `Compatibility/ConfigurationFormatMigrationTests.cpp` | Legacy Compatibility Active | `GPlatformCompatibilityFormatMigrationTests`; verifies supported old on-disk formats are read by the modern store |
 | `PackageConsumer/CMakeLists.txt`, `PackageConsumer/main.cpp`, `PackageConsumer/RunInstalledPackageConsumer.cmake` | Modern Active Integration | `GPlatformConfigurationInstalledPackageConsumer`; installs the module and builds a clean external consumer without manually finding Threads |
-| `VerifyAndroidBridgeParity.cmake` | Modern Active Integration | `GPlatformConfigurationAndroidBridgeParity`; requires the canonical module Java bridge and exported Android template bridge to be byte-for-byte identical |
+| `VerifyAndroidBridgeParity.cmake` | Modern Active Integration | `GPlatformConfigurationAndroidBridgeParity`; requires the canonical module Java bridge and exported Android template bridge to be byte-for-byte identical; source parity only |
+| `VerifyAndroidApplicationIntegration.cmake` | Modern Active Integration (static source contract) | `GPlatformConfigurationAndroidApplicationIntegration`; verifies the Java bridge is in the Android app's conventional `src/main/java` source set and native JNI initialization precedes runtime creation; not a device test |
 | `Legacy/Archive/LegacyAtomicConfigurationPersistenceTests.cpp` | Archived | Historical `GPlatform/Core` API; excluded from modern build |
 | `Legacy/Archive/LegacyConfigurationSecurityTests.cpp` | Archived | Historical `GPlatform/Core` security API; excluded from modern build |
 | `Legacy/Archive/LegacyConfigurationLayerStackTests.cpp` | Archived | Historical layer-stack API; excluded from modern build |
@@ -30,6 +31,7 @@ This matrix is the authoritative classification of every checked-in test source 
 - Files under `Legacy/Archive` are not part of the product's test inventory, cannot be used as evidence of modern behavior, and must not be added to active targets without migration to current public APIs and a matrix update.
 - The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
 - A new test source must be classified here in the same change that adds or removes its CMake target.
+- Source-parity and source-order checks prove repository integration contracts only. They do not prove Gradle packaging, AndroidKeyStore behavior, JNI invocation, or native secret round-tripping on a device.
 
 
 ## Android instrumentation suite (outside CTest)
