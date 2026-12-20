@@ -1,5 +1,6 @@
 #pragma once
 #include "Graph.hpp"
+#include "DependencyResolver.hpp"
 #include <cstdint>
 #include <iomanip>
 #include <sstream>
@@ -21,6 +22,13 @@ public:
   Add(hash,s.Nodes().size());for(const auto&[id,n]:s.Nodes()){Add(hash,id);Add(hash,n.kind);Add(hash,n.label);Add(hash,n.version);AddSource(hash,n.source);Add(hash,n.properties.size());for(const auto&[k,v]:n.properties){Add(hash,k);Add(hash,v);}AddConstraints(hash,n.constraints);}
   Add(hash,s.Edges().size());for(const auto&[id,e]:s.Edges()){Add(hash,id);Add(hash,e.from);Add(hash,e.to);Add(hash,static_cast<std::uint64_t>(e.type));AddSource(hash,e.source);Add(hash,e.reason);Add(hash,e.properties.size());for(const auto&[k,v]:e.properties){Add(hash,k);Add(hash,v);}AddConstraints(hash,e.constraints);}
   std::ostringstream out;out<<"gpf1-"<<std::hex<<std::setfill('0')<<std::setw(16)<<hash;return out.str();
+ }
+ static std::string Compute(const Snapshot& s,const ResolutionPolicy& policy,std::string_view schema_version="1",std::string_view policy_version="1"){
+  std::uint64_t hash=14695981039346656037ull;Add(hash,std::string_view("GPlatform.DependencyGraph.ResolutionFingerprint.v1"));
+  Add(hash,Compute(s,schema_version,policy_version));Add(hash,static_cast<std::uint64_t>(policy.preference));
+  Add(hash,static_cast<std::uint64_t>(policy.include_optional?1:0));Add(hash,static_cast<std::uint64_t>(policy.maximum_search_states));
+  Add(hash,policy.priority_property);Add(hash,policy.preferred_sources.size());for(const auto& source:policy.preferred_sources)Add(hash,source);
+  std::ostringstream out;out<<"gpr1-"<<std::hex<<std::setfill('0')<<std::setw(16)<<hash;return out.str();
  }
 };
 }
