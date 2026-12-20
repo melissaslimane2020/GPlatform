@@ -14,7 +14,7 @@ public:
  int effect=0;std::uint64_t cursor=0;
 };
 int main(){
- EventBus bus;
+ EventBus bus;bus.Router().SetAllowUnregisteredLocal(true);
  auto consumer=std::make_shared<AtomicConsumer>();
  auto subscription=bus.SubscribeTransactional<int>(consumer);assert(subscription.IsActive());
  EventContext context;context.sequence=41;
