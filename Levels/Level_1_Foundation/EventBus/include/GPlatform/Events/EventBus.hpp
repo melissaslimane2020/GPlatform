@@ -15,6 +15,7 @@
 #include "EventCheckpointStore.hpp"
 #include "Distributed/DistributedEventNode.hpp"
 #include "Distributed/DistributedEventEnvelope.hpp"
+#include "Distributed/DistributedOutboxSender.hpp"
 #include "Distributed/DistributedEventAcknowledgement.hpp"
 #include "Distributed/PeerStateStore.hpp"
 #include "EventDeadLetterStore.hpp"
@@ -202,12 +203,13 @@ public:
   auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==ack.eventId&&e.sequence==ack.sequence&&e.partitionKey==ack.partitionKey&&e.destinationPeer==expectedPeer&&e.destinationTopic==topic;});
   if(found==pending.end())return EventResult::Failure(EventStatus::Rejected,"ACK does not match pending Outbox event");
   if(!outbox.Acknowledge(ack.eventId))return EventResult::Failure(EventStatus::StorageFailed,"ACK received but Outbox commit failed");
+  WakeRetryWorker(state_,outbox);
   return{EventStatus::Delivered,1,"Remote processing acknowledged",ack.sequence};
  }
  bool QuarantineDistributedOutbox(EventOutbox&outbox,EventDeadLetterStore&deadLetters,EventId id,std::string reason,std::uint32_t attempts){
   auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==id;});if(found==pending.end())return false;
   DeadLetter letter;letter.id=found->id;letter.type=found->type;letter.reason=std::move(reason);letter.attempts=attempts;letter.payload=found->payload;
-  if(!deadLetters.Put(std::move(letter)))return false;return outbox.Acknowledge(id);
+  if(!deadLetters.Put(std::move(letter)))return false;const bool acknowledged=outbox.Acknowledge(id);if(acknowledged)WakeRetryWorker(state_,outbox);return acknowledged;
  }
 
  template<class T> requires std::default_initializable<T>
@@ -356,6 +358,7 @@ private:
   Audit(state_,{EventOperation::Subscribe,{},type,slot->options.principal.subject,{},slot->options.tenantId,slot->options.workspaceId,slot->options.channel,"accepted",{}});return EventSubscription(slot->active,slot->gate);
  }
  static void StopRetryWorkers(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> workers;{std::scoped_lock lock(s->retryWorkersMutex);for(auto&[outbox,worker]:s->retryWorkers){(void)outbox;workers.push_back(worker);}s->retryWorkers.clear();}for(auto&worker:workers)if(worker)worker->Stop();}
+ static void WakeRetryWorker(const std::shared_ptr<State>&s,EventOutbox&outbox)noexcept{std::shared_ptr<DistributedOutboxRetryWorker> worker;{std::scoped_lock lock(s->retryWorkersMutex);auto i=s->retryWorkers.find(&outbox);if(i!=s->retryWorkers.end())worker=i->second;}if(worker)worker->Wake();}
  static bool Matches(const EventSubscriptionOptions&o,const EventContext&c){return o.Matches(c);}
  static void Audit(const std::shared_ptr<State>&s,const EventAuditRecord&r)noexcept{if(s->config.auditSink)s->config.auditSink->Record(r);}
  static void NotifyDrained(const std::shared_ptr<State>&s)noexcept{{std::scoped_lock lock(s->drainMutex);}s->drained.notify_all();}
