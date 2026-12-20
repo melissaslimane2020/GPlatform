@@ -31,14 +31,15 @@ inline bool WriteSnapshot(std::ostream& o,const Snapshot& s){
  for(const auto&[_,n]:s.Nodes())if(!WriteString(o,n.id)||!WriteString(o,n.kind)||!WriteString(o,n.label)||!WriteString(o,n.version)||!WriteSource(o,n.source)||!WriteMap(o,n.properties)||!WriteConstraints(o,n.constraints))return false;
  if(!WriteU64(o,s.Edges().size()))return false;for(const auto&[_,e]:s.Edges())if(!WriteString(o,e.id)||!WriteString(o,e.from)||!WriteString(o,e.to)||!WriteU64(o,static_cast<std::uint64_t>(e.type))||!WriteSource(o,e.source)||!WriteString(o,e.reason)||!WriteMap(o,e.properties)||!WriteConstraints(o,e.constraints))return false;return static_cast<bool>(o);
 }
-inline SnapshotPtr ReadSnapshot(std::istream& i){
+struct DecodedSnapshot { std::string id; std::uint64_t revision{}; Context context; std::map<std::string,Node> nodes; std::map<std::string,Edge> edges; };
+inline std::optional<DecodedSnapshot> ReadSnapshot(std::istream& i){
  char magic[9]{};if(!i.read(magic,9)||std::string(magic,9)!="GPGSNAP01")return{};std::string schema,policy,id;std::uint64_t revision{},count{};Context context;std::map<std::string,Node> nodes;std::map<std::string,Edge> edges;
  if(!ReadString(i,schema)||schema!="1"||!ReadString(i,policy)||policy!="1"||!ReadString(i,id)||!ReadU64(i,revision)||!ReadContext(i,context)||!ReadU64(i,count)||count>MaxCollection)return{};
  for(std::uint64_t n=0;n<count;++n){Node node;if(!ReadString(i,node.id)||!ReadString(i,node.kind)||!ReadString(i,node.label)||!ReadString(i,node.version)||!ReadSource(i,node.source)||!ReadMap(i,node.properties)||!ReadConstraints(i,node.constraints)||!nodes.emplace(node.id,std::move(node)).second)return{};}
  if(!ReadU64(i,count)||count>MaxCollection)return{};
  for(std::uint64_t n=0;n<count;++n){Edge edge;std::uint64_t type{};if(!ReadString(i,edge.id)||!ReadString(i,edge.from)||!ReadString(i,edge.to)||!ReadU64(i,type)||type>static_cast<std::uint64_t>(EdgeType::Replaces)||!ReadSource(i,edge.source)||!ReadString(i,edge.reason)||!ReadMap(i,edge.properties)||!ReadConstraints(i,edge.constraints))return{};edge.type=static_cast<EdgeType>(type);if(!edges.emplace(edge.id,std::move(edge)).second)return{};}
  if(i.peek()!=std::char_traits<char>::eof()||!detail::Validate(context,nodes,edges))return{};
- return SnapshotPtr(new Snapshot(std::move(id),revision,std::move(context),std::move(nodes),std::move(edges)));
+ return DecodedSnapshot{std::move(id),revision,std::move(context),std::move(nodes),std::move(edges)};
 }
 }
 struct SnapshotMetadata { std::string id,fingerprint;std::uint64_t revision{}; };
@@ -59,11 +60,11 @@ public:
  }
  Result<SnapshotPtr> Load(const std::string& id)const{
   std::ifstream in(FileFor(id),std::ios::binary);if(!in)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::NotFound,"Historical snapshot not found",id));
-  auto snapshot=snapshot_repository_detail::ReadSnapshot(in);if(!snapshot||snapshot->Id()!=id)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot file is corrupt or incompatible",id));return Result<SnapshotPtr>::Success(std::move(snapshot));
+  auto decoded=snapshot_repository_detail::ReadSnapshot(in);if(!decoded||decoded->id!=id)return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot file is corrupt or incompatible",id));auto snapshot=SnapshotPtr(new Snapshot(std::move(decoded->id),decoded->revision,std::move(decoded->context),std::move(decoded->nodes),std::move(decoded->edges)));return Result<SnapshotPtr>::Success(std::move(snapshot));
  }
  Result<std::vector<SnapshotMetadata>> List()const{
   std::vector<SnapshotMetadata> items;std::error_code ec;if(!std::filesystem::exists(root_,ec))return Result<std::vector<SnapshotMetadata>>::Success({});
-  for(const auto& entry:std::filesystem::directory_iterator(root_,ec)){if(ec)return Result<std::vector<SnapshotMetadata>>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot enumerate snapshot repository: "+ec.message()));if(entry.path().extension()!=".gpg")continue;std::ifstream in(entry.path(),std::ios::binary);auto snapshot=snapshot_repository_detail::ReadSnapshot(in);if(!snapshot)return Result<std::vector<SnapshotMetadata>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Corrupt snapshot encountered",entry.path().filename().string()));items.push_back({snapshot->Id(),GraphFingerprint::Compute(*snapshot),snapshot->Revision()});}
+  for(const auto& entry:std::filesystem::directory_iterator(root_,ec)){if(ec)return Result<std::vector<SnapshotMetadata>>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot enumerate snapshot repository: "+ec.message()));if(entry.path().extension()!=".gpg")continue;std::ifstream in(entry.path(),std::ios::binary);auto decoded=snapshot_repository_detail::ReadSnapshot(in);if(!decoded)return Result<std::vector<SnapshotMetadata>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Corrupt snapshot encountered",entry.path().filename().string()));auto snapshot=SnapshotPtr(new Snapshot(decoded->id,decoded->revision,std::move(decoded->context),std::move(decoded->nodes),std::move(decoded->edges)));items.push_back({snapshot->Id(),GraphFingerprint::Compute(*snapshot),snapshot->Revision()});}
   std::sort(items.begin(),items.end(),[](const auto&a,const auto&b){return a.revision==b.revision?a.id<b.id:a.revision<b.revision;});return Result<std::vector<SnapshotMetadata>>::Success(std::move(items));
  }
  Result<void> Prune(){
