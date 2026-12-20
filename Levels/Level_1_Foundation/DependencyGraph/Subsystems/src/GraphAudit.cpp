@@ -24,11 +24,11 @@ void RecordGraphAudit(const std::shared_ptr<GraphAuditTrail>& trail,const GraphE
 
 GPlatform::DependencyGraph::Result<void> GraphAuditTrail::Save(std::ostream& output)const{
  const auto entries=Entries();if(!Verify())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot persist an invalid graph audit chain"));
- output<<"GPGAUD01 "<<entries.size()<<"\\n";
+ output<<"GPGAUD01 "<<entries.size()<<"\n";
  const auto writeVector=[&](const std::vector<std::string>& values){output<<values.size();for(const auto& value:values)output<<' '<<std::quoted(value);output<<' ';};
  for(const auto& entry:entries){
   output<<entry.sequence<<' '<<entry.revision<<' '<<entry.approved<<' '<<std::quoted(entry.actor)<<' '<<std::quoted(entry.action)<<' '<<std::quoted(entry.snapshot_id)<<' '<<std::quoted(entry.previous_snapshot_id)<<' '<<std::quoted(entry.previous_hash)<<' '<<std::quoted(entry.chain_hash)<<' ';
-  writeVector(entry.source_systems);writeVector(entry.changed_node_ids);writeVector(entry.removed_node_ids);writeVector(entry.changed_edge_ids);writeVector(entry.removed_edge_ids);output<<"\\n";
+  writeVector(entry.source_systems);writeVector(entry.changed_node_ids);writeVector(entry.removed_node_ids);writeVector(entry.changed_edge_ids);writeVector(entry.removed_edge_ids);output<<"\n";
  }
  if(!output)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Failed to write graph audit stream"));
  return Result<void>::Success();
