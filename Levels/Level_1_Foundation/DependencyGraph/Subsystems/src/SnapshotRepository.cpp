@@ -2,7 +2,7 @@
 
 namespace GPlatform::DependencyGraph {
 Result<void> SnapshotRepository::Save(const SnapshotPtr& snapshot) {
-  if(!snapshot)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Cannot persist an empty snapshot"));if(!snapshot_repository_detail::ValidSnapshotId(snapshot->Id()))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot ID is not a safe repository filename",snapshot->Id()));
+  if(!snapshot)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Cannot persist an empty snapshot"));if(schema_version_.empty()||policy_version_.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot schema and policy versions must be non-empty"));if(!snapshot_repository_detail::ValidSnapshotId(snapshot->Id()))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Snapshot ID is not a safe repository filename",snapshot->Id()));
   std::error_code ec;std::filesystem::create_directories(root_,ec);if(ec)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Cannot create snapshot repository: "+ec.message()));
   const auto destination=FileFor(snapshot->Id());if(std::filesystem::exists(destination,ec))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Snapshot already exists",snapshot->Id()));
   const auto temporary=destination.string()+".tmp-"+detail::NewStoreIdentity();{std::ofstream out(temporary,std::ios::binary|std::ios::trunc);if(!out||!snapshot_repository_detail::WriteSnapshot(out,*snapshot,schema_version_,policy_version_)){out.close();std::filesystem::remove(temporary,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot serialization failed",snapshot->Id()));}out.flush();if(!out){out.close();std::filesystem::remove(temporary,ec);return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot flush failed",snapshot->Id()));}}
@@ -26,7 +26,7 @@ Result<std::vector<SnapshotMetadata>> SnapshotRepository::List() const {
  
 }
 
-Result<void> SnapshotRepository::Prune {
+Result<void> SnapshotRepository::Prune() {
   if(retention_.maximum_snapshots==0)return Result<void>::Success();auto listed=List();if(!listed)return Result<void>::Failure(listed.Failure());auto& items=listed.Value();if(items.size()<=retention_.maximum_snapshots)return Result<void>::Success();
   const auto removeCount=items.size()-retention_.maximum_snapshots;for(std::size_t i=0;i<removeCount;++i){std::error_code ec;std::filesystem::remove(FileFor(items[i].id),ec);if(ec)return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Snapshot retention cleanup failed: "+ec.message(),items[i].id));}return Result<void>::Success();
  
