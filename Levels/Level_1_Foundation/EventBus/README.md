@@ -540,7 +540,7 @@ auto retryWorker = eventBus.StartDistributedOutboxRetry(
     [&](const OutboxEvent& item, std::string& error) {
         auto& node = nodeFor(item.destinationPeer);
         auto proof = proofFor(item.destinationPeer, item.destinationTopic);
-        return Distributed::SendOutboxEvent(node, item, proof, error);
+        return Distributed::SendOutboxEvent(node, item, proof, error, transportConfig.maxFrameBytes);
     },
     EventRetryPolicy{},
     std::chrono::seconds(3),
