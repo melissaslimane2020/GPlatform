@@ -1,7 +1,7 @@
 # FBI — التقرير الجنائي لنظام EventBus
 **المستودع:** `melissaslimane2020/GPlatform`  
 **الفرع المفحوص:** `main`  
-**Commit المفحوص قبل مزامنة التقرير:** `348f0fd5b23df1d8f9f607cb42f300f59d6c2007`  
+**Commit المفحوص قبل مزامنة التقرير:** `132c98738ab11bbe9a9683da927cb77512725d39`  
 **مرجع المتطلبات:** [README.md الرسمي](./README.md)  
 **نطاق التقرير:** مقارنة متطلبات README مع الشيفرة الفعلية التي أمكن فحصها داخل مجلد EventBus.  
 **طبيعة التقرير:** تدقيق فجوات ومخاطر تنفيذية، وليس ادعاءً بأن كل بند يمثل عطلاً وقع فعلاً في بيئة تشغيل.
@@ -255,6 +255,7 @@
 5. **EventSchema / EventSchemaRegistry**
    - أضيفت حقول schema بنيوية (name/type/required/default/enum/min/max)، وفحص توافق backward/forward/full على مستوى الحقول والأنواع والحقول المطلوبة والافتراضيات وenum والحدود الرقمية.
    - أضيف EnablePersistence(path,error) لكتالوج مخططات دائم عبر EventJournal، مع استعادة الإصدارات التاريخية وSnapshotAll.
+   - أضيف دعم Validate(value, version, error) حتى يتمكن التطبيق من ربط validator مختلف بكل إصدار تاريخي.
    - أزيل اعتماد الاسم الافتراضي على typeid(T).name؛ التسجيل يتطلب اسماً منشوراً ثابتاً، ويظل type_index للربط المحلي فقط.
    - أضيف EventSchemaRegistryPersistenceTests لتغطية الاستعادة وقبول/رفض التوافق البنيوي.
    - **حد متبقٍ:** استعادة metadata لا تنشئ تلقائياً validator تنفيذي لكل إصدار قديم؛ يجب على التطبيق تسجيل الإصدار/validator المحلي الذي يريد تنفيذه.
