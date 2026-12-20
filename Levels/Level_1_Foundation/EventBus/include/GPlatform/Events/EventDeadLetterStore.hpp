@@ -15,7 +15,7 @@ namespace GPlatform::Events {
 struct DeadLetterStoreOptions {
  std::size_t maxEntries=4096;
  std::size_t maxPayloadBytes=256u*1024u*1024u;
- std::size_t maxPayloadPerLetter=8u*1024u*1024u;
+ std::size_t maxPayloadPerLetter=64u*1024u*1024u;
  std::size_t maxAuditRecords=100000;
  std::chrono::hours retention=std::chrono::hours(24*30);
 };
@@ -48,6 +48,7 @@ public:
  std::vector<DeadLetterAuditEntry> RedriveHistory(EventId)const;
  std::size_t Size()const noexcept;
  bool ApplyRetention(const std::filesystem::path&,std::chrono::hours,std::size_t,std::chrono::system_clock::time_point,std::string&);
+ bool ApplyConfiguredRetention(const std::filesystem::path&,std::chrono::system_clock::time_point,std::string&);
  bool Compact(const std::filesystem::path&,std::string&);
  bool RestoreBackup(const std::filesystem::path&,std::string&);
  JournalStorageMetrics StorageMetrics()const noexcept;
