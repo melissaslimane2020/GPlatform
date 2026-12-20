@@ -6,7 +6,7 @@ This matrix is the authoritative classification of every checked-in test source 
 |---|---|---|
 | `Unit/ConfigurationServiceTests.cpp` | Modern Active | `GPlatformConfigurationTests`; current service, resolver, profile, persistence and lifecycle behavior |
 | `Unit/ConfigurationSchemaContractTests.cpp` | Modern Active | `GPlatformConfigurationSchemaContractTests`; current schema contract |
-| `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector/file-store boundary, redacted events and snapshots, move-clearing and recursive temporary-value wiping |
+| `Security/ConfigurationSecretStorageTests.cpp` | Modern Active | `GPlatformConfigurationSecretStorageTests`; current secret protector/file-store boundary, redacted events and snapshots, authorized/denied legacy secret deletion, move-clearing and recursive temporary-value wiping |
 | `Security/ConfigurationPlatformPathTests.cpp` | Modern Active | `GPlatformConfigurationPlatformPathTests`; safe private-directory creation and symlink traversal rejection |
 | `Unit/ConfigurationApplyCancellationTests.cpp` | Modern Active | `GPlatformConfigurationApplyCancellationTests`; cooperative apply deadline token and rollback |
 | `Security/ConfigurationAuditStoreTests.cpp` | Modern Active | `GPlatformConfigurationAuditStoreTests`; durable append, query, export and retention |
@@ -38,7 +38,7 @@ CTest also runs `GPlatformConfigurationAndroidBridgeParity` on every configured 
 
 The exported Android application template has a device-side instrumentation suite at
 `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate/app/src/androidTest/java/com/gplatform/configuration/ConfigurationSecretBridgeInstrumentedTest.java`.
-It exercises the packaged `ConfigurationSecretBridge` against the real `AndroidKeyStore` and covers AES-GCM round-trip, plaintext input-buffer clearing, V1 historical-envelope decryption after V2 write-key rotation, ciphertext tampering, unknown/missing aliases, and deletion of a required key. It is intentionally not counted among the CTest executables above.
+It exercises the packaged `ConfigurationSecretBridge` against the real `AndroidKeyStore` and covers AES-GCM round-trip, plaintext input-buffer clearing, V1 historical-envelope decryption after V2 write-key rotation using isolated test aliases, ciphertext tampering, unknown/missing aliases, and deletion of a required key. It is intentionally not counted among the CTest executables above.
 
 Run it on an attached Android device or emulator with:
 `./gradlew :app:connectedDebugAndroidTest`
