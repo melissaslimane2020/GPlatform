@@ -147,9 +147,16 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
  try{
   EventJournal replacement(temporary);
   for(const auto&record:records){if(record.type.empty()||!replacement.Append(record.type,record.payload)){error="Could not append compacted journal snapshot";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}}
+  if(records.empty()){std::ofstream empty(temporary,std::ios::binary|std::ios::trunc);empty.flush();if(!empty){error="Could not create empty compacted journal";return false;}empty.close();
+#ifdef _WIN32
+   HANDLE emptyHandle=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(emptyHandle==INVALID_HANDLE_VALUE){error="Could not open empty compacted journal";return false;}const BOOL emptyFlushed=FlushFileBuffers(emptyHandle);CloseHandle(emptyHandle);if(!emptyFlushed){error="Could not flush empty compacted journal";return false;}
+#else
+   const int emptyFd=::open(temporary.c_str(),O_RDWR);if(emptyFd<0){error="Could not open empty compacted journal";return false;}const int emptyFlushed=::fsync(emptyFd);::close(emptyFd);if(emptyFlushed!=0){error="Could not flush empty compacted journal";return false;}
+#endif
+  }
   const auto replacementSequence=replacement.LastSequence();
 #ifdef _WIN32
-  if(!MoveFileExW(temporary.c_str(),file_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){error="Atomic journal replacement failed: "+std::to_string(GetLastError());return false;}
+  if(!MoveFileExW(temporary.c_str(),file_.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){error="Atomic journal replacement failed: "+std::to_string(GetLastError());std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
   lastSequence_=replacementSequence;return true;
 #else
   if(::rename(temporary.c_str(),file_.c_str())!=0){error="Atomic journal replacement failed";std::error_code ignored;std::filesystem::remove(temporary,ignored);return false;}
