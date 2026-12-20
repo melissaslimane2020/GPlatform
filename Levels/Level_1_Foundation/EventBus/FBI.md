@@ -216,3 +216,57 @@
 
 - **التحقق المنفذ في بيئة العمل:** تم بناء harness CMake معزول للمصادر الجديدة وتشغيل 4 اختبارات بنجاح (Outbox retry، TCP transport، Outbox sender adapter، توافق صيغة Outbox القديمة)، كما نجحت تشغيلات AddressSanitizer وUndefinedBehaviorSanitizer لهذه المسارات. هذا ليس بديلاً عن بناء كامل هدف GPlatform EventBus وتشغيل مجموعة CTest الكاملة؛ لم يتم الادعاء بتنفيذ ذلك هنا.
 
+
+
+---
+
+## تحديث تنفيذ بنود P1 — 2026-12-20
+
+هذا تحديث لحالة الشيفرة بعد تنفيذ تغييرات على main. لا يعني أن كل البنود الأصلية أغلقت؛ البنود المتبقية مذكورة صراحة أدناه.
+
+### تغييرات منفذة في المصدر
+
+1. **DistributedEventNode / PeerStateStore**
+   - أضيف حفظ دائم لحاجز التسلسل الصادر لكل peer/topic، ويحجز sequence قبل النقل حتى لا يعاد استخدامه بعد فشل الاتصال أو إعادة تشغيل Node.
+   - أضيف حاجز استقبال دائم لا يثبت إلا عبر CommitReceivedSequence بعد أن يحفظ المستهلك أثر المعالجة. لذلك الانهيار قبل commit يسمح بإعادة التسليم بدلاً من إسقاط الحدث.
+   - تم إصلاح فحص replay: يرفض sequence الأقدم دائماً، ويسمح بإعادة data frame بنفس sequence فقط لمعالجة فقد ACK. لا يكفي العلم غير الصفري لتجاوز حاجز التسلسل.
+   - أضيف PeerForgotten tombstone وForgetPeer/ForgetPeerState لإزالة حالة نظير بصورة دائمة بعد إبطال اعتماده، مع احترام maxPeerStates على الحالة الدائمة والمرصودة.
+   - **غير مغلق بالكامل:** لا يوجد TTL آلي لحالة النظير. حذف high-water mark زمنياً دون session epoch أو تدوير اعتماد آمن يعيد قبول إطارات قديمة؛ لذلك المتاح حالياً retirement إداري صريح فقط.
+
+2. **EventBus / checkpoint والمعاملات**
+   - أضيف TransactionalEventConsumer<T> وSubscribeTransactional<T>. عقد التنفيذ يلزم التطبيق بدمج أثر العمل وتقدم المستهلك في معاملة واحدة يملكها.
+   - SubscribeCheckpointed يظل at-least-once وليس exactly-once؛ لا يمكن للناقل جعل callback خارجي وملف checkpoint معاملة واحدة تلقائياً.
+   - أضيف TransactionalConsumerTests لاختبار ربط واجهة EventBus بالمحول.
+   - **غير مغلق بالكامل:** لم تُضف اختبارات process-kill مستقلة لكل حد داخل adapter يربط قاعدة بيانات فعلية؛ atomicity مسؤولية تنفيذ التطبيق/قاعدة بياناته.
+
+3. **DistributedReliabilityTests / التكامل متعدد العمليات**
+   - أضيف DistributedProcessIntegrationTests على POSIX باستخدام عمليات منفصلة وsocketpair: حفظ المستقبل ثم فقد ACK، إعادة تشغيل الطرفين، إعادة إرسال sequence نفسه، ACK متأخر، CRC تالف، وانقطاع اتصال مع بقاء Outbox حتى ACK صالح.
+   - الاختبار يستخدم socketpair وليس TcpTransport كخادم TCP؛ تكامل TCP الفعلي ما زال منفصلاً في DistributedTcpTransportTests.
+
+4. **EventJournal append/recovery**
+   - أضيف AppendDetailed بنتائج Committed / NotCommitted / DurabilityUncertain، ولا يعاد استخدام sequence بعد فشل flush إذا كان السجل الكامل مرئياً.
+   - بعد DurabilityUncertain يغلق الكائن أمام أي append جديد حتى يعاد فتحه وفحصه، لمنع اختلاف حالة الذاكرة عن السجل.
+   - أضيف fault injection قبل الكتابة وبعد الكتابة وقبل flush.
+   - أضيف استرداداً محدوداً لذيل نهائي مبتور فقط، مع نسخة احتياطية وflush بعد القص. لا يتم تجاوز CRC تالف أو header داخلي غير صالح.
+   - **غير مغلق بالكامل:** لا يوجد segment rotation أو compaction/checkpoint أو retention أو حد أدنى للمساحة الحرة أو استعادة من snapshot. ما زال journal append-only.
+
+5. **EventSchema / EventSchemaRegistry**
+   - أضيفت حقول schema بنيوية (name/type/required/default/enum/min/max)، وفحص توافق backward/forward/full على مستوى الحقول والأنواع والحقول المطلوبة والافتراضيات وenum والحدود الرقمية.
+   - أضيف EnablePersistence(path,error) لكتالوج مخططات دائم عبر EventJournal، مع استعادة الإصدارات التاريخية وSnapshotAll.
+   - أزيل اعتماد الاسم الافتراضي على typeid(T).name؛ التسجيل يتطلب اسماً منشوراً ثابتاً، ويظل type_index للربط المحلي فقط.
+   - أضيف EventSchemaRegistryPersistenceTests لتغطية الاستعادة وقبول/رفض التوافق البنيوي.
+   - **حد متبقٍ:** استعادة metadata لا تنشئ تلقائياً validator تنفيذي لكل إصدار قديم؛ يجب على التطبيق تسجيل الإصدار/validator المحلي الذي يريد تنفيذه.
+
+### حالة التحقق
+
+- أضيفت الاختبارات إلى CMake، لكن لم يتم تنفيذ بناء EventBus الكامل أو CTest على المستودع في هذه الجولة. لذلك لا يوجد ادعاء بأن هذه التغييرات اجتازت البناء أو الاختبارات فعلياً.
+- لم يتم تشغيل أو إعادة تشغيل أو تحفيز أي GitHub Actions أو workflow.
+- لم تُنفذ بعد أعمال تدوير/ضغط EventJournal، TTL آمن لجلسات النظير، أو اختبارات TCP server/client متعددة العمليات مع fault injection على ACK عبر TCP.
+
+### شروط الإغلاق المتبقية
+
+- بناء كامل للهدف GPlatformLevel1EventBus وتشغيل كل اختبارات EventBus على بيئة Linux وWindows، دون تشغيل workflows تلقائياً.
+- إضافة segment rotation وcompaction وretention وdisk-space guard إلى EventJournal مع اختبارات استعادة/انقطاع.
+- اعتماد session epoch موثق قبل أي TTL آلي لحواجز replay، ثم اختبار تغيير الجلسة وإبطالها.
+- تشغيل DistributedProcessIntegrationTests وDistributedTcpTransportTests فعلياً، وإضافة اختبارات قتل العملية حول حدود commit الخاصة بالمستهلكين.
+
