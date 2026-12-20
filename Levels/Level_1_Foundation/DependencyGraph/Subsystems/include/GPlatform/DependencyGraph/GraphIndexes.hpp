@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -14,7 +15,7 @@ public:
  void AddAdjacency(const std::string& edge,const std::string& from,const std::string& to){outgoing_[from].push_back(edge);incoming_[to].push_back(edge);}
  void AddType(const std::string& edge,unsigned type){types_[std::to_string(type)].push_back(edge);}
  void AddSource(const std::string& edge,const std::string& source){if(!source.empty())sources_[source].push_back(edge);}
- void AddContext(const std::string& edge,const std::string& context){if(!context.empty())contexts_[context].push_back(edge);}
+ void AddContext(const std::string& edge,const std::string& context){if(context.empty())return;auto& ids=contexts_[context];if(std::find(ids.begin(),ids.end(),edge)==ids.end())ids.push_back(edge);}
  const std::vector<std::string>& Outgoing(const std::string& node)const{return Lookup(outgoing_,node);}
  const std::vector<std::string>& Incoming(const std::string& node)const{return Lookup(incoming_,node);}
  const std::vector<std::string>& ByType(unsigned type)const{return Lookup(types_,std::to_string(type));}
