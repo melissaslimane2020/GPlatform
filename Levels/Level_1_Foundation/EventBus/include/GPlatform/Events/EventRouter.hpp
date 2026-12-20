@@ -32,7 +32,7 @@ public:
  bool AddRule(std::type_index type,EventRouteRule rule){
   if(rule.channel.empty()||!rule.version|| (rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion))return false;
   std::scoped_lock lock(mutex_);auto&v=rules_[type];
-  auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix;});
+  auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix&&r.minSchemaVersion==rule.minSchemaVersion&&r.maxSchemaVersion==rule.maxSchemaVersion&&r.allowedFields==rule.allowedFields;});
   if(i!=v.end())return false;v.push_back(std::move(rule));return true;
  }
  bool RemoveRule(std::type_index type,std::uint64_t version){
@@ -57,7 +57,7 @@ public:
  }
  std::vector<std::string> Routes(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=routes_.find(type);return i==routes_.end()?std::vector<std::string>{}:i->second;}
  std::vector<EventRouteRule> Rules(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);return i==rules_.end()?std::vector<EventRouteRule>{}:i->second;}
- bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;for(const auto&rule:i->second){if(!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;return std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();});}return false;}
+ bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);if(i==rules_.end())return true;for(const auto&rule:i->second){if(!rule.Matches(context))continue;if(rule.allowedFields.empty())return true;if(std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))return true;}return false;}
 private:
  mutable std::mutex mutex_;bool allowUnregisteredLocal_=true;
  std::unordered_map<std::type_index,std::vector<std::string>>routes_;
