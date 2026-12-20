@@ -159,6 +159,7 @@ using SnapshotPtr=std::shared_ptr<const Snapshot>;
 struct GraphEvent {
  std::string id,previous_snapshot_id,snapshot_id;
  std::uint64_t revision{},logical_time{};
+ Context context;
  Source source;
 };
 class GraphEventBus final {
@@ -235,7 +236,7 @@ public:
 inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e){
  auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());SnapshotPtr previous,next;
  {std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));previous=current_;auto rev=current_->Revision()+1;next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+store_id_+"-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;}
- GraphEvent event;event.id=next->Id()+":committed";event.previous_snapshot_id=previous->Id();event.snapshot_id=next->Id();event.revision=next->Revision();event.logical_time=next->Revision();
+ GraphEvent event;event.id=next->Id()+":committed";event.previous_snapshot_id=previous->Id();event.snapshot_id=next->Id();event.revision=next->Revision();event.logical_time=next->Revision();event.context=next->GetContext();
  auto sourceChanged=[](const Source& a,const Source& b){return a.system!=b.system||a.record_id!=b.record_id||a.revision!=b.revision||a.fingerprint!=b.fingerprint||a.captured_at_utc!=b.captured_at_utc||a.entity_uri!=b.entity_uri||a.trust!=b.trust||a.status!=b.status;};
  for(const auto&[id,node]:next->Nodes()){const auto* before=previous->FindNode(id);if(!before||before->kind!=node.kind||before->label!=node.label||before->version!=node.version||before->properties!=node.properties||before->constraints.size()!=node.constraints.size()||sourceChanged(before->source,node.source)){event.source=node.source;break;}}
  if(event.source.Empty())for(const auto&[id,node]:previous->Nodes())if(!next->FindNode(id)){event.source=node.source;break;}
