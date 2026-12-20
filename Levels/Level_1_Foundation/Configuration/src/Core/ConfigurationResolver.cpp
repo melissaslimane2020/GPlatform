@@ -7,15 +7,6 @@ struct ConfigurationResolver::LayerEntry {
  ConfigurationOverridePolicy policy{ConfigurationOverridePolicy::Overrideable};
  std::shared_ptr<const ConfigurationProvider> provider;
 };
-int ConfigurationLayerPrecedence(ConfigurationLayerKind k) noexcept {
- switch(k){case ConfigurationLayerKind::Defaults:return 100;case ConfigurationLayerKind::Application:return 200;
- case ConfigurationLayerKind::Environment:return 300;case ConfigurationLayerKind::Organization:return 400;
- case ConfigurationLayerKind::Tenant:return 500;case ConfigurationLayerKind::Project:return 600;
- case ConfigurationLayerKind::Workspace:return 700;case ConfigurationLayerKind::User:return 800;
- case ConfigurationLayerKind::Device:return 900;case ConfigurationLayerKind::Session:return 1000;
- case ConfigurationLayerKind::Task:return 1100;case ConfigurationLayerKind::Runtime:return 1200;
- case ConfigurationLayerKind::Policy:return 1300;case ConfigurationLayerKind::Custom:return 0;}return 0;
-}
 ConfigurationResolver::ConfigurationResolver()=default;
 ConfigurationResolver::~ConfigurationResolver()=default;
 bool ConfigurationResolver::AddLayerInternal(std::shared_ptr<const ConfigurationProvider> p,
