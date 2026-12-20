@@ -108,6 +108,17 @@ int main(){
  {
   auto durable=std::make_shared<Distributed::PeerStateStore>(receivePath);
   assert(durable->LastReceivedSequence("peer-r","topic-r")==11);
+  // Equal data sequence is redeliverable after a lost ACK; a lower sequence
+  // remains rejected even though data frames carry the data flag.
+  Distributed::Node duplicateNode(Distributed::Config{},std::make_shared<FrameTransport>(inbound),std::make_shared<AllowSecurity>(),durable);
+  std::vector<std::byte> duplicatePayload;std::string duplicateError;
+  assert(duplicateNode.Receive("peer-r","topic-r",{},duplicatePayload,duplicateError));
+  auto staleFrame=inbound;staleFrame[12]=std::byte{10};
+  // Re-encode rather than mutating the sequence without recomputing its header.
+  std::vector<std::byte> staleEncoded;Distributed::FrameHeader staleHeader;staleHeader.sequence=10;staleHeader.flags=2;
+  assert(Distributed::EncodeFrame(staleHeader,std::vector<std::byte>{std::byte{3}},staleEncoded,1024));
+  Distributed::Node staleNode(Distributed::Config{},std::make_shared<FrameTransport>(staleEncoded),std::make_shared<AllowSecurity>(),durable);
+  assert(!staleNode.Receive("peer-r","topic-r",{},duplicatePayload,duplicateError));
  }
  std::filesystem::remove(nodePath);std::filesystem::remove(receivePath);
 
