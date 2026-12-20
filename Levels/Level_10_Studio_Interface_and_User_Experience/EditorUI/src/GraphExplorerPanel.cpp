@@ -95,7 +95,7 @@ void GraphExplorerPanel::Refresh(){
  const auto type=SendMessageW(edgeType_,CB_GETCURSEL,0,0);if(type>0)filter.edge_type=static_cast<GPlatform::DependencyGraph::EdgeType>(type-1);
  auto page=GPlatform::DependencyGraph::GraphExplorerQuery::Search(*current_,filter);
  if(!page){const auto explanation=GPlatform::DependencyGraph::GraphExplorerQuery::Explain(page.Failure());std::wstringstream text;text<<L"Query failed: "<<Wide(explanation.decision)<<L"\n";for(const auto& step:explanation.chain)text<<L"Diagnostic "<<Wide(step.diagnostic_id)<<L": "<<Wide(step.statement)<<L"\n";SetDetails(text.str());return;}
- items_.clear();SendMessageW(list_,LB_RESETCONTENT,0,0);
+ items_.clear();selected_.reset();SendMessageW(list_,LB_RESETCONTENT,0,0);
  for(const auto& id:page.Value().node_ids){const auto* node=current_->FindNode(id);std::wstring label=L"[Node] "+Wide(id);if(node)label+=L"  ("+Wide(node->kind)+L")";SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({true,id});}
  for(const auto& id:page.Value().edge_ids){const auto* edge=current_->FindEdge(id);std::wstring label=L"[Edge] "+Wide(id);if(edge)label+=L"  "+Wide(edge->from)+L" -> "+Wide(edge->to);SendMessageW(list_,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));items_.push_back({false,id});}
  std::wstringstream summary;summary<<L"Snapshot "<<current_->Revision()<<L" | "<<page.Value().total_nodes<<L" nodes | "<<page.Value().total_edges<<L" relationships";
@@ -106,7 +106,7 @@ void GraphExplorerPanel::SelectCurrent(){
  const auto index=SendMessageW(list_,LB_GETCURSEL,0,0);if(index==LB_ERR||static_cast<std::size_t>(index)>=items_.size())return;selected_=items_[static_cast<std::size_t>(index)];if(!current_)return;
  std::wstringstream out;
  if(selected_->node){
-  auto details=GPlatform::DependencyGraph::GraphExplorerQuery::Details(*current_,selected_->id);if(!details){SetDetails(Wide(details.Failure().message));return;}
+  GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1000);options.max_visited_nodes=10000;options.max_results=10000;auto details=GPlatform::DependencyGraph::GraphExplorerQuery::Details(*current_,selected_->id,options);if(!details){SetDetails(Wide(details.Failure().message));return;}
   const auto& node=details.Value().node;out<<L"NODE\nID: "<<Wide(node.id)<<L"\nKind: "<<Wide(node.kind)<<L"\nLabel: "<<Wide(node.label)<<L"\nVersion: "<<Wide(node.version)<<L"\nSource: "<<Wide(node.source.system)<<L" / "<<Wide(node.source.record_id)<<L"\nTrust: "<<TrustName(node.source.trust)<<L"\nIncoming: "<<details.Value().incoming_edge_ids.size()<<L"\nOutgoing: "<<details.Value().outgoing_edge_ids.size()<<L"\nConstraints: "<<node.constraints.size()<<L"\n\nPROPERTIES\n";
   for(const auto&[key,value]:node.properties)out<<Wide(key)<<L" = "<<Wide(value)<<L"\n";
   out<<L"\nINCOMING\n";for(const auto& id:details.Value().incoming_edge_ids)out<<Wide(id)<<L"\n";out<<L"\nOUTGOING\n";for(const auto& id:details.Value().outgoing_edge_ids)out<<Wide(id)<<L"\n";
@@ -123,7 +123,7 @@ void GraphExplorerPanel::ShowImpact(){
 }
 void GraphExplorerPanel::ShowComparison(){
  if(!previous_||!current_){SetDetails(L"No previous snapshot is available yet. Refresh after a graph change to compare revisions.");return;}
- const auto diff=GPlatform::DependencyGraph::GraphExplorerQuery::Compare(*previous_,*current_);std::wstringstream out;out<<L"SNAPSHOT COMPARISON\nFrom revision "<<previous_->Revision()<<L" to "<<current_->Revision()<<L"\nAdded nodes: "<<diff.added_nodes.size()<<L"\nRemoved nodes: "<<diff.removed_nodes.size()<<L"\nChanged nodes: "<<diff.changed_nodes.size()<<L"\nAdded relationships: "<<diff.added_edges.size()<<L"\nRemoved relationships: "<<diff.removed_edges.size()<<L"\nChanged relationships: "<<diff.changed_edges.size()<<L"\nContext changed: "<<(diff.context_changed?L"yes":L"no")<<L"\n";SetDetails(out.str());
+ GPlatform::DependencyGraph::AnalysisOptions options;options.timeout=std::chrono::milliseconds(1500);options.max_visited_nodes=100000;const auto result=GPlatform::DependencyGraph::GraphExplorerQuery::Compare(*previous_,*current_,options);if(!result){SetDetails(Wide(result.Failure().message));return;}const auto& diff=result.Value();std::wstringstream out;out<<L"SNAPSHOT COMPARISON\nFrom revision "<<previous_->Revision()<<L" to "<<current_->Revision()<<L"\nAdded nodes: "<<diff.added_nodes.size()<<L"\nRemoved nodes: "<<diff.removed_nodes.size()<<L"\nChanged nodes: "<<diff.changed_nodes.size()<<L"\nAdded relationships: "<<diff.added_edges.size()<<L"\nRemoved relationships: "<<diff.removed_edges.size()<<L"\nChanged relationships: "<<diff.changed_edges.size()<<L"\nContext changed: "<<(diff.context_changed?L"yes":L"no")<<L"\n";SetDetails(out.str());
 }
 
 void GraphExplorerPanel::ShowPaths(){
