@@ -8,7 +8,7 @@ GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
 AudioSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& store,const Audio::AudioEngine& engine) {
  using namespace GPlatform::DependencyGraph;
  std::vector<Node> nodes;std::vector<Edge> edges;const auto engineId="audio/engine/"+std::to_string(engine.GetId());
- Node n;n.id=engineId;n.kind="audio-engine";n.label="GPlatform Audio Engine";n.version="1.0.0";
+ Node n;n.id=engineId;n.kind="audio-engine";n.label="GPlatform Audio Engine";
  n.source={"AudioEngine",std::to_string(engine.GetId()),""};
  n.properties["initialized"]=engine.IsInitialized()?"true":"false";
  n.properties["sample_rate"]=std::to_string(engine.GetSampleRate());n.properties["channels"]=std::to_string(engine.GetChannels());
