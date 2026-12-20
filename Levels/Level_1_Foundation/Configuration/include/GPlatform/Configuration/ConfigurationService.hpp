@@ -1,4 +1,5 @@
 #pragma once
+#include "ConfigurationEvents.hpp"
 #include "ConfigurationContext.hpp"
 #include "ConfigurationAuthorization.hpp"
 #include "ConfigurationAudit.hpp"
@@ -62,6 +63,7 @@ class ConfigurationService {
     std::mutex profile_event_mutex_;
     std::vector<ConfigurationChangedEvent> pending_profile_events_;
     bool dispatching_profile_events_{false};
+    std::function<bool(const ConfigurationChangedEvent&)> event_publisher_;
     // Guarded by mutex_; published atomically with state_.
     std::vector<std::string> active_profile_keys_;
     bool dirty_{false};
@@ -90,6 +92,7 @@ public:
     ConfigurationResult<void> EnableProductionMode();
     ConfigurationResult<void> SetPolicyProvider(std::shared_ptr<const ConfigurationPolicy> provider);
     ConfigurationResult<void> SetAuditStore(std::shared_ptr<ConfigurationAuditStore> store);
+    ConfigurationResult<void> SetEventPublisher(std::function<bool(const ConfigurationChangedEvent&)> publisher);
     ConfigurationResult<std::vector<ConfigurationAuditEvent>> QueryAudit(const ConfigurationPrincipal&, std::uint64_t from_unix_ms = 0, std::uint64_t to_unix_ms = 0, std::size_t limit = 1000) const;
     ConfigurationResult<std::string> ExportAudit(const ConfigurationPrincipal&, std::uint64_t from_unix_ms = 0, std::uint64_t to_unix_ms = 0) const;
     ConfigurationResult<void> PruneAuditBefore(const ConfigurationPrincipal&, std::uint64_t cutoff_unix_ms);

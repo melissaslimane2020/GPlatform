@@ -15,6 +15,8 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventRecoveryManager.cpp
     src/EventDeadLetterStore.cpp
     src/DeadLetterQueue.cpp
+    src/EventOutbox.cpp
+    src/EventCheckpointStore.cpp
     src/Distributed/DistributedEventProtocol.cpp
 )
 add_library(GPlatform::Level1::EventBus ALIAS GPlatformLevel1EventBus)

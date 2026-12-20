@@ -51,11 +51,39 @@ bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noex
 }
 
 void ConfigurationService::DispatchEvent(const ConfigurationChangedEvent& event) {
-    const auto result = watcher_.Notify(event);
-    if (result.failed == 0) return;
+    const auto watcherResult = watcher_.Notify(event);
+    std::function<bool(const ConfigurationChangedEvent&)> publisher;
+    {
+        std::lock_guard lock(mutex_);
+        publisher = event_publisher_;
+        if (watcherResult.failed != 0) {
+            diagnostics_.watcher_failures += watcherResult.failed;
+            diagnostics_.last_error = "configuration_watcher_dispatch_failed";
+        }
+    }
+    if (publisher) {
+        bool published = false;
+        try { published = publisher(event); } catch (...) { published = false; }
+        if (!published) {
+            std::lock_guard lock(mutex_);
+            ++diagnostics_.watcher_failures;
+            diagnostics_.last_error = "configuration_event_bus_publish_failed";
+        }
+    }
+}
+
+ConfigurationResult<void> ConfigurationService::SetEventPublisher(
+    std::function<bool(const ConfigurationChangedEvent&)> publisher) {
+    if (!publisher)
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::InvalidArgument,
+            "Configuration event publisher cannot be empty");
+    std::lock_guard serialLock(commit_serialization_mutex_);
     std::lock_guard lock(mutex_);
-    diagnostics_.watcher_failures += result.failed;
-    diagnostics_.last_error = "configuration_watcher_dispatch_failed";
+    if (production_mode_)
+        return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+            "Configuration event publisher cannot be replaced after production mode is enabled");
+    event_publisher_ = std::move(publisher);
+    return {};
 }
 
 ConfigurationResult<void> ConfigurationService::SetContext(ConfigurationContext context) {

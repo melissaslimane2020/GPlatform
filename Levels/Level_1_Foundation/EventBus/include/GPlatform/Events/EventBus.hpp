@@ -46,7 +46,7 @@ public:
   s->metrics.Queued();return{EventStatus::AcceptedQueued,0,"accepted into asynchronous queue",seq};
  }
  template<class T>EventResult PublishDurable(const T&e,EventContext c,EventOutbox&outbox,const EventSerializer<T>&serializer,EventPrincipal p={}){
-  c.MarkPublished();if(c.eventType.empty()){auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(d)c.eventType=d->name;}if(c.eventType.empty())return EventResult::Failure(EventStatus::ValidationFailed,"Durable publication requires a stable event type");
+  if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();if(c.eventType.empty()){auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(d)c.eventType=d->name;}if(c.eventType.empty())return EventResult::Failure(EventStatus::ValidationFailed,"Durable publication requires a stable event type");
   auto d=state_->schemas.Descriptor<T>(c.schemaVersion);if(state_->config.requireRegisteredSchemas&&!d)return EventResult::Failure(EventStatus::ValidationFailed,"No registered schema for durable event");
   std::string error;if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
   std::vector<std::byte> bytes;if(!serializer.Encode(e,bytes,error))return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Event serialization failed":error);
