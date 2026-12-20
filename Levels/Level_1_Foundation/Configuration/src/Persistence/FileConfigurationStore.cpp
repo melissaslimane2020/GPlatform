@@ -1196,7 +1196,10 @@ std::shared_ptr<ConfigurationStore> CreateFileConfigurationStore(
     std::string path, ConfigurationSaveFaultInjector faultInjector,
     std::shared_ptr<ConfigurationSecretProtector> secretProtector,
     std::shared_ptr<ConfigurationAuthenticator> authenticator) {
-    return std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
+    const bool authenticatedCapability = authenticator && authenticator->IsInitialized();
+    auto store = std::make_shared<FileStore>(std::move(path), std::move(faultInjector),
         std::move(secretProtector), std::move(authenticator));
+    if (authenticatedCapability) store->trusted_authenticated_integrity_capability_ = true;
+    return store;
 }
 } // namespace GPlatform::Configuration
