@@ -30,8 +30,8 @@ import static org.junit.Assert.assertTrue;
 @RunWith(AndroidJUnit4.class)
 public final class ConfigurationSecretBridgeInstrumentedTest {
     private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String KEY_ALIAS_V1 = "gplatform.configuration.secret.v1";
-    private static final String KEY_ALIAS_V2 = "gplatform.configuration.secret.v2";
+    private static final String KEY_ALIAS_V1 = "gplatform.configuration.instrumentation.secret.v1";
+    private static final String KEY_ALIAS_V2 = "gplatform.configuration.instrumentation.secret.v2";
 
     @Before
     public void removeTestAliasesBefore() throws Exception {
@@ -50,15 +50,15 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
         byte[] plaintext = "keystore-instrumentation-secret".getBytes(StandardCharsets.UTF_8);
         byte[] expected = plaintext.clone();
 
-        byte[] protectedBytes = ConfigurationSecretBridge.protect(
-                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext);
+        byte[] protectedBytes = ConfigurationSecretBridge.protectForInstrumentationTest(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext, KEY_ALIAS_V2);
 
         assertTrue("AES-GCM envelope must include IV and authentication tag",
                 protectedBytes.length > 12 + 16);
         assertArrayEquals("protect must wipe the supplied plaintext buffer",
                 new byte[expected.length], plaintext);
 
-        byte[] recovered = ConfigurationSecretBridge.unprotect(
+        byte[] recovered = ConfigurationSecretBridge.unprotectForInstrumentationTest(
                 InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 protectedBytes, KEY_ALIAS_V2);
         try {
@@ -75,15 +75,15 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
         byte[] plaintext = "historical-v1-secret".getBytes(StandardCharsets.UTF_8);
         byte[] expected = plaintext.clone();
         byte[] legacyEnvelope = encryptWithAlias(KEY_ALIAS_V1, plaintext);
-        byte[] recovered = ConfigurationSecretBridge.unprotect(
+        byte[] recovered = ConfigurationSecretBridge.unprotectForInstrumentationTest(
                 InstrumentationRegistry.getInstrumentation().getTargetContext(),
                 legacyEnvelope, KEY_ALIAS_V1);
         try {
             assertArrayEquals("V1 data must remain readable after V2 becomes the write key",
                     expected, recovered);
-            byte[] newlyProtected = ConfigurationSecretBridge.protect(
+            byte[] newlyProtected = ConfigurationSecretBridge.protectForInstrumentationTest(
                     InstrumentationRegistry.getInstrumentation().getTargetContext(),
-                    expected.clone());
+                    expected.clone(), KEY_ALIAS_V2);
             try {
                 assertTrue("V1 and V2 aliases must remain independently addressable",
                         keyExists(KEY_ALIAS_V1) && keyExists(KEY_ALIAS_V2));
@@ -101,12 +101,12 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
     @Test
     public void rejectsCiphertextTampering() throws Exception {
         byte[] plaintext = "tamper-detection".getBytes(StandardCharsets.UTF_8);
-        byte[] protectedBytes = ConfigurationSecretBridge.protect(
-                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext);
+        byte[] protectedBytes = ConfigurationSecretBridge.protectForInstrumentationTest(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext, KEY_ALIAS_V2);
         protectedBytes[protectedBytes.length - 1] ^= 0x01;
         try {
             assertThrows(GeneralSecurityException.class, () ->
-                    ConfigurationSecretBridge.unprotect(
+                    ConfigurationSecretBridge.unprotectForInstrumentationTest(
                             InstrumentationRegistry.getInstrumentation().getTargetContext(),
                             protectedBytes, KEY_ALIAS_V2));
         } finally {
@@ -117,15 +117,15 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
     @Test
     public void rejectsUnknownAliasAndMissingHistoricalKey() throws Exception {
         byte[] plaintext = "alias-validation".getBytes(StandardCharsets.UTF_8);
-        byte[] protectedBytes = ConfigurationSecretBridge.protect(
-                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext);
+        byte[] protectedBytes = ConfigurationSecretBridge.protectForInstrumentationTest(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext, KEY_ALIAS_V2);
         try {
             assertThrows(GeneralSecurityException.class, () ->
-                    ConfigurationSecretBridge.unprotect(
+                    ConfigurationSecretBridge.unprotectForInstrumentationTest(
                             InstrumentationRegistry.getInstrumentation().getTargetContext(),
                             protectedBytes, "caller-controlled-alias"));
             assertThrows(GeneralSecurityException.class, () ->
-                    ConfigurationSecretBridge.unprotect(
+                    ConfigurationSecretBridge.unprotectForInstrumentationTest(
                             InstrumentationRegistry.getInstrumentation().getTargetContext(),
                             protectedBytes, KEY_ALIAS_V1));
         } finally {
@@ -136,12 +136,12 @@ public final class ConfigurationSecretBridgeInstrumentedTest {
     @Test
     public void failsClosedWhenRequiredKeystoreKeyIsDeleted() throws Exception {
         byte[] plaintext = "deleted-key".getBytes(StandardCharsets.UTF_8);
-        byte[] protectedBytes = ConfigurationSecretBridge.protect(
-                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext);
+        byte[] protectedBytes = ConfigurationSecretBridge.protectForInstrumentationTest(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(), plaintext, KEY_ALIAS_V2);
         deleteAlias(KEY_ALIAS_V2);
         try {
             assertThrows(GeneralSecurityException.class, () ->
-                    ConfigurationSecretBridge.unprotect(
+                    ConfigurationSecretBridge.unprotectForInstrumentationTest(
                             InstrumentationRegistry.getInstrumentation().getTargetContext(),
                             protectedBytes, KEY_ALIAS_V2));
         } finally {
