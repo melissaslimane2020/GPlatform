@@ -19,6 +19,8 @@ struct SourceReference {
 
  bool Empty()const noexcept{return system.empty()&&record_id.empty()&&revision.empty()&&fingerprint.empty()&&captured_at_utc.empty()&&entity_uri.empty()&&trust==SourceTrust::Unverified&&status==SourceStatus::Active;}
  bool CompleteIdentity()const noexcept{return !system.empty()&&!record_id.empty();}
+ static bool CanonicalText(const std::string& value)noexcept{return value.empty()||(!std::isspace(static_cast<unsigned char>(value.front()))&&!std::isspace(static_cast<unsigned char>(value.back())));}
+ bool CanonicalIdentity()const noexcept{return CanonicalText(system)&&CanonicalText(record_id)&&CanonicalText(revision);}
  bool HasValidFingerprint()const noexcept{
   constexpr std::string_view prefix="sha256:";
   return fingerprint.size()==prefix.size()+64&&fingerprint.compare(0,prefix.size(),prefix.data(),prefix.size())==0&&
@@ -54,7 +56,7 @@ struct SourceReference {
  }
  bool Valid()const noexcept{
   if(Empty())return true;
-  if(!CompleteIdentity()||trust==SourceTrust::Unspecified||trust==SourceTrust::Revoked||status==SourceStatus::Invalidated)return false;
+  if(!CanonicalIdentity()||!CompleteIdentity()||trust==SourceTrust::Unspecified||trust==SourceTrust::Revoked||status==SourceStatus::Invalidated)return false;
   if(!fingerprint.empty()&&!HasValidFingerprint())return false;
   if(!captured_at_utc.empty()&&!HasValidCaptureTime())return false;
   if(!entity_uri.empty()&&!HasFetchableReference())return false;
