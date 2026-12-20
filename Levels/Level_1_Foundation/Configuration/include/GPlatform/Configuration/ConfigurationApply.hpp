@@ -3,6 +3,8 @@
 #include "ConfigurationSnapshot.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
