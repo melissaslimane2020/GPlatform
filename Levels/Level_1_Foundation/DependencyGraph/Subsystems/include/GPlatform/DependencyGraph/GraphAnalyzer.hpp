@@ -145,7 +145,7 @@ public:
  static Result<std::vector<std::string>> Descendants(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types,const AnalysisOptions& options){
   if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
   if(options.max_results==0||options.max_visited_nodes==0||options.timeout.count()<=0)return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Analysis limits must be positive",id));
-  const auto deadline=Clock::now()+options.timeout;std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
+  const auto deadline=Clock::now()+options.timeout;if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
   const auto enqueue=[&](const Edge& edge,std::size_t depth)->std::optional<Error>{
    if(!types.empty()&&!types.contains(edge.type))return std::nullopt;if(seen.contains(edge.to))return std::nullopt;
    if(depth>options.max_depth||seen.size()>=options.max_results||seen.size()>=options.max_visited_nodes)return LimitError(ErrorCode::ResourceLimitExceeded,"Descendant traversal limit exceeded",id);
