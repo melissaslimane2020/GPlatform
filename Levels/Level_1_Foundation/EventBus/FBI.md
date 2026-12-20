@@ -332,6 +332,6 @@
 - تم الحفاظ على ترتيب الحقول القديمة في EventContext وEventSchemaField وEventSchemaDescriptor وEventSubscriptionOptions وOutboxEvent وDistributed EventEnvelope؛ أضيفت الحقول الجديدة في نهاية التراكيب لتقليل كسر aggregate initializers القديمة.
 - تم تفعيل Outbox v5 وDistributed envelope v2 مع قراءة صيغ Outbox v2/v3/v4 وenvelope v1.
 - أضيفت اختبارات توضح أن confidential local event لا يمر دون route صريح، وأن route field allowlist يرفض schema غير المعروفة، وأن admission waiters تخدم FIFO، وأن انتظار إلغاء الاشتراك المتداخل لا يسبب deadlock.
-- تحقق محلي معزول: نُسخت مصادر EventQueue وEventRouter وEventSubscription المحدثة إلى harness مستقل، وتم تجميعها بـ C++20 مع -Wall -Wextra -Wpedantic -Werror؛ اختبارات queue القديمة والجديدة واختبار route/field allowlist واختبار lifecycle للـsubscription نجحت في ذلك harness. هذا ليس بناء GPlatformLevel1EventBus الكامل ولا CTest للمستودع.
+- تحقق محلي معزول: أُنشئت harnesses مستقلة لواجهات وسلوك EventQueue وEventRouter وEventSubscription، وجُمعت بـ C++20 مع -Wall -Wextra -Wpedantic -Werror؛ نجحت سيناريوهات queue القديمة والجديدة وroute/field allowlist وsubscription lifecycle في هذه harnesses. هذه فحوصات مكونات معزولة وليست بناء GPlatformLevel1EventBus الكامل ولا CTest للمستودع.
 - لا يزال بناء المستودع الكامل واختبارات EventBus المتكاملة غير منفذة؛ تعذر clone لأن DNS لم يتمكن من حل github.com. لم يتم استخدام workflows.
 
