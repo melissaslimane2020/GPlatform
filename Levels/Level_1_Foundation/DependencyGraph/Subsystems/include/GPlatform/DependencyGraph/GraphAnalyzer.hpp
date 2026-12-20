@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace GPlatform::DependencyGraph {
-struct DependencyPath { std::vector<std::string> nodes; std::vector<std::string> edges; };
+struct DependencyPath { std::vector<std::string> nodes; std::vector<std::string> edges; std::vector<std::string> reasons; };
 struct GraphDifference {
  std::vector<std::string> added_nodes, removed_nodes, changed_nodes;
  std::vector<std::string> added_edges, removed_edges, changed_edges;
@@ -48,7 +48,7 @@ public:
   auto visit=[&](auto&& self,const std::string& n)->void{
    if(out.size()>=limit)return;
    if(n==to){out.push_back(path);return;}
-   for(auto e:OrderedEdges(s,n,true,types)){if(active.contains(e->to))continue;active.insert(e->to);path.nodes.push_back(e->to);path.edges.push_back(e->id);self(self,e->to);path.edges.pop_back();path.nodes.pop_back();active.erase(e->to);if(out.size()>=limit)break;}
+   for(auto e:OrderedEdges(s,n,true,types)){if(active.contains(e->to))continue;active.insert(e->to);path.nodes.push_back(e->to);path.edges.push_back(e->id);path.reasons.push_back(e->reason);self(self,e->to);path.reasons.pop_back();path.edges.pop_back();path.nodes.pop_back();active.erase(e->to);if(out.size()>=limit)break;}
   }; visit(visit,from);
   return Result<std::vector<DependencyPath>>::Success(std::move(out));
  }
@@ -74,7 +74,7 @@ public:
   const auto& ac=a.GetContext();const auto& bc=b.GetContext();d.context_changed=ac.project!=bc.project||ac.platform!=bc.platform||ac.architecture!=bc.architecture||ac.build_configuration!=bc.build_configuration||ac.runtime_environment!=bc.runtime_environment||ac.features!=bc.features||ac.properties!=bc.properties;
   for(const auto&[id,n]:a.Nodes()){auto p=b.FindNode(id);if(!p)d.removed_nodes.push_back(id);else if(n.kind!=p->kind||n.label!=p->label||n.version!=p->version||n.source.system!=p->source.system||n.source.record_id!=p->source.record_id||n.source.revision!=p->source.revision||n.properties!=p->properties||n.constraints.size()!=p->constraints.size()||!std::equal(n.constraints.begin(),n.constraints.end(),p->constraints.begin(),p->constraints.end(),[](const Constraint&x,const Constraint&y){return x.id==y.id&&x.type==y.type&&x.expected==y.expected&&x.target_node==y.target_node&&x.explanation==y.explanation;}))d.changed_nodes.push_back(id);}
   for(const auto&[id,n]:b.Nodes())if(!a.FindNode(id))d.added_nodes.push_back(id);
-  for(const auto&[id,e]:a.Edges()){auto p=b.FindEdge(id);if(!p)d.removed_edges.push_back(id);else if(e.from!=p->from||e.to!=p->to||e.type!=p->type||e.reason!=p->reason||e.properties!=p->properties||e.constraints.size()!=p->constraints.size()||!std::equal(e.constraints.begin(),e.constraints.end(),p->constraints.begin(),p->constraints.end(),[](const Constraint&x,const Constraint&y){return x.id==y.id&&x.type==y.type&&x.expected==y.expected&&x.target_node==y.target_node&&x.explanation==y.explanation;}))d.changed_edges.push_back(id);}
+  for(const auto&[id,e]:a.Edges()){auto p=b.FindEdge(id);if(!p)d.removed_edges.push_back(id);else if(e.from!=p->from||e.to!=p->to||e.type!=p->type||e.reason!=p->reason||e.source.system!=p->source.system||e.source.record_id!=p->source.record_id||e.source.revision!=p->source.revision||e.properties!=p->properties||e.constraints.size()!=p->constraints.size()||!std::equal(e.constraints.begin(),e.constraints.end(),p->constraints.begin(),p->constraints.end(),[](const Constraint&x,const Constraint&y){return x.id==y.id&&x.type==y.type&&x.expected==y.expected&&x.target_node==y.target_node&&x.explanation==y.explanation;}))d.changed_edges.push_back(id);}
   for(const auto&[id,e]:b.Edges())if(!a.FindEdge(id))d.added_edges.push_back(id);
   return d;
  }
