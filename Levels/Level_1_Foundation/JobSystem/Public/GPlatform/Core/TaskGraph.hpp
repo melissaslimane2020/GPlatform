@@ -3,6 +3,8 @@
 #include "GPlatform/Core/JobSystem.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <chrono>
 #include <cstddef>
 #include <functional>
@@ -32,9 +34,9 @@ namespace GPlatform::Core
 
     private:
         friend class TaskGraph;
-        TaskHandle(const TaskGraph* owner, std::size_t id, std::shared_future<T> future)
-            : m_owner(owner), m_id(id), m_future(std::move(future)) {}
-        const TaskGraph* m_owner{};
+        TaskHandle(const std::uint64_t graphId, std::size_t id, std::shared_future<T> future)
+            : m_graphId(graphId), m_id(id), m_future(std::move(future)) {}
+        std::uint64_t m_graphId{};
         std::size_t m_id{};
         std::shared_future<T> m_future;
     };
@@ -67,7 +69,7 @@ namespace GPlatform::Core
         };
 
     public:
-        TaskGraph() = default;
+        TaskGraph() : m_graphId(NextGraphId()) {}
         TaskGraph(const TaskGraph&) = delete;
         TaskGraph& operator=(const TaskGraph&) = delete;
         TaskGraph(TaskGraph&&) = delete;
@@ -91,22 +93,52 @@ namespace GPlatform::Core
             node.estimate = estimate;
             node.execute = [task] { (*task)(); };
             m_nodes.push_back(std::move(node));
-            return TaskHandle<Result>(this, id, std::move(future));
+            return TaskHandle<Result>(m_graphId, id, std::move(future));
         }
 
         template<class Before, class After>
         void AddDependency(const TaskHandle<Before>& before, const TaskHandle<After>& after)
         {
             EnsureMutable();
-            if (!before.Valid() || !after.Valid() || before.m_owner != this || after.m_owner != this ||
+            if (!before.Valid() || !after.Valid() ||
+                before.m_graphId != m_graphId || after.m_graphId != m_graphId ||
                 before.Id() >= m_nodes.size() || after.Id() >= m_nodes.size() ||
                 before.Id() == after.Id())
                 throw std::invalid_argument("TaskGraph dependency handle is invalid");
             auto& dependencies = m_nodes[after.Id()].dependencies;
+            auto& dependents = m_nodes[before.Id()].dependents;
             if (std::find(dependencies.begin(), dependencies.end(), before.Id()) != dependencies.end())
                 return;
+            // Reserve both sides before mutating either adjacency list. This
+            // keeps the DAG consistent if allocation fails.
+            dependencies.reserve(dependencies.size() + 1);
+            dependents.reserve(dependents.size() + 1);
             dependencies.push_back(before.Id());
-            m_nodes[before.Id()].dependents.push_back(after.Id());
+            dependents.push_back(after.Id());
+        }
+
+        template<class Before, class After>
+        bool RemoveDependency(const TaskHandle<Before>& before, const TaskHandle<After>& after)
+        {
+            EnsureMutable();
+            if (!before.Valid() || !after.Valid() ||
+                before.m_graphId != m_graphId || after.m_graphId != m_graphId ||
+                before.Id() >= m_nodes.size() || after.Id() >= m_nodes.size())
+                throw std::invalid_argument("TaskGraph dependency handle is invalid");
+
+            auto& dependencies = m_nodes[after.Id()].dependencies;
+            const auto dependency = std::find(dependencies.begin(), dependencies.end(), before.Id());
+            if (dependency == dependencies.end())
+                return false;
+
+            auto& dependents = m_nodes[before.Id()].dependents;
+            const auto dependent = std::find(dependents.begin(), dependents.end(), after.Id());
+            if (dependent == dependents.end())
+                throw std::logic_error("TaskGraph adjacency lists are inconsistent");
+
+            dependencies.erase(dependency);
+            dependents.erase(dependent);
+            return true;
         }
 
         TaskGraphCriticalPath CriticalPath() const
@@ -186,14 +218,9 @@ namespace GPlatform::Core
                 }
 
                 std::exception_ptr taskFailure;
-                std::size_t batchCompleted = 0;
                 for (auto& submitted : futures)
                 {
-                    try
-                    {
-                        submitted.second.get();
-                        ++batchCompleted;
-                    }
+                    try { submitted.second.get(); }
                     catch (...)
                     {
                         if (!taskFailure) taskFailure = std::current_exception();
@@ -208,7 +235,6 @@ namespace GPlatform::Core
                     for (const auto dependent : m_nodes[id].dependents)
                         --remaining[dependent];
                 }
-                (void)batchCompleted;
                 ++report.executionBatches;
                 report.maximumBatchSize = std::max(report.maximumBatchSize, ready.size());
             }
@@ -219,6 +245,12 @@ namespace GPlatform::Core
         std::size_t Size() const noexcept { return m_nodes.size(); }
 
     private:
+        static std::uint64_t NextGraphId() noexcept
+        {
+            static std::atomic<std::uint64_t> next{1};
+            return next.fetch_add(1, std::memory_order_relaxed);
+        }
+
         void EnsureMutable() const
         {
             if (m_executed)
@@ -263,6 +295,7 @@ namespace GPlatform::Core
                 : *std::max_element(distance.begin(), distance.end());
         }
 
+        const std::uint64_t m_graphId;
         std::vector<Node> m_nodes;
         bool m_executed{false};
     };
