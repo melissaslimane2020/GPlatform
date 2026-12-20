@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 namespace GPlatform::Events {
 // A checkpoint cursor belongs to exactly one consumer and one ordered event stream.
 // Empty scope fields are meaningful values, not wildcards.
