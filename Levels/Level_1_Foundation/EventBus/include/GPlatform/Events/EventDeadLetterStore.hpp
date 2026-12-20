@@ -32,7 +32,7 @@ struct DeadLetterAuditEntry {
  bool success=false;
 };
 struct DeadLetterStoreMetrics {
- JournalStorageMetrics journal;
+ JournalStorageMetrics journal,auditJournal;
  std::size_t activeRecords=0,retainedPayloadBytes=0,auditRecords=0;
  std::int64_t oldestRecordAgeMs=0;
 };
