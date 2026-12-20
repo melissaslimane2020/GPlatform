@@ -196,3 +196,7 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — عدالة Tenant الأساسية:** أضيف `SubmitForTenant(tenantId, ...)`، وعداد خدمة لكل Tenant، واختيار الأقل خدمة عند تساوي الأولوية الفعالة، مع FIFO لكسر التعادل واحترام affinity في السحب المحلي والسرقة. أضيف اختبار يثبت تناوب الخدمة بين Tenant يرسل دفعة كبيرة وTenant آخر يرسل مهمة واحدة. لا تزال ServiceClass والأوزان وحصص الطوابير والقياسات حسب Tenant غير منفذة.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — عدالة Tenant ضمن الأولوية الفعالة:** توسعت آلية الاختيار لتقارن عدد المهام المخدومة لكل Tenant عند تساوي الأولوية الفعالة، ثم وقت الإدراج. يحافظ ذلك على عدالة دورية حسب عدد المهام وليس تكلفة CPU، ويظل tenant 0 نطاقاً افتراضياً للأعمال غير المسماة. اختبار التكامل يثبت أن Tenant ثانياً لا ينتظر استنفاد دفعة Tenant أول.
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` — Start Deadline:** المهمة التي لا تبدأ قبل الموعد ترمي `JobDeadlineExceeded` من خلال future. لا توجد حتى الآن مهلة تنفيذ أو إلغاء قسري أو EDF queue removal.
