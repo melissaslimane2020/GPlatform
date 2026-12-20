@@ -1,6 +1,12 @@
 #include "CookerSubsystemAdapter.hpp"
 #include "PlayerSubsystemAdapter.hpp"
 #include "RuntimeSubsystemAdapter.hpp"
+#include "SceneSubsystemAdapter.hpp"
+#include "ResourceSubsystemAdapter.hpp"
+#include "RendererSubsystemAdapter.hpp"
+#include "PlatformSubsystemAdapter.hpp"
+#include "PluginSubsystemAdapter.hpp"
+#include "AudioSubsystemAdapter.hpp"
 
 #include "GPlatform/Project/ProjectManifest.hpp"
 #include "GPlatform/Scene/Scene.hpp"
@@ -168,6 +174,54 @@ int main()
         }
 
         std::filesystem::remove_all(base, cleanupError);
+    }
+
+
+    // Domain adapters publish live facts from their owning subsystems.
+    {
+        DependencyGraph::SnapshotStore graph;
+        Scene::Scene scene;
+        scene.id = "adapter-scene";
+        scene.dirty = true;
+        auto snapshot = SceneSubsystemAdapter::Publish(graph, scene);
+        assert(snapshot);
+        const auto* node = snapshot.Value()->FindNode("scene/adapter-scene");
+        assert(node && node->kind == "scene" && node->properties.at("dirty") == "true");
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        Scene::WorldResourceOwnership resources;
+        auto snapshot = ResourceSubsystemAdapter::Publish(graph, resources);
+        assert(snapshot && snapshot.Value()->FindNode("memory/world-resource-ownership"));
+        assert(snapshot.Value()->FindNode("memory/world-resource-ownership")->properties.at("owned_resources") == "0");
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        Renderer::D3D11RuntimeRenderer renderer;
+        auto snapshot = RendererSubsystemAdapter::Publish(graph, renderer);
+        assert(snapshot && snapshot.Value()->FindNode("renderer/d3d11-runtime")->properties.at("ready") == "false");
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        DependencyGraph::Context context;
+        context.project = "adapter-project"; context.platform = "windows"; context.architecture = "x64";
+        context.build_configuration = "debug"; context.runtime_environment = "editor";
+        context.features.insert("rendering");
+        auto snapshot = PlatformSubsystemAdapter::Publish(graph, context);
+        assert(snapshot && snapshot.Value()->GetContext().features.contains("rendering"));
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        Audio::AudioEngine engine;
+        auto snapshot = AudioSubsystemAdapter::Publish(graph, engine);
+        assert(snapshot && snapshot.Value()->FindNode("audio/engine/" + std::to_string(engine.GetId())));
+    }
+    {
+        DependencyGraph::SnapshotStore graph;
+        Scene::SystemScheduler scheduler;
+        Runtime::RuntimePluginManager plugins(scheduler);
+        auto snapshot = PluginSubsystemAdapter::Publish(graph, plugins);
+        assert(!snapshot && snapshot.Failure().code == DependencyGraph::ErrorCode::NotFound);
     }
 
     return 0;
