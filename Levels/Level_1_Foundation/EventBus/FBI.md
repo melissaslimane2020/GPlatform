@@ -385,3 +385,8 @@
 - لم يتم تشغيل بناء المستودع أو CTest في هذه الدفعة؛ لذلك لا أدعي نجاح compilation أو runtime لهذه التعديلات.
 - لم يتم تشغيل أو إعادة تشغيل أو تحفيز أي GitHub Actions أو workflow.
 - ما زال timeout الخاص بالاشتراك هو admission timeout وليس وسيلة آمنة لقتل callback C++ عالق. كما أن EventRetryPolicy داخل callback المتزامن ينفذ backoff داخل مسار callback نفسه؛ لا ينبغي وصف ذلك بأنه عزل زمني أو preemption.
+
+
+- **إصلاح إضافي في EventRouter:** أصبحت كل استعلامات Explain/Allows/AllowsFields تفرض explicit scoped route تلقائياً عندما يكون تصنيف EventContext Confidential أو Restricted؛ لم يعد fallback المحلي قابلاً للاستخدام عبر helper API عند نسيان requireExplicit.
+- **حدود إضافية للسياسات:** أضيفت حدود aggregate لبيانات schema وroute allowlists لتفادي تضخم metadata. وأصبحت قواعد التوجيه المتداخلة تحسم بأكثر نطاق تحديداً، مع دمج متحفظ للقواعد المتعادلة.
+- **التحقق:** أضيفت اختبارات لهذه الحالات، لكنها لم تُشغّل في هذه الجولة؛ لا يوجد ادعاء build/CTest ناجح. كما أن retry backoff لكل subscription ما زال يحدث داخل dispatch thread، وهو قيد موثق وليس timeout لإيقاف callback.
