@@ -4,10 +4,15 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 add_subdirectory(Subsystems)
 
+# The public graph target depends only on the graph engine, never on the
+# service-lifecycle registry/orchestrator.
 add_library(GPlatformLevel1DependencyGraph INTERFACE)
 add_library(GPlatform::Level1::DependencyGraph ALIAS GPlatformLevel1DependencyGraph)
 set_target_properties(GPlatformLevel1DependencyGraph PROPERTIES EXPORT_NAME DependencyGraph)
-target_link_libraries(GPlatformLevel1DependencyGraph INTERFACE $<BUILD_INTERFACE:GPlatformSubsystems> $<INSTALL_INTERFACE:GPlatform::Subsystems>)
+target_link_libraries(GPlatformLevel1DependencyGraph INTERFACE
+    $<BUILD_INTERFACE:GPlatformDependencyGraphCore>
+    $<INSTALL_INTERFACE:GPlatform::Level1::DependencyGraphCore>
+)
 
 configure_package_config_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/GPlatformDependencyGraphConfig.cmake.in
@@ -18,6 +23,9 @@ write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDependencyGraphVersion.cmake
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
+)
+install(DIRECTORY Subsystems/include/GPlatform/DependencyGraph/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/DependencyGraph
 )
 install(TARGETS GPlatformLevel1DependencyGraph EXPORT GPlatformDependencyGraphTargets)
 install(EXPORT GPlatformDependencyGraphTargets
