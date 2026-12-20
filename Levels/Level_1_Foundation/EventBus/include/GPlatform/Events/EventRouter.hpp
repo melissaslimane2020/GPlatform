@@ -52,7 +52,7 @@ public:
    auto active=activeRuleVersion_.find(type);if(active==activeRuleVersion_.end())return{false,0,"scoped route policy has no active version"};
    bool matched=false,fieldDenied=false;
    for(const auto&rule:r->second){if(rule.version!=active->second||!rule.Matches(context))continue;matched=true;
-    if(!rule.allowedFields.empty()&&!std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();})){fieldDenied=true;continue;}
+    if(!rule.allowedFields.empty()&&(schemaFields.empty()||!std::all_of(schemaFields.begin(),schemaFields.end(),[&](const auto&field){return std::find(rule.allowedFields.begin(),rule.allowedFields.end(),field)!=rule.allowedFields.end();}))){fieldDenied=true;continue;}
     return{true,rule.version,"matched scoped route policy"};
    }
    if(fieldDenied)return{false,active->second,"matched route excludes one or more schema fields"};
