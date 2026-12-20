@@ -31,6 +31,7 @@ namespace GPlatform::Core
             if(!m_accepting||m_stopping)throw std::logic_error("JobSystem stopped while producer was waiting");
         }
         const auto index=m_nextQueue.fetch_add(1,std::memory_order_relaxed)%active;
+        job.enqueuedAt = std::chrono::steady_clock::now();
         {std::scoped_lock qlock(m_queues[index]->mutex);m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));}
         const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
         lock.unlock();m_condition.notify_all();MaybeScaleUp();
@@ -58,6 +59,7 @@ namespace GPlatform::Core
         }
 
         const auto index = m_nextQueue.fetch_add(1, std::memory_order_relaxed) % active;
+        job.enqueuedAt = std::chrono::steady_clock::now();
         {
             std::scoped_lock queueLock(m_queues[index]->mutex);
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
@@ -101,6 +103,21 @@ namespace GPlatform::Core
         return m_maxWorkerCount > m_minWorkerCount;
     }
 
+    bool JobSystem::ConfigurePriorityAging(
+        const std::chrono::milliseconds promotionInterval) noexcept
+    {
+        if (promotionInterval <= std::chrono::milliseconds::zero())
+            return false;
+
+        std::scoped_lock lifecycleLock(m_lifecycleMutex);
+        std::scoped_lock lock(m_mutex);
+        if (m_accepting || !m_workers.empty())
+            return false;
+
+        m_priorityAgingInterval = promotionInterval;
+        return true;
+    }
+
     bool JobSystem::Start(const std::size_t workerCount)
     {
         std::scoped_lock lifecycleLock(m_lifecycleMutex);
@@ -133,7 +150,6 @@ namespace GPlatform::Core
         m_totalStartedWorkers = 0;
         m_activeWorkerCount.store(count, std::memory_order_release);
         for (auto& exited : m_workerExited) exited.store(true, std::memory_order_relaxed);
-        m_nextPriority.fill(0);
         m_nextQueue.store(0, std::memory_order_relaxed);
         m_pendingJobs.store(0, std::memory_order_relaxed);
         m_blockedProducers.store(0, std::memory_order_relaxed);
@@ -336,55 +352,77 @@ namespace GPlatform::Core
         const auto count = m_activeWorkerCount.load(std::memory_order_acquire);
         if (count == 0 || workerIndex >= count || workerIndex >= m_queues.size())
             return false;
-        const auto workerBit = std::uint32_t{1} << workerIndex;
 
-        // Owners prefer their newest eligible job. Ineligible pinned jobs stay queued.
+        const auto workerBit = std::uint32_t{1} << workerIndex;
+        const auto now = std::chrono::steady_clock::now();
+        const auto interval = m_priorityAgingInterval;
+
+        const auto effectivePriority = [now, interval](const QueuedJob& queued) noexcept
         {
-            auto& queue = *m_queues[workerIndex];
+            const auto base = static_cast<std::size_t>(queued.priority);
+            const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(
+                now - queued.enqueuedAt).count();
+            const auto promotions = waited > 0
+                ? static_cast<std::size_t>(waited / interval.count()) : 0;
+            return promotions >= base ? std::size_t{0} : base - promotions;
+        };
+
+        const auto takeBest = [&](WorkerQueue& queue) -> bool
+        {
             std::scoped_lock lock(queue.mutex);
-            for (std::size_t offset = 0; offset < queue.jobs.size(); ++offset)
+            std::size_t bestPriority = 5;
+            auto bestTime = std::chrono::steady_clock::time_point::max();
+            std::size_t bestQueue = queue.jobs.size();
+            std::deque<QueuedJob>::iterator bestIterator;
+
+            for (std::size_t queueIndex = 0; queueIndex < queue.jobs.size(); ++queueIndex)
             {
-                const auto priorityIndex = (m_nextPriority[workerIndex] + offset) % queue.jobs.size();
-                auto& priorityQueue = queue.jobs[priorityIndex];
-                for (auto iterator = priorityQueue.end(); iterator != priorityQueue.begin();)
+                auto& candidates = queue.jobs[queueIndex];
+                for (auto iterator = candidates.begin(); iterator != candidates.end(); ++iterator)
                 {
-                    --iterator;
                     if ((iterator->allowedWorkers & workerBit) == 0)
                         continue;
-                    job = std::move(iterator->execute);
-                    priorityQueue.erase(iterator);
-                    m_nextPriority[workerIndex] = (priorityIndex + 1) % queue.jobs.size();
-                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
-                    UpdateBackpressureState(pending);
-                    m_spaceCondition.notify_one();
-                    return true;
+
+                    const auto promotedPriority = effectivePriority(*iterator);
+                    if (promotedPriority < bestPriority ||
+                        (promotedPriority == bestPriority && iterator->enqueuedAt < bestTime))
+                    {
+                        bestPriority = promotedPriority;
+                        bestTime = iterator->enqueuedAt;
+                        bestQueue = queueIndex;
+                        bestIterator = iterator;
+                    }
                 }
             }
-        }
 
-        // Stealing is legal only when the thief is explicitly allowed by the job mask.
+            if (bestQueue == queue.jobs.size())
+                return false;
+
+            auto& selectedQueue = queue.jobs[bestQueue];
+            job = std::move(bestIterator->execute);
+            selectedQueue.erase(bestIterator);
+            const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
+            UpdateBackpressureState(pending);
+            m_spaceCondition.notify_one();
+            return true;
+        };
+
+        // The owner first drains its local queue. Aging promotes long-waiting
+        // work one priority level per interval; equal effective priorities use
+        // enqueue age (FIFO), so newer high-priority arrivals cannot leapfrog
+        // an already-aged task indefinitely.
+        if (takeBest(*m_queues[workerIndex]))
+            return true;
+
+        // Stealing remains affinity-safe and uses the same effective-priority
+        // calculation as local dequeue.
         for (std::size_t offset = 1; offset < count; ++offset)
         {
             const auto victimIndex = (workerIndex + offset) % count;
-            auto& victim = *m_queues[victimIndex];
-            std::scoped_lock lock(victim.mutex);
-            for (std::size_t priorityOffset = 0; priorityOffset < victim.jobs.size(); ++priorityOffset)
+            if (takeBest(*m_queues[victimIndex]))
             {
-                const auto priorityIndex = (m_nextPriority[workerIndex] + priorityOffset) % victim.jobs.size();
-                auto& priorityQueue = victim.jobs[priorityIndex];
-                for (auto iterator = priorityQueue.begin(); iterator != priorityQueue.end(); ++iterator)
-                {
-                    if ((iterator->allowedWorkers & workerBit) == 0)
-                        continue;
-                    job = std::move(iterator->execute);
-                    priorityQueue.erase(iterator);
-                    m_nextPriority[workerIndex] = (priorityIndex + 1) % victim.jobs.size();
-                    const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
-                    UpdateBackpressureState(pending);
-                    m_spaceCondition.notify_one();
-                    m_stealCount.fetch_add(1, std::memory_order_relaxed);
-                    return true;
-                }
+                m_stealCount.fetch_add(1, std::memory_order_relaxed);
+                return true;
             }
         }
         return false;
