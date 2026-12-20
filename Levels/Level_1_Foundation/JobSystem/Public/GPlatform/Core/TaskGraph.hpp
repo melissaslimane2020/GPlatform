@@ -67,6 +67,12 @@ namespace GPlatform::Core
         };
 
     public:
+        TaskGraph() = default;
+        TaskGraph(const TaskGraph&) = delete;
+        TaskGraph& operator=(const TaskGraph&) = delete;
+        TaskGraph(TaskGraph&&) = delete;
+        TaskGraph& operator=(TaskGraph&&) = delete;
+
         template<class F>
         auto AddTask(std::string name, F&& callable,
             const std::chrono::nanoseconds estimate = std::chrono::nanoseconds::zero())
