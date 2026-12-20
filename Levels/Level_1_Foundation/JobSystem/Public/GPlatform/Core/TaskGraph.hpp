@@ -1,0 +1,229 @@
+#pragma once
+
+#include "GPlatform/Core/JobSystem.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <future>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Core
+{
+    // Typed result handles remain valid independently of the graph's storage.
+    template<class T>
+    class TaskHandle
+    {
+    public:
+        TaskHandle() = default;
+        std::size_t Id() const noexcept { return m_id; }
+        bool Valid() const noexcept { return m_future.valid(); }
+        const std::shared_future<T>& Result() const noexcept { return m_future; }
+        T Get() const requires (!std::is_void_v<T>) { return m_future.get(); }
+        void Get() const requires std::is_void_v<T> { m_future.get(); }
+
+    private:
+        friend class TaskGraph;
+        TaskHandle(std::size_t id, std::shared_future<T> future)
+            : m_id(id), m_future(std::move(future)) {}
+        std::size_t m_id{};
+        std::shared_future<T> m_future;
+    };
+
+    struct TaskGraphCriticalPath
+    {
+        std::vector<std::string> taskNames;
+        std::chrono::nanoseconds estimatedDuration{};
+    };
+
+    struct TaskGraphExecutionReport
+    {
+        std::size_t completedTasks{};
+        std::size_t executionBatches{};
+        std::size_t maximumBatchSize{};
+        std::chrono::nanoseconds criticalPathEstimate{};
+    };
+
+    // A single-use, typed DAG. Callables own their captures; dependencies only
+    // gate readiness, while typed results are consumed through TaskHandle<T>.
+    class TaskGraph
+    {
+        struct Node
+        {
+            std::string name;
+            std::chrono::nanoseconds estimate{};
+            std::vector<std::size_t> dependencies;
+            std::vector<std::size_t> dependents;
+            std::function<void()> execute;
+        };
+
+    public:
+        template<class F>
+        auto AddTask(std::string name, F&& callable,
+            const std::chrono::nanoseconds estimate = std::chrono::nanoseconds::zero())
+        {
+            using Result = std::invoke_result_t<std::decay_t<F>>;
+            if (name.empty() || estimate < std::chrono::nanoseconds::zero())
+                throw std::invalid_argument("TaskGraph task name and estimate must be valid");
+
+            auto task = std::make_shared<std::packaged_task<Result()>>(
+                std::forward<F>(callable));
+            auto future = task->get_future().share();
+            const auto id = m_nodes.size();
+            Node node;
+            node.name = std::move(name);
+            node.estimate = estimate;
+            node.execute = [task] { (*task)(); };
+            m_nodes.push_back(std::move(node));
+            return TaskHandle<Result>(id, std::move(future));
+        }
+
+        template<class Before, class After>
+        void AddDependency(const TaskHandle<Before>& before, const TaskHandle<After>& after)
+        {
+            EnsureMutable();
+            if (!before.Valid() || !after.Valid() ||
+                before.Id() >= m_nodes.size() || after.Id() >= m_nodes.size() ||
+                before.Id() == after.Id())
+                throw std::invalid_argument("TaskGraph dependency handle is invalid");
+            auto& dependencies = m_nodes[after.Id()].dependencies;
+            if (std::find(dependencies.begin(), dependencies.end(), before.Id()) != dependencies.end())
+                return;
+            dependencies.push_back(before.Id());
+            m_nodes[before.Id()].dependents.push_back(after.Id());
+        }
+
+        TaskGraphCriticalPath CriticalPath() const
+        {
+            const auto order = TopologicalOrder();
+            std::vector<std::chrono::nanoseconds> distance(m_nodes.size());
+            std::vector<std::size_t> previous(m_nodes.size(), m_nodes.size());
+            for (const auto id : order)
+            {
+                auto best = std::chrono::nanoseconds::zero();
+                for (const auto dependency : m_nodes[id].dependencies)
+                    if (distance[dependency] > best)
+                    {
+                        best = distance[dependency];
+                        previous[id] = dependency;
+                    }
+                distance[id] = best + m_nodes[id].estimate;
+            }
+
+            TaskGraphCriticalPath result;
+            if (order.empty()) return result;
+            auto last = order.front();
+            for (const auto id : order)
+                if (distance[id] > distance[last]) last = id;
+            result.estimatedDuration = distance[last];
+            for (auto id = last; id != m_nodes.size(); id = previous[id])
+                result.taskNames.push_back(m_nodes[id].name);
+            std::reverse(result.taskNames.begin(), result.taskNames.end());
+            return result;
+        }
+
+        TaskGraphExecutionReport Execute(JobSystem& jobs)
+        {
+            EnsureMutable();
+            m_executed = true;
+            const auto order = TopologicalOrder();
+            std::vector<std::size_t> remaining(m_nodes.size());
+            for (std::size_t id = 0; id < m_nodes.size(); ++id)
+                remaining[id] = m_nodes[id].dependencies.size();
+
+            TaskGraphExecutionReport report;
+            report.criticalPathEstimate = CriticalPathEstimateFromOrder(order);
+            std::size_t completed = 0;
+            while (completed < m_nodes.size())
+            {
+                std::vector<std::size_t> ready;
+                for (const auto id : order)
+                    if (remaining[id] == 0 && m_nodes[id].execute)
+                        ready.push_back(id);
+                if (ready.empty())
+                    throw std::logic_error("TaskGraph has no runnable node; dependency cycle detected");
+
+                std::vector<std::future<void>> futures;
+                futures.reserve(ready.size());
+                for (const auto id : ready)
+                {
+                    futures.push_back(jobs.Submit(m_nodes[id].execute));
+                    m_nodes[id].execute = {};
+                }
+
+                std::exception_ptr failure;
+                for (auto& future : futures)
+                    try { future.get(); }
+                    catch (...) { if (!failure) failure = std::current_exception(); }
+                if (failure) std::rethrow_exception(failure);
+
+                for (const auto id : ready)
+                {
+                    ++completed;
+                    for (const auto dependent : m_nodes[id].dependents)
+                        --remaining[dependent];
+                }
+                ++report.executionBatches;
+                report.maximumBatchSize = std::max(report.maximumBatchSize, ready.size());
+            }
+            report.completedTasks = completed;
+            return report;
+        }
+
+        std::size_t Size() const noexcept { return m_nodes.size(); }
+
+    private:
+        void EnsureMutable() const
+        {
+            if (m_executed)
+                throw std::logic_error("TaskGraph is single-use and has already executed");
+        }
+
+        std::vector<std::size_t> TopologicalOrder() const
+        {
+            std::vector<std::size_t> indegree(m_nodes.size());
+            std::vector<std::size_t> ready;
+            for (std::size_t id = 0; id < m_nodes.size(); ++id)
+            {
+                indegree[id] = m_nodes[id].dependencies.size();
+                if (indegree[id] == 0) ready.push_back(id);
+            }
+            std::vector<std::size_t> order;
+            order.reserve(m_nodes.size());
+            for (std::size_t cursor = 0; cursor < ready.size(); ++cursor)
+            {
+                const auto id = ready[cursor];
+                order.push_back(id);
+                for (const auto dependent : m_nodes[id].dependents)
+                    if (--indegree[dependent] == 0) ready.push_back(dependent);
+            }
+            if (order.size() != m_nodes.size())
+                throw std::logic_error("TaskGraph dependency cycle detected");
+            return order;
+        }
+
+        std::chrono::nanoseconds CriticalPathEstimateFromOrder(
+            const std::vector<std::size_t>& order) const
+        {
+            std::vector<std::chrono::nanoseconds> distance(m_nodes.size());
+            for (const auto id : order)
+            {
+                auto best = std::chrono::nanoseconds::zero();
+                for (const auto dependency : m_nodes[id].dependencies)
+                    best = std::max(best, distance[dependency]);
+                distance[id] = best + m_nodes[id].estimate;
+            }
+            return distance.empty() ? std::chrono::nanoseconds::zero()
+                : *std::max_element(distance.begin(), distance.end());
+        }
+
+        std::vector<Node> m_nodes;
+        bool m_executed{false};
+    };
+}
