@@ -12,6 +12,12 @@ static Edge E(const char*id,const char*a,const char*b,EdgeType t){Edge e;e.id=id
 int main(){
  SnapshotStore s;auto old=s.Current();assert(old&&old->Revision()==0);
  auto tx=s.BeginTransaction();Context c;c.project="sample";c.platform="windows";c.architecture="x64";c.build_configuration="release";c.runtime_environment="editor";c.features.insert("mesh");c.capabilities.insert("gpu");c.properties["render.profile"]="hdr";assert(tx.SetContext(c));assert(tx.AddNode(N("mesh")));assert(tx.AddNode(N("renderer","service")));assert(tx.AddEdge(E("build","renderer","mesh",EdgeType::BuildsOn)));Constraint edgeRule;edgeRule.id="editor-only";edgeRule.type=ConstraintType::RuntimeEnvironmentEquals;edgeRule.expected="editor";assert(tx.AddEdgeConstraint("build",edgeRule));Constraint edgeProperty;edgeProperty.id="hdr-profile";edgeProperty.type=ConstraintType::PropertyEquals;edgeProperty.property_key="render.profile";edgeProperty.expected="hdr";assert(tx.AddEdgeConstraint("build",edgeProperty));Constraint p;p.id="platform";p.type=ConstraintType::PlatformEquals;p.expected="windows";assert(tx.AddConstraint("renderer",p));Constraint capability;capability.id="gpu-capability";capability.type=ConstraintType::RequiresCapability;capability.expected="gpu";assert(tx.AddConstraint("renderer",capability));Constraint scoped;scoped.id="inactive-linux-project";scoped.type=ConstraintType::ProjectEquals;scoped.expected="other-project";scoped.scope.platform="linux";assert(tx.AddConstraint("renderer",scoped));auto snap=tx.Commit();assert(snap&&snap.Value()->Revision()==1&&snap.Value()->Outgoing("renderer").size()==1&&old->Nodes().empty());
+ assert(snap.Value()->Indexes().Revision()==snap.Value()->Revision());
+ assert(snap.Value()->Incoming("mesh").size()==1);
+ assert(snap.Value()->OutgoingByType(EdgeType::BuildsOn).size()==1);
+ assert(snap.Value()->EdgesBySource("dependency-graph-tests").size()==1);
+ assert(snap.Value()->EdgesByContext(Snapshot::ContextIndexKey(snap.Value()->GetContext())).size()==1);
+ assert(old->Indexes().Revision()==old->Revision()&&old->Outgoing("renderer").empty());
  assert(ConstraintEvaluator::Evaluate(*snap.Value()).empty());
  auto descendants=GraphAnalyzer::Descendants(*snap.Value(),"renderer");assert(descendants&&descendants.Value().size()==1&&descendants.Value()[0]=="mesh");
  auto ancestors=GraphAnalyzer::Ancestors(*snap.Value(),"mesh");assert(ancestors&&ancestors.Value().size()==1&&ancestors.Value()[0]=="renderer");
