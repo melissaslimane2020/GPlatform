@@ -405,12 +405,18 @@ ConfigurationResult<void> ConfigurationService::SetSecret(
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
-        if (policy_provider_ || production_mode_)
+        if (policy_provider_ || production_mode_) {
+            (void)RecordAudit(nullptr, "secret_write", path.ToString(), ConfigurationAuditResult::Denied,
+                "principal_aware_policy_required", state_.revision, true);
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                 "Legacy secret access is disabled when policy authorization is configured", path.ToString());
-        if (!IsSensitive(path) || principal.empty())
+        }
+        if (!IsSensitive(path) || principal.empty()) {
+            (void)RecordAudit(nullptr, "secret_write", path.ToString(), ConfigurationAuditResult::Denied,
+                "invalid_legacy_identity_or_resource", state_.revision, true);
             return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
                 "Secret write is not authorized", path.ToString());
+        }
         authorizer = secret_authorizer_;
     }
     if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Write)) {
@@ -451,13 +457,19 @@ ConfigurationResult<ConfigurationSecretValue> ConfigurationService::GetSecret(
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
-        if (policy_provider_ || production_mode_)
+        if (policy_provider_ || production_mode_) {
+            (void)RecordAudit(nullptr, "secret_read", path.ToString(), ConfigurationAuditResult::Denied,
+                "principal_aware_policy_required", state_.revision, true);
             return ConfigurationResult<ConfigurationSecretValue>::Failure(
                 ConfigurationErrorCode::Security, "Legacy secret access is disabled when policy authorization is configured",
                 path.ToString());
-        if (!IsSensitive(path) || principal.empty())
+        }
+        if (!IsSensitive(path) || principal.empty()) {
+            (void)RecordAudit(nullptr, "secret_read", path.ToString(), ConfigurationAuditResult::Denied,
+                "invalid_legacy_identity_or_resource", state_.revision, true);
             return ConfigurationResult<ConfigurationSecretValue>::Failure(
                 ConfigurationErrorCode::Security, "Secret read is not authorized", path.ToString());
+        }
         authorizer = secret_authorizer_;
     }
     if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Read)) {
