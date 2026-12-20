@@ -12,14 +12,26 @@ DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender 
  if(!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Invalid distributed Outbox retry worker configuration");
  metrics_.running=true;worker_=std::thread([this]{Run();});
 }
+DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,LegacySender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
+ :DistributedOutboxRetryWorker(o,Sender([legacy=std::move(s)](const OutboxEvent&e,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){if(stop.stop_requested()||std::chrono::steady_clock::now()>=deadline){error="Retry send cancelled before legacy Sender invocation";return false;}return legacy(e,error);}),p,ack,std::move(exhausted),poll){
+ if(!s)throw std::invalid_argument("Distributed Outbox retry worker requires a Sender");
+}
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
-void DistributedOutboxRetryWorker::Stop()noexcept{stopping_.store(true,std::memory_order_release);{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();if(worker_.joinable()){if(worker_.get_id()==std::this_thread::get_id()){if(auto self=weak_from_this().lock()){try{std::thread([self]{self->Stop();}).detach();}catch(...){static std::mutex orphanMutex;static std::vector<std::shared_ptr<DistributedOutboxRetryWorker>> orphaned;{std::scoped_lock lock(orphanMutex);orphaned.push_back(std::move(self));}worker_.detach();}}return;}worker_.join();}std::scoped_lock lock(mutex_);metrics_.running=false;}
+void DistributedOutboxRetryWorker::RequestStop()noexcept{stopSource_.request_stop();{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();}
+bool DistributedOutboxRetryWorker::StopFor(std::chrono::milliseconds timeout)noexcept{
+ if(timeout.count()<0)return false;RequestStop();if(!worker_.joinable())return true;if(worker_.get_id()==std::this_thread::get_id())return false;
+ std::unique_lock lock(mutex_);const auto done=[&]{return !metrics_.running;};bool ready=false;
+ if(timeout==std::chrono::milliseconds::max()){changed_.wait(lock,done);ready=true;}else ready=changed_.wait_for(lock,timeout,done);
+ lock.unlock();if(!ready)return false;worker_.join();return true;
+}
+void DistributedOutboxRetryWorker::Stop()noexcept{RequestStop();if(worker_.joinable()&&worker_.get_id()!=std::this_thread::get_id())(void)StopFor(std::chrono::milliseconds::max());}
 void DistributedOutboxRetryWorker::Wake()noexcept{changed_.notify_all();}
 DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noexcept{std::scoped_lock lock(mutex_);return metrics_;}
 void DistributedOutboxRetryWorker::Run()noexcept{
- while(!stopping_.load(std::memory_order_acquire)){
+ const auto stop=stopSource_.get_token();
+ while(!stop.stop_requested()){
   const auto now=UnixMillis();(void)outbox_.Expire(now);auto pending=outbox_.Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
-  for(const auto&item:pending){if(stopping_.load(std::memory_order_acquire))break;if(item.nextAttemptAtUnixMs>now)continue;
+  for(const auto&item:pending){if(stop.stop_requested())break;if(item.nextAttemptAtUnixMs>now)continue;
    if(item.retryAttempts>=policy_.maxAttempts){
     std::string reason=item.lastError.empty()?"distributed retry budget exhausted":item.lastError;bool quarantined=false;
     try{if(exhausted_)quarantined=exhausted_(item,reason);}catch(...){quarantined=false;}
@@ -34,7 +46,10 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    const auto ackDeadline=now+ackTimeout_.count();const auto nextAttempt=ackDeadline+delay;
    if(!outbox_.RecordAttempt(item.id,now,ackDeadline,nextAttempt)){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
-   std::string error;bool sent=false;try{sent=sender_(item,error);}catch(const std::exception&e){error=e.what();}catch(...){error="Distributed sender threw an unknown exception";}
+   const auto sendDeadline=std::chrono::steady_clock::now()+ackTimeout_;
+   std::string error;bool sent=false;
+   try{if(!stop.stop_requested())sent=sender_(item,error,stop,sendDeadline);}catch(const std::exception&e){error=e.what();}catch(...){error="Distributed sender threw an unknown exception";}
+   if(stop.stop_requested())break;
    if(sent){std::scoped_lock lock(mutex_);++metrics_.sent;}
    else{
     if(error.empty())error="Distributed transport rejected the event";
@@ -43,8 +58,8 @@ void DistributedOutboxRetryWorker::Run()noexcept{
     std::scoped_lock lock(mutex_);++metrics_.sendFailures;
    }
   }
-  std::unique_lock lock(mutex_);changed_.wait_for(lock,pollInterval_,[&]{return stopping_.load(std::memory_order_acquire);});
+  std::unique_lock lock(mutex_);changed_.wait_for(lock,pollInterval_,[&]{return stop.stop_requested();});
  }
- std::scoped_lock lock(mutex_);metrics_.running=false;
+ {std::scoped_lock lock(mutex_);metrics_.running=false;}changed_.notify_all();
 }
 }
