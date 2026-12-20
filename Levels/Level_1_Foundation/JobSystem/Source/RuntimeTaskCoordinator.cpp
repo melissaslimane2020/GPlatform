@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <exception>
 #include <future>
+#include <memory>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -45,19 +46,18 @@ namespace GPlatform::Core
                 "RuntimeTaskCoordinator::Execute cannot block a JobSystem worker");
 
         std::vector<Task> tasks;
-        struct ExecutionReset
+        bool executionStateAcquired = false;
+        auto resetFunction = [this, &executionStateAcquired](RuntimeTaskCoordinator*)
         {
-            RuntimeTaskCoordinator& coordinator;
-            bool active{false};
-
-            ~ExecutionReset()
-            {
-                if (!active)
-                    return;
-                std::scoped_lock lock(coordinator.m_mutex);
-                coordinator.m_executing = false;
-            }
-        } reset{*this};
+            if (!executionStateAcquired)
+                return;
+            std::scoped_lock lock(m_mutex);
+            m_executing = false;
+        };
+        // A custom deleter provides scope-exit behavior without a helper type
+        // that would need independent access to the coordinator's internals.
+        std::unique_ptr<RuntimeTaskCoordinator, decltype(resetFunction)> reset(
+            this, std::move(resetFunction));
 
         {
             std::scoped_lock lock(m_mutex);
@@ -65,7 +65,7 @@ namespace GPlatform::Core
                 throw std::logic_error("coordinator is already executing");
 
             m_executing = true;
-            reset.active = true;
+            executionStateAcquired = true;
             // The reset guard already exists. If copying tasks throws (for
             // example, allocation failure), m_executing is still restored.
             tasks = m_tasks;
