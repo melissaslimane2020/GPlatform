@@ -1,0 +1,30 @@
+#pragma once
+#include "DistributedEventTransport.hpp"
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <string>
+namespace GPlatform::Events::Distributed {
+struct TcpTransportConfig {
+ std::string host; std::uint16_t port=0; std::size_t maxFrameBytes=16u*1024u*1024u;
+ std::chrono::milliseconds ioTimeout{3000}; bool keepAlive=true,noDelay=true;
+ bool Valid()const noexcept{return !host.empty()&&port!=0&&maxFrameBytes>0&&maxFrameBytes<=64u*1024u*1024u&&ioTimeout.count()>0;}
+};
+class TcpTransport final:public Transport {
+public:
+ explicit TcpTransport(TcpTransportConfig);
+ ~TcpTransport()override;
+ TcpTransport(const TcpTransport&)=delete;TcpTransport&operator=(const TcpTransport&)=delete;
+ bool Send(std::span<const std::byte>,std::string&)override;
+ bool Receive(std::vector<std::byte>&,std::string&)override;
+ void Close()noexcept override;
+private:
+ using Socket=std::intptr_t; static constexpr Socket InvalidSocket=static_cast<Socket>(-1);
+ Socket EnsureConnected(std::string&); void Drop(Socket)noexcept; static void CloseSocket(Socket)noexcept;
+ bool SendAll(Socket,const std::byte*,std::size_t,std::string&); bool ReceiveAll(Socket,std::byte*,std::size_t,std::string&);
+ TcpTransportConfig config_;std::atomic<Socket>socket_{InvalidSocket};std::atomic_bool closed_{false};
+ std::mutex connectMutex_,sendMutex_,receiveMutex_;
+};
+}
