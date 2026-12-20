@@ -41,6 +41,8 @@ struct EventSchemaDescriptor {
    if(!fields[i].Valid())return false;
    for(std::size_t j=0;j<i;++j)if(fields[i].name==fields[j].name)return false;
   }
+  for(std::size_t i=0;i<allowedConsumers.size();++i){if(allowedConsumers[i].empty()||allowedConsumers[i].size()>256)return false;for(std::size_t j=0;j<i;++j)if(allowedConsumers[i]==allowedConsumers[j])return false;}
+  if(deletionPolicy==EventDeletionPolicy::DeleteAfterRetention&&retentionDays==0)return false;
   return true;
  }
 };
