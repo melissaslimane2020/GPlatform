@@ -88,14 +88,16 @@ LRESULT GraphExplorerPanel::HandleMessage(UINT message,WPARAM wParam,LPARAM lPar
  }
  return DefWindowProcW(window_,message,wParam,lParam);
 }
-void GraphExplorerPanel::AttachStore(GPlatform::DependencyGraph::SnapshotStore& store){store_=&store;current_.reset();previous_.reset();offset_=0;nextOffset_.reset();Refresh();}
+void GraphExplorerPanel::AttachStore(GPlatform::DependencyGraph::SnapshotStore& store){AttachStore(store,GPlatform::DependencyGraph::GraphPrincipal::LocalSystem(),GPlatform::DependencyGraph::SourceTrustPolicy{});}
+void GraphExplorerPanel::AttachStore(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::DependencyGraph::GraphPrincipal& principal,const GPlatform::DependencyGraph::SourceTrustPolicy& policy){store_=&store;principal_=principal;trustPolicy_=policy;current_.reset();previous_.reset();offset_=0;nextOffset_.reset();Refresh();}
 void GraphExplorerPanel::Show(){if(!window_)return;Refresh();ShowWindow(window_,SW_SHOW);SetForegroundWindow(window_);}
 void GraphExplorerPanel::Hide(){if(window_)ShowWindow(window_,SW_HIDE);}
 void GraphExplorerPanel::Shutdown()noexcept{if(window_)DestroyWindow(window_);store_=nullptr;current_.reset();previous_.reset();items_.clear();selected_.reset();}
 void GraphExplorerPanel::SetDetails(const std::wstring& value){if(details_)SetWindowTextW(details_,value.c_str());}
 void GraphExplorerPanel::Refresh(){
  if(!store_){nextOffset_.reset();if(previousPage_)EnableWindow(previousPage_,FALSE);if(nextPage_)EnableWindow(nextPage_,FALSE);if(status_)SetWindowTextW(status_,L"No graph store connected. Attach the live project DependencyGraph store.");SetDetails(L"Connect the project graph store to inspect nodes, relationships, source provenance, and audit history.");return;}
- auto next=store_->Current();if(current_&&next&&current_->Id()!=next->Id()){previous_=current_;offset_=0;}current_=std::move(next);if(!current_)return;
+ auto readable=store_->Read(principal_,trustPolicy_);if(!readable){current_.reset();nextOffset_.reset();if(status_)SetWindowTextW(status_,Wide(readable.Failure().message).c_str());SetDetails(Wide(readable.Failure().message));EnableWindow(previousPage_,FALSE);EnableWindow(nextPage_,FALSE);return;}
+ auto next=readable.Value();if(current_&&next&&current_->Id()!=next->Id()){previous_=current_;offset_=0;}current_=std::move(next);if(!current_)return;
  GPlatform::DependencyGraph::GraphExplorerFilter filter;filter.query=Utf8(query_);filter.kind=Utf8(kind_);filter.source_system=Utf8(source_);filter.page_size=1000;filter.offset=offset_;
  const auto type=SendMessageW(edgeType_,CB_GETCURSEL,0,0);if(type>0)filter.edge_type=static_cast<GPlatform::DependencyGraph::EdgeType>(type-1);
  auto page=GPlatform::DependencyGraph::GraphExplorerQuery::Search(*current_,filter);
