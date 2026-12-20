@@ -193,3 +193,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` — مهلة بدء التنفيذ:** أضيف `SubmitWithStartDeadline` مع استثناء `JobDeadlineExceeded` وفحص deadline عند بدء callable. اختبار التكامل يحجز العامل حتى انتهاء المهلة ويتحقق من عدم استدعاء callable ومن ظهور الاستثناء في future. هذه ليست مهلة لإنهاء المهمة، ولا تتضمن بعدُ إسقاطاً مبكراً من الطابور أو جدولة EDF أو إلغاءً تعاونياً أثناء التشغيل.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — عدالة Tenant الأساسية:** أضيف `SubmitForTenant(tenantId, ...)`، وعداد خدمة لكل Tenant، واختيار الأقل خدمة عند تساوي الأولوية الفعالة، مع FIFO لكسر التعادل واحترام affinity في السحب المحلي والسرقة. أضيف اختبار يثبت تناوب الخدمة بين Tenant يرسل دفعة كبيرة وTenant آخر يرسل مهمة واحدة. لا تزال ServiceClass والأوزان وحصص الطوابير والقياسات حسب Tenant غير منفذة.
