@@ -4,6 +4,7 @@
 #include <cassert>
 #include <chrono>
 #include <stdexcept>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -151,24 +152,29 @@ int main() {
         EventBus bus;
         std::atomic<int>calls{0};
         std::atomic<bool>firstEntered{false},releaseFirst{false};
+        std::mutex orderMutex;std::vector<int>order;
         EventSubscriptionOptions options;
         options.maxInFlight=1;
-        options.maxPendingDeliveries=1;
+        options.maxPendingDeliveries=2;
         options.admissionTimeout=2s;
         options.slowCallbackThreshold=1ms;
-        auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&){
+        auto subscription=bus.Subscribe<ConcurrentEvent>([&](const ConcurrentEvent&event){
             const int n=calls.fetch_add(1);
             if(n==0){firstEntered.store(true,std::memory_order_release);while(!releaseFirst.load(std::memory_order_acquire))std::this_thread::yield();}
+            else{std::scoped_lock lock(orderMutex);order.push_back(event.value);}
         },options);
-        std::thread first([&]{(void)bus.Publish(ConcurrentEvent{});});
+        std::thread first([&]{(void)bus.Publish(ConcurrentEvent{1});});
         while(!firstEntered.load(std::memory_order_acquire))std::this_thread::yield();
-        std::atomic<bool>secondDone{false};
-        std::thread second([&]{auto result=bus.Publish(ConcurrentEvent{});assert(result.delivered==1);secondDone.store(true,std::memory_order_release);});
+        std::atomic<bool>secondDone{false},thirdDone{false};
+        std::thread second([&]{auto result=bus.Publish(ConcurrentEvent{2});assert(result.delivered==1);secondDone.store(true,std::memory_order_release);});
         std::this_thread::sleep_for(20ms);
-        assert(!secondDone.load(std::memory_order_acquire));
+        std::thread third([&]{auto result=bus.Publish(ConcurrentEvent{3});assert(result.delivered==1);thirdDone.store(true,std::memory_order_release);});
+        std::this_thread::sleep_for(20ms);
+        assert(!secondDone.load(std::memory_order_acquire)&&!thirdDone.load(std::memory_order_acquire));
         releaseFirst.store(true,std::memory_order_release);
-        first.join();second.join();
-        assert(calls.load()==2);
+        first.join();second.join();third.join();
+        assert(calls.load()==3);
+        assert((order==std::vector<int>{2,3}));
         assert(bus.Metrics().slowCallbacks>=1);
     }
 
