@@ -28,6 +28,7 @@ struct GraphConflict {
 class GraphExplorerQuery final {
  static bool Matches(const Node& node,const GraphExplorerFilter& filter){
   if(!filter.kind.empty()&&node.kind!=filter.kind)return false;
+  if(!filter.source_system.empty()&&node.source.system!=filter.source_system)return false;
   if(filter.query.empty())return true;
   if(node.id.find(filter.query)!=std::string::npos||node.kind.find(filter.query)!=std::string::npos||node.label.find(filter.query)!=std::string::npos)return true;
   for(const auto&[key,value]:node.properties)if(key.find(filter.query)!=std::string::npos||value.find(filter.query)!=std::string::npos)return true;
