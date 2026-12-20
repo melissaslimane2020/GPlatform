@@ -5,8 +5,11 @@
 namespace GPlatform::DependencyGraph {
 namespace {
 std::string ChainHash(const GraphAuditEntry& entry){
- std::string payload=std::to_string(entry.sequence)+"|"+entry.actor+"|"+entry.action+"|"+entry.snapshot_id+"|"+entry.previous_snapshot_id+"|"+std::to_string(entry.revision)+"|"+(entry.approved?"1":"0")+"|"+entry.previous_hash;
- const auto append=[&](const std::vector<std::string>& values){for(const auto& value:values)payload+="|"+value;};
+ std::string payload;
+ const auto field=[&](std::string_view value){payload+=std::to_string(value.size());payload.push_back(':');payload.append(value);};
+ const auto number=[&](std::uint64_t value){field(std::to_string(value));};
+ const auto append=[&](const std::vector<std::string>& values){number(values.size());for(const auto& value:values)field(value);};
+ number(entry.sequence);field(entry.actor);field(entry.action);field(entry.snapshot_id);field(entry.previous_snapshot_id);number(entry.revision);field(entry.approved?"1":"0");field(entry.previous_hash);
  append(entry.source_systems);append(entry.changed_node_ids);append(entry.removed_node_ids);append(entry.changed_edge_ids);append(entry.removed_edge_ids);
  std::uint64_t hash=14695981039346656037ull;for(const unsigned char ch:payload){hash^=ch;hash*=1099511628211ull;}
  constexpr char digits[]="0123456789abcdef";std::string result(16,'0');for(int i=15;i>=0;--i){result[static_cast<std::size_t>(i)]=digits[hash&0xf];hash>>=4;}return result;
