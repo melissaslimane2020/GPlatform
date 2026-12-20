@@ -13,5 +13,13 @@ int main(){
  batch.edges={good,missing,ambiguous};auto report=GraphIngestion::Ingest(store,batch);assert(report);
  assert(report.Value().accepted_edges==1&&report.Value().unresolved_edges==1&&report.Value().ambiguous_edges==1);
  assert(report.Value().snapshot->FindEdge("one-two")&&report.Value().snapshot->FindEdge("padded-edge")&&!report.Value().snapshot->FindEdge("missing"));assert(report.Value().snapshot->FindNode("normalized"));
- IngestionBatch refresh;refresh.nodes={N("one","1")};refresh.replace_node_sources.insert("asset-index");refresh.replace_edge_sources.insert("asset-index");auto refreshed=GraphIngestion::Ingest(store,refresh);assert(refreshed&&!refreshed.Value().snapshot->FindEdge("one-two"));assert(refreshed.Value().snapshot->FindNode("two")->properties.at("ingestion.active")=="false");assert(refreshed.Value().snapshot->FindNode("one")->properties.at("ingestion.active")=="true");return 0;
+ IngestionBatch refresh;refresh.nodes={N("one","1")};refresh.replace_node_sources.insert("asset-index");refresh.replace_edge_sources.insert("asset-index");auto refreshed=GraphIngestion::Ingest(store,refresh);assert(refreshed&&!refreshed.Value().snapshot->FindEdge("one-two"));assert(refreshed.Value().snapshot->FindNode("two")->properties.at("ingestion.active")=="false");assert(refreshed.Value().snapshot->FindNode("one")->properties.at("ingestion.active")=="true");
+ {
+  SnapshotStore store;IngestionBatch batch;Node node;node.id="blocked";node.kind="asset";node.source={"untrusted-feed","blocked","1"};batch.nodes.push_back(node);
+  GraphPrincipal importer{"importer",{GraphPermission::Modify,GraphPermission::Ingest}};SourceTrustPolicy policy;policy.allow_unverified_ingestion=false;
+  auto denied=GraphIngestion::Ingest(store,batch,importer,policy);assert(!denied&&denied.Failure().code==ErrorCode::InvalidState);assert(store.Current()->Revision()==0);
+  GraphPrincipal noIngest{"no-ingest",{GraphPermission::Modify}};policy.allow_unverified_ingestion=true;
+  auto unauthorized=GraphIngestion::Ingest(store,batch,noIngest,policy);assert(!unauthorized&&unauthorized.Failure().code==ErrorCode::InvalidState);assert(store.Current()->Revision()==0);
+ }
+return 0;
 }
