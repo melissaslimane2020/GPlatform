@@ -104,11 +104,11 @@ void TcpTransport::Retire(Socket expected)noexcept{
 }
 void TcpTransport::Drop(Socket expected)noexcept{Retire(expected);}
 void TcpTransport::BeginClose()noexcept{
+ std::lock_guard lock(lifecycleMutex_);
  closed_.store(true,std::memory_order_release);
  const Socket current=socket_.exchange(InvalidSocket,std::memory_order_acq_rel);
  if(current!=InvalidSocket){
   ShutdownSocket(current);
-  std::lock_guard lock(lifecycleMutex_);
   retiredSockets_.push_back(current);
  }
 }
