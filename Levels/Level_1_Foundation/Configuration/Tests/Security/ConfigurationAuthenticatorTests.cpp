@@ -13,7 +13,7 @@ public:
  ConfigurationResult<void> Save(const ConfigurationSnapshot&) override { return {}; }
  bool RequiresAuthenticatedIntegrity() const noexcept override { return true; }
  bool SupportsAuthenticatedIntegrity() const noexcept override { return true; }
- const AuthenticatedStoreToken* AuthenticatedToken() const noexcept override { return nullptr; }
+ std::shared_ptr<const AuthenticatedStoreToken> AuthenticatedToken() const noexcept override { return nullptr; }
 };
 class TestProtector final:public ConfigurationSecretProtector {
 public:
