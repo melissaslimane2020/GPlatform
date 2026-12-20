@@ -15,6 +15,7 @@ This matrix is the authoritative classification of every checked-in test source 
 | `Security/ConfigurationBackupRepositoryTests.cpp` | Modern Active | `GPlatformConfigurationBackupRepositoryTests`; versioned snapshots, retention, selective restore and revision binding |
 | `Compatibility/ConfigurationFormatMigrationTests.cpp` | Legacy Compatibility Active | `GPlatformCompatibilityFormatMigrationTests`; verifies supported old on-disk formats are read by the modern store |
 | `PackageConsumer/CMakeLists.txt`, `PackageConsumer/main.cpp`, `PackageConsumer/RunInstalledPackageConsumer.cmake` | Modern Active Integration | `GPlatformConfigurationInstalledPackageConsumer`; installs the module and builds a clean external consumer without manually finding Threads |
+| `VerifyAndroidBridgeParity.cmake` | Modern Active Integration | `GPlatformConfigurationAndroidBridgeParity`; requires the canonical module Java bridge and exported Android template bridge to be byte-for-byte identical |
 | `Legacy/Archive/LegacyAtomicConfigurationPersistenceTests.cpp` | Archived | Historical `GPlatform/Core` API; excluded from modern build |
 | `Legacy/Archive/LegacyConfigurationSecurityTests.cpp` | Archived | Historical `GPlatform/Core` security API; excluded from modern build |
 | `Legacy/Archive/LegacyConfigurationLayerStackTests.cpp` | Archived | Historical layer-stack API; excluded from modern build |
@@ -30,7 +31,6 @@ This matrix is the authoritative classification of every checked-in test source 
 - The compatibility target is intentionally active because reading supported legacy file formats is a current compatibility promise. Its tests use the modern `ConfigurationStore` implementation.
 - A new test source must be classified here in the same change that adds or removes its CMake target.
 
-| `VerifyAndroidBridgeParity.cmake` | Modern Active Integration | `GPlatformConfigurationAndroidBridgeParity`; requires the canonical module Java bridge and exported Android template bridge to be byte-for-byte identical |
 
 ## Android instrumentation suite (outside CTest)
 
@@ -38,7 +38,7 @@ CTest also runs `GPlatformConfigurationAndroidBridgeParity` on every configured 
 
 The exported Android application template has a device-side instrumentation suite at
 `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Templates/AndroidApplicationTemplate/app/src/androidTest/java/com/gplatform/configuration/ConfigurationSecretBridgeInstrumentedTest.java`.
-It exercises the packaged `ConfigurationSecretBridge` against the real `AndroidKeyStore` and covers AES-GCM round-trip, plaintext input-buffer clearing, ciphertext tampering, unknown/missing aliases, and deletion of a required key. It is intentionally not counted among the CTest executables above.
+It exercises the packaged `ConfigurationSecretBridge` against the real `AndroidKeyStore` and covers AES-GCM round-trip, plaintext input-buffer clearing, V1 historical-envelope decryption after V2 write-key rotation, ciphertext tampering, unknown/missing aliases, and deletion of a required key. It is intentionally not counted among the CTest executables above.
 
 Run it on an attached Android device or emulator with:
 `./gradlew :app:connectedDebugAndroidTest`
