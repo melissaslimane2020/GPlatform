@@ -284,6 +284,7 @@ public:
   c.createdAt=std::chrono::system_clock::time_point{std::chrono::milliseconds{envelope.createdAtUnixMs}};
   c.publishedAtUtc=std::chrono::system_clock::time_point{std::chrono::milliseconds{envelope.publishedAtUnixMs}};
   c.traceFlags=envelope.traceFlags;c.priority=envelope.priority;c.classification=static_cast<DataClassification>(envelope.classification);c.MarkPublished();
+  std::vector<std::string>routeFields;if(schema)for(const auto&field:schema->fields)routeFields.push_back(field.name);const auto route=state_->router.Explain(std::type_index(typeid(T)),c,true,routeFields,true);if(!route.allowed)return EventResult::Failure(EventStatus::Rejected,route.reason);
   auto result=Dispatch<T>(state_,event,c,std::move(principal),false);
   if(peerState&&result.status==EventStatus::Delivered){
    if(!checkpointStore->Commit(consumerId,envelope.sequence))return EventResult::Failure(EventStatus::StorageFailed,"Callback ran but checkpoint commit failed; retry requires idempotency");
