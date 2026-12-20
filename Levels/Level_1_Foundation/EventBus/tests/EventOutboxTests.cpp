@@ -11,6 +11,7 @@ void PutString(std::vector<std::byte>&out,const std::string&value){Put(out,value
 std::vector<std::byte> LegacyV2Record(EventId id){std::vector<std::byte>out;Put(out,0x32425047,4);Put(out,id.value,8);Put(out,2,4);Put(out,10,8);Put(out,0,8);Put(out,5,8);Put(out,100,8);Put(out,110,8);Put(out,0,1);Put(out,1,1);Put(out,1,1);PutString(out,"legacy.event");PutString(out,"legacy-source");PutString(out,"producer");PutString(out,"tenant");PutString(out,"workspace");PutString(out,"legacy");PutString(out,"partition");PutString(out,"idem");PutString(out,"trace");PutString(out,"span");PutString(out,"parent");Put(out,2,4);out.push_back(std::byte{1});out.push_back(std::byte{2});return out;}
 }
 int main(){
+ std::string error;
  auto path=std::filesystem::temp_directory_path()/"gplatform-outbox.bin";std::error_code ec;std::filesystem::remove(path,ec);const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();auto id=NextEventId();OutboxEvent event;event.id=id;event.type="asset.imported";event.schemaVersion=2;event.source="pipeline";event.projectId="project-42";event.expiresAtUnixMs=now+60000;event.payload={std::byte{1},std::byte{2}};
  {
   EventOutbox outbox(path);bool inserted=false;assert(outbox.Append(event,&inserted)&&inserted);assert(outbox.Append(event)&&outbox.Size()==1);assert(outbox.RecordAttempt(id,1000,1100,1200));bool duplicateInserted=true;assert(outbox.Append(event,&duplicateInserted)&&!duplicateInserted);auto conflicting=event;conflicting.payload.push_back(std::byte{3});assert(!outbox.Append(conflicting));
@@ -30,6 +31,18 @@ int main(){
  std::filesystem::remove(expiryPath,ec);
  auto compactPath=std::filesystem::temp_directory_path()/"gplatform-outbox-compaction.journal";std::filesystem::remove(compactPath,ec);const std::string deletedPayload="DELETE-THIS-PAYLOAD",livePayload="KEEP-THIS-PAYLOAD";{EventOutbox compacting(compactPath);OutboxEvent deleted;deleted.id={9010};deleted.type="retention.deleted";deleted.payload.assign(reinterpret_cast<const std::byte*>(deletedPayload.data()),reinterpret_cast<const std::byte*>(deletedPayload.data()+deletedPayload.size()));OutboxEvent live;live.id={9011};live.type="retention.live";live.payload.assign(reinterpret_cast<const std::byte*>(livePayload.data()),reinterpret_cast<const std::byte*>(livePayload.data()+livePayload.size()));assert(compacting.Append(deleted)&&compacting.Append(live));const auto beforeAck=std::filesystem::file_size(compactPath);assert(compacting.Acknowledge(deleted.id));assert(std::filesystem::file_size(compactPath)>beforeAck);assert(compacting.MaintenanceMetrics().compactions==0);assert(compacting.CompactRetention(error));auto remaining=compacting.Pending();assert(remaining.size()==1&&remaining[0].id==live.id&&remaining[0].payload.size()==livePayload.size());}
  {EventOutbox recovered(compactPath);auto remaining=recovered.Pending();assert(remaining.size()==1&&remaining[0].id.value==9011);assert(!recovered.Append(OutboxEvent{.id={9010},.type="retention.deleted"}));}std::ifstream compactFile(compactPath,std::ios::binary);std::string compactBytes((std::istreambuf_iterator<char>(compactFile)),{});assert(compactBytes.find(deletedPayload)==std::string::npos&&compactBytes.find(livePayload)!=std::string::npos);compactFile.close();std::filesystem::remove(compactPath,ec);
+
+ // The automatic maintenance threshold amortizes compaction across ACK batches.
+ auto batchPath=std::filesystem::temp_directory_path()/"gplatform-outbox-batch-compaction.journal";std::filesystem::remove(batchPath,ec);
+ {
+  EventOutbox batched(batchPath);
+  for(std::uint64_t i=1;i<=EventOutbox::CompactionAckThreshold;++i){OutboxEvent item;item.id={100000+i};item.type="retention.batch";item.payload.resize(32u*1024u,std::byte{0x2a});assert(batched.Append(std::move(item)));assert(batched.Acknowledge(EventId{100000+i}));}
+  const auto metrics=batched.MaintenanceMetrics();assert(metrics.compactions==1);assert(metrics.acknowledgementsSinceCompaction==0);assert(metrics.journalBytes< EventOutbox::CompactionMinJournalBytes);
+ }
+ {
+  EventOutbox batched(batchPath);assert(batched.Size()==0);assert(!batched.Append(OutboxEvent{.id={100001},.type="retention.batch"}));
+ }
+ std::filesystem::remove(batchPath,ec);
 
  auto autoExpiryPath=std::filesystem::temp_directory_path()/"gplatform-outbox-auto-expiry.journal";std::filesystem::remove(autoExpiryPath,ec);{EventOutbox automatic(autoExpiryPath);OutboxEvent expired;expired.id={9003};expired.type="retention.auto";expired.expiresAtUnixMs=now-1;expired.payload={std::byte{0x53},std::byte{0x45},std::byte{0x43}};assert(automatic.Append(expired));assert(automatic.Pending().empty());assert(automatic.Size()==0);assert(automatic.RetentionCompactionHealthy());assert(automatic.CompactRetention(error));}std::filesystem::remove(autoExpiryPath,ec);
 }
