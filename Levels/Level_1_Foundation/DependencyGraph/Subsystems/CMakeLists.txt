@@ -35,6 +35,14 @@ if(GPLATFORM_SUBSYSTEMS_BUILD_TESTS)
   target_compile_options(gplatform_version_range_tests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
  endif()
  add_test(NAME GPlatform.DependencyGraph.VersionRanges COMMAND gplatform_version_range_tests)
+ add_test(NAME GPlatform.DependencyGraph.InstallConsume
+  COMMAND ${CMAKE_COMMAND}
+   -DDEPENDENCY_GRAPH_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/..
+   -DTEST_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/InstallConsumer
+   -DTEST_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/install-consume
+   -DINSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/install-consume/prefix
+   -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/InstallConsume.cmake)
+ set_tests_properties(GPlatform.DependencyGraph.InstallConsume PROPERTIES LABELS "dependency-graph;package;integration" TIMEOUT 180)
  set_tests_properties(GPlatform.DependencyGraph.VersionRanges PROPERTIES LABELS "dependency-graph;unit;versioning" TIMEOUT 30)
  set_tests_properties(GPlatform.DependencyGraph.AtomicSnapshots PROPERTIES LABELS "dependency-graph;unit;atomicity;constraints" TIMEOUT 30)
 endif()
