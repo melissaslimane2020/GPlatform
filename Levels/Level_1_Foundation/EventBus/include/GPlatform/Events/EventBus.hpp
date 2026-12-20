@@ -465,7 +465,7 @@ private:
  struct DispatchGuard{std::shared_ptr<State>s;~DispatchGuard(){s->activeDispatches--;NotifyDrained(s);}};
  struct DispatchDepthGuard{DispatchDepthGuard(){++dispatchDepth_;}~DispatchDepthGuard(){--dispatchDepth_;}};
  struct CallbackDepthGuard{CallbackDepthGuard(){++dispatchDepth_;}~CallbackDepthGuard(){--dispatchDepth_;}};
- struct InFlightGuard{std::shared_ptr<Slot>s;~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;if(!s->inFlight)s->idle.notify_all();}};
+ struct InFlightGuard{std::shared_ptr<Slot>s;~InFlightGuard(){std::scoped_lock g(*s->gate);--s->inFlight;s->idle.notify_all();}};
  struct CallbackSlotGuard{const Slot*previous;explicit CallbackSlotGuard(const Slot*s):previous(callbackSlot_){callbackSlot_=s;}~CallbackSlotGuard(){callbackSlot_=previous;}};
  inline static thread_local std::size_t dispatchDepth_=0;inline static thread_local const Slot*callbackSlot_=nullptr;
  static void Worker(const std::shared_ptr<State>&s){std::function<void()> task;while(s->queue.WaitPop(task)){try{task();}catch(...){s->metrics.Failed();}}}
