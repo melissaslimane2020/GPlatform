@@ -13,6 +13,8 @@ struct CycleDiagnostic {
  std::vector<std::string> cycle_edges;
  std::vector<EdgeType> cycle_edge_types;
  std::vector<std::string> affected_nodes;
+ Context context;
+ std::string classification;
  bool blocks_execution_order{false};
 };
 class CycleAnalyzer final {
@@ -43,7 +45,7 @@ public:
    bool cyclic=component.size()>1;
    if(!cyclic&&!component.empty())for(const auto* e:adjacency[component.front()])if(e->to==component.front())cyclic=true;
    if(!cyclic)continue;
-   CycleDiagnostic d;d.component_nodes=component;
+   CycleDiagnostic d;d.component_nodes=component;d.context=snapshot.GetContext();
    std::map<std::string,int> color;std::vector<std::string> nodes,edges;
    auto find=[&](auto&& self,const std::string& v)->bool{
     color[v]=1;nodes.push_back(v);
@@ -55,7 +57,7 @@ public:
    };
    for(const auto& id:component)if(color[id]==0&&find(find,id))break;
    for(const auto& edgeId:d.cycle_edges)if(const auto* edge=snapshot.FindEdge(edgeId))d.cycle_edge_types.push_back(edge->type);
-   d.blocks_execution_order=!d.cycle_edge_types.empty()&&std::all_of(d.cycle_edge_types.begin(),d.cycle_edge_types.end(),detail::Orders);
+   d.blocks_execution_order=!d.cycle_edge_types.empty()&&std::all_of(d.cycle_edge_types.begin(),d.cycle_edge_types.end(),detail::Orders);d.classification=d.blocks_execution_order?"execution-order-blocking":"non-ordering-or-mixed";
    std::set<std::string> affected;std::vector<std::string> work(component.begin(),component.end());
    while(!work.empty()){auto current=work.back();work.pop_back();for(const auto* e:snapshot.Incoming(current))if((types.empty()||types.contains(e->type))&&!members.contains(e->from)&&affected.insert(e->from).second)work.push_back(e->from);}
    d.affected_nodes.assign(affected.begin(),affected.end());result.push_back(std::move(d));
