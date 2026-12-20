@@ -445,5 +445,28 @@ int main()
     Require(graphRoot.Get() == 21 && graphLeft.Get() == 21);
     Require(typedGraphOrder.load(std::memory_order_acquire) == 2);
 
+    GPlatform::Core::TaskGraph cyclicTypedGraph;
+    auto cycleA = cyclicTypedGraph.AddTask("cycle-a", [] {});
+    auto cycleB = cyclicTypedGraph.AddTask("cycle-b", [] {});
+    cyclicTypedGraph.AddDependency(cycleA, cycleB);
+    cyclicTypedGraph.AddDependency(cycleB, cycleA);
+    bool typedCycleRejected = false;
+    try { (void)cyclicTypedGraph.CriticalPath(); }
+    catch (const std::logic_error&) { typedCycleRejected = true; }
+    Require(typedCycleRejected);
+
+    GPlatform::Core::TaskGraph failingTypedGraph;
+    auto failedNode = failingTypedGraph.AddTask("failure", [] { throw std::runtime_error("typed graph failure"); });
+    bool typedFailurePropagated = false;
+    try { (void)failingTypedGraph.Execute(jobs); }
+    catch (const std::runtime_error& error)
+    { typedFailurePropagated = std::string(error.what()) == "typed graph failure"; }
+    Require(typedFailurePropagated);
+    bool executedGraphMutationRejected = false;
+    try { (void)failingTypedGraph.AddTask("late", [] {}); }
+    catch (const std::logic_error&) { executedGraphMutationRejected = true; }
+    Require(executedGraphMutationRejected);
+    (void)failedNode;
+
     return 0;
 }
