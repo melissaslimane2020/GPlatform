@@ -1,5 +1,6 @@
 #pragma once
 #include "Graph.hpp"
+#include "AnalysisOptions.hpp"
 #include <algorithm>
 #include <queue>
 #include <set>
@@ -114,4 +115,44 @@ public:
  static std::size_t InDegree(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {std::size_t n=0;for(auto e:s.Incoming(id))if(Includes(types,e->type))++n;return n;}
  static std::size_t OutDegree(const Snapshot& s,const std::string& id,const std::set<EdgeType>& types={}) {std::size_t n=0;for(auto e:s.Outgoing(id))if(Includes(types,e->type))++n;return n;}
 };
+
+class BoundedGraphAnalyzer final {
+ using Clock=std::chrono::steady_clock;
+ static Error LimitError(ErrorCode code,const std::string& message,const std::string& subject={}){return detail::MakeError(code,message,subject);}
+ static std::optional<Error> Check(const AnalysisOptions& options,Clock::time_point deadline,const std::string& subject){
+  if(options.cancellation.IsCancellationRequested())return LimitError(ErrorCode::Cancelled,"Graph analysis was cancelled",subject);
+  if(Clock::now()>=deadline)return LimitError(ErrorCode::Timeout,"Graph analysis exceeded its time budget",subject);
+  return std::nullopt;
+ }
+public:
+ static Result<std::vector<std::string>> Ancestors(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types,const AnalysisOptions& options){
+  if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
+  if(options.max_results==0||options.max_visited_nodes==0||options.timeout.count()<=0)return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Analysis limits must be positive",id));
+  const auto deadline=Clock::now()+options.timeout;std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
+  for(const auto* edge:snapshot.Incoming(id))if(types.empty()||types.contains(edge->type))if(seen.insert(edge->from).second)queue.push({edge->from,1});
+  while(!queue.empty()){
+   if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);
+   auto [node,depth]=queue.front();queue.pop();if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Visited-node limit exceeded",id));
+   if(depth>options.max_depth)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Traversal depth limit exceeded",id));
+   if(seen.size()>options.max_results)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Result limit exceeded",id));
+   for(const auto* edge:snapshot.Incoming(node))if((types.empty()||types.contains(edge->type))&&seen.insert(edge->from).second)queue.push({edge->from,depth+1});
+  }
+  return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
+ }
+ static Result<std::vector<std::string>> Descendants(const Snapshot& snapshot,const std::string& id,const std::set<EdgeType>& types,const AnalysisOptions& options){
+  if(!snapshot.FindNode(id))return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));
+  if(options.max_results==0||options.max_visited_nodes==0||options.timeout.count()<=0)return Result<std::vector<std::string>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Analysis limits must be positive",id));
+  const auto deadline=Clock::now()+options.timeout;std::set<std::string> seen;std::queue<std::pair<std::string,std::size_t>> queue;std::size_t visited=0;
+  for(const auto* edge:snapshot.Outgoing(id))if(types.empty()||types.contains(edge->type))if(seen.insert(edge->to).second)queue.push({edge->to,1});
+  while(!queue.empty()){
+   if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);
+   auto [node,depth]=queue.front();queue.pop();if(++visited>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Visited-node limit exceeded",id));
+   if(depth>options.max_depth)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Traversal depth limit exceeded",id));
+   if(seen.size()>options.max_results)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Result limit exceeded",id));
+   for(const auto* edge:snapshot.Outgoing(node))if((types.empty()||types.contains(edge->type))&&seen.insert(edge->to).second)queue.push({edge->to,depth+1});
+  }
+  return Result<std::vector<std::string>>::Success({seen.begin(),seen.end()});
+ }
+};
+
 }
