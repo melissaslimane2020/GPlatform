@@ -79,12 +79,14 @@ public:
   if(!d.Valid())return false;
   std::scoped_lock lock(mutex_);auto&versions=entries_[std::type_index(typeid(T))];
   if(versions.contains(d.version))return false;
-  if(!versions.empty()){
-   const auto&p=versions.rbegin()->second.descriptor;
-   if(p.name!=d.name||p.owner!=d.owner||d.version<=p.version)return false;
-   if(d.compatibility==SchemaCompatibility::Backward&&!CanReadOlder(d,p))return false;
-   if(d.compatibility==SchemaCompatibility::Forward&&!CanReadNewer(p,d))return false;
-   if(d.compatibility==SchemaCompatibility::Full&&(!CanReadOlder(d,p)||!CanReadNewer(p,d)))return false;
+  const EventSchemaDescriptor*previous=nullptr;
+  if(!versions.empty())previous=&versions.rbegin()->second.descriptor;
+  for(const auto&[key,archived]:archived_)if(key.first==d.name&&key.second<d.version&&(!previous||archived.version>previous->version))previous=&archived;
+  if(previous){
+   if(previous->name!=d.name||previous->owner!=d.owner||d.version<=previous->version)return false;
+   if(d.compatibility==SchemaCompatibility::Backward&&!CanReadOlder(d,*previous))return false;
+   if(d.compatibility==SchemaCompatibility::Forward&&!CanReadNewer(*previous,d))return false;
+   if(d.compatibility==SchemaCompatibility::Full&&(!CanReadOlder(d,*previous)||!CanReadNewer(*previous,d)))return false;
   }
   for(const auto&[type,items]:entries_){if(type==std::type_index(typeid(T)))continue;for(const auto&[v,e]:items){(void)v;if(e.descriptor.name==d.name)return false;}}
   if(schemaJournal_){
@@ -93,7 +95,7 @@ public:
    else{auto bytes=EncodeDescriptor(d);if(schemaJournal_->AppendDetailed("SchemaDescriptor",bytes)!=JournalAppendStatus::Committed)return false;archived_.emplace(std::move(key),d);}
   }
   Entry e{std::move(d),[](const void*p,std::string&error){return EventSchema<T>::Validate(*static_cast<const T*>(p),error);}};
-  versions.emplace(e.descriptor.version,std::move(e));return true;
+  typeNames_[std::type_index(typeid(T))]=e.descriptor.name;versions.emplace(e.descriptor.version,std::move(e));return true;
  }
  template<class T>bool Validate(const T&v,std::string&e)const{return Validate(v,EventSchema<T>::Version,e);}
  template<class T>bool Validate(const T&v,std::uint32_t version,std::string&e)const{
@@ -119,9 +121,9 @@ public:
   return found;
  }
  std::vector<EventSchemaDescriptor>Snapshot()const{
-  std::scoped_lock lock(mutex_);std::vector<EventSchemaDescriptor>out;
-  for(const auto&[type,versions]:entries_){(void)type;if(!versions.empty())out.push_back(versions.rbegin()->second.descriptor);}
-  std::sort(out.begin(),out.end(),[](const auto&a,const auto&b){return a.name<b.name;});return out;
+  auto all=SnapshotAll();std::map<std::string,EventSchemaDescriptor>latest;
+  for(auto&d:all){auto i=latest.find(d.name);if(i==latest.end()||d.version>i->second.version)latest[d.name]=std::move(d);}
+  std::vector<EventSchemaDescriptor>out;for(auto&[name,d]:latest){(void)name;out.push_back(std::move(d));}return out;
  }
  std::vector<EventSchemaDescriptor>SnapshotAll()const{
   std::scoped_lock lock(mutex_);std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>all=archived_;
@@ -130,10 +132,13 @@ public:
   return out;
  }
  template<class T>bool Compatible(std::uint32_t producer,std::uint32_t consumer)const{
-  if(producer==consumer)return true;std::scoped_lock lock(mutex_);
-  auto i=entries_.find(std::type_index(typeid(T)));if(i==entries_.end())return false;
-  auto p=i->second.find(producer),c=i->second.find(consumer);if(p==i->second.end()||c==i->second.end())return false;
-  return producer>consumer?CanReadNewer(c->second.descriptor,p->second.descriptor):CanReadOlder(c->second.descriptor,p->second.descriptor);
+  if(producer==consumer)return true;std::scoped_lock lock(mutex_);auto type=std::type_index(typeid(T));auto name=typeNames_.find(type);if(name==typeNames_.end())return false;
+  auto findDescriptor=[&](std::uint32_t version)->const EventSchemaDescriptor*{
+   auto local=entries_.find(type);if(local!=entries_.end()){auto v=local->second.find(version);if(v!=local->second.end())return &v->second.descriptor;}
+   auto archived=archived_.find({name->second,version});return archived==archived_.end()?nullptr:&archived->second;
+  };
+  const auto*p=findDescriptor(producer);const auto*c=findDescriptor(consumer);if(!p||!c)return false;
+  return producer>consumer?CanReadNewer(*c,*p):CanReadOlder(*c,*p);
  }
 private:
  static void Put(std::vector<std::byte>&out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.push_back(static_cast<std::byte>((value>>(i*8))&255));}
@@ -157,6 +162,7 @@ private:
  mutable std::mutex mutex_;
  std::unordered_map<std::type_index,std::map<std::uint32_t,Entry>>entries_;
  std::unique_ptr<EventJournal>schemaJournal_;
+ std::unordered_map<std::type_index,std::string>typeNames_;
  std::map<std::pair<std::string,std::uint32_t>,EventSchemaDescriptor>archived_;
 };
 } // namespace GPlatform::Events
