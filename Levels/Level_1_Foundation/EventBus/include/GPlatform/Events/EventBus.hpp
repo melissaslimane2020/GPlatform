@@ -13,6 +13,8 @@
 #include "EventOutbox.hpp"
 #include "EventDeliveryExecutor.hpp"
 #include "EventCheckpointStore.hpp"
+#include "Distributed/DistributedEventNode.hpp"
+#include "Distributed/DistributedEventEnvelope.hpp"
 #include "EventRetryPolicy.hpp"
 #include "EventSerializer.hpp"
 #include <algorithm>
@@ -24,6 +26,8 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <span>
+#include <string_view>
 #include <thread>
 #include <typeindex>
 #include <unordered_map>
@@ -81,6 +85,62 @@ public:
   auto r=Dispatch<T>(state_,e,c,std::move(p),false);if(r.status==EventStatus::Unauthorized){(void)outbox.Acknowledge(c.id);return r;}
   if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return{EventStatus::Stored,r.delivered,"Delivered locally; durable acknowledgement failed and replay may redeliver",c.sequence};}
   if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
+ }
+ template<class T>EventResult PublishDistributed(
+  const T&event,EventContext c,Distributed::Node&node,std::string_view peer,std::string_view topic,
+  std::span<const std::byte>proof,const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
+  if(!node.Valid())return EventResult::Failure(EventStatus::TransportFailed,"Distributed node is not ready");
+  if(!c.sequence)c.sequence=c.id.value;c.MarkPublished();auto schema=state_->schemas.Descriptor<T>(c.schemaVersion);
+  if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"No registered event schema");
+  if(schema){if(c.eventType.empty())c.eventType=schema->name;if(c.eventType!=schema->name)return EventResult::Failure(EventStatus::ValidationFailed,"Event type does not match its schema");}
+  if(c.eventType.empty()||!state_->router.Allows(std::type_index(typeid(T)),c.channel))return EventResult::Failure(EventStatus::Rejected,"No distributed route matches this event");
+  if(!c.Validate(error,state_->config.requireSource))return EventResult::Failure(EventStatus::ValidationFailed,error);
+  if(state_->config.accessController){if(!state_->config.accessController->Authenticate(principal,error))return EventResult::Failure(EventStatus::Unauthorized,error);EventAuthorizationRequest q;q.operation=EventOperation::Publish;q.principal=principal;q.eventType=c.eventType;q.channel=c.channel;q.context=c;if(!state_->config.accessController->Authorize(q,error))return EventResult::Failure(EventStatus::Unauthorized,error);}
+  else if(state_->config.requireAuthenticatedProducer)return EventResult::Failure(EventStatus::Unauthorized,"Distributed publishing requires authenticated producer identity");
+  if(state_->config.validateSchemas&&!state_->schemas.Validate(event,c.schemaVersion,error))return EventResult::Failure(EventStatus::ValidationFailed,error);
+  std::vector<std::byte>payload;try{if(!serializer.Encode(event,payload,error))return EventResult::Failure(EventStatus::ValidationFailed,error);}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Event serializer threw an exception");}
+  if(schema&&(payload.size()>schema->maxPayloadBytes||static_cast<unsigned>(c.classification)<static_cast<unsigned>(schema->classification)))return EventResult::Failure(EventStatus::ValidationFailed,"Payload exceeds schema policy");
+  Distributed::EventEnvelope envelope;envelope.id=c.id;envelope.sequence=c.sequence;envelope.schemaVersion=c.schemaVersion;
+  envelope.correlationId=c.correlationId;envelope.causationId=c.causationId.value;
+  envelope.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
+  envelope.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
+  envelope.traceFlags=c.traceFlags;envelope.priority=c.priority;envelope.classification=static_cast<std::uint8_t>(c.classification);
+  envelope.type=c.eventType;envelope.source=c.source;envelope.producerId=c.producerId;envelope.tenantId=c.tenantId;
+  envelope.workspaceId=c.workspaceId;envelope.channel=c.channel;envelope.partitionKey=c.partitionKey;
+  envelope.idempotencyKey=c.idempotencyKey;envelope.traceIdHex=c.traceIdHex;envelope.spanId=c.spanId;
+  envelope.parentSpanId=c.parentSpanId;envelope.payload=std::move(payload);
+  std::vector<std::byte>body,frame;constexpr std::size_t maxFrame=64u*1024u*1024u;
+  if(!Distributed::EncodeEventEnvelope(envelope,body,maxFrame))return EventResult::Failure(EventStatus::ValidationFailed,"Distributed event envelope exceeds protocol bounds");
+  Distributed::FrameHeader header;header.sequence=c.sequence;
+  if(!Distributed::EncodeFrame(header,body,frame,maxFrame)||!node.Send(peer,topic,proof,frame,error))
+    return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"Distributed transport rejected the event":error);
+  return{EventStatus::Accepted,0,"Transport accepted the frame; remote consumer delivery is not acknowledged",c.sequence};
+ }
+
+ template<class T> requires std::default_initializable<T>
+ EventResult ReceiveDistributed(
+  Distributed::Node&node,std::string_view peer,std::string_view topic,std::span<const std::byte>proof,
+  const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
+  std::vector<std::byte>body;if(!node.Receive(peer,topic,proof,body,error))
+    return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"Distributed receive failed":error);
+  Distributed::EventEnvelope envelope;if(!Distributed::DecodeEventEnvelope(body,envelope,64u*1024u*1024u))
+    return EventResult::Failure(EventStatus::ValidationFailed,"Distributed event envelope is malformed");
+  auto current=state_->schemas.Find<T>();if(current&&(envelope.type!=current->name||
+    !state_->schemas.Compatible<T>(envelope.schemaVersion,current->version)))
+    return EventResult::Failure(EventStatus::SchemaIncompatible,"Distributed event schema is incompatible");
+  auto schema=state_->schemas.Descriptor<T>(envelope.schemaVersion);
+  if(state_->config.requireRegisteredSchemas&&!schema)return EventResult::Failure(EventStatus::ValidationFailed,"Distributed event schema is not registered");
+  T event{};bool decoded=false;try{decoded=serializer.Decode(envelope.payload,event,error);}catch(...){decoded=false;}
+  if(!decoded)return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Distributed event payload could not be decoded":error);
+  EventContext c;c.id=envelope.id;c.sequence=envelope.sequence;c.schemaVersion=envelope.schemaVersion;
+  c.eventType=envelope.type;c.source=envelope.source;c.producerId=envelope.producerId;c.tenantId=envelope.tenantId;
+  c.workspaceId=envelope.workspaceId;c.channel=envelope.channel;c.partitionKey=envelope.partitionKey;
+  c.idempotencyKey=envelope.idempotencyKey;c.traceIdHex=envelope.traceIdHex;c.spanId=envelope.spanId;
+  c.parentSpanId=envelope.parentSpanId;c.correlationId=envelope.correlationId;c.causationId={envelope.causationId};
+  c.createdAt=std::chrono::system_clock::time_point{std::chrono::milliseconds{envelope.createdAtUnixMs}};
+  c.publishedAtUtc=std::chrono::system_clock::time_point{std::chrono::milliseconds{envelope.publishedAtUnixMs}};
+  c.traceFlags=envelope.traceFlags;c.priority=envelope.priority;c.classification=static_cast<DataClassification>(envelope.classification);c.MarkPublished();
+  return Dispatch<T>(state_,event,c,std::move(principal),false);
  }
  template<class T>EventDurableReceipt PublishDurableAsync(
   T event,EventContext c,EventOutbox&outbox,const EventSerializer<T>&serializer,

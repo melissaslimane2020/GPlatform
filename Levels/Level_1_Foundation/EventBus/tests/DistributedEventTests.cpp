@@ -1,7 +1,23 @@
-#include <GPlatform/Events/DistributedEventNode.hpp>
+#include <GPlatform/Events/Events.hpp>
 #include <cassert>
 #include <memory>
 using namespace GPlatform::Events::Distributed;
 class Memory final:public Transport{public:bool Send(std::span<const std::byte>b,std::string&)override{sent.assign(b.begin(),b.end());return true;}bool Receive(std::vector<std::byte>&b,std::string&)override{b=inbound;return !b.empty();}void Close()noexcept override{closed=true;}std::vector<std::byte>sent,inbound;bool closed=false;};
+struct Message{int value=0;};
+class MessageSerializer final:public GPlatform::Events::EventSerializer<Message>{public:bool Encode(const Message&m,std::vector<std::byte>&o,std::string&)const override{o.resize(4);for(unsigned i=0;i<4;++i)o[i]=static_cast<std::byte>((static_cast<unsigned>(m.value)>>(8*i))&255);return true;}bool Decode(std::span<const std::byte>b,Message&m,std::string&e)const override{if(b.size()!=4){e="bad message";return false;}unsigned x=0;for(unsigned i=0;i<4;++i)x|=static_cast<unsigned>(std::to_integer<unsigned char>(b[i]))<<(8*i);m.value=static_cast<int>(x);return true;}};
 class Security final:public SecurityProvider{public:bool Authenticate(std::string_view,std::span<const std::byte>)override{return true;}bool Authorize(std::string_view,std::string_view)override{return true;}bool ProtectFrame(std::string_view,std::string_view,std::span<const std::byte>,std::span<const std::byte>f,std::vector<std::byte>&o,std::string&)override{o.assign(f.begin(),f.end());return true;}bool VerifyFrame(std::string_view,std::string_view,std::span<const std::byte>,std::span<const std::byte>,std::string&)override{return true;}};
-int main(){std::vector<std::byte>p{std::byte{1},std::byte{2}},frame;FrameHeader h;h.sequence=1;assert(EncodeFrame(h,p,frame,1024));FrameHeader d;std::span<const std::byte>v;assert(DecodeFrame(frame,d,v,1024)&&v.size()==2);auto bad=frame;bad.back()^=std::byte{1};assert(!DecodeFrame(bad,d,v,1024));auto t=std::make_shared<Memory>();Node n(Config{},t,std::make_shared<Security>());std::string e;assert(n.Send("peer","topic",{},frame,e));assert(!n.Send("peer","topic",{},frame,e));FrameHeader h2;h2.sequence=2;assert(EncodeFrame(h2,p,t->inbound,1024));std::vector<std::byte>got;assert(n.Receive("peer","topic",{},got,e)&&got==p);assert(!n.Receive("peer","topic",{},got,e));n.Stop();assert(t->closed);}
+int main(){std::vector<std::byte>p{std::byte{1},std::byte{2}},frame;FrameHeader h;h.sequence=1;assert(EncodeFrame(h,p,frame,1024));FrameHeader d;std::span<const std::byte>v;assert(DecodeFrame(frame,d,v,1024)&&v.size()==2);auto bad=frame;bad.back()^=std::byte{1};assert(!DecodeFrame(bad,d,v,1024));auto t=std::make_shared<Memory>();Node n(Config{},t,std::make_shared<Security>());std::string e;assert(n.Send("peer","topic",{},frame,e));assert(!n.Send("peer","topic",{},frame,e));FrameHeader h2;h2.sequence=2;assert(EncodeFrame(h2,p,t->inbound,1024));std::vector<std::byte>got;assert(n.Receive("peer","topic",{},got,e)&&got==p);assert(!n.Receive("peer","topic",{},got,e));n.Stop();assert(t->closed);
+ auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
+ Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
+ GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;
+ assert(senderBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));
+ assert(receiverBus.Schemas().Register<Message>(GPlatform::Events::EventSchemaDescriptor{"runtime.message","tests",1}));
+ int delivered=0;auto subscription=receiverBus.Subscribe<Message>([&](const Message&m){delivered=m.value;});
+ GPlatform::Events::EventContext context;context.eventType="runtime.message";context.source="distributed-test";
+ auto sent=senderBus.PublishDistributed(Message{73},context,sender,"receiver","events",{},serializer,error);
+ assert(sent.status==GPlatform::Events::EventStatus::Accepted);
+ receiverTransport->inbound=senderTransport->sent;
+ auto received=receiverBus.ReceiveDistributed<Message>(receiver,"sender","events",{},serializer,error);
+ assert(received.status==GPlatform::Events::EventStatus::Delivered&&delivered==73);
+ sender.Stop();receiver.Stop();senderBus.Shutdown();receiverBus.Shutdown();
+}
