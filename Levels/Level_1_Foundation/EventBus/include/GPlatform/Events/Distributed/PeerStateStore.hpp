@@ -16,6 +16,7 @@ public:
  PeerStateStore(const PeerStateStore&)=delete;PeerStateStore&operator=(const PeerStateStore&)=delete;
  PeerEventDecision Inspect(const std::string&,const std::string&,const std::string&,EventId,std::uint64_t)const;
  bool CommitProcessed(const std::string&,const std::string&,const std::string&,EventId,std::uint64_t);
+ bool CommitProcessedAndReceived(const std::string&,const std::string&,const std::string&,const std::string&,EventId,std::uint64_t);
  std::uint64_t LastSequence(const std::string&,const std::string&,const std::string&)const;
  // Durable transport high-water marks. A received sequence is committed only
  // after the application has durably processed the corresponding event.
