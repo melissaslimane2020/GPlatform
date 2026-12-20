@@ -69,7 +69,7 @@ JournalRecoveryReport EventJournal::RecoverIncompleteTail(){
  if(backupHandle==INVALID_HANDLE_VALUE)throw std::runtime_error("Cannot open journal backup for durable flush");
  const BOOL backupFlushed=FlushFileBuffers(backupHandle);CloseHandle(backupHandle);if(!backupFlushed)throw std::runtime_error("Cannot durably flush journal backup");
 #else
- const int backupFd=::open(backup.c_str(),O_RDONLY);if(backupFd<0)throw std::runtime_error("Cannot open journal backup for durable flush");
+ const int backupFd=::open(backup.c_str(),O_RDWR);if(backupFd<0)throw std::runtime_error("Cannot open journal backup for durable flush");
  const int backupFlushed=::fsync(backupFd);::close(backupFd);if(backupFlushed!=0)throw std::runtime_error("Cannot durably flush journal backup");
  auto backupParent=file_.parent_path();if(backupParent.empty())backupParent=".";int backupDir=::open(backupParent.c_str(),O_RDONLY
 #ifdef O_DIRECTORY
