@@ -154,7 +154,7 @@ public:
   for(const auto& edgeId:snapshot.OutgoingIds(id)){if(++scanned+seen.size()>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Descendant edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,1))return Result<std::vector<std::string>>::Failure(*error);}
   while(!queue.empty()){
    if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);
-   auto [node,depth]=queue.front();
+   auto [node,depth]=queue.front();queue.pop();
    for(const auto& edgeId:snapshot.OutgoingIds(node)){if(++scanned+seen.size()>options.max_visited_nodes)return Result<std::vector<std::string>>::Failure(LimitError(ErrorCode::ResourceLimitExceeded,"Descendant edge-scan limit exceeded",id));if(auto error=Check(options,deadline,id))return Result<std::vector<std::string>>::Failure(*error);const auto* edge=snapshot.FindEdge(edgeId);if(edge)if(auto error=enqueue(*edge,depth+1))return Result<std::vector<std::string>>::Failure(*error);}
   }
   return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
