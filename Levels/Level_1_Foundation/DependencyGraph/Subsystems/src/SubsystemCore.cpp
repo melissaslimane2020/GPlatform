@@ -1,4 +1,5 @@
 #include "GPlatform/Subsystems/DependencyGraph.hpp"
+#include <algorithm>
 #include <charconv>
 #include <exception>
 namespace GPlatform::Subsystems {
