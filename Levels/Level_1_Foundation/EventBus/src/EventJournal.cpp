@@ -191,7 +191,7 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
 bool EventJournal::BackupTo(const std::filesystem::path& backupPath,std::string& error)const{
  error.clear();std::scoped_lock lock(mutex_);
  if(backupPath.empty()||backupPath==file_){error="Backup path must be non-empty and different from the journal";return false;}
- std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}
+ std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}auto validation=Scan(file_,{});if(!validation.valid||validation.incompleteTail){error="Cannot back up an invalid journal: "+validation.error;return false;}
  if(std::filesystem::exists(backupPath,ec)){error="Backup destination already exists";return false;}
  std::filesystem::copy_file(file_,backupPath,std::filesystem::copy_options::none,ec);if(ec){error="Journal backup copy failed: "+ec.message();return false;}
 #ifdef _WIN32
@@ -229,7 +229,7 @@ bool EventJournal::RestoreFrom(const std::filesystem::path& backupPath,std::stri
  lastSequence_=scan.lastSequence;healthy_=true;return true;
 }
 JournalStorageMetrics EventJournal::StorageMetrics()const noexcept{
- JournalStorageMetrics metrics;std::error_code ec;metrics.fileBytes=std::filesystem::file_size(file_,ec);if(ec)metrics.fileBytes=0;
+ std::scoped_lock lock(mutex_);JournalStorageMetrics metrics;std::error_code ec;metrics.fileBytes=std::filesystem::file_size(file_,ec);if(ec)metrics.fileBytes=0;
  const auto modified=std::filesystem::last_write_time(file_,ec);if(!ec){const auto systemTime=std::chrono::time_point_cast<std::chrono::milliseconds>(modified-std::filesystem::file_time_type::clock::now()+std::chrono::system_clock::now());metrics.fileModifiedAtUnixMs=systemTime.time_since_epoch().count();}
  return metrics;
 }
