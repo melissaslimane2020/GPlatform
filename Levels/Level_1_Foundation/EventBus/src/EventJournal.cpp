@@ -191,19 +191,23 @@ bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&
 bool EventJournal::BackupTo(const std::filesystem::path& backupPath,std::string& error)const{
  error.clear();std::scoped_lock lock(mutex_);
  if(backupPath.empty()||backupPath==file_){error="Backup path must be non-empty and different from the journal";return false;}
- std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}auto validation=Scan(file_,{});if(!validation.valid||validation.incompleteTail){error="Cannot back up an invalid journal: "+validation.error;return false;}
+ std::error_code ec;if(!std::filesystem::exists(file_,ec)){error="Journal does not exist";return false;}
+ auto validation=Scan(file_,{});if(!validation.valid||validation.incompleteTail){error="Cannot back up an invalid journal: "+validation.error;return false;}
  if(std::filesystem::exists(backupPath,ec)){error="Backup destination already exists";return false;}
- std::filesystem::copy_file(file_,backupPath,std::filesystem::copy_options::none,ec);if(ec){error="Journal backup copy failed: "+ec.message();return false;}
+ auto temporary=backupPath;temporary+=std::string(".staging.")+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+ if(!std::filesystem::copy_file(file_,temporary,std::filesystem::copy_options::none,ec)||ec){error="Journal backup staging failed: "+ec.message();return false;}
 #ifdef _WIN32
- HANDLE handle=CreateFileW(backupPath.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
- if(handle==INVALID_HANDLE_VALUE){error="Cannot open journal backup for durable flush";return false;}const BOOL flushed=FlushFileBuffers(handle);CloseHandle(handle);if(!flushed){error="Cannot durably flush journal backup";return false;}
+ HANDLE handle=CreateFileW(temporary.c_str(),GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(handle==INVALID_HANDLE_VALUE){std::filesystem::remove(temporary,ec);error="Cannot open staged journal backup for durable flush";return false;}const BOOL flushed=FlushFileBuffers(handle);CloseHandle(handle);if(!flushed){std::filesystem::remove(temporary,ec);error="Cannot durably flush staged journal backup";return false;}
+ if(!MoveFileExW(temporary.c_str(),backupPath.c_str(),MOVEFILE_WRITE_THROUGH)){std::filesystem::remove(temporary,ec);error="Atomic journal backup publication failed: "+std::to_string(GetLastError());return false;}
 #else
- const int fd=::open(backupPath.c_str(),O_RDWR);if(fd<0){error="Cannot open journal backup for durable flush";return false;}const int flushed=::fsync(fd);::close(fd);if(flushed!=0){error="Cannot durably flush journal backup";return false;}
+ const int fd=::open(temporary.c_str(),O_RDWR);if(fd<0){std::filesystem::remove(temporary,ec);error="Cannot open staged journal backup for durable flush";return false;}const int flushed=::fsync(fd);::close(fd);if(flushed!=0){std::filesystem::remove(temporary,ec);error="Cannot durably flush staged journal backup";return false;}
+ if(std::filesystem::exists(backupPath,ec)||::rename(temporary.c_str(),backupPath.c_str())!=0){std::filesystem::remove(temporary,ec);error="Atomic journal backup publication failed";return false;}
  auto parent=backupPath.parent_path();if(parent.empty())parent=".";const int dir=::open(parent.c_str(),O_RDONLY
 #ifdef O_DIRECTORY
  |O_DIRECTORY
 #endif
- );if(dir<0){error="Cannot open backup directory for durable flush";return false;}const int dirFlushed=::fsync(dir);::close(dir);if(dirFlushed!=0){error="Cannot durably flush backup directory";return false;}
+ );if(dir<0){error="Backup published but directory could not be opened for durability sync";return false;}const int dirFlushed=::fsync(dir);::close(dir);if(dirFlushed!=0){error="Backup published but directory durability is uncertain";return false;}
 #endif
  return true;
 }
