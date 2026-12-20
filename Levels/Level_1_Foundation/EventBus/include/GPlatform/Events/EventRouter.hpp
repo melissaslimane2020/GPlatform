@@ -32,8 +32,8 @@ public:
   std::scoped_lock lock(mutex_);auto&v=routes_[type];if(std::find(v.begin(),v.end(),channel)==v.end())v.push_back(std::move(channel));
  }
  bool AddRule(std::type_index type,EventRouteRule rule){
-  if(rule.channel.empty()||rule.channel.size()>256||!rule.version||(rule.tenantId.size()>256||rule.workspaceId.size()>256||rule.projectId.size()>256||rule.partitionPrefix.size()>512)||(rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion)||rule.allowedFields.size()>65536)return false;
-  for(std::size_t i=0;i<rule.allowedFields.size();++i){if(rule.allowedFields[i].empty()||rule.allowedFields[i].size()>65535)return false;for(std::size_t j=0;j<i;++j)if(rule.allowedFields[i]==rule.allowedFields[j])return false;}
+  if(rule.channel.empty()||rule.channel.size()>256||!rule.version||(rule.tenantId.size()>256||rule.workspaceId.size()>256||rule.projectId.size()>256||rule.partitionPrefix.size()>512)||(rule.minSchemaVersion&&rule.maxSchemaVersion&&rule.minSchemaVersion>rule.maxSchemaVersion)||rule.allowedFields.size()>4096)return false;
+  std::size_t fieldBytes=0;for(std::size_t i=0;i<rule.allowedFields.size();++i){const auto&field=rule.allowedFields[i];if(field.empty()||field.size()>65535||field.size()>1024u*1024u-fieldBytes)return false;fieldBytes+=field.size();for(std::size_t j=0;j<i;++j)if(field==rule.allowedFields[j])return false;}
   std::scoped_lock lock(mutex_);auto active=activeRuleVersion_.find(type);if(active!=activeRuleVersion_.end()&&rule.version<active->second)return false;auto&v=rules_[type];
   auto i=std::find_if(v.begin(),v.end(),[&](const auto&r){return r.version==rule.version&&r.channel==rule.channel&&r.tenantId==rule.tenantId&&r.workspaceId==rule.workspaceId&&r.projectId==rule.projectId&&r.partitionPrefix==rule.partitionPrefix&&r.minSchemaVersion==rule.minSchemaVersion&&r.maxSchemaVersion==rule.maxSchemaVersion&&r.allowedFields==rule.allowedFields;});
   if(i!=v.end())return false;const auto version=rule.version;v.push_back(std::move(rule));activeRuleVersion_[type]=std::max(activeRuleVersion_[type],version);return true;
