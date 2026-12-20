@@ -30,8 +30,9 @@ namespace GPlatform::Core
 
     private:
         friend class TaskGraph;
-        TaskHandle(std::size_t id, std::shared_future<T> future)
-            : m_id(id), m_future(std::move(future)) {}
+        TaskHandle(const TaskGraph* owner, std::size_t id, std::shared_future<T> future)
+            : m_owner(owner), m_id(id), m_future(std::move(future)) {}
+        const TaskGraph* m_owner{};
         std::size_t m_id{};
         std::shared_future<T> m_future;
     };
@@ -68,6 +69,7 @@ namespace GPlatform::Core
         auto AddTask(std::string name, F&& callable,
             const std::chrono::nanoseconds estimate = std::chrono::nanoseconds::zero())
         {
+            EnsureMutable();
             using Result = std::invoke_result_t<std::decay_t<F>>;
             if (name.empty() || estimate < std::chrono::nanoseconds::zero())
                 throw std::invalid_argument("TaskGraph task name and estimate must be valid");
@@ -81,14 +83,14 @@ namespace GPlatform::Core
             node.estimate = estimate;
             node.execute = [task] { (*task)(); };
             m_nodes.push_back(std::move(node));
-            return TaskHandle<Result>(id, std::move(future));
+            return TaskHandle<Result>(this, id, std::move(future));
         }
 
         template<class Before, class After>
         void AddDependency(const TaskHandle<Before>& before, const TaskHandle<After>& after)
         {
             EnsureMutable();
-            if (!before.Valid() || !after.Valid() ||
+            if (!before.Valid() || !after.Valid() || before.m_owner != this || after.m_owner != this ||
                 before.Id() >= m_nodes.size() || after.Id() >= m_nodes.size() ||
                 before.Id() == after.Id())
                 throw std::invalid_argument("TaskGraph dependency handle is invalid");
