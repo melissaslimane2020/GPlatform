@@ -20,7 +20,7 @@ int main(){
  {
   const auto statePath=std::filesystem::temp_directory_path()/
    ("gplatform-peer-topic-sequences-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
-  auto state=std::make_shared<PeerStateStore>(statePath);
+  { auto state=std::make_shared<PeerStateStore>(statePath);
   auto topicTransport=std::make_shared<Memory>();
   Node topicNode(Config{},topicTransport,std::make_shared<Security>(),state);
   FrameHeader topicA;topicA.sequence=100;std::vector<std::byte>frameA;
@@ -39,7 +39,8 @@ int main(){
   assert(state->LastSentSequence("shared-peer","topic-B")==1);
   assert(state->LastReceivedSequence("shared-peer","topic-A")==100);
   assert(state->LastReceivedSequence("shared-peer","topic-B")==1);
-  topicNode.Stop();state.reset();std::filesystem::remove(statePath);
+  topicNode.Stop(); }
+  std::filesystem::remove(statePath);
  }
  auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
