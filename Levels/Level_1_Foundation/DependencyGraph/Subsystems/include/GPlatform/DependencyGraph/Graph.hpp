@@ -1,0 +1,131 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::DependencyGraph {
+enum class ErrorCode { InvalidArgument, AlreadyExists, NotFound, DanglingReference, ConstraintViolation, CycleDetected, RevisionConflict, InvalidState };
+struct Error { ErrorCode code{ErrorCode::InvalidArgument}; std::string message, subject; };
+template<class T> class Result {
+ std::optional<T> value_; std::optional<Error> error_;
+public:
+ static Result Success(T v){Result r;r.value_=std::move(v);return r;}
+ static Result Failure(Error e){Result r;r.error_=std::move(e);return r;}
+ explicit operator bool()const noexcept{return value_.has_value();}
+ T& Value(){return value_.value();} const T& Value()const{return value_.value();}
+ const Error& Failure()const{return error_.value();}
+};
+template<> class Result<void> {
+ bool ok_{true}; std::optional<Error> error_;
+public:
+ static Result Success(){return{};} static Result Failure(Error e){Result r;r.ok_=false;r.error_=std::move(e);return r;}
+ explicit operator bool()const noexcept{return ok_;} const Error& Failure()const{return error_.value();}
+};
+enum class EdgeType { Requires, Uses, BuildsOn, LoadsAfter, InitializesAfter, References, Contains, ConflictsWith, Provides, OptionalRequires, Replaces };
+enum class ConstraintType { RequiresFeature, PlatformEquals, ArchitectureEquals, BuildConfigurationEquals, VersionAtLeast, VersionAtMost, RequiresNode, ConflictsWithNode };
+struct Source {std::string system,record_id,revision;};
+struct Constraint {std::string id;ConstraintType type{ConstraintType::RequiresFeature};std::string expected,target_node,explanation;};
+struct Node {std::string id,kind,label,version;Source source;std::map<std::string,std::string> properties;std::vector<Constraint> constraints;};
+struct Edge {std::string id,from,to;EdgeType type{EdgeType::Requires};Source source;std::string reason;std::map<std::string,std::string> properties;};
+struct Context {std::string project,platform,architecture,build_configuration,runtime_environment;std::set<std::string> features;std::map<std::string,std::string> properties;};
+
+namespace detail {
+inline Error MakeError(ErrorCode c,std::string m,std::string s={}){return{c,std::move(m),std::move(s)};}
+inline bool ValidId(const std::string& s){return !s.empty()&&s.size()<=256;}
+inline bool Orders(EdgeType t){return t==EdgeType::Requires||t==EdgeType::OptionalRequires||t==EdgeType::BuildsOn||t==EdgeType::LoadsAfter||t==EdgeType::InitializesAfter;}
+inline std::optional<std::array<std::uint64_t,3>> Version(const std::string& s){
+ std::array<std::uint64_t,3> v{};std::size_t b=0;
+ for(std::size_t n=0;n<3;++n){auto e=s.find('.',b);if((n<2&&e==std::string::npos)||(n==2&&e!=std::string::npos))return{};auto t=s.substr(b,e==std::string::npos?s.size()-b:e-b);if(t.empty())return{};auto r=std::from_chars(t.data(),t.data()+t.size(),v[n]);if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())return{};b=e==std::string::npos?s.size():e+1;}return v;
+}
+inline int CompareVersion(const std::string&a,const std::string&b){auto x=Version(a),y=Version(b);if(!x||!y)return 2;return *x<*y?-1:(*x>*y?1:0);}
+inline Result<void> Validate(const Context& c,const std::map<std::string,Node>& nodes,const std::map<std::string,Edge>& edges){
+ for(const auto&[id,n]:nodes){
+  if(!ValidId(id)||id!=n.id||n.kind.empty())return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Node ID and kind must be valid",id));
+  std::set<std::string> ids;
+  for(const auto&x:n.constraints){
+   if(!ValidId(x.id)||!ids.insert(x.id).second)return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Constraint IDs must be unique and valid",id));
+   switch(x.type){
+   case ConstraintType::RequiresFeature:if(x.expected.empty()||!c.features.contains(x.expected))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Required feature is disabled: "+x.expected,id));break;
+   case ConstraintType::PlatformEquals:if(c.platform!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Platform constraint failed",id));break;
+   case ConstraintType::ArchitectureEquals:if(c.architecture!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Architecture constraint failed",id));break;
+   case ConstraintType::BuildConfigurationEquals:if(c.build_configuration!=x.expected)return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Build configuration constraint failed",id));break;
+   case ConstraintType::VersionAtLeast:case ConstraintType::VersionAtMost:{int cmp=CompareVersion(n.version,x.expected);if(cmp==2||(x.type==ConstraintType::VersionAtLeast&&cmp<0)||(x.type==ConstraintType::VersionAtMost&&cmp>0))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Version constraint failed",id));break;}
+   case ConstraintType::RequiresNode:if(!nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Required node missing: "+x.target_node,id));break;
+   case ConstraintType::ConflictsWithNode:if(nodes.contains(x.target_node))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Conflicting node exists: "+x.target_node,id));break;
+   }
+  }
+ }
+ std::map<std::string,std::vector<std::string>> adj;std::map<std::string,std::size_t> degree;for(const auto&[id,_]:nodes)degree[id]=0;
+ for(const auto&[id,e]:edges){
+  if(!ValidId(id)||id!=e.id||!ValidId(e.from)||!ValidId(e.to))return Result<void>::Failure(MakeError(ErrorCode::InvalidArgument,"Edge identity and endpoints must be valid",id));
+  if(!nodes.contains(e.from)||!nodes.contains(e.to))return Result<void>::Failure(MakeError(ErrorCode::DanglingReference,"Edge endpoint is missing",id));
+  if(e.from==e.to&&Orders(e.type))return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Ordering edge cannot reference itself",id));
+  if(Orders(e.type)){adj[e.from].push_back(e.to);++degree[e.to];}
+  if(e.type==EdgeType::ConflictsWith)for(const auto&[otherId,o]:edges)if(otherId!=id&&o.type==EdgeType::ConflictsWith&&((o.from==e.to&&o.to==e.from)||(o.from==e.from&&o.to==e.to)))return Result<void>::Failure(MakeError(ErrorCode::ConstraintViolation,"Conflicting nodes cannot coexist",id));
+ }
+ std::set<std::string> ready;for(const auto&[id,d]:degree)if(!d)ready.insert(id);std::size_t visited=0;
+ while(!ready.empty()){auto id=*ready.begin();ready.erase(ready.begin());++visited;for(const auto&next:adj[id])if(--degree[next]==0)ready.insert(next);}
+ if(visited!=nodes.size())return Result<void>::Failure(MakeError(ErrorCode::CycleDetected,"Execution-order relationships contain a cycle"));
+ return Result<void>::Success();
+}
+}
+class Snapshot final {
+ std::string id_;std::uint64_t revision_{};Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;
+ Snapshot(std::string id,std::uint64_t rev,Context c,std::map<std::string,Node> n,std::map<std::string,Edge> e):id_(std::move(id)),revision_(rev),context_(std::move(c)),nodes_(std::move(n)),edges_(std::move(e)){}
+ friend class SnapshotStore;
+public:
+ const std::string& Id()const noexcept{return id_;}std::uint64_t Revision()const noexcept{return revision_;}
+ const Context& GetContext()const noexcept{return context_;}const auto& Nodes()const noexcept{return nodes_;}const auto& Edges()const noexcept{return edges_;}
+ const Node* FindNode(const std::string&id)const noexcept{auto i=nodes_.find(id);return i==nodes_.end()?nullptr:&i->second;}
+ const Edge* FindEdge(const std::string&id)const noexcept{auto i=edges_.find(id);return i==edges_.end()?nullptr:&i->second;}
+ std::vector<const Edge*> Outgoing(const std::string&id)const{std::vector<const Edge*>v;for(const auto&[_,e]:edges_)if(e.from==id)v.push_back(&e);return v;}
+ std::vector<const Edge*> Incoming(const std::string&id)const{std::vector<const Edge*>v;for(const auto&[_,e]:edges_)if(e.to==id)v.push_back(&e);return v;}
+};
+using SnapshotPtr=std::shared_ptr<const Snapshot>;
+class Transaction;
+class SnapshotStore final {
+ mutable std::mutex mutex_;SnapshotPtr current_;
+ Result<SnapshotPtr> Publish(const SnapshotPtr&,Context,std::map<std::string,Node>,std::map<std::string,Edge>);
+ friend class Transaction;
+public:
+ SnapshotStore():current_(std::shared_ptr<const Snapshot>(new Snapshot("graph-0",0,{}, {}, {}))){}
+ SnapshotStore(const SnapshotStore&)=delete;SnapshotStore&operator=(const SnapshotStore&)=delete;
+ SnapshotPtr Current()const{std::lock_guard l(mutex_);return current_;}
+ Transaction BeginTransaction();
+};
+class Transaction final {
+ SnapshotStore* store_{};SnapshotPtr base_;Context context_;std::map<std::string,Node> nodes_;std::map<std::string,Edge> edges_;bool finished_{};
+ Transaction(SnapshotStore&s,SnapshotPtr b):store_(&s),base_(std::move(b)),context_(base_->GetContext()),nodes_(base_->Nodes()),edges_(base_->Edges()){}
+ friend class SnapshotStore;
+public:
+ Transaction(const Transaction&)=delete;Transaction&operator=(const Transaction&)=delete;
+ Transaction(Transaction&&o)noexcept:store_(std::exchange(o.store_,nullptr)),base_(std::move(o.base_)),context_(std::move(o.context_)),nodes_(std::move(o.nodes_)),edges_(std::move(o.edges_)),finished_(std::exchange(o.finished_,true)){}
+ Transaction&operator=(Transaction&&o)noexcept{if(this!=&o){Rollback();store_=std::exchange(o.store_,nullptr);base_=std::move(o.base_);context_=std::move(o.context_);nodes_=std::move(o.nodes_);edges_=std::move(o.edges_);finished_=std::exchange(o.finished_,true);}return *this;}
+ bool IsOpen()const noexcept{return store_&&!finished_;}std::uint64_t BaseRevision()const noexcept{return base_?base_->Revision():0;}
+ Result<void> SetContext(Context c){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));context_=std::move(c);return Result<void>::Success();}
+ Result<void> AddNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!detail::ValidId(n.id)||n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node ID and kind required",n.id));auto id=n.id;if(!nodes_.emplace(id,std::move(n)).second)return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Node exists",id));return Result<void>::Success();}
+ Result<void> UpdateNode(Node n){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(n.id);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",n.id));if(n.kind.empty())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Node kind required",n.id));i->second=std::move(n);return Result<void>::Success();}
+ Result<void> RemoveNode(const std::string&id){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!nodes_.erase(id))return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",id));std::erase_if(edges_,[&](const auto&p){return p.second.from==id||p.second.to==id;});return Result<void>::Success();}
+ Result<void> AddEdge(Edge e){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!detail::ValidId(e.id)||!detail::ValidId(e.from)||!detail::ValidId(e.to))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Edge ID and endpoints required",e.id));auto id=e.id;if(!edges_.emplace(id,std::move(e)).second)return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Edge exists",id));return Result<void>::Success();}
+ Result<void> RemoveEdge(const std::string&id){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));if(!edges_.erase(id))return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Edge not found",id));return Result<void>::Success();}
+ Result<void> AddConstraint(const std::string&node,Constraint c){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(node);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Constraint owner missing",node));if(!detail::ValidId(c.id))return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Constraint ID required",node));if(std::any_of(i->second.constraints.begin(),i->second.constraints.end(),[&](const auto&x){return x.id==c.id;}))return Result<void>::Failure(detail::MakeError(ErrorCode::AlreadyExists,"Constraint exists",c.id));i->second.constraints.push_back(std::move(c));return Result<void>::Success();}
+ Result<void> RemoveConstraint(const std::string&node,const std::string&id){if(!IsOpen())return Result<void>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto i=nodes_.find(node);if(i==nodes_.end())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Node not found",node));auto count=i->second.constraints.size();std::erase_if(i->second.constraints,[&](const auto&x){return x.id==id;});if(count==i->second.constraints.size())return Result<void>::Failure(detail::MakeError(ErrorCode::NotFound,"Constraint not found",id));return Result<void>::Success();}
+ Result<SnapshotPtr> Commit(){if(!IsOpen())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::InvalidState,"Transaction is closed"));auto r=store_->Publish(base_,std::move(context_),std::move(nodes_),std::move(edges_));if(r||r.Failure().code==ErrorCode::RevisionConflict){finished_=true;store_=nullptr;}return r;}
+ void Rollback()noexcept{if(finished_)return;nodes_.clear();edges_.clear();finished_=true;store_=nullptr;}
+};
+inline Result<SnapshotPtr> SnapshotStore::Publish(const SnapshotPtr&base,Context c,std::map<std::string,Node>n,std::map<std::string,Edge>e){
+ auto valid=detail::Validate(c,n,e);if(!valid)return Result<SnapshotPtr>::Failure(valid.Failure());
+ std::lock_guard l(mutex_);if(!base||current_.get()!=base.get()||current_->Revision()!=base->Revision())return Result<SnapshotPtr>::Failure(detail::MakeError(ErrorCode::RevisionConflict,"Graph changed since transaction began"));
+ auto rev=current_->Revision()+1;auto next=std::shared_ptr<const Snapshot>(new Snapshot("graph-"+std::to_string(rev),rev,std::move(c),std::move(n),std::move(e)));current_=next;return Result<SnapshotPtr>::Success(std::move(next));
+}
+inline Transaction SnapshotStore::BeginTransaction(){return Transaction(*this,Current());}
+}

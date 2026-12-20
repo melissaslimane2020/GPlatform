@@ -1,15 +1,26 @@
-add_library(GPlatformSubsystemAdapters STATIC RuntimeSubsystemAdapter.cpp PlayerSubsystemAdapter.cpp CookerSubsystemAdapter.cpp SceneSubsystemAdapter.cpp ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/integrations/DependencyGraph/PluginSubsystemAdapter.cpp ResourceSubsystemAdapter.cpp RendererSubsystemAdapter.cpp AudioSubsystemAdapter.cpp PlatformSubsystemAdapter.cpp)
+add_library(GPlatformSubsystemAdapters STATIC
+    RuntimeSubsystemAdapter.cpp PlayerSubsystemAdapter.cpp CookerSubsystemAdapter.cpp SceneSubsystemAdapter.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/integrations/DependencyGraph/PluginSubsystemAdapter.cpp
+    MemoryResources/ResourceSubsystemAdapter.cpp RendererSubsystemAdapter.cpp PlatformSubsystemAdapter.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation/AudioSubsystemAdapter.cpp
+)
 target_link_libraries(GPlatformSubsystemAdapters PUBLIC GPlatform::Subsystems GPlatformRuntime GPlatformPlayerHost)
-target_include_directories(GPlatformSubsystemAdapters PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(GPlatformSubsystemAdapters PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/MemoryResources ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/Foundation)
 target_compile_features(GPlatformSubsystemAdapters PUBLIC cxx_std_20)
-
+if(MSVC)
+ target_compile_options(GPlatformSubsystemAdapters PRIVATE /W4 /permissive- /Zc:__cplusplus)
+else()
+ target_compile_options(GPlatformSubsystemAdapters PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformSubsystemAdaptersTests tests/SubsystemAdaptersTests.cpp)
-    target_link_libraries(GPlatformSubsystemAdaptersTests PRIVATE GPlatformSubsystemAdapters)
-    target_include_directories(GPlatformSubsystemAdaptersTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
-    )
-    target_compile_options(GPlatformSubsystemAdaptersTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
-    set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
+ add_executable(GPlatformSubsystemAdaptersTests tests/SubsystemAdaptersTests.cpp)
+ target_link_libraries(GPlatformSubsystemAdaptersTests PRIVATE GPlatformSubsystemAdapters)
+ target_include_directories(GPlatformSubsystemAdaptersTests PRIVATE "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include")
+ if(MSVC)
+  target_compile_options(GPlatformSubsystemAdaptersTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+ else()
+  target_compile_options(GPlatformSubsystemAdaptersTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+ endif()
+ add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
+ set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
 endif()
