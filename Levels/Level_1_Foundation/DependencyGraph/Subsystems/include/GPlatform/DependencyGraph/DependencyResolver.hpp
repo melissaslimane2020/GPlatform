@@ -16,7 +16,7 @@ struct CapabilityRequirement {
 struct ResolutionPolicy {
  ProviderPreference preference{ProviderPreference::HighestVersion};
  bool include_optional{true};
- std::size_t maximum_backtracks{10000};
+ std::size_t maximum_search_states{10000};
  std::vector<std::string> preferred_sources;
  std::string priority_property{"dependency.priority"};
 };
@@ -69,8 +69,8 @@ public:
  static Result<ResolutionResult> Resolve(const Snapshot& s,const ResolutionRequest& request) {
   if(request.roots.empty()&&request.capabilities.empty())
    return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Resolution requires at least one root or capability"));
-  if(request.policy.maximum_backtracks==0)
-   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"maximum_backtracks must be positive"));
+  if(request.policy.maximum_search_states==0)
+   return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"maximum_search_states must be positive"));
   ResolutionResult result;std::set<std::string> selected;std::vector<Pending> pending;
   for(const auto& root:request.roots){if(!s.FindNode(root))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::NotFound,"Requested root does not exist",root));selected.insert(root);}
   for(const auto& r:request.capabilities){if(r.capability.empty())return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Capability name is empty",r.requester));if(!s.FindNode(r.capability))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::NotFound,"Capability node does not exist",r.capability));if(!r.optional||request.policy.include_optional)pending.push_back({r});else result.omitted_optional.push_back(r.capability);}
@@ -92,7 +92,7 @@ public:
   std::string lastFailure;std::map<std::string,std::string> assignments;
   auto solve=[&](auto&& self,std::size_t index)->bool{
    if(index>=pending.size())return true;
-   if(++result.explored_states>request.policy.maximum_backtracks)return false;
+   if(++result.explored_states>request.policy.maximum_search_states)return false;
    const auto req=pending[index].requirement;
    auto providers=Providers(s,req.capability,req,request.policy);
    if(providers.empty()){
@@ -110,13 +110,13 @@ public:
     if(!HasConflict(s,selected)&&self(self,index+1))return true;
     selected=std::move(savedSelected);expanded=std::move(savedExpanded);pending=std::move(savedPending);assignments=std::move(savedAssignments);
     result.decisions.resize(oldDecisionCount);result.omitted_optional.resize(oldOmitted);result.diagnostics.resize(oldDiag);
-    if(result.explored_states>request.policy.maximum_backtracks)break;
+    if(result.explored_states>request.policy.maximum_search_states)break;
    }
    if(req.optional){result.omitted_optional.push_back(req.capability);result.diagnostics.push_back("Optional capability '"+req.capability+"' was omitted because every provider conflicts.");return self(self,index+1);}
    lastFailure="All providers for capability '"+req.capability+"' conflict with the current selection.";result.diagnostics.push_back(lastFailure);return false;
   };
   if(!solve(solve,0)){
-   const auto reason=result.explored_states>request.policy.maximum_backtracks?"Resolution search limit exceeded.":"No compatible dependency solution exists.";
+   const auto reason=result.explored_states>request.policy.maximum_search_states?"Resolution search limit exceeded.":"No compatible dependency solution exists.";
    return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,reason,lastFailure));
   }
   if(HasConflict(s,selected))return Result<ResolutionResult>::Failure(detail::MakeError(ErrorCode::ConstraintViolation,"Selected set contains conflicting nodes"));
