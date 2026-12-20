@@ -8,6 +8,7 @@ add_library(GPlatformConfiguration
     src/Core/ConfigurationService.cpp
     src/Core/ConfigurationResolver.cpp
     src/Apply/ConfigurationApply.cpp
+    src/Profiles/ConfigurationProfileStore.cpp
     src/Audit/ConfigurationAudit.cpp
     src/Security/ConfigurationAuthenticator.cpp
     src/Core/ConfigurationPath.cpp
