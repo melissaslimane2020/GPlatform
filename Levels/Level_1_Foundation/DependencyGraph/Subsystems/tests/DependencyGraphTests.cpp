@@ -1,5 +1,7 @@
 #include "GPlatform/DependencyGraph/DependencyGraph.hpp"
 #include "GPlatform/DependencyGraph/CycleAnalyzer.hpp"
+#include "GPlatform/DependencyGraph/GraphFingerprint.hpp"
+#include "GPlatform/DependencyGraph/VersionRange.hpp"
 #include <cassert>
 using namespace GPlatform::DependencyGraph;
 static Node N(const char*id,const char*k="asset"){Node n;n.id=id;n.kind=k;return n;}
@@ -30,5 +32,8 @@ int main(){
  SnapshotStore provenance;auto sourceTx=provenance.BeginTransaction();auto partial=N("partial-source");partial.source.system="asset-registry";assert(sourceTx.AddNode(partial));auto partialResult=sourceTx.Commit();assert(!partialResult&&partialResult.Failure().code==ErrorCode::InvalidArgument);
  auto verifiedTx=provenance.BeginTransaction();auto verified=N("verified-source");verified.source.system="asset-registry";verified.source.record_id="asset-42";verified.source.revision="rev-7";verified.source.trust=SourceTrust::Verified;assert(verifiedTx.AddNode(verified));auto verifiedResult=verifiedTx.Commit();assert(!verifiedResult&&verifiedResult.Failure().code==ErrorCode::InvalidArgument);
  auto trustedTx=provenance.BeginTransaction();auto trusted=N("trusted-source");trusted.source.system="asset-registry";trusted.source.record_id="asset-42";trusted.source.revision="rev-7";trusted.source.fingerprint="sha256:abc";trusted.source.captured_at_utc="2026-12-20T00:00:00Z";trusted.source.trust=SourceTrust::Trusted;assert(trustedTx.AddNode(trusted));assert(trustedTx.Commit());
+ assert(s.StoreId()!=conflictGraph.StoreId());assert(s.Current()->Id()!=conflictGraph.Current()->Id());
+ SnapshotStore orderedA,orderedB;auto oa=orderedA.BeginTransaction();auto ob=orderedB.BeginTransaction();assert(oa.AddNode(N("alpha")));assert(oa.AddNode(N("beta")));assert(oa.AddEdge(E("alpha-beta","alpha","beta",EdgeType::References)));assert(ob.AddEdge(E("alpha-beta","alpha","beta",EdgeType::References)));assert(ob.AddNode(N("beta")));assert(ob.AddNode(N("alpha")));auto sa=oa.Commit();auto sb=ob.Commit();assert(sa&&sb);assert(GraphFingerprint::Compute(*sa.Value())==GraphFingerprint::Compute(*sb.Value()));
+ auto range=VersionRange::Parse(">=2.0.0 <3.0.0");assert(range&&range->Contains("2.4.1"));CapabilityRequirement ranged;ranged.capability="graphics-api";ranged.version_range=">=2.0.0 <3.0.0";request.capabilities={ranged};request.roots={"app"};auto rangeResolved=DependencyResolver::Resolve(*providerSnapshot.Value(),request);assert(rangeResolved&&rangeResolved.Value().decisions[0].provider=="provider-high");
  return 0;
 }
