@@ -29,6 +29,7 @@
 #include <concepts>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <span>
@@ -166,6 +167,8 @@ public:
   if(!inserted)return{EventStatus::Stored,0,"Event is already pending in the durable Outbox; the retry worker owns further delivery",c.sequence};
   const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   const auto delay=std::max<std::int64_t>(1,retryPolicy.DelayForJittered(1,c.id.value).count());
+  const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
+  if(ackTimeout.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout.count()))return EventResult::Failure(EventStatus::ValidationFailed,"Distributed retry schedule exceeds timestamp range");
   if(!outbox.RecordAttempt(c.id,now,now+ackTimeout.count(),now+ackTimeout.count()+delay))
    return EventResult::Failure(EventStatus::StorageFailed,"Outbox could not persist the initial distributed attempt before transport send");
   auto sent=PublishDistributed(event,c,node,peer,topic,proof,serializer,error,std::move(principal));
