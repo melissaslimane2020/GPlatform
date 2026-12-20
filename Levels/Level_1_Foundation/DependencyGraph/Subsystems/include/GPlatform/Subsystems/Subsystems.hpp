@@ -19,14 +19,15 @@ struct SubsystemVersion{std::uint32_t major{},minor{},patch{};friend auto operat
 enum class LifecycleState{Registered,Initialized,Running,Stopping,Stopped,Failed,Quarantined};
 enum class DependencyKind{Required,Optional};
 enum class ErrorCode{InvalidArgument,AlreadyExists,NotFound,MissingDependency,VersionMismatch,PlatformMismatch,CycleDetected,InvalidState,CallbackFailed,Busy};
-struct SubsystemError{ErrorCode code{ErrorCode::InvalidArgument};std::string message,subsystem;};
+struct SubsystemError{ErrorCode code{ErrorCode::InvalidArgument};std::string message,subsystem;std::vector<std::string> recovery_failures;};
 template<class T>class Result{std::optional<T>v_;std::optional<SubsystemError>e_;public:static Result Success(T v){Result r;r.v_=std::move(v);return r;}static Result Failure(SubsystemError e){Result r;r.e_=std::move(e);return r;}explicit operator bool()const{return v_.has_value();}T&Value(){return v_.value();}const T&Value()const{return v_.value();}const SubsystemError&Error()const{return e_.value();}};
 template<>class Result<void>{bool ok_{true};std::optional<SubsystemError>e_;public:static Result Success(){return{};}static Result Failure(SubsystemError e){Result r;r.ok_=false;r.e_=std::move(e);return r;}explicit operator bool()const{return ok_;}const SubsystemError&Error()const{return e_.value();}};
 struct SubsystemPlatformConstraints{std::set<std::string>allowed_platforms,required_capabilities;bool Allows(std::string_view,const std::set<std::string>&)const;};
 struct SubsystemDependency{SubsystemId id;DependencyKind kind{DependencyKind::Required};std::optional<SubsystemVersion>minimum,maximum;};
 struct LifecycleCallbacks{std::function<Result<void>()>initialize,start;std::function<void()>stop,shutdown;};
 struct SubsystemDescriptor{SubsystemId id;SubsystemVersion version;std::string description;SubsystemPlatformConstraints platform;std::vector<SubsystemDependency>dependencies;LifecycleCallbacks lifecycle;};
-struct DependencyPlan{std::vector<SubsystemId>startup_order,shutdown_order;std::vector<std::string>diagnostics;std::uint64_t registry_revision{};};
+struct DependencyStage{std::vector<SubsystemId>subsystems;};
+struct DependencyPlan{std::vector<SubsystemId>startup_order,shutdown_order;std::vector<DependencyStage>stages;std::map<SubsystemId,std::vector<SubsystemId>>ordering_reasons;std::vector<std::string>diagnostics;std::uint64_t registry_revision{};};
 struct SubsystemSnapshot{SubsystemId id;SubsystemVersion version;LifecycleState state{LifecycleState::Registered};};
 struct SubsystemMetric{SubsystemId id;std::chrono::nanoseconds initialize_time{},start_time{},stop_time{},shutdown_time{};std::uint64_t failures{};};
 struct SubsystemFailure{SubsystemId id;SubsystemError error;std::uint64_t sequence{};};
