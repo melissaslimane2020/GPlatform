@@ -16,7 +16,7 @@ int main(){
   EventOutbox outbox(path);bool inserted=false;assert(outbox.Append(event,&inserted)&&inserted);assert(outbox.Append(event)&&outbox.Size()==1);assert(outbox.RecordAttempt(id,1000,1100,1200));bool duplicateInserted=true;assert(outbox.Append(event,&duplicateInserted)&&!duplicateInserted);auto conflicting=event;conflicting.payload.push_back(std::byte{3});assert(!outbox.Append(conflicting));
  }
  {
-  EventOutbox outbox(path);auto pending=outbox.Pending();assert(pending.size()==1&&pending[0].id==id&&pending[0].payload.size()==2&&pending[0].projectId=="project-42"&&pending[0].expiresAtUnixMs==now+60000);assert(pending[0].retryAttempts==1&&pending[0].lastAttemptAtUnixMs==1000&&pending[0].ackDeadlineUnixMs==1100&&pending[0].nextAttemptAtUnixMs==1200);assert(outbox.Acknowledge(id)&&!outbox.Acknowledge(id)&&!outbox.Append(event));
+  EventOutbox outbox(path);auto pending=outbox.Pending();assert(pending.size()==1&&pending[0].id==id&&pending[0].payload.size()==2&&pending[0].projectId=="project-42"&&pending[0].expiresAtUnixMs==now+60000);assert(pending[0].retryAttempts==1&&pending[0].lastAttemptAtUnixMs==1000&&pending[0].ackDeadlineUnixMs==1100&&pending[0].nextAttemptAtUnixMs==1200);assert(outbox.Acknowledge(id)&&outbox.RetentionCompactionHealthy()&&!outbox.Acknowledge(id)&&!outbox.Append(event));
  }
  {EventOutbox outbox(path);assert(outbox.Size()==0);}
  std::filesystem::remove(path,ec);
