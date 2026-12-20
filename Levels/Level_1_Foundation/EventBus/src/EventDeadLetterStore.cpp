@@ -36,5 +36,10 @@ bool EventDeadLetterStore::ApplyRetention(const std::filesystem::path&backupPath
  return journal_.Rewrite(snapshot,error);
 }
 JournalStorageMetrics EventDeadLetterStore::StorageMetrics()const noexcept{return journal_.StorageMetrics();}
+DeadLetterStoreMetrics EventDeadLetterStore::Metrics()const noexcept{
+ std::scoped_lock l(mutex_);DeadLetterStoreMetrics metrics;metrics.journal=journal_.StorageMetrics();metrics.activeRecords=letters_.size();
+ if(!letters_.empty()){const auto oldest=std::min_element(letters_.begin(),letters_.end(),[](const DeadLetter&a,const DeadLetter&b){return a.failedAt<b.failedAt;})->failedAt;const auto age=std::chrono::system_clock::now()-oldest;metrics.oldestRecordAgeMs=std::max<std::int64_t>(0,std::chrono::duration_cast<std::chrono::milliseconds>(age).count());}
+ return metrics;
+}
 std::vector<DeadLetter>EventDeadLetterStore::Snapshot()const{std::scoped_lock l(mutex_);return letters_;}std::size_t EventDeadLetterStore::Size()const noexcept{std::scoped_lock l(mutex_);return letters_.size();}
 }
