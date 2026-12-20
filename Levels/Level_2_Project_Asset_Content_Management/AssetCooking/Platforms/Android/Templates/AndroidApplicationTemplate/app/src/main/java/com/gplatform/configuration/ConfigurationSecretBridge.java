@@ -71,23 +71,25 @@ public final class ConfigurationSecretBridge {
             throws GeneralSecurityException {
         if (context == null || plaintext == null || plaintext.length == 0)
             throw new GeneralSecurityException("Invalid secret input");
-        Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(KEY_ALIAS_V2));
-        byte[] iv = cipher.getIV();
-        if (iv == null || iv.length != IV_BYTES)
-            throw new GeneralSecurityException("Unexpected Android Keystore GCM IV length");
-        byte[] encrypted;
+        byte[] iv = null;
+        byte[] encrypted = null;
         try {
+            Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(KEY_ALIAS_V2));
+            iv = cipher.getIV();
+            if (iv == null || iv.length != IV_BYTES)
+                throw new GeneralSecurityException("Unexpected Android Keystore GCM IV length");
             encrypted = cipher.doFinal(plaintext);
+            byte[] result = new byte[iv.length + encrypted.length];
+            System.arraycopy(iv, 0, result, 0, iv.length);
+            System.arraycopy(encrypted, 0, result, iv.length, encrypted.length);
+            return result;
         } finally {
+            // Wipe even when Keystore lookup, cipher initialization, or encryption fails.
             Arrays.fill(plaintext, (byte) 0);
+            if (encrypted != null) Arrays.fill(encrypted, (byte) 0);
+            if (iv != null) Arrays.fill(iv, (byte) 0);
         }
-        byte[] result = new byte[iv.length + encrypted.length];
-        System.arraycopy(iv, 0, result, 0, iv.length);
-        System.arraycopy(encrypted, 0, result, iv.length, encrypted.length);
-        Arrays.fill(encrypted, (byte) 0);
-        Arrays.fill(iv, (byte) 0);
-        return result;
     }
 
     public static byte[] unprotect(Context context, byte[] protectedBytes, String keyAlias)
