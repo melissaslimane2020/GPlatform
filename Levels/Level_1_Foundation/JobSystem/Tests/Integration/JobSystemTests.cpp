@@ -49,7 +49,43 @@ int main()
     Require(scalingJobs.WorkerCount() == 1);
     Require(scalingJobs.Shutdown().completed);
 
-    // A task exception is reported, remains observable via its future, and\n    // does not terminate the worker or prevent subsequent work.\n    GPlatform::Core::JobSystem faultJobs;\n    Require(faultJobs.Start(1));\n    std::atomic<int> handledFailures{0};\n    std::atomic<bool> handlerContextValid{false};\n    faultJobs.SetFailureHandler([&](const GPlatform::Core::JobFailure& failure)\n    {\n        if (failure.jobId != 0 && failure.workerIndex == 0 && failure.exception)\n            handlerContextValid.store(true, std::memory_order_release);\n        handledFailures.fetch_add(1, std::memory_order_relaxed);\n    });\n    auto isolatedFailure = faultJobs.Submit(GPlatform::Core::JobPriority::High, []\n    { throw std::runtime_error("isolated worker failure"); });\n    bool originalExceptionPreserved = false;\n    try { isolatedFailure.get(); }\n    catch (const std::runtime_error& error)\n    { originalExceptionPreserved = std::string(error.what()) == "isolated worker failure"; }\n    Require(originalExceptionPreserved);\n    Require(faultJobs.Submit([] { return 73; }).get() == 73);\n    Require(handledFailures.load(std::memory_order_relaxed) == 1);\n    Require(faultJobs.FailureCount() == 1);\n    Require(handlerContextValid.load(std::memory_order_acquire));\n\n    // Even a throwing failure handler cannot terminate a worker.\n    faultJobs.SetFailureHandler([](const GPlatform::Core::JobFailure&)\n    { throw std::runtime_error("diagnostic handler failure"); });\n    auto handlerFailure = faultJobs.Submit([] { throw std::logic_error("second task failure"); });\n    bool secondTaskFailurePreserved = false;\n    try { handlerFailure.get(); }\n    catch (const std::logic_error&) { secondTaskFailurePreserved = true; }\n    Require(secondTaskFailurePreserved);\n    Require(faultJobs.Submit([] { return 91; }).get() == 91);\n    Require(faultJobs.FailureCount() == 2);\n    Require(faultJobs.Shutdown().completed);\n\n    // Queue tasks behind a gate to verify real dequeue order deterministically.
+    // A task exception is reported, remains observable via its future, and
+    // does not terminate the worker or prevent subsequent work.
+    GPlatform::Core::JobSystem faultJobs;
+    Require(faultJobs.Start(1));
+    std::atomic<int> handledFailures{0};
+    std::atomic<bool> handlerContextValid{false};
+    faultJobs.SetFailureHandler([&](const GPlatform::Core::JobFailure& failure)
+    {
+        if (failure.jobId != 0 && failure.workerIndex == 0 && failure.exception)
+            handlerContextValid.store(true, std::memory_order_release);
+        handledFailures.fetch_add(1, std::memory_order_relaxed);
+    });
+    auto isolatedFailure = faultJobs.Submit(GPlatform::Core::JobPriority::High, []
+    { throw std::runtime_error("isolated worker failure"); });
+    bool originalExceptionPreserved = false;
+    try { isolatedFailure.get(); }
+    catch (const std::runtime_error& error)
+    { originalExceptionPreserved = std::string(error.what()) == "isolated worker failure"; }
+    Require(originalExceptionPreserved);
+    Require(faultJobs.Submit([] { return 73; }).get() == 73);
+    Require(handledFailures.load(std::memory_order_relaxed) == 1);
+    Require(faultJobs.FailureCount() == 1);
+    Require(handlerContextValid.load(std::memory_order_acquire));
+
+    // Even a throwing failure handler cannot terminate a worker.
+    faultJobs.SetFailureHandler([](const GPlatform::Core::JobFailure&)
+    { throw std::runtime_error("diagnostic handler failure"); });
+    auto handlerFailure = faultJobs.Submit([] { throw std::logic_error("second task failure"); });
+    bool secondTaskFailurePreserved = false;
+    try { handlerFailure.get(); }
+    catch (const std::logic_error&) { secondTaskFailurePreserved = true; }
+    Require(secondTaskFailurePreserved);
+    Require(faultJobs.Submit([] { return 91; }).get() == 91);
+    Require(faultJobs.FailureCount() == 2);
+    Require(faultJobs.Shutdown().completed);
+
+    // Queue tasks behind a gate to verify real dequeue order deterministically.
     GPlatform::Core::JobSystem priorityJobs;
     Require(priorityJobs.Start(1));
     std::promise<void> releaseGate;
