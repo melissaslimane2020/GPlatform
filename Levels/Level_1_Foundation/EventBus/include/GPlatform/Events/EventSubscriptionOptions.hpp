@@ -15,6 +15,7 @@ struct EventSubscriptionOptions {
  // Extended controls are appended to preserve existing aggregate initializers.
  std::string projectId;
  std::size_t maxPendingDeliveries=128;
+ std::size_t maxAsyncInFlight=1;
  EventRetryPolicy retryPolicy{1,std::chrono::milliseconds{0},std::chrono::milliseconds{0},1.0,0.0};
  std::chrono::milliseconds admissionTimeout{250};
  std::chrono::milliseconds slowCallbackThreshold{100};
