@@ -25,7 +25,8 @@ namespace GPlatform::Renderer
         [[nodiscard]] bool Synchronize(Runtime::GameRuntime& runtime,
             const Scene::Scene* scene, D3D11SceneRenderer& renderer) noexcept;
         void Reset(D3D11SceneRenderer& renderer) noexcept;
-        [[nodiscard]] std::vector<std::string> DependencyAssetIds() const { std::unordered_set<std::string> unique; for (const auto& item : m_dependencyPublished) unique.insert(item.first); for (const auto& id : m_dependencyPending) unique.insert(id.first); for (const auto& id : m_dependencyFailed) unique.insert(id); std::vector<std::string> ids(unique.begin(), unique.end()); std::sort(ids.begin(), ids.end()); return ids; }\n        [[nodiscard]] bool IsDependencyPending(const std::string& id) const noexcept { return m_dependencyPending.contains(id); }
+        [[nodiscard]] std::vector<std::string> DependencyAssetIds() const { std::unordered_set<std::string> unique; for (const auto& item : m_dependencyPublished) unique.insert(item.first); for (const auto& id : m_dependencyPending) unique.insert(id.first); for (const auto& id : m_dependencyFailed) unique.insert(id); std::vector<std::string> ids(unique.begin(), unique.end()); std::sort(ids.begin(), ids.end()); return ids; }
+        [[nodiscard]] bool IsDependencyPending(const std::string& id) const noexcept { return m_dependencyPending.contains(id); }
         [[nodiscard]] bool IsDependencyFailed(const std::string& id) const noexcept { return m_dependencyFailed.contains(id); }
 
     private:
