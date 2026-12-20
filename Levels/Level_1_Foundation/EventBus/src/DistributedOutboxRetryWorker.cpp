@@ -12,7 +12,7 @@ DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender 
  metrics_.running=true;worker_=std::thread([this]{Run();});
 }
 DistributedOutboxRetryWorker::~DistributedOutboxRetryWorker(){Stop();}
-void DistributedOutboxRetryWorker::Stop()noexcept{stopping_.store(true,std::memory_order_release);{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();if(worker_.joinable()){if(worker_.get_id()==std::this_thread::get_id())worker_.detach();else worker_.join();}std::scoped_lock lock(mutex_);metrics_.running=false;}
+void DistributedOutboxRetryWorker::Stop()noexcept{stopping_.store(true,std::memory_order_release);{std::scoped_lock lock(mutex_);metrics_.stopping=true;}changed_.notify_all();if(worker_.joinable()){if(worker_.get_id()==std::this_thread::get_id()){if(auto self=weak_from_this().lock()){try{std::thread([self]{self->Stop();}).detach();}catch(...){worker_.detach();}}return;}worker_.join();}std::scoped_lock lock(mutex_);metrics_.running=false;}
 void DistributedOutboxRetryWorker::Wake()noexcept{changed_.notify_all();}
 DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noexcept{std::scoped_lock lock(mutex_);return metrics_;}
 void DistributedOutboxRetryWorker::Run()noexcept{
