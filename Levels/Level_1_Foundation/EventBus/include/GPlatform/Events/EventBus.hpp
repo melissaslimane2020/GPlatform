@@ -120,6 +120,19 @@ public:
   if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return{EventStatus::Stored,r.delivered,"Delivered locally; durable acknowledgement failed and replay may redeliver",c.sequence};}
   if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
  }
+ bool DeleteDurableEvent(EventOutbox&outbox,EventId id,EventPrincipal principal,std::string&error){
+  if(!id||!state_->config.accessController){error="Durable deletion requires an authenticated access controller";return false;}
+  auto pending=outbox.Pending();auto item=std::find_if(pending.begin(),pending.end(),[&](const auto&e){return e.id==id;});
+  if(item==pending.end()){error="Durable event is not pending";return false;}
+  auto schema=state_->schemas.Find(item->type,item->schemaVersion);
+  if(!schema||schema->deletionPolicy!=EventDeletionPolicy::DeleteOnRequest){error="Schema does not permit request-driven deletion";return false;}
+  if(!state_->config.accessController->Authenticate(principal,error))return false;
+  EventContext context;context.id=item->id;context.eventType=item->type;context.source=item->source;context.producerId=item->producerId;context.tenantId=item->tenantId;context.workspaceId=item->workspaceId;context.projectId=item->projectId;context.channel=item->channel;context.partitionKey=item->partitionKey;context.schemaVersion=item->schemaVersion;context.classification=static_cast<DataClassification>(item->classification);
+  EventAuthorizationRequest request;request.operation=EventOperation::Delete;request.principal=principal;request.eventType=item->type;request.channel=item->channel;request.context=context;
+  if(!state_->config.accessController->Authorize(request,error)){Audit(state_,{EventOperation::Delete,id,item->type,principal.subject,item->source,item->tenantId,item->workspaceId,item->channel,"denied",error});return false;}
+  if(!outbox.Acknowledge(id)){error="Durable deletion journal commit failed";Audit(state_,{EventOperation::Delete,id,item->type,principal.subject,item->source,item->tenantId,item->workspaceId,item->channel,"failed",error});return false;}
+  Audit(state_,{EventOperation::Delete,id,item->type,principal.subject,item->source,item->tenantId,item->workspaceId,item->channel,"deleted",{}});return true;
+ }
  template<class T>EventResult PublishDistributed(
   const T&event,EventContext c,Distributed::Node&node,std::string_view peer,std::string_view topic,
   std::span<const std::byte>proof,const EventSerializer<T>&serializer,std::string&error,EventPrincipal principal={}){
