@@ -48,14 +48,32 @@ public:
   return Result<std::vector<std::string>>::Success(std::vector<std::string>(seen.begin(),seen.end()));
  }
  static Result<std::vector<DependencyPath>> Paths(const Snapshot& s,const std::string& from,const std::string& to,const std::set<EdgeType>& types={},std::size_t limit=64) {
+  return Paths(s,from,to,types,limit,AnalysisOptions{});
+ }
+ static Result<std::vector<DependencyPath>> Paths(const Snapshot& s,const std::string& from,const std::string& to,const std::set<EdgeType>& types,std::size_t limit,const AnalysisOptions& options) {
   if(!s.FindNode(from)||!s.FindNode(to))return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::NotFound,"Path endpoint not found",!s.FindNode(from)?from:to));
-  if(limit==0)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Path limit must be positive"));
-  std::vector<DependencyPath> out; DependencyPath path; path.nodes.push_back(from); std::set<std::string> active{from};
-  auto visit=[&](auto&& self,const std::string& n)->void{
-   if(out.size()>=limit)return;
-   if(n==to){out.push_back(path);return;}
-   for(auto e:OrderedEdges(s,n,true,types)){if(active.contains(e->to))continue;active.insert(e->to);path.nodes.push_back(e->to);path.edges.push_back(e->id);path.reasons.push_back(e->reason);self(self,e->to);path.reasons.pop_back();path.edges.pop_back();path.nodes.pop_back();active.erase(e->to);if(out.size()>=limit)break;}
-  }; visit(visit,from);
+  if(limit==0||options.max_results==0||options.max_visited_nodes==0||options.timeout.count()<=0)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Path and analysis limits must be positive",from));
+  const auto deadline=std::chrono::steady_clock::now()+options.timeout;
+  const auto resultLimit=(std::min)(limit,options.max_results);
+  struct Frame{std::string node;const std::vector<std::string>* edge_ids{};std::size_t next{};};
+  std::vector<DependencyPath> out;DependencyPath current;current.nodes.push_back(from);std::set<std::string> active{from};
+  std::vector<Frame> stack;stack.push_back({from,&s.OutgoingIds(from),0});std::size_t scanned=0;
+  const auto unwind=[&](){const auto node=stack.back().node;stack.pop_back();active.erase(node);current.nodes.pop_back();if(!current.edges.empty()){current.edges.pop_back();current.reasons.pop_back();}};
+  while(!stack.empty()){
+   if(options.cancellation.IsCancellationRequested())return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::Cancelled,"Path analysis was cancelled",from));
+   if(std::chrono::steady_clock::now()>=deadline)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::Timeout,"Path analysis exceeded its time budget",from));
+   auto& frame=stack.back();
+   if(frame.node==to){
+    if(out.size()>=resultLimit)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path result limit exceeded; result would be incomplete",from));
+    out.push_back(current);unwind();continue;
+   }
+   if(frame.next>=frame.edge_ids->size()){unwind();continue;}
+   if(++scanned>options.max_visited_nodes)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path edge-scan limit exceeded",from));
+   const auto* edge=s.FindEdge((*frame.edge_ids)[frame.next++]);
+   if(!edge||!Includes(types,edge->type)||active.contains(edge->to))continue;
+   if(current.edges.size()+1>options.max_depth)return Result<std::vector<DependencyPath>>::Failure(detail::MakeError(ErrorCode::ResourceLimitExceeded,"Path depth limit exceeded",from));
+   current.edges.push_back(edge->id);current.reasons.push_back(edge->reason);current.nodes.push_back(edge->to);active.insert(edge->to);stack.push_back({edge->to,&s.OutgoingIds(edge->to),0});
+  }
   return Result<std::vector<DependencyPath>>::Success(std::move(out));
  }
  static Result<std::vector<std::vector<std::string>>> WeakComponents(const Snapshot& s,const std::set<EdgeType>& types={}) {
