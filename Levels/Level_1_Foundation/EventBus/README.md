@@ -573,13 +573,19 @@ ForgetPeerState / PeerStateStore::ForgetPeer يزيل حالة النظير بس
 
 بعد إعداد مسار الإرسال، شغّل عاملاً خلفياً واحداً لكل كائن Outbox. استخدم نفس كائن `EventRetryPolicy` ونفس مهلة ACK عند استدعاء `PublishDistributedDurable` وعند بدء العامل حتى لا تختلف جدولة المحاولة الأولى عن سياسة العامل. يفحص العامل الأحداث المستحقة، ويحفظ المحاولة التالية قبل تنفيذ I/O، وينتظر مهلة ACK، ويطبق exponential backoff مع jitter. لا يحذف الحدث عند استنفاد عدد المحاولات. عند الاستنفاد يجب أن يحفظ callback الحدث في مخزن Dead Letter دائم ثم يعيد `true`؛ عندها فقط يثبت العامل إزالة الحدث من Outbox. إذا لم تنجح عملية العزل، يبقى الحدث محفوظاً وموقوفاً مع آخر خطأ، ويمكن إعادة تفعيله صراحةً بواسطة `EventOutbox::ResetRetry`.
 
+**عقد الإلغاء والمهلة:** واجهة `Sender` الحديثة تستقبل `std::stop_token` وموعداً نهائياً مطلقاً من نوع `steady_clock::time_point`. يجب تمريرهما إلى النقل، وفحصهما قبل/أثناء أي عمل قد يحجب. يوفر `Distributed::Node::Send` و`Distributed::SendOutboxEvent` overloads تقبل هذين الوسيطين؛ ويغلق `TcpTransport` المقبس النشط عند طلب الإلغاء أو بلوغ الموعد النهائي كي لا يبقى I/O معلقاً بلا حد. واجهة `LegacySender` ذات الوسيطين ما زالت متاحة للتوافق، لكنها لا تستطيع إيقاف callback قد دخل بالفعل في عملية حجب لا تدعم الإلغاء.
+
+`ShutdownFor(timeout)` يحسب موعداً نهائياً واحداً يشمل طلب إيقاف retry workers وتصريف مهام EventBus وخروج عمال الطابور. يطلب إلغاء جميع retry workers أولاً، ثم ينتظرها ضمن الوقت المتبقي. إذا لم ينته Sender قبل الموعد، تعيد الدالة `false` وتحتفظ بملكية العمال وموارد Outbox دون detach أو تحرير مبكر؛ بعد معالجة سبب التعليق يمكن استدعاء `ShutdownFor` مرة أخرى لإكمال الإغلاق. لا تُدمّر كائنات Outbox أو النقل التي يستخدمها Sender قبل نجاح الإغلاق. أما `StopFor(timeout)` في العامل فيوفر النتيجة نفسها على مستوى العامل الفردي.
+
 ```cpp
 auto retryWorker = eventBus.StartDistributedOutboxRetry(
     outbox,
-    [&](const OutboxEvent& item, std::string& error) {
+    [&](const OutboxEvent& item, std::string& error, std::stop_token stop,
+        std::chrono::steady_clock::time_point deadline) {
         auto& node = nodeFor(item.destinationPeer);
         auto proof = proofFor(item.destinationPeer, item.destinationTopic);
-        return Distributed::SendOutboxEvent(node, item, proof, error, transportConfig.maxFrameBytes);
+        return Distributed::SendOutboxEvent(node, item, proof, error, stop, deadline,
+                                            transportConfig.maxFrameBytes);
     },
     EventRetryPolicy{},
     std::chrono::seconds(3),
