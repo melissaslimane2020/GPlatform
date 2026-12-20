@@ -582,18 +582,26 @@ ConfigurationResult<void> ConfigurationService::Erase(const ConfigurationPath& p
 
 ConfigurationResult<void> ConfigurationService::EraseSecret(
     const ConfigurationPath& path, const std::string& principal) {
-    { std::lock_guard lock(mutex_); if (policy_provider_ || production_mode_) return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,"Secret access requires a principal-aware policy API"); }
-
     ConfigurationSecretAuthorizer authorizer;
     {
         std::lock_guard lock(mutex_);
+        if (policy_provider_ || production_mode_) {
+            (void)RecordAudit(nullptr, "secret_erase", path.ToString(),
+                ConfigurationAuditResult::Denied, "principal_aware_policy_required", state_.revision, true);
+            return ConfigurationResult<void>::Failure(ConfigurationErrorCode::Security,
+                "Secret deletion requires a principal-aware policy API", path.ToString());
+        }
         if (!IsSensitive(path) || principal.empty()) {
+            (void)RecordAudit(nullptr, "secret_erase", path.ToString(),
+                ConfigurationAuditResult::Denied, "invalid_legacy_identity_or_resource", state_.revision, true);
             return ConfigurationResult<void>::Failure(
                 ConfigurationErrorCode::Security, "Secret erase is not authorized", path.ToString());
         }
         authorizer = secret_authorizer_;
     }
     if (!authorizer || !authorizer(principal, path, ConfigurationSecretOperation::Erase)) {
+        (void)RecordAudit(nullptr, "secret_erase", path.ToString(), ConfigurationAuditResult::Denied,
+            "legacy_authorizer_denied", Snapshot().revision);
         return ConfigurationResult<void>::Failure(
             ConfigurationErrorCode::Security, "Secret erase is not authorized", path.ToString());
     }
