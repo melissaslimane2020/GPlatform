@@ -407,7 +407,7 @@ private:
  static bool Matches(const EventSubscriptionOptions&o,const EventContext&c){return o.Matches(c);}
  static void Audit(const std::shared_ptr<State>&s,const EventAuditRecord&r)noexcept{if(s->config.auditSink)s->config.auditSink->Record(r);}
  static void NotifyDrained(const std::shared_ptr<State>&s)noexcept{{std::scoped_lock lock(s->drainMutex);}s->drained.notify_all();}
- static void Deactivate(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<Slot>> all;{std::scoped_lock lock(s->mutex);for(auto&[t,v]:s->slots){(void)t;all.insert(all.end(),v.begin(),v.end());}s->slots.clear();}for(auto&x:all){std::scoped_lock g(*x->gate);x->active->store(false);}}
+ static void Deactivate(const std::shared_ptr<State>&s)noexcept{std::vector<std::shared_ptr<Slot>> all;{std::scoped_lock lock(s->mutex);for(auto&[t,v]:s->slots){(void)t;all.insert(all.end(),v.begin(),v.end());}s->slots.clear();}for(auto&x:all){std::scoped_lock g(*x->gate);x->active->store(false);x->paused.store(false);x->idle.notify_all();}}
  template<class T>static EventResult Dispatch(const std::shared_ptr<State>&s,const T&e,const EventContext&original,EventPrincipal p,bool duringDrain){
   s->activeDispatches++;DispatchGuard guard(s);DispatchDepthGuard depth;EventContext c=original;if(s->stopping.load()&&!duringDrain)return EventResult::Failure(EventStatus::Stopped,"Event bus is stopped");
   if(!s->router.Allows(std::type_index(typeid(T)),c,false)){s->metrics.Rejected();return EventResult::Failure(EventStatus::Rejected,"No configured route matches the event channel");}
@@ -434,7 +434,7 @@ private:
       --slot->waiting;slot->idle.notify_all();
      }
      if(slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&slot->inFlight<slot->options.maxInFlight){
-      if(slot->options.once)slot->active->store(false,std::memory_order_release);
+      if(slot->options.once){slot->active->store(false,std::memory_order_release);slot->idle.notify_all();}
       ++slot->inFlight;admitted=true;
      }
     }if(!admitted){s->metrics.ConsumerAdmissionRejected();continue;}InFlightGuard in(slot);
