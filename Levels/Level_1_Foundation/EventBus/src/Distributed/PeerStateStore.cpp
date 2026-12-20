@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <span>
 #include <utility>
+#include <set>
 namespace GPlatform::Events::Distributed {namespace {
 void Put(std::vector<std::byte>&o,std::uint64_t v,unsigned n){for(unsigned i=0;i<n;++i)o.push_back(static_cast<std::byte>((v>>(8*i))&255));}
 bool Get(std::span<const std::byte>b,std::size_t&p,std::uint64_t&v,unsigned n){if(p+n>b.size())return false;v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(std::to_integer<unsigned char>(b[p++]))<<(8*i);return true;}
@@ -20,4 +21,7 @@ std::uint64_t PeerStateStore::LastReceivedSequence(const std::string&peer,const 
 bool PeerStateStore::CommitReceived(const std::string&peer,const std::string&topic,std::uint64_t seq){if(peer.empty()||peer.size()>4096||topic.size()>4096||!seq)return false;std::scoped_lock l(mutex_);auto key=std::make_pair(peer,topic);auto i=received_.find(key);if(i!=received_.end()&&seq<=i->second)return seq==i->second;std::vector<std::byte>b;if(!PutString(b,peer)||!PutString(b,topic,true))return false;Put(b,seq,8);const auto status=journal_.AppendDetailed("PeerReceived",b);if(status!=JournalAppendStatus::Committed)return false;received_[std::move(key)]=seq;return status==JournalAppendStatus::Committed;}
 
 bool PeerStateStore::ForgetPeer(const std::string&peer){if(peer.empty()||peer.size()>4096)return false;std::scoped_lock l(mutex_);std::vector<std::byte>b;if(!PutString(b,peer))return false;if(journal_.AppendDetailed("PeerForgotten",b)!=JournalAppendStatus::Committed)return false;for(auto i=sent_.begin();i!=sent_.end();)if(i->first.first==peer)i=sent_.erase(i);else ++i;for(auto i=received_.begin();i!=received_.end();)if(i->first.first==peer)i=received_.erase(i);else ++i;for(auto i=last_.begin();i!=last_.end();)if(i->first.peer==peer)i=last_.erase(i);else ++i;for(auto i=processed_.begin();i!=processed_.end();)if(i->first.peer==peer)i=processed_.erase(i);else ++i;return true;}
+
+bool PeerStateStore::ContainsPeer(const std::string&peer)const{std::scoped_lock l(mutex_);for(const auto&[key,value]:sent_){(void)value;if(key.first==peer)return true;}for(const auto&[key,value]:received_){(void)value;if(key.first==peer)return true;}for(const auto&[key,value]:last_){(void)value;if(key.peer==peer)return true;}for(const auto&[key,value]:processed_){(void)value;if(key.peer==peer)return true;}return false;}
+std::size_t PeerStateStore::PeerCount()const{std::scoped_lock l(mutex_);std::set<std::string>peers;for(const auto&[key,value]:sent_){(void)value;peers.insert(key.first);}for(const auto&[key,value]:received_){(void)value;peers.insert(key.first);}for(const auto&[key,value]:last_){(void)value;peers.insert(key.peer);}for(const auto&[key,value]:processed_){(void)value;peers.insert(key.peer);}return peers.size();}
 } // namespace GPlatform::Events::Distributed
