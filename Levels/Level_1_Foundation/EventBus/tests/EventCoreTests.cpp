@@ -11,7 +11,7 @@ struct Checked{int value=0;};
 struct AsyncFailure{};
 template<>struct GPlatform::Events::EventSchema<Checked>{static constexpr std::uint32_t Version=1;static EventSchemaDescriptor Descriptor(){return{"tests.checked","EventBusTests",Version};}static bool Validate(const Checked&v,std::string&e){if(v.value<0){e="negative";return false;}return true;}};
 int main(){
- EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});
+ EventBus bus(EventBusConfig{EventQueuePolicy{32,QueueOverflow::RejectNewest},2,true});bus.Router().SetAllowUnregisteredLocal(true);
  std::atomic<int> sum{0};
  auto sub=bus.Subscribe<Ping>([&](const Ping&p){sum+=p.value;});
  assert(bus.Publish(Ping{2}).delivered==1);assert(sum==2);
