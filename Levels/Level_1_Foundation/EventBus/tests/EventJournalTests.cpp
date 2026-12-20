@@ -4,6 +4,7 @@
 #include <cassert>
 #include <filesystem>
 #include <string>
+#include <stdexcept>
 using namespace GPlatform::Events;
 int main(){
  const auto path=std::filesystem::temp_directory_path()/"gplatform-event-journal-test.bin";
