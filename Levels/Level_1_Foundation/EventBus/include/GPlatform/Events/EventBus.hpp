@@ -92,6 +92,7 @@ public:
   options.consumerId=consumerId;
   auto listener=std::make_shared<L>(std::forward<F>(fn));
   auto checkpointHandle=checkpoints.GetHandle();
+  if(!checkpointHandle)throw std::invalid_argument("Checkpointed subscription requires a live checkpoint store");
   auto serial=std::make_shared<std::mutex>();
   return SubscribeImpl<T>([listener,checkpointHandle=std::move(checkpointHandle),consumerId,serial](const T&event,const EventContext&context){
     if(!context.sequence)throw std::runtime_error("Checkpointed delivery requires a non-zero event sequence");
