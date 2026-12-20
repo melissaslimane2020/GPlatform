@@ -3,7 +3,6 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
-#include <iterator>
 #include <chrono>
 #include <fstream>
 #include <limits>
@@ -24,26 +23,39 @@ constexpr std::uint32_t Magic=0x4A455047;
 constexpr std::uint16_t Version=1;
 constexpr std::size_t HeaderBytes=24;
 void Put(std::ostream& out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.put(static_cast<char>((value>>(i*8))&0xff));}
-std::uint64_t ReadLE(const std::vector<unsigned char>& b,std::size_t p,unsigned n){std::uint64_t v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(b[p+i])<<(i*8);return v;}
-std::uint32_t Crc32(std::span<const std::byte> data){std::uint32_t crc=0xffffffffu;for(auto b:data){crc^=std::to_integer<std::uint8_t>(b);for(int i=0;i<8;++i)crc=(crc>>1)^(0xedb88320u&static_cast<std::uint32_t>(-(static_cast<int>(crc&1))));}return ~crc;}
+std::uint64_t ReadLE(const std::array<unsigned char,HeaderBytes>& b,std::size_t p,unsigned n){std::uint64_t v=0;for(unsigned i=0;i<n;++i)v|=static_cast<std::uint64_t>(b[p+i])<<(i*8);return v;}
+std::uint32_t Crc32Update(std::uint32_t crc,std::span<const std::byte> data){for(auto b:data){crc^=std::to_integer<std::uint8_t>(b);for(int i=0;i<8;++i)crc=(crc>>1)^(0xedb88320u&static_cast<std::uint32_t>(-(static_cast<int>(crc&1))));}return crc;}
+std::uint32_t Crc32(std::span<const std::byte> data){return ~Crc32Update(0xffffffffu,data);}
 std::vector<std::byte> ChecksumInput(std::uint64_t seq,std::string_view type,std::span<const std::byte> payload){std::vector<std::byte> v;v.reserve(8+type.size()+payload.size());for(unsigned i=0;i<8;++i)v.push_back(static_cast<std::byte>((seq>>(i*8))&0xff));for(unsigned char c:type)v.push_back(static_cast<std::byte>(c));v.insert(v.end(),payload.begin(),payload.end());return v;}
-struct ScanResult{bool valid=true,incompleteTail=false;std::uint64_t lastSequence=0,lastGoodOffset=0;std::string error;};
+struct ScanResult{bool valid=true,incompleteTail=false;std::uint64_t lastSequence=0,lastGoodOffset=0;std::size_t peakBufferedBytes=0;std::string error;};
 ScanResult Scan(const std::filesystem::path& path,const std::function<bool(const JournalRecord&)>& visitor){
- ScanResult r;std::ifstream in(path,std::ios::binary);if(!in){if(!std::filesystem::exists(path))return r;r.valid=false;r.error="Unable to open journal";return r;}
- std::vector<unsigned char>b((std::istreambuf_iterator<char>(in)),{});std::size_t p=0;std::uint64_t expected=1;
- while(p<b.size()){
-  const auto remaining=b.size()-p;
+ ScanResult r;std::error_code sizeError;const auto fileBytes=std::filesystem::file_size(path,sizeError);
+ if(sizeError){if(!std::filesystem::exists(path))return r;r.valid=false;r.error="Unable to determine journal file size: "+sizeError.message();return r;}
+ if(fileBytes>EventJournal::MaxFileBytes){r.valid=false;r.error="Journal exceeds configured maximum file size";return r;}
+ std::ifstream in(path,std::ios::binary);if(!in){r.valid=false;r.error="Unable to open journal";return r;}
+ std::uint64_t offset=0,expected=1;
+ while(offset<fileBytes){
+  const auto remaining=fileBytes-offset;
   if(remaining<HeaderBytes){r.incompleteTail=true;r.error="Incomplete final journal header";break;}
-  const auto magic=ReadLE(b,p,4),version=ReadLE(b,p+4,2),typeLen=ReadLE(b,p+6,2),payloadLen=ReadLE(b,p+8,4),seq=ReadLE(b,p+12,8),crc=ReadLE(b,p+20,4);
-  if(magic!=Magic||version!=Version||typeLen==0||payloadLen>256ull*1024*1024){r.valid=false;r.error="Invalid journal header (not repairable as a torn tail)";return r;}
+  std::array<unsigned char,HeaderBytes> header{};
+  in.read(reinterpret_cast<char*>(header.data()),static_cast<std::streamsize>(header.size()));
+  if(in.gcount()!=static_cast<std::streamsize>(header.size())){r.valid=false;r.error="Journal changed or became unreadable while reading header";return r;}
+  const auto magic=ReadLE(header,0,4),version=ReadLE(header,4,2),typeLen=ReadLE(header,6,2),payloadLen=ReadLE(header,8,4),seq=ReadLE(header,12,8),storedCrc=ReadLE(header,20,4);
+  if(magic!=Magic||version!=Version||typeLen==0||payloadLen>EventJournal::MaxRecordPayloadBytes){r.valid=false;r.error="Invalid journal header or record exceeds configured size limit";return r;}
   if(seq!=expected){r.valid=false;r.error="Non-contiguous journal sequence";return r;}
   const std::uint64_t total=HeaderBytes+typeLen+payloadLen;
   if(total>remaining){r.incompleteTail=true;r.error="Incomplete final journal record";break;}
-  JournalRecord record;record.sequence=seq;record.type.assign(reinterpret_cast<const char*>(b.data()+p+HeaderBytes),static_cast<std::size_t>(typeLen));record.payload.resize(static_cast<std::size_t>(payloadLen));
-  if(payloadLen)std::memcpy(record.payload.data(),b.data()+p+HeaderBytes+typeLen,static_cast<std::size_t>(payloadLen));
-  if(Crc32(ChecksumInput(seq,record.type,record.payload))!=crc){r.valid=false;r.error="Journal checksum mismatch (corruption is not auto-repaired)";return r;}
+  JournalRecord record;record.sequence=seq;record.type.resize(static_cast<std::size_t>(typeLen));record.payload.resize(static_cast<std::size_t>(payloadLen));
+  in.read(record.type.data(),static_cast<std::streamsize>(record.type.size()));
+  if(in.gcount()!=static_cast<std::streamsize>(record.type.size())){r.valid=false;r.error="Journal changed or became unreadable while reading record type";return r;}
+  if(payloadLen){in.read(reinterpret_cast<char*>(record.payload.data()),static_cast<std::streamsize>(payloadLen));if(in.gcount()!=static_cast<std::streamsize>(payloadLen)){r.valid=false;r.error="Journal changed or became unreadable while reading payload";return r;}}
+  const auto buffered=record.type.size()+record.payload.size();r.peakBufferedBytes=std::max(r.peakBufferedBytes,buffered);
+  auto crc=Crc32Update(0xffffffffu,std::as_bytes(std::span(&record.sequence,1)));
+  crc=Crc32Update(crc,std::as_bytes(std::span(record.type.data(),record.type.size())));
+  crc=Crc32Update(crc,record.payload);crc=~crc;
+  if(crc!=storedCrc){r.valid=false;r.error="Journal checksum mismatch (corruption is not auto-repaired)";return r;}
+  offset+=total;r.lastGoodOffset=offset;r.lastSequence=seq;++expected;
   if(visitor&&!visitor(record))break;
-  p+=static_cast<std::size_t>(total);r.lastGoodOffset=p;r.lastSequence=seq;++expected;
  }
  return r;
 }
@@ -96,10 +108,11 @@ JournalRecoveryReport EventJournal::RecoverIncompleteTail(){
 bool EventJournal::Append(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence){return AppendDetailed(std::move(type),payload,sequence)==JournalAppendStatus::Committed;}
 JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<const std::byte> payload,std::uint64_t* sequence){
  std::scoped_lock lock(mutex_);
- if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>std::numeric_limits<std::uint32_t>::max())return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>MaxRecordPayloadBytes)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  if(!healthy_||lastSequence_==std::numeric_limits<std::uint64_t>::max())return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
  if(faultInjector_){try{if(faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;}catch(...){return lastAppendStatus_=JournalAppendStatus::NotCommitted;}}
  std::error_code ec;const bool existed=std::filesystem::exists(file_);const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ const auto recordBytes=static_cast<std::uint64_t>(HeaderBytes)+type.size()+payload.size();if(oldSize>MaxFileBytes||recordBytes>MaxFileBytes-oldSize)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  Put(out,Magic,4);Put(out,Version,2);Put(out,type.size(),2);Put(out,payload.size(),4);Put(out,seq,8);Put(out,crc,4);
@@ -137,7 +150,7 @@ if(durable){
 JournalAppendStatus EventJournal::LastAppendStatus()const noexcept{std::scoped_lock lock(mutex_);return lastAppendStatus_;}
 JournalRecoveryReport EventJournal::LastRecoveryReport()const{std::scoped_lock lock(mutex_);return recoveryReport_;}
 bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error)const{
- if(!visitor){error="Replay visitor is empty";return false;}std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
+ if(!visitor){error="Replay visitor is empty";return false;}std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);lastReplayPeakBufferedBytes_.store(scan.peakBufferedBytes,std::memory_order_relaxed);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
 }
 
 bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&error){
