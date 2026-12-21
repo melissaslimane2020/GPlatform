@@ -367,10 +367,8 @@ public final class GPlatformAdMobBridge {
     public static void onActivityDestroyed(Activity activity) {
         if (activity == null) return;
         MAIN.post(() -> {
-            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
-                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
-            privacyOptionsLayoutRoot = null;
-            privacyOptionsLayoutListener = null;
+            // A delayed destroy callback from an old Activity must never detach a newer window's control.
+            if (activityRef.get() != activity) return;
             if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
                 privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
             privacyOptionsLayoutRoot = null;
@@ -381,7 +379,7 @@ public final class GPlatformAdMobBridge {
             }
             privacyOptionsButton = null;
             privacyOptionsButtonParent = null;
-            if (activityRef.get() == activity) activityRef = new WeakReference<>(null);
+            activityRef = new WeakReference<>(null);
         });
     }
 
