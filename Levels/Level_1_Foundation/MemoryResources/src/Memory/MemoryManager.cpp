@@ -241,21 +241,31 @@ LinearArena* MemoryManager::arena(std::string_view name) noexcept {
 void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
  const bool measure=diagnostics_enabled();
  const auto started=measure?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
- OperationGuard operation(*this);
- if(!operation||category.empty()||category=="general"||!bytes){
+ auto record_latency=[&]() noexcept {
   if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
+ };
+ auto fail=[&]() noexcept -> void* {
+  auto current=allocation_failures_.load(std::memory_order_relaxed);
+  while(current!=std::numeric_limits<std::uint64_t>::max() &&
+        !allocation_failures_.compare_exchange_weak(current,current+1,std::memory_order_relaxed)) {}
+  record_latency();
   return nullptr;
- }
- auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
- void* p=heap_.allocate(bytes,alignment);if(!p)return nullptr;
+ };
+ OperationGuard operation(*this);
+ if(!operation||category.empty()||category=="general"||!bytes)return fail();
+ auto reservation=governor_.try_reserve(category,bytes);
+ if(!reservation)return fail();
+ void* p=heap_.allocate(bytes,alignment);
+ if(!p)return fail();
  bool inserted=false;
  try{
   std::lock_guard l(categorized_mutex_);
-  auto result=categorized_live_.emplace(p,CategorizedAllocation{AllocationRecord{bytes,alignment},std::move(reservation)});
+  auto result=categorized_live_.emplace(p,CategorizedAllocation{
+   AllocationRecord{bytes,alignment},std::move(reservation)});
   inserted=result.second;
- }catch(...){heap_.deallocate(p,bytes,alignment);return nullptr;}
- if(!inserted){heap_.deallocate(p,bytes,alignment);if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}return nullptr;}
- if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
+ }catch(...){heap_.deallocate(p,bytes,alignment);return fail();}
+ if(!inserted){heap_.deallocate(p,bytes,alignment);return fail();}
+ record_latency();
  return p;
 }
 void MemoryManager::deallocate(void* p)noexcept{
