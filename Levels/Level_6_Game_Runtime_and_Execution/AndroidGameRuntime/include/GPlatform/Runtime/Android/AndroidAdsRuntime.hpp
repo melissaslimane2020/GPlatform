@@ -314,10 +314,18 @@ public:
         const AndroidAdEvent event{
             raw.unit_key, raw.request_id, static_cast<AndroidAdEventType>(raw.event_type),
             raw.error_code, raw.message, raw.reward_item, raw.reward_amount};
+        const bool unitFailure = event.type == AndroidAdEventType::LoadFailed ||
+                                 event.type == AndroidAdEventType::ShowFailed;
+        if (unitFailure) {
+            Entry* entry = Find(event.key);
+            if (!entry || stopped_ || entry->requestId != event.requestId ||
+                (event.type == AndroidAdEventType::LoadFailed &&
+                 entry->state != AndroidAdState::Loading) ||
+                (event.type == AndroidAdEventType::ShowFailed &&
+                 entry->state != AndroidAdState::Showing)) return;
+        }
         OnBackendEvent(event);
-        if (event.type == AndroidAdEventType::LoadFailed) {
-            // Do not turn a stale/duplicate callback into a current component failure.
-            if (State(event.key) != AndroidAdState::Failed) return;
+        if (unitFailure) {
             AndroidAdsDiagnostic diagnostic;
             diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
