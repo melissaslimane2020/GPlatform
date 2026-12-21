@@ -11,16 +11,29 @@ namespace GPlatform::Events {
 using EventNext = std::function<EventResult()>;
 using EventMiddleware = std::function<EventResult(const EventContext&, const EventNext&)>;
 
+class EventMiddlewarePipeline;
 struct EventMiddlewareExecutionContext {
-    std::chrono::steady_clock::time_point deadline{};
+    std::chrono::steady_clock::time_point startedAt{};
+    std::chrono::milliseconds budget{};
     bool DeadlineExceeded() const noexcept {
-        return std::chrono::steady_clock::now() >= deadline;
+        const auto elapsed = std::chrono::steady_clock::now() - startedAt;
+        const auto active = elapsed > excludedDownstream_ ? elapsed - excludedDownstream_ :
+            std::chrono::steady_clock::duration::zero();
+        return active >= budget;
     }
     std::chrono::milliseconds Remaining() const noexcept {
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) return std::chrono::milliseconds::zero();
-        return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+        const auto elapsed = std::chrono::steady_clock::now() - startedAt;
+        const auto active = elapsed > excludedDownstream_ ? elapsed - excludedDownstream_ :
+            std::chrono::steady_clock::duration::zero();
+        if (active >= budget) return std::chrono::milliseconds::zero();
+        return std::chrono::duration_cast<std::chrono::milliseconds>(budget - active);
     }
+private:
+    mutable std::chrono::steady_clock::duration excludedDownstream_{};
+    void ExcludeDownstream(std::chrono::steady_clock::duration duration) const noexcept {
+        excludedDownstream_ += duration;
+    }
+    friend class EventMiddlewarePipeline;
 };
 using EventMiddlewareHandler = std::function<EventResult(
     const EventContext&, const EventNext&, const EventMiddlewareExecutionContext&)>;
