@@ -126,6 +126,18 @@ bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
     return true;
 }
 
+bool OpenSslSecurityProvider::RetirePeerKey(std::string_view peer, std::string_view keyId) {
+    std::scoped_lock lock(mutex_);
+    auto found = peers_.find(peer);
+    if (found == peers_.end() || found->second.revoked ||
+        found->second.activeKeyId == keyId) return false;
+    auto key = found->second.keys.find(keyId);
+    if (key == found->second.keys.end()) return false;
+    OPENSSL_cleanse(key->second.credential.key.data(), key->second.credential.key.size());
+    found->second.keys.erase(key);
+    return true;
+}
+
 bool OpenSslSecurityProvider::RevokePeer(std::string_view peer) {
     std::scoped_lock lock(mutex_);
     auto found = peers_.find(peer);
