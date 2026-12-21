@@ -60,6 +60,12 @@ public:
                         std::vector<std::byte>& frame,
                         std::string& error) override;
 
+    static bool GenerateKey(Key& key) noexcept;
+    static bool CreateAuthenticationProof(
+        std::string_view peer, std::string_view keyId, const Key& key,
+        std::chrono::system_clock::time_point issuedAt,
+        std::vector<std::byte>& proof);
+
     // Creates a proof for a peer credential. A fresh proof must be generated
     // for every authenticated operation; proofs are rejected on replay.
     static bool CreateAuthenticationProof(
