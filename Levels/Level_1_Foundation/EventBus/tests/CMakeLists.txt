@@ -60,9 +60,9 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
     add_test(NAME GPlatform.Events.DistributedProcessIntegrationTests COMMAND DistributedProcessIntegrationTests)
 endif()
 
-# Concurrency stress is independently selectable. It does not force the full
-# unit/integration suite to be built.
-if(GPLATFORM_EVENTS_BUILD_STRESS_TESTS)
+# Keep concurrency coverage in the regular suite, while also allowing it to be
+# built alone as a stress profile when the full test suite is disabled.
+if(GPLATFORM_EVENTS_BUILD_TESTS OR GPLATFORM_EVENTS_BUILD_STRESS_TESTS)
     add_executable(EventConcurrencyTests EventConcurrencyTests.cpp)
     target_link_libraries(EventConcurrencyTests PRIVATE GPlatform::Events)
     target_compile_features(EventConcurrencyTests PRIVATE cxx_std_20)
@@ -72,11 +72,18 @@ if(GPLATFORM_EVENTS_BUILD_STRESS_TESTS)
         target_compile_options(EventConcurrencyTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
     endif()
     gplatform_events_apply_sanitizer(EventConcurrencyTests)
-    add_test(NAME GPlatform.Events.EventConcurrencyStress COMMAND EventConcurrencyTests)
-    set_tests_properties(GPlatform.Events.EventConcurrencyStress PROPERTIES
-        LABELS "events;stress;concurrency"
-        TIMEOUT 180
-    )
+    add_test(NAME GPlatform.Events.EventConcurrency COMMAND EventConcurrencyTests)
+    if(GPLATFORM_EVENTS_BUILD_STRESS_TESTS)
+        set_tests_properties(GPlatform.Events.EventConcurrency PROPERTIES
+            LABELS "events;stress;concurrency"
+            TIMEOUT 180
+        )
+    else()
+        set_tests_properties(GPlatform.Events.EventConcurrency PROPERTIES
+            LABELS "events;concurrency"
+            TIMEOUT 180
+        )
+    endif()
 endif()
 
 if(GPLATFORM_EVENTS_BUILD_FUZZERS)
