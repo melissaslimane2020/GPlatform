@@ -137,14 +137,16 @@ public final class GPlatformAdMobBridge {
         final java.util.Set<String> visibleOnScreens;
         final String bannerSize;
         final boolean reserveContentSpace;
+        final JSONObject nativeStyle;
         Unit(String key, String format, String adUnitId, String rewardItem, int rewardAmount,
              String placement, String trigger, java.util.Set<String> visibleOnScreens,
-             String bannerSize, boolean reserveContentSpace) {
+             String bannerSize, boolean reserveContentSpace, JSONObject nativeStyle) {
             this.key = key; this.format = format; this.adUnitId = adUnitId;
             this.rewardItem = rewardItem; this.rewardAmount = rewardAmount;
             this.placement = placement; this.trigger = trigger;
             this.visibleOnScreens = visibleOnScreens; this.bannerSize = bannerSize;
             this.reserveContentSpace = reserveContentSpace;
+            this.nativeStyle = nativeStyle == null ? new JSONObject() : nativeStyle;
         }
     }
 
@@ -199,11 +201,13 @@ public final class GPlatformAdMobBridge {
                     bannerSize = banner.optString("size", bannerSize);
                     reserveContentSpace = banner.optBoolean("reserveContentSpace", true);
                 }
+                JSONObject nativeStyle = item.optJSONObject("native");
                 Unit unit = new Unit(key, format, id,
                         reward == null ? "" : reward.optString("item", ""),
                         reward == null ? 0 : reward.optInt("amount", 0),
                         banner == null ? item.optString("placement", "bottom") : banner.optString("position", item.optString("placement", "bottom")),
-                        item.optString("trigger", ""), visibleOnScreens, bannerSize, reserveContentSpace);
+                        item.optString("trigger", ""), visibleOnScreens, bannerSize, reserveContentSpace,
+                        nativeStyle);
                 if (UNITS.put(key, unit) != null) throw new IllegalStateException("Duplicate ad unit key: " + key);
                 STATES.put(key, new UnitState());
             }
@@ -1181,50 +1185,125 @@ public final class GPlatformAdMobBridge {
         return Gravity.BOTTOM;
     }
 
+    private static int dp(Activity activity, int value) {
+        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+    }
+
     private static void showNative(Activity activity, Unit unit, UnitState state) {
         final long requestId = state.requestId;
         NativeAd ad = state.nativeAd;
-        if (ad == null) return;
+        if (ad == null || state.overlay != null) return;
+        JSONObject style = unit.nativeStyle;
+        JSONArray screens = style.optJSONArray("visibleOnScreens");
+        if (screens != null && screens.length() > 0) {
+            boolean allowed = false;
+            for (int i = 0; i < screens.length(); i++) {
+                if (currentGameScreen.equals(screens.optString(i))) { allowed = true; break; }
+            }
+            if (!allowed) {
+                emit(unit.key, requestId, SHOW_FAILED, 0, 0, "", "Native ad is not allowed on the current game screen");
+                return;
+            }
+        }
+
         NativeAdView nativeView = new NativeAdView(activity);
         LinearLayout content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(16, 12, 16, 12);
+        int marginDp = style.optInt("marginDp", 12);
+        int paddingDp = style.optInt("paddingDp", 12);
+        content.setPadding(dp(activity, paddingDp), dp(activity, paddingDp),
+                dp(activity, paddingDp), dp(activity, paddingDp));
+        GradientDrawable surface = new GradientDrawable();
+        surface.setColor(parseNativeColor(style.optString("backgroundColor", "#FFFFFFFF"), Color.WHITE));
+        surface.setCornerRadius(dp(activity, 12));
+        content.setBackground(surface);
+
         TextView attribution = new TextView(activity);
         attribution.setText("Ad");
-        TextView headline = new TextView(activity);
-        headline.setText(ad.getHeadline() == null ? "" : ad.getHeadline());
-        TextView body = new TextView(activity);
-        body.setText(ad.getBody() == null ? "" : ad.getBody());
-        TextView advertiser = new TextView(activity);
-        advertiser.setText(ad.getAdvertiser() == null ? "Ad" : ad.getAdvertiser());
-        TextView cta = new TextView(activity);
-        cta.setText(ad.getCallToAction() == null ? "" : ad.getCallToAction());
-        MediaView media = new MediaView(activity);
-        nativeView.setHeadlineView(headline);
-        nativeView.setBodyView(body);
-        nativeView.setAdvertiserView(advertiser);
-        nativeView.setCallToActionView(cta);
-        nativeView.setMediaView(media);
+        attribution.setTextSize(12);
+        attribution.setContentDescription("Advertisement");
         content.addView(attribution);
-        content.addView(advertiser);
-        content.addView(headline);
-        content.addView(body);
-        content.addView(media, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 180));
-        content.addView(cta);
+
+        TextView advertiser = new TextView(activity);
+        String advertiserText = ad.getAdvertiser();
+        if (style.optBoolean("showAdvertiser", true) && advertiserText != null && !advertiserText.trim().isEmpty()) {
+            advertiser.setText(advertiserText);
+            content.addView(advertiser);
+        }
+
+        TextView headline = new TextView(activity);
+        String headlineText = ad.getHeadline();
+        if (headlineText != null && !headlineText.trim().isEmpty()) {
+            headline.setText(headlineText);
+            headline.setTextSize(style.optInt("headlineSizeSp", 18));
+            headline.setTextColor(parseNativeColor(style.optString("textColor", "#FF202124"), Color.DKGRAY));
+            content.addView(headline);
+            nativeView.setHeadlineView(headline);
+        }
+
+        TextView body = new TextView(activity);
+        String bodyText = ad.getBody();
+        if (style.optBoolean("showBody", true) && bodyText != null && !bodyText.trim().isEmpty()) {
+            body.setText(bodyText);
+            body.setTextSize(style.optInt("bodySizeSp", 14));
+            body.setTextColor(parseNativeColor(style.optString("textColor", "#FF202124"), Color.DKGRAY));
+            content.addView(body);
+            nativeView.setBodyView(body);
+        }
+
+        MediaView media = new MediaView(activity);
+        if (style.optBoolean("showMedia", true) && ad.getMediaContent() != null) {
+            LinearLayout.LayoutParams mediaParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, style.optInt("mediaHeightDp", 180)));
+            mediaParams.topMargin = dp(activity, 8);
+            content.addView(media, mediaParams);
+            nativeView.setMediaView(media);
+        }
+
+        TextView cta = new TextView(activity);
+        String ctaText = ad.getCallToAction();
+        if (style.optBoolean("showCallToAction", true) && ctaText != null && !ctaText.trim().isEmpty()) {
+            cta.setText(ctaText);
+            cta.setTextColor(parseNativeColor(style.optString("accentColor", "#FF1565C0"), Color.BLUE));
+            cta.setGravity(Gravity.CENTER);
+            cta.setPadding(dp(activity, 16), dp(activity, 10), dp(activity, 16), dp(activity, 10));
+            GradientDrawable ctaBackground = new GradientDrawable();
+            ctaBackground.setColor(parseNativeColor(style.optString("accentColor", "#FF1565C0"), Color.BLUE));
+            ctaBackground.setCornerRadius(dp(activity, 8));
+            cta.setBackground(ctaBackground);
+            content.addView(cta);
+            nativeView.setCallToActionView(cta);
+        }
+
+        nativeView.setAdvertiserView(advertiserText == null || advertiserText.trim().isEmpty() ? null : advertiser);
         nativeView.addView(content);
         nativeView.registerNativeAd(ad, media);
         FrameLayout root = activity.findViewById(android.R.id.content);
+        if (root == null) { nativeView.destroy(); return; }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, placementGravity(unit.placement));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                placementGravity(style.optString("position", unit.placement)));
+        params.setMargins(dp(activity, marginDp), dp(activity, marginDp),
+                dp(activity, marginDp), dp(activity, marginDp));
         root.addView(nativeView, params);
         nativeView.setVisibility(runtimeResumed ? View.VISIBLE : View.GONE);
         state.overlay = nativeView;
         ad.setAdEventCallback(new com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdEventCallback() {
-            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
-            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdImpression() {
+                if (state.requestId == requestId && state.overlay == nativeView)
+                    emit(unit.key, requestId, IMPRESSION, 0, 0, "", "");
+            }
+            @Override public void onAdClicked() {
+                if (state.requestId == requestId && state.overlay == nativeView)
+                    emit(unit.key, requestId, CLICKED, 0, 0, "", "");
+            }
         });
         emit(unit.key, requestId, SHOWN, 0, 0, "", "");
+    }
+
+    private static int parseNativeColor(String value, int fallback) {
+        try { return Color.parseColor(value); }
+        catch (IllegalArgumentException ignored) { return fallback; }
     }
 
     private static void emitReward(Unit unit, UnitState state, long requestId, RewardItem reward) {
