@@ -920,9 +920,5 @@ endif()
 
 option(GPLATFORM_BUILD_BENCHMARKS "Build opt-in performance benchmark executables" OFF)
 if(GPLATFORM_BUILD_BENCHMARKS)
-    add_executable(GPlatformWorldPersistenceBenchmark
-        Levels/Level_3_3D_World_and_Scenes/WorldPersistence/benchmarks/WorldPersistenceBenchmark.cpp)
-    target_compile_definitions(GPlatformWorldPersistenceBenchmark PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformWorldPersistenceBenchmark PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformWorldPersistenceBenchmark PRIVATE GPlatformRuntime)
+    add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldPersistence/benchmarks)
 endif()
