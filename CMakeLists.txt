@@ -271,6 +271,8 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_compile_options(GPlatformConfigurationLayerStackTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationLayerStackTests PRIVATE GPlatformRuntime)
+    target_compile_definitions(GPlatformConfigurationLayerStackTests PRIVATE
+        GPLATFORM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME GPlatform.ConfigurationLayerStack COMMAND GPlatformConfigurationLayerStackTests)
 
     add_executable(GPlatformAtomicConfigurationPersistenceTests
@@ -287,6 +289,8 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformConfigurationTestingFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationTestingFrameworkTests PRIVATE GPlatformRuntime)
+    target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE
+        GPLATFORM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME GPlatform.ConfigurationTestingFramework COMMAND GPlatformConfigurationTestingFrameworkTests)
 
     add_executable(GPlatformEntityRelationshipTests
@@ -402,7 +406,7 @@ if(GPLATFORM_BUILD_TESTS)
         src/Scene/SceneManager.cpp
     )
     target_compile_definitions(GPlatformCoreSystemsIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformCoreSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_compile_options(GPlatformCoreSystemsIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformCoreSystemsIntegrationTests PRIVATE GPlatformRuntime ole32 windowscodecs)
     add_test(NAME GPlatform.CoreSystemsIntegration COMMAND GPlatformCoreSystemsIntegrationTests)
 
@@ -732,11 +736,11 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
         src/Scene/SceneManager.cpp
     )
     target_compile_definitions(GPlatformCrossSubsystemStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+    target_compile_options(GPlatformCrossSubsystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformCrossSubsystemStressTests PRIVATE GPlatformRuntime ole32 psapi)
     if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
         target_compile_options(GPlatformStressTests PRIVATE /fsanitize=address)
-        target_link_options(GPlatformStressTests PRIVATE /fsanitize=address)
+        target_link_options(GPlatformCrossSubsystemStressTests PRIVATE /fsanitize=address)
     endif()
     add_test(NAME GPlatform.CrossSubsystemStress COMMAND GPlatformCrossSubsystemStressTests --profile smoke)
     set_tests_properties(GPlatform.CrossSubsystemStress PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
