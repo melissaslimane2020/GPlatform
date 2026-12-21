@@ -19,8 +19,7 @@
     "gameActivity",
     "kotlinGradlePlugin",
     "supportedHostPlatforms",
-    "compatibilitySources",
-    "admob"
+    "compatibilitySources"
   ],
   "properties": {
     "schema": {

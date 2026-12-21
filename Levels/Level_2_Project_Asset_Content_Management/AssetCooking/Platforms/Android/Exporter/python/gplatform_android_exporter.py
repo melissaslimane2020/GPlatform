@@ -531,10 +531,12 @@ def generate(manifest_path, output):
             signing_block = '''\nsigningConfigs {\n create("gplatformExternal") {\n  storeFile = file(System.getenv("GPLATFORM_ANDROID_KEYSTORE") ?: "UNCONFIGURED_GPLATFORM_ANDROID_KEYSTORE")\n  storePassword = System.getenv("GPLATFORM_ANDROID_KEYSTORE_PASSWORD") ?: ""\n  keyAlias = System.getenv("GPLATFORM_ANDROID_KEY_ALIAS") ?: ""\n  keyPassword = System.getenv("GPLATFORM_ANDROID_KEY_PASSWORD") ?: ""\n }\n}\n'''
         release_signing = 'signingConfig = signingConfigs.getByName("gplatformExternal")' if m["build"]["signingPolicy"] == "external" else "signingConfig = null" if m["build"]["signingPolicy"] == "unsigned" else ""
         profile_signing = 'signingConfig = signingConfigs.getByName("debug")' if m["build"]["signingPolicy"] == "debug" else release_signing
-        locked_activity = load_lock()["gameActivity"]
-        locked_admob = load_lock()["admob"]
+        lock = load_lock()
+        locked_activity = lock["gameActivity"]
         dependency_lines = [f'implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}")']
         if "ads" in m:
+            require(isinstance(lock.get("admob"), dict), "Android toolchain lock does not pin the AdMob SDK and UMP versions.")
+            locked_admob = lock["admob"]
             dependency_lines.extend([
                 f'implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:{locked_admob["gmaNextGenSdk"]}")',
                 f'implementation("com.google.android.ump:user-messaging-platform:{locked_admob["umpSdk"]}")',

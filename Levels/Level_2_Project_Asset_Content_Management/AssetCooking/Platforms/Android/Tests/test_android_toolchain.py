@@ -177,6 +177,14 @@ class AndroidToolchainTests(unittest.TestCase):
             (2026, 1, 4),
         )
 
+    def test_legacy_v1_toolchain_lock_without_admob_remains_valid(self):
+        legacy = dict(self.lock)
+        legacy.pop("admob", None)
+        legacy_path = self.root / "legacy-android-toolchain.lock.json"
+        legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+        loaded = resolver.load_lock(legacy_path)
+        self.assertNotIn("admob", loaded)
+
     def test_lock_rejects_unapproved_gradle_plugin_repository(self):
         self.lock["repositories"]["pluginManagement"].append("gradlePluginPortal")
         self.lock_path.write_text(json.dumps(self.lock), encoding="utf-8")
