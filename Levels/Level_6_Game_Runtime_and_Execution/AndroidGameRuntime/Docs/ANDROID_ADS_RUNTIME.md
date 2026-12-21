@@ -133,3 +133,25 @@ Only `level-complete`, `checkpoint-reached`, `chapter-complete`, and `return-to-
 The runtime enforces a session cap of eight presentations per unit and a global minimum interval of 120 seconds between interstitials. A direct `Show(unitKey)` call is rejected for Interstitial format, preventing callers from bypassing the safe-transition dispatcher. The cap increments on the SDK `Shown` event. After dismissal, the consumed SDK object is destroyed and a replacement is preloaded when consent, SDK readiness, foreground state, and the session cap permit. Load failures do not cause immediate retry loops; another matching game transition may initiate a new load. Show failures release the failed object and wait for the next safe trigger.
 
 The actual game/runtime transition must be delivered to `DispatchGameTrigger`; this is the missing execution link between export configuration and presentation. This policy remains in Level 6, while Level 2 remains the SDK adapter and executes the resulting load/show requests.
+## Level 6 session consumer and host wiring
+
+`AndroidAdsSession.hpp` is the session-owned consumer that closes the previous manifest-to-runtime gap. It reads the packaged `gplatform-runtime-manifest.json` through `GpAndroidRuntimeHostV1.asset_api` and `runtime_manifest_asset_path`, validates the runtime-manifest schema identity and the AdMob Next-Gen contract, and converts each enabled `ads.adUnits[]` entry into one `AndroidAdUnit`. Disabled entries are deliberately not registered. It maps all seven stable format strings, reward item/amount, trigger, placement, and the per-unit presentation cap/interval. Invalid types or out-of-contract values fail configuration rather than silently falling back.
+
+The session constructs and owns `AndroidAdsHostBackend`, `AndroidAdsRuntime`, and the `AndroidGameAds` facade. The host backend binds to `GpAndroidRuntimeHostV1.ads_api`; it forwards load/show/destroy/visibility/privacy/screen operations to the generated JNI bridge. `PumpHostEvents()` drains the Java event queue and forwards each typed event to `AndroidAdsRuntime::OnHostEvent`, so load/show/reward/UMP/GMA diagnostics pass through the existing request state machine and stale request IDs remain rejected there.
+
+The Java `is_ready` callback is the authoritative combined gate: it is true only while current UMP consent permits requests and GMA initialization has completed. Level 6 refreshes that value before operations and during event pumping, opening both runtime gate inputs together and closing both when the combined host gate closes. SDK initialization and adapter diagnostics continue through the typed event queue. This avoids treating GMA initialization alone as consent approval.
+
+`AndroidHostCoordinator` accepts an optional `AndroidAdsSession*`. When supplied, it forwards resume/pause/stop/destroy, pumps Java events from the existing GameActivity frame callback, and ticks the inventory/interstitial policy using a monotonic session clock and one bounded request budget per frame. No additional thread or second frame loop is created. The game-facing API is reachable from `AndroidHostCoordinator::Ads()->GameApi()`; use `Load`, `IsReady`, `Show`, `Cancel`, and `RequestPrivacyOptions` for direct game actions, and `DispatchGameTrigger` for configured interstitial transitions.
+
+Typical host construction order:
+
+```cpp
+AndroidAdsSession adsSession(jniAdsBridge.Api(), gameAdsEvents);
+std::string adsConfigurationError;
+if (!adsSession.ConfigureFromHost(runtimeHost, adsConfigurationError)) {
+    // Treat invalid/missing manifest or host asset API as an export/runtime configuration error.
+}
+AndroidHostCoordinator coordinator(gameSession, renderer, audio, &adsSession);
+```
+
+`GPlatformAndroidAdsSessionTests` covers runtime-manifest parsing, enabled/disabled unit registration, reward mapping and event delivery, interstitial trigger dispatch, malformed-manifest rejection, no-ads exports, and loading the manifest through the versioned host asset API. Host tests do not replace an Android device test of the generated Java/JNI bridge.
