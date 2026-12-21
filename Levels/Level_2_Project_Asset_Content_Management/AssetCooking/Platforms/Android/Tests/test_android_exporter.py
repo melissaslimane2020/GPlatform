@@ -146,7 +146,7 @@ class AndroidExporterTests(unittest.TestCase):
                            "position": "top", "reserveContentSpace": True},
             }, {
                 "id": "adaptive-main", "format": "adaptive_banner",
-                "testUnitId": "ca-app-pub-3940256099942544/6300978111",
+                "testUnitId": "ca-app-pub-3940256099942544/9214589741",
                 "productionUnitId": "ca-app-pub-1234567890123456/1234567893",
                 "enabled": True, "placement": "bottom",
             }, {
