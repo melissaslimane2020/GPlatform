@@ -321,6 +321,8 @@ int main(){
  while (leased_manager.state() == Engine::MemoryManager::State::Running)
      std::this_thread::yield();
  assert(leased_manager.state() == Engine::MemoryManager::State::Stopping);
+ assert(arena_lease->capacity() == 128);
+ assert(pool_lease->snapshot().capacity_blocks == 4);
  assert(!lease_shutdown_finished.load(std::memory_order_acquire));
  arena_lease.reset();
  assert(!lease_shutdown_finished.load(std::memory_order_acquire));
