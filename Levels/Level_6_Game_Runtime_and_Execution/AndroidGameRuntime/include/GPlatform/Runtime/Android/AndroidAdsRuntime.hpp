@@ -75,6 +75,7 @@ public:
     virtual void Destroy(std::string_view key) noexcept = 0;
     virtual void DestroyAll() noexcept = 0;
     [[nodiscard]] virtual bool RequestPrivacyOptions() noexcept { return false; }
+    [[nodiscard]] virtual bool SetCurrentGameScreen(std::string_view) noexcept { return false; }
 };
 
 class IAndroidAdsEvents {
@@ -138,6 +139,12 @@ public:
                 }
             }
         }
+    }
+
+    /** Updates the active game screen so Level 2 can apply the configured banner allow-list. */
+    [[nodiscard]] bool SetCurrentGameScreen(std::string_view screenId) noexcept {
+        if (stopped_ || screenId.size() > 128) return false;
+        return backend_.SetCurrentGameScreen(screenId);
     }
 
     /** Requests the publisher privacy form from a game settings/privacy menu. */
@@ -485,6 +492,15 @@ public:
             for (const auto& key : active_) (void)api_->destroy(api_->user_data, key.c_str());
         }
         active_.clear();
+    }
+
+    [[nodiscard]] bool SetCurrentGameScreen(std::string_view screenId) noexcept override {
+        constexpr auto requiredSize = offsetof(GpAndroidAdsApiV1, set_game_screen) +
+                                      sizeof(((GpAndroidAdsApiV1*)nullptr)->set_game_screen);
+        if (screenId.size() > 128 || !HasBaseApi() || api_->struct_size < requiredSize || !api_->set_game_screen)
+            return false;
+        std::string owned(screenId);
+        return api_->set_game_screen(api_->user_data, owned.c_str()) != 0;
     }
 
     [[nodiscard]] bool RequestPrivacyOptions() noexcept override {
