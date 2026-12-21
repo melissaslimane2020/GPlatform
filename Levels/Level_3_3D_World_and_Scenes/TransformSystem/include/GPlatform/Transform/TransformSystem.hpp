@@ -26,9 +26,15 @@ namespace GPlatform::Transform
         explicit TransformSystem(Scene::World& world) noexcept
             : m_world(&world), m_changeCursor(world.GetChangeCursor()) {}
 
+        // Local transforms are parent-relative. Scene::World is the sole owner of
+        // parent/child links and rejects self-parenting, invalid parents and cycles.
+        // SetParent(child, 0) detaches a child without changing its local transform.
         [[nodiscard]] bool Ensure(Scene::EntityId entity);
         [[nodiscard]] bool SetLocal(Scene::EntityId entity, const TransformComponent& transform);
         [[nodiscard]] bool GetLocal(Scene::EntityId entity, TransformComponent& transform) const;
+        // Computes parentWorld * localMatrix (row-major storage, column-vector
+        // convention). Cached descendants are invalidated when a local transform
+        // or any ancestor relationship changes; deleted entities are never readable.
         [[nodiscard]] bool GetWorld(Scene::EntityId entity, WorldTransform& transform) const;
 
         [[nodiscard]] TransformCacheStatistics GetCacheStatistics() const noexcept

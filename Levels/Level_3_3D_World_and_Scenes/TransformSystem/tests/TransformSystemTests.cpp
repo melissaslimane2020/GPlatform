@@ -130,6 +130,40 @@ int main()
     Require(!world.SetParent(rotatedChild, 999999));
     Require(!transforms.GetWorld(999999, worldTransform));
 
+
+    // Detaching a parent preserves the child's local transform and invalidates
+    // the complete moved subtree. Reattaching recomputes from the new ancestor.
+    Require(world.SetParent(child, 0));
+    Require(transforms.GetWorld(grandchild, worldTransform));
+    Require(Near(worldTransform.matrix[3], 3.0f));
+    Require(Near(worldTransform.matrix[7], 5.0f));
+    Require(Near(worldTransform.matrix[11], 4.0f));
+    Require(world.SetParent(child, root));
+    Require(transforms.GetWorld(grandchild, worldTransform));
+    Require(Near(worldTransform.matrix[3], 26.0f));
+    Require(Near(worldTransform.matrix[7], 5.0f));
+    Require(Near(worldTransform.matrix[11], 4.0f));
+
+    // Destroying an ancestor recursively destroys its descendants in World.
+    // The transform cache must discard every removed entity and never return a
+    // previously cached world matrix for an entity whose lifetime has ended.
+    const EntityId doomedRoot = world.CreateEntity("DoomedRoot");
+    const EntityId doomedChild = world.CreateEntity("DoomedChild");
+    const EntityId doomedGrandchild = world.CreateEntity("DoomedGrandchild");
+    Require(world.SetParent(doomedChild, doomedRoot));
+    Require(world.SetParent(doomedGrandchild, doomedChild));
+    Require(transforms.SetLocal(doomedRoot, TransformComponent{}));
+    Require(transforms.SetLocal(doomedChild, TransformComponent{}));
+    Require(transforms.SetLocal(doomedGrandchild, TransformComponent{}));
+    Require(transforms.GetWorld(doomedGrandchild, worldTransform));
+    Require(world.DestroyEntity(doomedRoot));
+    Require(!world.FindEntity(doomedRoot));
+    Require(!world.FindEntity(doomedChild));
+    Require(!world.FindEntity(doomedGrandchild));
+    Require(!transforms.GetWorld(doomedRoot, worldTransform));
+    Require(!transforms.GetWorld(doomedChild, worldTransform));
+    Require(!transforms.GetWorld(doomedGrandchild, worldTransform));
+
     const EntityId missing = world.CreateEntity("NoTransform");
     Require(transforms.Ensure(missing));
     Require(transforms.GetLocal(missing, readBack));
