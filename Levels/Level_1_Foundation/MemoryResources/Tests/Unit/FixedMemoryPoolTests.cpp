@@ -5,8 +5,13 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
-#include <cstdlib>
-#include <string>
+#if defined(_WIN32)
+#include <process.h>
+#else
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 #include <limits>
 #include <thread>
 #include <vector>
@@ -51,10 +56,23 @@ int main(int argc, char** argv) {
     }
 
     {
-        const std::string command = std::string("\"") + argv[0]
-            + "\" --destroy-with-outstanding-block";
-        const int childStatus = std::system(command.c_str());
+#if defined(_WIN32)
+        const intptr_t childStatus = _spawnl(_P_WAIT, argv[0], argv[0],
+            "--destroy-with-outstanding-block", static_cast<const char*>(nullptr));
         assert(childStatus != 0);
+#else
+        const pid_t child = fork();
+        assert(child >= 0);
+        if (child == 0) {
+            execl(argv[0], argv[0], "--destroy-with-outstanding-block",
+                static_cast<char*>(nullptr));
+            _exit(127);
+        }
+        int childStatus = 0;
+        assert(waitpid(child, &childStatus, 0) == child);
+        assert(WIFSIGNALED(childStatus) ||
+            (WIFEXITED(childStatus) && WEXITSTATUS(childStatus) != 0));
+#endif
     }
     {
         FixedMemoryPool pool;
