@@ -1,0 +1,45 @@
+add_library(GPlatformSceneRendering STATIC
+    src/RenderItemExtractor.cpp
+)
+
+add_library(GPlatform::SceneRendering ALIAS GPlatformSceneRendering)
+
+target_include_directories(GPlatformSceneRendering
+    PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+)
+
+# RenderSnapshot is owned and published by Level 3. Linking its runtime target
+# supplies that canonical public include root without copying the interface.
+# No graphics backend is linked here: extraction is CPU-only and backend-neutral.
+target_link_libraries(GPlatformSceneRendering
+    PUBLIC GPlatformRuntime
+)
+
+if(MSVC)
+    target_compile_options(GPlatformSceneRendering PRIVATE
+        /W4 /permissive- /Zc:__cplusplus /utf-8
+    )
+    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+        target_compile_options(GPlatformSceneRendering PRIVATE /WX)
+    endif()
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformSceneRenderingTests
+        tests/RenderItemExtractorTests.cpp
+    )
+    target_link_libraries(GPlatformSceneRenderingTests PRIVATE
+        GPlatformSceneRendering
+    )
+    target_compile_options(GPlatformSceneRenderingTests PRIVATE
+        /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.SceneRendering
+        COMMAND GPlatformSceneRenderingTests
+    )
+    set_tests_properties(GPlatform.SceneRendering PROPERTIES
+        LABELS "scene;render;render-items;backend-neutral"
+        TIMEOUT 60
+    )
+endif()
