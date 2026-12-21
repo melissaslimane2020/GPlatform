@@ -1,5 +1,9 @@
 # EventBus — الرؤية النهائية لمنظومة الأحداث والاتصال الداخلي
 
+## Security implementation status
+
+The distributed transport's TCP keepalive and TCP_NODELAY options are connection-management features, not encryption or peer authentication. Production deployments can use the OpenSSL 3-backed `Distributed::OpenSslSecurityProvider` to authenticate single-use peer proofs, encrypt frames with AES-256-GCM, bind ciphertext to the peer and topic, rotate time-bounded keys, enforce topic allowlists, and revoke compromised peers. The provider decrypts and authenticates a frame before protocol decoding. See [SECURITY.md](SECURITY.md) for provisioning, rotation, replay, revocation, operational requirements, and the additional TLS 1.3/mTLS boundary requirements.
+
 ## 1. هوية المنتج والغاية الاستراتيجية
 
 EventBus هو العمود الفقري للاتصال القائم على الأحداث داخل GPlatform. تتمثل مهمته في تمكين الأنظمة والمكونات والخدمات من إعلان ما حدث، والاشتراك فيما يهمها، والتفاعل مع بقية المنصة دون اعتماد مباشر أو اقتران هش بين المنتجين والمستهلكين.
