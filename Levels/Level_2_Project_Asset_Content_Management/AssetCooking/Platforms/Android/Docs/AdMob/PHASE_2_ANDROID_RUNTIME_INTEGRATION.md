@@ -221,4 +221,20 @@ The Android export schema accepts two optional fields on each `ads.adUnits[]` en
 These values are part of the validated `ads` configuration copied into the generated runtime manifest. Level 6 maps them to the matching `AndroidAdUnit` fields and enforces them before direct presentation. The cap is consumed only on the matching SDK `Shown` event, not on load, show dispatch, or failure. Interstitials retain their additional safe-trigger and global cooldown rules.
 
 This is a per-runtime-session policy, not an account-wide or cross-process cap. Durable caps require a game-owned store and a stable player/account key. The exporter must not silently claim persistence or create an unreliable local identity.
+## Java bridge signature and callback-generation contract
 
+The generated Java bridge uses the pinned GMA Next-Gen 1.7.0 callback surface:
+- `InterstitialAd.load`, `RewardedAd.load`, `RewardedInterstitialAd.load`, and `AppOpenAd.load` each pair their ad type with `AdLoadCallback<ThatAdType>`.
+- Banner loading pairs `AdView.loadAd` with `AdLoadCallback<BannerAd>`; native loading uses `NativeAdLoaderCallback`.
+- Interstitial and App Open presentation use `show(Activity)`. Rewarded and Rewarded Interstitial use `show(Activity, OnUserEarnedRewardListener)`.
+- The shared reward adapter contract is `emitReward(unit, state, requestId, reward)`. Both rewarded formats pass the same captured request generation used by their load and full-screen callbacks. Reward delivery remains one-shot per request.
+
+Every SDK callback that can publish an event is tied to the captured request generation. Load callbacks destroy late-loaded ad objects instead of installing them into a newer request. Full-screen shown, impression, click, dismissal, and show-failure callbacks reject an obsolete request. Banner and native callbacks additionally verify that the Activity-owned view is still the current view. `destroyState` invalidates the request before detaching/destroying SDK objects, so callbacks racing with teardown cannot publish events for a released object. Queued presentation also verifies that its Activity is still the currently bound, non-finishing Activity.
+
+The SDK-independent static regression suite is `Tests/test_android_admob_bridge_contract.py`. It locks the reward callback arity and both call sites, format-specific Next-Gen load callback types, guarded event callbacks, teardown invalidation order, and Activity-generation check. Run it with:
+
+```sh
+python -m unittest Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Tests/test_android_admob_bridge_contract.py
+```
+
+The opt-in Gradle integration test remains the authoritative compiler check against the pinned SDK artifacts. Static checks do not replace that Android SDK/Gradle compilation or device lifecycle verification.
