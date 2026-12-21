@@ -163,7 +163,7 @@ add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorCorrection)
 add_subdirectory(Levels/Level_8_Video_Editing_Studio/ColorGrading)
 add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
 # The platform D3D11 device target is independent of GameRuntime and must exist
-# before src creates the editor executable that consumes it.
+# before Level 10 WindowsEditorHost creates the editor executable that consumes it.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
 # The common backend contract and D3D12 implementation consume the established D3D11 adapter.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
