@@ -1,3 +1,4 @@
+include(GNUInstallDirs)
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(GPlatformLocalizationRuntime STATIC src/LocalizationRuntime.cpp)
 add_library(GPlatform::LocalizationRuntime ALIAS GPlatformLocalizationRuntime)
