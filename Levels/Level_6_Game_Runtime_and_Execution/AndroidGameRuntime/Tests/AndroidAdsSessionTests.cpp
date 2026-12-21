@@ -74,9 +74,9 @@ const char* manifest = R"json({
     "audience":{"ageTreatment":"unspecified","maxAdContentRating":"PG"},
     "adUnits":[
       {"id":"banner-main","format":"adaptive_banner","testUnitId":"ca-app-pub-1234567890123456/1234567890","productionUnitId":"ca-app-pub-1234567890123456/1234567890","enabled":true,"placement":"bottom","maxPresentationsPerSession":4,"minimumPresentationIntervalMs":1000},
-      {"id":"level-reward","format":"rewarded","testUnitId":"ca-app-pub-1234567890/1234567890","productionUnitId":"ca-app-pub-1234567890/1234567890","enabled":true,"reward":{"item":"coins","amount":50}},
-      {"id":"level-interstitial","format":"interstitial","testUnitId":"ca-app-pub-1234567890/1234567890","productionUnitId":"ca-app-pub-1234567890/1234567890","enabled":true,"trigger":"level-complete"},
-      {"id":"disabled-unit","format":"banner","testUnitId":"ca-app-pub-1234567890/1234567890","productionUnitId":"ca-app-pub-1234567890/1234567890","enabled":false}
+      {"id":"level-reward","format":"rewarded","testUnitId":"ca-app-pub-1234567890123456/1234567890","productionUnitId":"ca-app-pub-1234567890123456/1234567890","enabled":true,"reward":{"item":"coins","amount":50}},
+      {"id":"level-interstitial","format":"interstitial","testUnitId":"ca-app-pub-1234567890123456/1234567890","productionUnitId":"ca-app-pub-1234567890123456/1234567890","enabled":true,"trigger":"level-complete"},
+      {"id":"disabled-unit","format":"banner","testUnitId":"ca-app-pub-1234567890123456/1234567890","productionUnitId":"ca-app-pub-1234567890123456/1234567890","enabled":false}
     ]
   },
   "nativeLibraries":{},"assets":{"dependencyClosureSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","dependencies":[]},
