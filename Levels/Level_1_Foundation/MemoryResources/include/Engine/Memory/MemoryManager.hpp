@@ -45,6 +45,7 @@ private:
  std::condition_variable lifecycle_cv_;
 
  bool begin_operation() noexcept;
+ bool begin_cleanup_operation() noexcept;
  void end_operation() noexcept;
  class OperationGuard final {
   MemoryManager* owner_{};
