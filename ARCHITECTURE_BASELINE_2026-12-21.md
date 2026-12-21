@@ -1,170 +1,107 @@
-# GPlatform — Architecture Baseline and External Ownership Inventory
-**Snapshot date:** 2026-12-21  
+# GPlatform — Immutable architecture baseline and external-file ownership map
+
+**Snapshot:** 2026-12-21  
 **Repository:** https://github.com/melissaslimane2020/GPlatform  
 **Branch:** `main`  
-**Purpose:** Phase 0 baseline only. No source files have been moved or deleted.
+**Purpose:** Establish the pre-migration baseline and dependency map. This phase does not move or delete product files.
 
-## 1. Immutable pre-change Git baseline
+## 1. Immutable Git baseline (before this baseline refresh)
 
-| Item | Value |
+| Evidence | Value |
 |---|---|
-| HEAD before this audit commit | `8edd5f34f817787471bfb977c42ee7da60631575` |
-| Tree SHA before this audit commit | `85b14ef3465f94bbe0947f396bb907bc2cecbca3` |
-| Recursive tree entries | 2,159 |
-| Files outside `Levels/` (tracked blobs) | 25 |
-| CMakeLists.txt / CMake script files in the tree | 114 |
-| Existing workflow files | 2 |
-| Local build/test baseline | Not executable in this session: no local checkout or configured Windows/MSVC toolchain is mounted. GitHub Actions were not dispatched or rerun. |
+| HEAD | `495b511b8bef668f574ccb129b465eed58659cf4` |
+| Tree SHA | `dcde7124e7ca3b6416db82d3a4e7b72ea2a43386` |
+| Recursive tree response | `truncated=false` |
+| Tree entries | 2,180 |
+| Tracked files (blob entries) | 1,389 |
+| Files under `Levels/` | 1,373 |
+| Tracked files outside `Levels/` | 16 |
+| CMake build/script files | 118 |
+| Root `CMakeLists.txt` declarations | 42 `add_subdirectory`, 59 `add_executable`, 4 `add_library`, 63 `add_test` |
+| Root CMake literal Level source references | 64 |
+| Local configure/build/CTest baseline | Not executable in this session: no local checkout and no configured Windows/MSVC toolchain are mounted. |
+| Workflow execution | None. Workflow files were read as data only; no Actions or workflows were dispatched. |
 
-The count of 25 is taken from the recursive Git tree, not from historical counts in `FBI.MD` or `real.md`. The latter are historical architecture documents and must not be treated as the current file inventory.
+The tree SHA is the immutable source snapshot for this map. `.git/` is not a tracked tree entry and is not included in the 16-file inventory.
 
-## 2. Complete inventory of files outside Levels/
+## 2. Complete tracked inventory outside Levels/
 
-The following table covers every tracked file outside `Levels/` in the pre-change tree. “Current owner” describes the current structural location/target owner. “Final owner” is the proposed canonical destination or retained repository-level responsibility. No movement is authorized by this table alone; system-specific destinations are subject to the contract and dependency review in the next phase.
+The following is the complete set of 16 blob paths from the recursive Git tree. Every path has a current role, a final ownership decision, and its known consumers/build/test/documentation relationships. “Final owner” means the appropriate long-term boundary, not authorization to move the file.
 
-| File | Current owner / role | Final owner | Consumers, targets and test/document links |
+| Path | Current owner / role | Final owner / decision | Consumers, build targets, tests and documentation |
 |---|---|---|---|
-| `.gitattributes` | Repository-wide Git text normalization | Repository governance (retain at root) | Git checkout/diff; no product target or test |
-| `.github/workflows/android-platform-readiness.yml` | Repository automation | Repository automation (retain under `.github/workflows`) | GitHub Actions; validates Level 2 Android export/toolchain paths. Do not dispatch or rerun |
-| `.github/workflows/manual-windows-build.yml` | Repository automation | Repository automation (retain under `.github/workflows`) | GitHub Actions; currently expects `build/src/.../GPlatform.exe` and packaged `Config/Profiles`. Do not dispatch or rerun |
-| `.gitignore` | Repository-wide generated/local-file policy | Repository governance (retain at root) | Git/build/IDE output; no product target |
-| `CMakeLists.txt` | Root build orchestrator and cross-level target wiring | Root build orchestrator (retain at root, reduce to orchestration) | Configures Android-native mode, audio-only mode, Windows application; adds Level targets; defines numerous tests and target links; copies Level 1 profiles |
-| `FBI.MD` | Repository architecture/forensic inventory | Repository architecture documentation (retain at root; refresh only after evidence) | Read by `real.md` and architecture work; historical counts and snapshot links need reconciliation |
-| `README.md` | Repository/product entry documentation | Repository documentation (retain at root) | Project users and contributors; references architecture/build/test entry points |
-| `cmake/GPlatformRuntimeConfig.cmake.in` | Package config template for aggregate `GPlatformRuntime` | Repository package-export layer or the final owner of a deliberately retained aggregate package | Consumed by `src/CMakeLists.txt` package-config generation; `find_dependency(assimp)`, `Threads`, exported runtime targets |
-| `real.md` | Architecture migration plan | Repository architecture documentation (retain at root) | Uses `FBI.MD`; defines phase gates and intended destinations for Runtime, Scene, Asset, WinMain, tests and CMake |
-| `src/CMakeLists.txt` | Defines `GPlatformRuntime` and its package/export/test wiring; directly aggregates sources from Levels | Remove only after its target responsibilities are moved into owner-level CMake files and root orchestration is updated | `add_subdirectory(src)`; `GPlatformRuntime`, alias `GPlatform::Runtime`; resource-cache/dependency-graph tests; install/export config |
-| `src/Platform/Windows/WinMain.cpp` | Windows process entry plus large application composition and direct ownership of Runtime/Project/Scene/Input/Timeline/Audio/Editor objects | Level 10 Studio application composition root; keep only process entry and composition after extracting domain behavior | Root `GPlatform` executable; includes Core, Editor, Project, Scene, Input, Runtime, Timeline and Audio contracts; manual Windows workflow |
-| `tests/Core/AtomicConfigurationPersistenceTests.cpp` | Root test suite; tests `AtomicConfigurationStore` | Level 1 Foundation / Configuration tests | `GPlatformAtomicConfigurationPersistenceTests`; `GPlatform.AtomicConfigurationPersistence`; includes `GPlatform/Core/AtomicConfigurationStore.hpp` |
-| `tests/Core/ConfigurationLayerStackTests.cpp` | Root test suite; tests configuration layering/profiles | Level 1 Foundation / Configuration tests | `GPlatformConfigurationLayerStackTests`; `GPlatform.ConfigurationLayerStack`; includes LayerStack and Profiles contracts |
-| `tests/Core/ConfigurationProfilesTests.cpp` | Root test suite; tests configuration profiles | Level 1 Foundation / Configuration tests | `GPlatformConfigurationProfilesTests`; `GPlatform.ConfigurationProfiles`; includes `ConfigurationProfiles.hpp` |
-| `tests/Core/ConfigurationSecurityTests.cpp` | Root test suite; tests secret protection and configuration security | Level 1 Foundation / Configuration tests | `GPlatformConfigurationSecurityTests`; `GPlatform.ConfigurationSecurity`; includes Configuration and ConfigurationSecurity |
-| `tests/Core/ConfigurationTestingFrameworkTests.cpp` | Root test suite; cross-tests configuration test helpers and EventBus | Level 1 Foundation / Configuration tests, with EventBus as a dependency | `GPlatformConfigurationTestingFrameworkTests`; `GPlatform.ConfigurationTestingFramework`; includes AtomicConfigurationStore, LayerStack, Profiles and EventBus |
-| `tests/Core/ConfigurationValidationTests.cpp` | Root test suite; tests configuration validation and events | Level 1 Foundation / Configuration tests | `GPlatformConfigurationValidationTests`; `GPlatform.ConfigurationValidation`; includes Configuration and EventBus |
-| `tests/Core/CoreSystemsTests.cpp` | Root aggregate integration test; combines Foundation, Project/Assets, Scene/World and Modeling | Split by domain into Level 1, Level 2, Level 3 and Level 4 tests; retain only genuinely cross-level integration cases in an explicit integration suite | `GPlatformCoreSystemsTests`; `GPlatform.CoreSystems`; includes Configuration/EventBus/Memory/ResourceManager/SystemScheduler, AssetRegistry/AssetCooker/ProjectManifest/AssetPipeline, World/WorldSerializer/SceneManager/SceneSerializer, Mesh/MeshSerializer and StructuralChangeCommandBuffer |
-| `tests/Core/EditTransactionTests.cpp` | Root test suite; tests Editor EditTransaction | Level 10 Studio / EditorUI (or the exact owning edit-history system after contract review) | `GPlatformEditTransactionTests`; `GPlatform.EditTransactions`; includes `GPlatform/Editor/EditTransaction.hpp` |
-| `tests/Core/RuntimeFaultRecoveryTests.cpp` | Root test suite; tests runtime fault recovery/orchestration | Level 6 Game Runtime and Execution / RuntimeDiagnostics or the final runtime fault-recovery owner | `GPlatformRuntimeFaultRecoveryTests`; `GPlatform.RuntimeFaultRecovery`; includes RuntimeFaultRecovery, RuntimeEventOrchestrator, RuntimeTaskCoordinator and JobSystem |
-| `tests/Core/SerializationBenchmarkStressTests.cpp` | Root test suite; tests Scene serialization and stress behavior | Level 3 World/Scene, specifically WorldPersistence/Scene serialization tests or benchmarks | `GPlatformSerializationBenchmarkStressTests`; `GPlatform.SerializationBenchmarkStress`; includes `GPlatform/Scene/SceneSerializer.hpp` |
-| `tests/Core/StateMachineTests.cpp` | Root test suite; tests runtime/application state transitions | Level 6 Runtime state-machine owner after the actual contract is located and reconciled | `GPlatformStateMachineTests`; `GPlatform.RuntimeStateMachine`; includes `GPlatform/Core/StateMachine.hpp` |
-| `tests/Core/StressSanitizerTests.cpp` | Root cross-system stress test | Split focused tests into Level 1 (EventBus/JobSystem/Memory), Level 3 (Scene/World) and Level 6 runtime integration; retain a narrow cross-level smoke test only if justified | `GPlatformStressTests`; `GPlatform.StressSanitizer`; includes EventBus, JobSystem, Memory, ResourceManager, SceneManager and World; Windows process/memory APIs |
-| `vcpkg-configuration.json` | Repository dependency registry configuration | Repository-wide dependency/toolchain policy (retain at root) | vcpkg registry baseline for all product targets |
-| `vcpkg.json` | Repository dependency manifest | Repository-wide dependency/toolchain policy (retain at root) | Declares assimp, miniaudio, stb, nlohmann-json and openssl for the project |
+| `.gitattributes` | Repository-wide Git normalization | Repository governance; retain at root | Consumed by Git checkout/diff behavior. No product target or test. |
+| `.github/workflows/android-platform-readiness.yml` | Manual repository automation | Repository automation; retain under `.github/workflows/` | Workflow references Level 2 Android Exporter/toolchain files, vcpkg manifests, and Android SDK/NDK setup. No CMake target consumes the YAML. Manual-only; not run in this audit. |
+| `.github/workflows/manual-windows-build.yml` | Manual repository automation | Repository automation; retain under `.github/workflows/` | Workflow checks out the repository, installs the pinned vcpkg baseline, configures/builds the Windows product and collects diagnostics. It consumes root CMake and Level-owned build inputs. Manual-only; not run in this audit. |
+| `.gitignore` | Repository-wide generated/local-file policy | Repository governance; retain at root | Git ignores build/out/cmake-build, IDE files, binaries and local logs. No product target or test. |
+| `ARCHITECTURE_BASELINE_2026-12-21.md` | Previous architecture inventory | Repository architecture record; retain at root and replace only with a newly evidenced snapshot | Documents root-file ownership, target/test ownership and migration gates. Cross-references `FBI.MD`, `REPOSITORY_ROOT_ALLOWLIST.md`, `real.md` and Level ownership contracts. No build target. |
+| `CMakeLists.txt` | Root build entry point; currently also owns product-level test declarations and an interface adapter target | Retain as coordinator, but migrate system test target declarations into their owning system CMake files and move the Level 1 adapter target to its owner | Adds 42 Level directories; declares 59 executable targets, 4 library targets and 63 CTest registrations. Current root-owned test target families cover Levels 1, 2, 3, 4, 5, 6, 7, 8 and 10/11. It also declares `GPlatformLevel1DependencyGraphAdapters` (should be owned by Level 1 DependencyGraph) and `GPlatformSceneCommandProcessorTestSupport` (should be owned by Level 3 SceneManager test support). It links many Level targets to `GPlatformRuntime`, and configures audio-only/Android/Windows modes. It runs `VerifyRepositoryLayout.cmake` at configure time, and registers `VerifyDomainPublicInterfaceOwnership.cmake` and `VerifyTestOwnership.cmake` as CTest checks. |
+| `FBI.MD` | Forensic inventory; its prior audited HEAD was stale (`fd0685a...`) | Repository forensic record; retain at root and refresh from complete Git tree evidence | Read alongside `ARCHITECTURE_BASELINE_2026-12-21.md`, `real.md` and the root allowlist. No build target. |
+| `README.md` | Product/repository entry documentation | Repository documentation; retain at root | Human entry point for product overview, level map and getting started. Links/readers lead into Level documentation and root build instructions. No product target. |
+| `REPOSITORY_ROOT_ALLOWLIST.md` | Normative root-path exception contract | Repository architecture/build governance; retain at root | Human-readable counterpart to the exact path list in `cmake/VerifyRepositoryLayout.cmake`. Must be updated in lockstep with that executable allowlist. No product target. |
+| `cmake/GPlatformRuntimeConfig.cmake.in` | Installed package-config template | Runtime package/export contract; retain as package metadata unless the package owner is relocated as one unit | Consumed by `Levels/Level_6_Game_Runtime_and_Execution/RuntimeBuild/CMakeLists.txt` via `configure_package_config_file()`; installs `GPlatformRuntimeConfig.cmake` alongside `GPlatformRuntimeTargets.cmake`. Package config calls `find_dependency(assimp CONFIG REQUIRED)` and `find_dependency(Threads REQUIRED)`. |
+| `cmake/VerifyDomainPublicInterfaceOwnership.cmake` | Cross-repository static ownership guard | Repository build governance; retain under `cmake/` | Registered by root CMake as `GPlatform.DomainPublicInterfaceOwnership` when `GPLATFORM_BUILD_TESTS` is enabled. Checks root include retirement and Level 10 WinMain/WindowsEditorHost/ApplicationComposition ownership. |
+| `cmake/VerifyRepositoryLayout.cmake` | Cross-repository layout/allowlist guard | Repository build governance; retain under `cmake/` | Executed by root CMake during configure before product targets. Reads the tracked working-tree layout, exact root allowlist, Level roots and active CMake metadata. |
+| `cmake/VerifyTestOwnership.cmake` | Cross-repository system-test placement guard | Repository build governance; retain under `cmake/` | Registered by root CMake as `GPlatform.TestOwnershipContracts` when `GPLATFORM_BUILD_TESTS` is enabled. Rejects root `tests/Core/`, stale references and duplicate root source registrations. |
+| `real.md` | Historical architecture migration plan | Repository architecture record; retain at root as historical plan, but clearly distinguish completed/current state from historical findings | References `FBI.MD`, `Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md`, root allowlist and Level ownership contracts. Its historical source-path findings are not current inventory evidence. |
+| `vcpkg-configuration.json` | Third-party registry selection and baseline pin | Repository dependency governance; retain at root | Consumed by vcpkg during dependency resolution and by both manual workflow definitions. Pins the builtin registry baseline `db20020a4860fff83f4345c0f67f24eba553b7d7`. |
+| `vcpkg.json` | Project third-party dependency manifest | Repository dependency governance; retain at root | Consumed by vcpkg manifest mode. Declares assimp, miniaudio, stb, nlohmann-json and openssl. No product source ownership. |
 
-### Ownership result
+### 2.1 Root CMake ownership debt found before migration
 
-All 25 pre-existing external files now have an explicit current role and a proposed final owner. Repository-level metadata, package orchestration, documentation and automation are legitimate root responsibilities; product implementation and domain tests are not. The cross-domain tests are explicitly marked for decomposition rather than assigned an invented single-system owner.
+The root file is not yet a pure coordinator. The 59 executable, 4 library and 63 test declarations are syntactically located there even where their source files live under a Level. This creates build-metadata ownership leakage, not a second source copy. The migration destination must be determined by each target's source/test owner:
 
-## 3. Include inventory extracted from external C++ files
+- Level 1: JobSystem, DependencyGraph, MemoryResources, TracingProfiling, EventBus and Configuration tests.
+- Level 2: ProjectManagement, AssetRegistry, AssetImportPipeline, AssetReferenceResolution, AsyncMediaProcessing and ResourceManagementPipeline tests.
+- Level 3: EntityRelationshipManager, TransformSystem, SceneManager, SceneInstancing, ECSWorld, WorldPersistence, WorldStreaming, WorldStateSynchronization, SceneReferenceManagement and world/scene integration tests.
+- Level 4: mesh/modeling and geometry test targets.
+- Level 5: Viewport3D/rendering integration tests.
+- Level 6: RuntimeExecution, RuntimeDiagnostics and RuntimePluginArchitecture tests.
+- Level 7: Audio Engine tests.
+- Level 8: Timeline, playback, MediaFoundationDecoder, VideoComposition, ColorCorrection/ColorGrading and synchronization tests.
+- Level 10: ContentBrowser and Hierarchy tests.
+- Level 11: ConditionalCommandExecution tests.
 
-### Windows entry point: `src/Platform/Windows/WinMain.cpp`
+Two non-test targets are especially important: `GPlatformLevel1DependencyGraphAdapters` belongs with Level 1 DependencyGraph; `GPlatformSceneCommandProcessorTestSupport` belongs with Level 3 SceneManager's tests. Root CMake also links Level-owned targets to the aggregate runtime. The aggregate link orchestration may remain at root only if it stays dependency wiring and does not redeclare implementation sources.
 
-Product headers included directly:
+The root file contains 64 literal Level source references. These must be reviewed individually before moving target declarations; a source reference in a test target is a test build dependency and does not make the root the source owner.
 
-- `GPlatform/Core/Logger.hpp`, `GPlatform/Core/EngineRuntime.hpp`
-- Editor: `EditorPanels.hpp`, `AudioEditorWindow.hpp`, `CreatorStudioWindow.hpp`, `AndroidExportProcessBridge.hpp`, `AndroidPerformanceWindow.hpp`, `WorldEditorWindow.hpp`, `LogViewerWindow.hpp`, `Theme.hpp`, `ThemeRepository.hpp`, `ThemeProfilesDialog.hpp`, `ThemeDesigner.hpp`, `ThemeChangeDispatcher.hpp`
-- Project: `AssetRegistry.hpp`, `AssetCooker.hpp`, `ProjectExportService.hpp`, `AssetPipeline.hpp`, `ProjectManager.hpp`, `ProjectDocument.hpp`, `ProjectRecoveryService.hpp`
-- Scene: `SceneManager.hpp`, `AsyncSceneLoader.hpp`
-- Input: `InputSystem.hpp`
-- Runtime: `Runtime/Internal/GameRuntime.hpp`
-- Timeline: `TimelineEngine.hpp`, `TimelinePlaybackRuntime.hpp`, `TimelineSerializer.hpp`
-- Audio: `TimelineAudioMixer.hpp`
+## 3. Build, include and target-reference extraction
 
-This is a direct multi-level dependency surface and a lifecycle/composition hotspot. It is not evidence that Level 10 should own the underlying domain implementations.
+Evidence inspected at this snapshot:
 
-### Root tests: product include mapping
+1. Complete recursive Git tree, including all tracked path names and blob SHAs.
+2. Entire root `CMakeLists.txt` (928 lines): all `add_subdirectory`, `add_executable`, `add_library`, `target_link_libraries`, `add_test`, install/export declarations and literal Level source references.
+3. `RuntimeBuild/CMakeLists.txt`: runtime aggregation, Level owner subdirectories, public include interfaces, three runtime test targets, install/export and package-config generation.
+4. The three root CMake guards and the package-config template.
+5. Both workflow YAML files, vcpkg manifests, root allowlist, README, `FBI.MD` and `real.md`.
 
-| Test | Product headers included | Proposed test owner |
-|---|---|---|
-| AtomicConfigurationPersistenceTests | `Core/AtomicConfigurationStore.hpp` | Level 1 Configuration |
-| ConfigurationLayerStackTests | `Core/ConfigurationLayerStack.hpp`, `Core/ConfigurationProfiles.hpp` | Level 1 Configuration |
-| ConfigurationProfilesTests | `Core/ConfigurationProfiles.hpp` | Level 1 Configuration |
-| ConfigurationSecurityTests | `Core/ConfigurationSecurity.hpp`, `Core/Configuration.hpp` | Level 1 Configuration |
-| ConfigurationTestingFrameworkTests | `Core/AtomicConfigurationStore.hpp`, `Core/ConfigurationLayerStack.hpp`, `Core/ConfigurationProfiles.hpp`, `Core/EventBus.hpp` | Level 1 Configuration |
-| ConfigurationValidationTests | `Core/Configuration.hpp`, `Core/EventBus.hpp` | Level 1 Configuration |
-| CoreSystemsTests | `Core/Configuration.hpp`, `Core/EventBus.hpp`, `Core/Memory.hpp`, `Core/ResourceManager.hpp`, `Core/SystemScheduler.hpp`; Project AssetRegistry/AssetCooker/ProjectManifest/AssetPipeline; Scene World/WorldSerializer/StructuralChangeCommandBuffer/SceneManager/SceneSerializer; Modeling Mesh/MeshSerializer | Split Level 1/2/3/4 |
-| EditTransactionTests | `Editor/EditTransaction.hpp` | Level 10 EditorUI |
-| RuntimeFaultRecoveryTests | `Core/RuntimeFaultRecovery.hpp`, `Core/RuntimeEventOrchestrator.hpp`, `Core/RuntimeTaskCoordinator.hpp`, `Core/JobSystem.hpp` | Level 6 runtime/fault recovery |
-| SerializationBenchmarkStressTests | `Scene/SceneSerializer.hpp` | Level 3 WorldPersistence |
-| StateMachineTests | `Core/StateMachine.hpp` | Level 6 runtime state machine, pending contract location |
-| StressSanitizerTests | `Core/EventBus.hpp`, `Core/JobSystem.hpp`, `Core/Memory.hpp`, `Core/ResourceManager.hpp`, `Scene/SceneManager.hpp`, `Scene/World.hpp` | Split Level 1/3/6 |
+Important dependency edges established:
 
-Standard-library and Windows SDK includes are omitted from the table because they do not establish GPlatform domain ownership.
+- Root CMake → `cmake/VerifyRepositoryLayout.cmake` at configure time.
+- Root CMake → Level CMakeLists through 42 `add_subdirectory()` calls.
+- Root CMake → `cmake/VerifyDomainPublicInterfaceOwnership.cmake` and `cmake/VerifyTestOwnership.cmake` through CTest registrations.
+- Root CMake → numerous Level-owned targets through `target_link_libraries()`; root test declarations compile Level-owned test/source files.
+- Level 6 RuntimeBuild → Level-owned runtime components and `cmake/GPlatformRuntimeConfig.cmake.in`; RuntimeBuild owns runtime package install/export generation.
+- Manual workflows → root CMake, dependency manifests and Level-owned Android/Windows build inputs.
+- `REPOSITORY_ROOT_ALLOWLIST.md` ↔ `cmake/VerifyRepositoryLayout.cmake`: the documentation and executable allowlist must remain identical.
 
-## 4. CMake references, targets and unresolved paths
+**Coverage limit:** the connector provides the complete tree and selected full file contents, but this session does not have a local checkout or bulk blob-download facility. Therefore this baseline does not claim a repository-wide lexical extraction of every C/C++ `#include` directive from all 1,389 tracked files, nor a complete semantic scan of every documentation link/path mention. Those scans remain explicit work items; they must not be inferred from the CMake-only reference extraction above.
 
-### 4.1 CMake inventory
+## 4. Baseline test/build evidence
 
-The recursive Git tree contains 114 files named `CMakeLists.txt` or matching `*.cmake` / `*.cmake.in`. The root `CMakeLists.txt` and `src/CMakeLists.txt` were inspected in full for source paths, include paths, add_subdirectory calls, target definitions, target links, tests and package/install references.
+No baseline configure, build or CTest result can be recorded. No local source checkout or configured Windows/MSVC toolchain is mounted. No workflow was triggered. A future migration must establish a real baseline in a supported local environment before deleting/moving any file whose consumers are not already proven by the static graph.
 
-Root-level wiring currently includes:
+## 5. Migration gate
 
-- `add_subdirectory(src)` and direct root ownership of the `GPlatform` Windows executable.
-- Root-level `GPlatformRuntime` links to Level 6 RuntimeExecution, Level 1 TracingProfiling, Level 11 command targets, Level 8 media targets, Level 3 scene targets and Level 5 rendering targets.
-- Root test targets compile Level-owned test sources and a number of `tests/Core/*` files directly.
-- Multiple root test targets still use `${PROJECT_SOURCE_DIR}/include`, despite the recursive tree containing no tracked root `include/GPlatform` files.
-- `src/CMakeLists.txt` defines `GPlatformRuntime` from source files owned by Levels 2, 3, 6 and 8, then exports/install-copies headers from many owners. This is the primary build ownership aggregation defect.
-- The root build copies Level 1 Configuration Profiles to the build tree. This is a generated build output, not a second tracked configuration owner.
+No source file, public header, test, system directory, compatibility shim or build script was moved or deleted as part of this baseline refresh.
 
-### 4.2 CMake path existence check
+A file may be moved/deleted only after its map records:
+- current and final owner;
+- all direct consumers and include/reference sites;
+- source and target registrations, including transitive target links;
+- owning tests and replacement coverage;
+- documentation/examples/scripts referencing the old path;
+- successful configure/build/CTest or a documented, reproducible reason why a specific check cannot run.
 
-A path-reference scan across the two root-level CMake orchestrators found 126 explicit file/path references. Ten references do not resolve to tracked files in the pre-change Git tree:
-
-| Referring file | Missing referenced path | Required decision |
-|---|---|---|
-| `CMakeLists.txt` | `src/Scene/SceneManager.cpp` | Remove stale source reference or replace with the actual Level 3 owner target; do not create a stub |
-| `CMakeLists.txt` | `Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/AsyncLoggerTests.cpp` | Find the canonical logging test or remove/update the stale test reference |
-| `CMakeLists.txt` | `src/Core/Logger.cpp` | Link the actual Level 1 LoggingDiagnostics implementation target; do not compile a missing root source |
-| `CMakeLists.txt` | `Levels/Level_1_Foundation/LoggingDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp` | Find canonical RuntimeDiagnostics tests and update the reference |
-| `CMakeLists.txt` | `tests/Core/ScenePickingTests.cpp` | Locate canonical owner test or remove stale reference with evidence |
-| `CMakeLists.txt` | `tests/Core/SceneIntegrationStressTests.cpp` | Reconcile with Level 3 WorldIntegrationStress tests; remove stale duplicate reference if appropriate |
-| `CMakeLists.txt` | `tests/Core/AdditiveSceneLoadingTests.cpp` | Locate canonical Level 3 AsyncSceneLoading test or remove stale reference |
-| `CMakeLists.txt` | `tests/Core/AsyncSceneSavePipelineTests.cpp` | Locate canonical Level 3 transactional/async save test or remove stale reference |
-| `src/CMakeLists.txt` | `include/GPlatform/Project/AssetReference.hpp` | Legacy root-header existence check; Level 2 already contains `AssetRegistry/include/GPlatform/Project/AssetReference.hpp` |
-| `src/CMakeLists.txt` | `Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp` | Wrong owner path; the tracked implementation is under Level 6 RuntimeDiagnostics integrations |
-
-The 126-reference scan includes repeated paths. It is not a claim that all 114 CMake files have already had their complete internal dependency graph parsed. The remaining Level-owned CMake files must be parsed before source migration to complete the full include/source/target graph. This is an explicit outstanding baseline task, not a passed check.
-
-### 4.3 High-impact target/link ownership observations
-
-- `GPlatformRuntime` is currently defined in `src/CMakeLists.txt`, but aggregates implementation files owned by Levels 2, 3, 6 and 8. This target must be decomposed or explicitly justified as a facade without source ownership.
-- The root file links `GPlatformRuntime` to `GPlatformRuntimeExecution`, `GPlatformLevel1TracingProfiling`, command execution targets, Level 8 media targets, and scene/render targets. The direction and visibility of each link must be checked against the owning target's public contract.
-- `GPlatform` is the Windows Studio executable and currently consumes `WinMain.cpp` from the external `src/` tree.
-- Tests are partly declared in root CMake and partly in Level-owned CMake. Each domain test should be registered by its owner; root CMake should compose/enable tests, not own their source lists.
-- The root install logic installs a broad mixture of owner headers, plus the legacy root include directory. Package export ownership needs a separate decision after target decomposition.
-
-## 5. Documentation path references and historical drift
-
-- `FBI.MD` and `real.md` describe an earlier inventory of 43 external files. The current Git tree contains 25 tracked external files. The older number is historical, not the present baseline.
-- Both documents refer to root `include/GPlatform`, `src`, `tests/Core` and `Config` as migration subjects. The current tree confirms `src/` and `tests/Core/`; it does not contain tracked root `include/GPlatform` or root `Config/` files.
-- `real.md` points to older commit `47ed002e9d73c6f0f535074f0ff1e228566812ef` in evidence URLs. These are not references to the current pre-change HEAD.
-- `FBI.MD` and `real.md` remain useful as historical architecture evidence, but their file counts, paths and claims must be reconciled with this snapshot before later migration phases use them as current facts.
-- The two workflow files contain operational references to build/package paths. They remain automation-owned and were read only; no workflow was run.
-
-## 6. Build/test baseline status
-
-No local repository checkout is available in the execution filesystem, and no configured Windows/MSVC toolchain or vcpkg build tree is available. Therefore configure, generate, compile and CTest could not be run against the pre-change tree in this session. No GitHub Actions workflow was dispatched, rerun or otherwise triggered.
-
-The remote CMake reference scan already exposes unresolved paths listed in §4.2, so it would be inaccurate to report a successful baseline build. The next local build-capable pass must capture the exact configure command, generator, compiler/toolchain versions, build targets and test results before source movement.
-
-## 7. Phase 0 gate status
-
-| Gate | Status | Evidence / remaining work |
-|---|---|---|
-| Update/read current `main` and recursive Git tree | PASS | HEAD and recursive tree captured from `main` |
-| Record pre-change HEAD and Tree SHA | PASS | §1 |
-| Recount all tracked files outside `Levels/` | PASS | 25 files, listed in §2 |
-| Assign current/final ownership to each external file | PASS WITH DEFERRED DOMAIN SPLITS | §2; aggregate tests explicitly require splitting |
-| Extract all includes | PARTIAL | All external C++ translation units were mapped; module-level include graph still needs full scan |
-| Extract all CMake source references and target links | PARTIAL | Root and `src/CMakeLists.txt` inspected; 114 CMake files inventoried; remaining module files need complete parsing |
-| Extract documentation path references | PARTIAL | `README.md`, `FBI.MD`, `real.md` and workflow path references inspected; complete docs corpus scan remains |
-| Record successful pre-change build/tests | BLOCKED BY ENVIRONMENT | No local checkout/Windows toolchain; no workflow was run |
-| Delete/move files only after dependency map completion | PASS | No source file was moved or deleted |
-
-**Conclusion:** the external-file ownership inventory is complete for the 25 files present in this snapshot. The full dependency-map gate is not yet passed because all 114 CMake files and the complete documentation/include reference corpus have not yet been parsed, and a local pre-change build baseline is unavailable. No source migration should begin until those remaining scans and the environment-specific baseline are recorded.
-
-## 8. Non-negotiable repository operation constraints
-
-- Repository: `melissaslimane2020/GPlatform` only.
-- Branch: `main` only. No branch creation.
-- Do not dispatch, rerun, or otherwise trigger GitHub Actions/workflows. Workflow execution is manual and user-owned.
-- Do not move or delete source files before completing the dependency map and recording the baseline.
+The next step is to close the root CMake ownership debt and complete repository-wide include/documentation reference extraction. Do not treat a structurally allowed root file as evidence that all of its internal declarations are correctly owned.
