@@ -102,6 +102,13 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Auto
     ${CMAKE_CURRENT_BINARY_DIR}/ConditionalCommandExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformConditionalCommandExecution)
 
+if(NOT EXISTS "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp")
+    message(FATAL_ERROR "Level 2 AssetRegistry must own the canonical AssetReference contract.")
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/include/GPlatform/Project/AssetReference.hpp")
+    message(FATAL_ERROR "Duplicate AssetReference contract exists outside Levels.")
+endif()
+
 target_include_directories(GPlatformRuntime
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>
