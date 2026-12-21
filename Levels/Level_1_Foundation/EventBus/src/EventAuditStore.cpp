@@ -427,6 +427,7 @@ bool EventAuditStore::PurgeExpired(EventPrincipal principal,
                                    const EventAccessController& accessController,
                                    std::chrono::system_clock::time_point now,
                                    std::string& error) {
+    error.clear();
     EventPrincipal authenticated = principal;
     if (!accessController.Authenticate(authenticated, error)) {
         if (error.empty()) error = "Audit principal authentication failed";
