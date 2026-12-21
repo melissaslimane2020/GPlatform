@@ -245,7 +245,10 @@ public:
         return true;
     }
 
-    /** Dispatch a configured interstitial only at a recognized safe game transition. */
+    /** Dispatch configured placements at a safe gameplay transition.
+     * Persistent formats are loaded into their host-owned views; App Open and
+     * Interstitial are presented only while the transition grace window is valid.
+     */
     [[nodiscard]] bool DispatchGameTrigger(std::string_view trigger, std::uint64_t nowMs) noexcept {
         RefreshHostGate();
         if (stopped_ || !foreground_ || !CanRequestAds() || !IsSafeInterstitialTransition(trigger)) return false;
@@ -253,16 +256,28 @@ public:
         bool matched = false;
         for (auto& pair : units_) {
             auto& entry = pair.second;
-            if (entry.unit.format != AndroidAdFormat::Interstitial || entry.unit.trigger != trigger) continue;
+            if (entry.unit.trigger != trigger) continue;
+            const auto format = entry.unit.format;
+            if (format == AndroidAdFormat::Rewarded || format == AndroidAdFormat::RewardedInterstitial)
+                continue; // Rewarded inventory is explicitly game-requested, never trigger-autoplayed.
             matched = true;
-            if (!CanPresentInterstitial(entry, nowMs)) continue;
-            if (entry.state == AndroidAdState::Loaded) (void)ShowInterstitialEntry(entry, nowMs);
-            else if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) {
+            if (format == AndroidAdFormat::Interstitial && !CanPresentInterstitial(entry, nowMs)) continue;
+            if (format == AndroidAdFormat::AppOpen &&
+                !CanPresentWithinFrequencyCaps(entry, nowMs)) continue;
+            if (IsPersistent(format)) {
+                if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed)
+                    (void)LoadEntry(entry, nowMs);
+                continue;
+            }
+            if (entry.state == AndroidAdState::Loaded) {
+                if (format == AndroidAdFormat::Interstitial) (void)ShowInterstitialEntry(entry, nowMs);
+                else if (format == AndroidAdFormat::AppOpen) (void)ShowEntry(entry, nowMs);
+            } else if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) {
                 entry.pendingSafeShow = true;
                 entry.pendingSafeShowDeadlineMs =
                     nowMs > std::numeric_limits<std::uint64_t>::max() - kTransitionGraceMs
                         ? std::numeric_limits<std::uint64_t>::max() : nowMs + kTransitionGraceMs;
-                (void)LoadEntry(entry);
+                (void)LoadEntry(entry, nowMs);
             }
         }
         return matched;
@@ -272,8 +287,8 @@ public:
         TickInventory(nowMs, maxNewRequests);
         for (auto& pair : units_) {
             auto& entry = pair.second;
-            if (entry.unit.format == AndroidAdFormat::Interstitial && entry.pendingSafeShow &&
-                nowMs > entry.pendingSafeShowDeadlineMs) entry.pendingSafeShow = false;
+            if (entry.pendingSafeShow && nowMs > entry.pendingSafeShowDeadlineMs)
+                entry.pendingSafeShow = false;
         }
     }
 
@@ -364,11 +379,17 @@ public:
             entry->consecutiveLoadFailures = 0;
             entry->nextRetryAtMs = 0;
             if (IsPersistent(entry->unit.format)) backend_.SetPersistentAdVisible(event.key, foreground_);
-            else if (entry->unit.format == AndroidAdFormat::Interstitial && entry->pendingSafeShow &&
-                     foreground_ && lastObservedTimeMs_ <= entry->pendingSafeShowDeadlineMs &&
-                     CanPresentInterstitial(*entry, lastObservedTimeMs_)) {
-                entry->pendingSafeShow = false;
-                (void)ShowInterstitialEntry(*entry, lastObservedTimeMs_);
+            else if (entry->pendingSafeShow && foreground_ &&
+                     lastObservedTimeMs_ <= entry->pendingSafeShowDeadlineMs) {
+                if (entry->unit.format == AndroidAdFormat::Interstitial &&
+                    CanPresentInterstitial(*entry, lastObservedTimeMs_)) {
+                    entry->pendingSafeShow = false;
+                    (void)ShowInterstitialEntry(*entry, lastObservedTimeMs_);
+                } else if (entry->unit.format == AndroidAdFormat::AppOpen &&
+                           CanPresentWithinFrequencyCaps(*entry, lastObservedTimeMs_)) {
+                    entry->pendingSafeShow = false;
+                    (void)ShowEntry(*entry, lastObservedTimeMs_);
+                }
             }
             break;
         case AndroidAdEventType::LoadFailed:
@@ -669,17 +690,22 @@ private:
         }
         return true;
     }
-    [[nodiscard]] bool ShowInterstitialEntry(Entry& entry, std::uint64_t nowMs) noexcept {
+    [[nodiscard]] bool ShowEntry(Entry& entry, std::uint64_t nowMs) noexcept {
         if (!CanRequestAds() || !foreground_ || entry.state != AndroidAdState::Loaded ||
-            !CanPresentInterstitial(entry, nowMs)) return false;
+            !CanPresentWithinFrequencyCaps(entry, nowMs)) return false;
         if (!backend_.Show(entry.unit.key, entry.unit.format, entry.requestId)) {
             entry.state = AndroidAdState::Failed;
-            Emit(entry, AndroidAdEventType::ShowFailed, -1, "Interstitial presentation was rejected by the backend.");
+            Emit(entry, AndroidAdEventType::ShowFailed, -1, "Ad presentation was rejected by the backend.");
             return false;
         }
         entry.state = AndroidAdState::Showing;
-        // Reserve the global cooldown as soon as the SDK accepts presentation,
-        // so another unit cannot race it before the SHOWN callback arrives.
+        return true;
+    }
+    [[nodiscard]] bool ShowInterstitialEntry(Entry& entry, std::uint64_t nowMs) noexcept {
+        if (entry.unit.format != AndroidAdFormat::Interstitial ||
+            !CanPresentInterstitial(entry, nowMs)) return false;
+        if (!ShowEntry(entry, nowMs)) return false;
+        // Reserve the global cooldown as soon as the SDK accepts presentation.
         lastInterstitialPresentationMs_ = nowMs;
         hasInterstitialPresentation_ = true;
         return true;
