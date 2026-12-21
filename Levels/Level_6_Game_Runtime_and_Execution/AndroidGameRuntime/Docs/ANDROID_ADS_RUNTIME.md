@@ -45,7 +45,7 @@ Level 2 reports:
 
 GMA core readiness is deliberately distinct from adapter health. A completed SDK initialization opens the core readiness gate even if an individual adapter reports FAILED or TIMED_OUT; those adapter failures remain visible as component diagnostics and do not incorrectly disable healthy adapters. Unit load and presentation failures are also retained as per-unit component diagnostics in Level 6; stale or duplicate request callbacks are rejected before entering the diagnostic history.
 
-Initialization retries are bounded to four attempts. A callback timeout is 30 seconds; transient runtime exceptions/timeouts schedule exponential delays of 1, 2, and 4 seconds. Exhaustion emits a terminal failure event and leaves ad requests gated. Consent is rechecked before each attempt, and no retry runs after the consent gate closes.
+Initialization retries are bounded to four attempts. Every failed attempt emits an explicit FAILED diagnostic before any RETRY_SCHEDULED diagnostic. A callback timeout is 30 seconds; transient runtime exceptions/timeouts schedule exponential delays of 1, 2, and 4 seconds. Exhaustion emits a terminal failure event and leaves ad requests gated. Consent is rechecked before each attempt, and no retry runs after the consent gate closes.
 
 Level 6 converts these events into AndroidAdsDiagnostic records, notifies IAndroidAdsEvents::OnAdsDiagnostic, and retains the most recent 128 records for inspection through InitializationDiagnostics(). Retry events expose retryAfterMs; adapter and unit failures retain their component, error code, latency, and message. Existing ad events continue through OnAdEvent unchanged.
 
