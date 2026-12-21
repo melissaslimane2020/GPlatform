@@ -181,6 +181,33 @@ int main()
     Require(tenantOrder[0] == 101 && tenantOrder[1] == 202);
     Require(tenantJobs.Shutdown().completed);
 
+    // Service classes have their own aging dimension: a queued Maintenance
+    // task can rise to Interactive service after waiting long enough.
+    GPlatform::Core::JobSystem serviceClassJobs;
+    Require(serviceClassJobs.ConfigurePriorityAging(std::chrono::milliseconds(1)));
+    Require(serviceClassJobs.Start(1));
+    std::promise<void> serviceGate;
+    auto serviceRelease = serviceGate.get_future().share();
+    std::promise<void> serviceBlockerStarted;
+    auto serviceBlockerStartedFuture = serviceBlockerStarted.get_future();
+    auto serviceBlocker = serviceClassJobs.Submit([serviceRelease, &serviceBlockerStarted]
+    { serviceBlockerStarted.set_value(); serviceRelease.wait(); });
+    serviceBlockerStartedFuture.wait();
+    std::vector<int> serviceOrder;
+    auto maintenanceTask = serviceClassJobs.SubmitForTenant(
+        404, GPlatform::Core::JobServiceClass::Maintenance, [&serviceOrder]
+        { serviceOrder.push_back(1); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    auto interactiveTask = serviceClassJobs.SubmitForTenant(
+        404, GPlatform::Core::JobServiceClass::Interactive, [&serviceOrder]
+        { serviceOrder.push_back(2); });
+    serviceGate.set_value();
+    serviceBlocker.get();
+    maintenanceTask.get();
+    interactiveTask.get();
+    Require(serviceOrder == std::vector<int>({1, 2}));
+    Require(serviceClassJobs.Shutdown().completed);
+
     // Tenant queue quotas reject excess queued work without affecting other tenants.
     GPlatform::Core::JobSystem tenantQuotaJobs;
     Require(tenantQuotaJobs.ConfigureTenantQueueQuota(2));
