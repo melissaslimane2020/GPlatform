@@ -230,6 +230,8 @@ int main()
         std::cout << "PASS explicit world ownership, typed borrowing, deferred reclamation\n";
         TestLifecycleBoundReleaseAndWorldIsolation();
         std::cout << "PASS lifecycle-bound cleanup and multi-world ownership isolation\n";
+        TestResourceDestructorsRunOutsideOwnershipLock();
+        std::cout << "PASS resource destructors execute outside ownership locks\n";
         TestRuntimeTickIsBoundToItsWorldPartition();
         std::cout << "PASS runtime ticks execute inside isolated world scopes\n";
         return EXIT_SUCCESS;
