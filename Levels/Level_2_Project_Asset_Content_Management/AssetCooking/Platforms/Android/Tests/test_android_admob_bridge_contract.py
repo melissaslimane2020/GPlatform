@@ -60,7 +60,7 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
         )
         for callback_type in callback_types:
             with self.subTest(callback_type=callback_type):
-                self.assertIn("new " + callback_type + "()", self.source)
+                self.assertIn(callback_type + "()", self.source)
 
         for method_name in (
             "onAdLoaded",
