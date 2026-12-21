@@ -516,7 +516,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("getTotalLatency()", bridge)
         self.assertIn("emitSdkDiagnostic", bridge)
         self.assertIn('"__gplatform_sdk__"', bridge)
-        level6_runtime = (Path(__file__).parents[6] / "Level_6_Game_Runtime_and_Execution" /
+        level6_runtime = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
                           "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
                           "Android" / "AndroidAdsRuntime.hpp").read_text(encoding="utf-8")
         self.assertIn("GP_ANDROID_ADS_SDK_INIT_STARTED", level6_runtime)
