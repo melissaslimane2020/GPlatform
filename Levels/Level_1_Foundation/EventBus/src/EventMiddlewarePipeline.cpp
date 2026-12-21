@@ -153,7 +153,6 @@ EventResult EventMiddlewarePipeline::Execute(
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' threw an unknown exception");
             }
-            const auto elapsed = std::chrono::steady_clock::now() - started;
             if (execution.DeadlineExceeded()) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' exceeded its execution budget");
