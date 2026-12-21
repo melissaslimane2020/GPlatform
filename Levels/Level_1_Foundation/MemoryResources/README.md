@@ -405,3 +405,5 @@ cmake --build build-memory-bench --target GPlatformMemoryResourcesBenchmarks
 
 - يجب إبقاء PoolLease حياً طوال استخدام PoolAllocator، وإعادة كل blocks التي اقتناها المستهلك قبل إنهاء عمر MemoryManager. يتحقق destructor من in_use_blocks بعد اكتمال حاجز leases وينهي العملية عبر std::terminate إذا بقيت كتل مستعارة، بدلاً من تحرير backing storage وإحداث dangling pointers.
 - عداد leases في WorldResourceOwnership يرفض الاقتناء عند بلوغ SIZE_MAX بدلاً من الالتفاف إلى صفر وإفساد deferred reclamation.
+
+- يعتمد حاجز عمليات MemoryManager على closed-bit ذري مدمج مع عداد العمليات: يغلق Shutdown قبول العمليات العادية ذرياً، وتظل عمليات التنظيف التي تبدأ أثناء Stopping قابلة للتسجيل تحت lifecycle mutex حتى يعلن المدير Stopped. يمنع ذلك دخول عملية جديدة بعد أن يكون Shutdown قد لاحظ عداداً صفرياً. تُحرر أقفال lookup قبل إنقاص عداد عملية lease فاشلة حتى لا يستيقظ destructor بينما ما زال خيط البحث يمسك mutex المدير.
