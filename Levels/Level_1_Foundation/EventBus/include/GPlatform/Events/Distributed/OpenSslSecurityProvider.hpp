@@ -5,7 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
+#include <cstdint>\n#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
