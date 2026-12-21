@@ -1,10 +1,265 @@
 #include <GPlatform/Events/Events.hpp>
+
 #include <algorithm>
-#include <array>
+#include <atomic>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <mutex>
+#include <numeric>
+#include <sstream>
+#include <string>
+#include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 using namespace GPlatform::Events;
-struct BenchEvent{std::uint64_t sequence=0;std::array<std::byte,256>payload{};};
-int main(int argc,char**argv){std::size_t n=argc>1?static_cast<std::size_t>(std::strtoull(argv[1],nullptr,10)):50000;if(!n||n>1000000){std::cerr<<"event count must be in [1,1000000]\n";return 2;}EventBus bus;std::uint64_t received=0;auto sub=bus.Subscribe<BenchEvent>([&](const BenchEvent&){++received;});std::vector<std::uint64_t>latencies;latencies.reserve(n);auto start=std::chrono::steady_clock::now();for(std::size_t i=0;i<n;++i){auto t=std::chrono::steady_clock::now();auto r=bus.Publish(BenchEvent{i,{}});if(r.status!=EventStatus::Delivered)return 3;latencies.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-t).count());}auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();std::sort(latencies.begin(),latencies.end());auto pct=[&](double p){return latencies[std::min(latencies.size()-1,static_cast<std::size_t>(p*(latencies.size()-1)))];};std::cout<<"count="<<n<<" events_per_second="<<static_cast<std::uint64_t>(n/seconds)<<" p50_ns="<<pct(.50)<<" p95_ns="<<pct(.95)<<" received="<<received<<"\n";bus.Shutdown();return received==n?0:4;}
+using Clock = std::chrono::steady_clock;
+
+namespace {
+struct BenchEvent {
+    std::uint64_t sequence = 0;
+    std::vector<std::byte> payload;
+};
+
+struct ProcessSample {
+    double cpuSeconds = 0.0;
+    std::uint64_t rssBytes = 0;
+    std::uint64_t readBytes = 0;
+    std::uint64_t writeBytes = 0;
+};
+
+std::uint64_t ReadNumberAfter(const std::string& line, const std::string& key) {
+    const auto pos = line.find(key);
+    if (pos == std::string::npos) return 0;
+    std::istringstream input(line.substr(pos + key.size()));
+    std::uint64_t value = 0;
+    input >> value;
+    return value;
+}
+
+ProcessSample SampleProcess() {
+    ProcessSample sample;
+#if defined(_WIN32)
+    FILETIME created{}, exited{}, kernel{}, user{};
+    if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
+        ULARGE_INTEGER k{}, u{};
+        k.LowPart = kernel.dwLowDateTime; k.HighPart = kernel.dwHighDateTime;
+        u.LowPart = user.dwLowDateTime; u.HighPart = user.dwHighDateTime;
+        sample.cpuSeconds = static_cast<double>(k.QuadPart + u.QuadPart) / 10'000'000.0;
+    }
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    memory.cb = sizeof(memory);
+    if (GetProcessMemoryInfo(GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)))
+        sample.rssBytes = static_cast<std::uint64_t>(memory.WorkingSetSize);
+    IO_COUNTERS io{};
+    if (GetProcessIoCounters(GetCurrentProcess(), &io)) {
+        sample.readBytes = io.ReadTransferCount;
+        sample.writeBytes = io.WriteTransferCount;
+    }
+#else
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        sample.cpuSeconds = static_cast<double>(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec)
+            + static_cast<double>(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1'000'000.0;
+        sample.rssBytes = static_cast<std::uint64_t>(usage.ru_maxrss) * 1024u;
+    }
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    while (std::getline(status, line))
+        if (line.rfind("VmRSS:", 0) == 0) sample.rssBytes = ReadNumberAfter(line, "VmRSS:") * 1024u;
+    std::ifstream io("/proc/self/io");
+    while (std::getline(io, line)) {
+        if (line.rfind("read_bytes:", 0) == 0) sample.readBytes = ReadNumberAfter(line, "read_bytes:");
+        if (line.rfind("write_bytes:", 0) == 0) sample.writeBytes = ReadNumberAfter(line, "write_bytes:");
+    }
+#endif
+    return sample;
+}
+
+std::uint64_t Percentile(const std::vector<std::uint64_t>& sorted, double p) {
+    if (sorted.empty()) return 0;
+    const auto index = static_cast<std::size_t>(p * static_cast<double>(sorted.size() - 1));
+    return sorted[std::min(index, sorted.size() - 1)];
+}
+
+void PrintResult(const std::string& name, std::size_t operations,
+                 std::size_t accepted, std::size_t rejected,
+                 std::vector<std::uint64_t> latencies,
+                 Clock::duration elapsed, ProcessSample before, ProcessSample after) {
+    std::sort(latencies.begin(), latencies.end());
+    const double seconds = std::chrono::duration<double>(elapsed).count();
+    const double cpu = std::max(0.0, after.cpuSeconds - before.cpuSeconds);
+    const auto mib = [](std::uint64_t bytes) { return static_cast<double>(bytes) / (1024.0 * 1024.0); };
+    std::cout << "scenario=" << name
+              << " operations=" << operations
+              << " accepted=" << accepted
+              << " rejected=" << rejected
+              << " throughput_ops_s=" << (seconds > 0 ? static_cast<std::uint64_t>(accepted / seconds) : 0)
+              << " p50_ns=" << Percentile(latencies, .50)
+              << " p95_ns=" << Percentile(latencies, .95)
+              << " p99_ns=" << Percentile(latencies, .99)
+              << " max_ns=" << (latencies.empty() ? 0 : latencies.back())
+              << " process_cpu_percent=" << std::fixed << std::setprecision(2)
+              << (seconds > 0 ? cpu * 100.0 / seconds : 0.0)
+              << " rss_delta_mib=" << mib(after.rssBytes > before.rssBytes ? after.rssBytes - before.rssBytes : 0)
+              << " io_read_delta_mib=" << mib(after.readBytes > before.readBytes ? after.readBytes - before.readBytes : 0)
+              << " io_write_delta_mib=" << mib(after.writeBytes > before.writeBytes ? after.writeBytes - before.writeBytes : 0)
+              << '\n';
+}
+
+bool RunSync(std::size_t count, std::size_t producers, std::size_t consumers,
+             std::size_t payloadBytes, bool burst) {
+    EventBus bus;
+    std::atomic<std::uint64_t> delivered{0};
+    std::vector<EventSubscription> subscriptions;
+    subscriptions.reserve(consumers);
+    for (std::size_t i = 0; i < consumers; ++i)
+        subscriptions.push_back(bus.Subscribe<BenchEvent>([&](const BenchEvent&) {
+            delivered.fetch_add(1, std::memory_order_relaxed);
+        }));
+
+    std::vector<std::vector<std::uint64_t>> localLatencies(producers);
+    std::atomic<std::size_t> accepted{0};
+    const auto before = SampleProcess();
+    const auto started = Clock::now();
+    std::vector<std::thread> threads;
+    for (std::size_t producer = 0; producer < producers; ++producer) {
+        threads.emplace_back([&, producer] {
+            auto& samples = localLatencies[producer];
+            samples.reserve((count + producers - 1) / producers);
+            for (std::size_t i = producer; i < count; i += producers) {
+                BenchEvent event;
+                event.sequence = static_cast<std::uint64_t>(i);
+                event.payload.resize(payloadBytes, std::byte{0x5a});
+                const auto begin = Clock::now();
+                const auto result = bus.Publish(event);
+                const auto end = Clock::now();
+                if (result.status == EventStatus::Delivered)
+                    accepted.fetch_add(1, std::memory_order_relaxed);
+                samples.push_back(static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
+                if (!burst && (i % 64u) == 0u) std::this_thread::yield();
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    const auto elapsed = Clock::now() - started;
+    const auto after = SampleProcess();
+    std::vector<std::uint64_t> latencies;
+    latencies.reserve(count);
+    for (auto& samples : localLatencies)
+        latencies.insert(latencies.end(), samples.begin(), samples.end());
+    const auto acceptedCount = accepted.load(std::memory_order_relaxed);
+    PrintResult(std::string("sync_") + (burst ? "burst" : "steady")
+        + "_p" + std::to_string(producers) + "_c" + std::to_string(consumers)
+        + "_bytes" + std::to_string(payloadBytes),
+        count, acceptedCount, count - acceptedCount, std::move(latencies), elapsed, before, after);
+    return acceptedCount == count && delivered.load(std::memory_order_relaxed) == count * consumers;
+}
+
+bool RunAsync(std::size_t count, std::size_t producers, std::size_t consumers,
+              std::size_t payloadBytes, bool burst) {
+    EventBusConfig config;
+    config.workerCount = std::max<std::size_t>(2, std::thread::hardware_concurrency());
+    config.queue.capacity = std::max<std::size_t>(8192, count);
+    EventBus bus(config);
+    std::atomic<std::uint64_t> delivered{0};
+    std::atomic<std::size_t> completed{0}, accepted{0}, rejected{0};
+    std::mutex samplesMutex;
+    std::vector<std::uint64_t> latencies;
+    latencies.reserve(count);
+    std::vector<EventSubscription> subscriptions;
+    subscriptions.reserve(consumers);
+    for (std::size_t i = 0; i < consumers; ++i)
+        subscriptions.push_back(bus.Subscribe<BenchEvent>([&](const BenchEvent&) {
+            delivered.fetch_add(1, std::memory_order_relaxed);
+        }));
+
+    const auto before = SampleProcess();
+    const auto started = Clock::now();
+    std::vector<std::thread> threads;
+    for (std::size_t producer = 0; producer < producers; ++producer) {
+        threads.emplace_back([&, producer] {
+            for (std::size_t i = producer; i < count; i += producers) {
+                BenchEvent event;
+                event.sequence = static_cast<std::uint64_t>(i);
+                event.payload.resize(payloadBytes, std::byte{0x5a});
+                const auto begin = Clock::now();
+                auto result = bus.PublishAsync(std::move(event), {},
+                    [&, begin](const EventResult& completion) {
+                        const auto end = Clock::now();
+                        if (completion.status == EventStatus::Delivered) {
+                            std::scoped_lock lock(samplesMutex);
+                            latencies.push_back(static_cast<std::uint64_t>(
+                                std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
+                        }
+                        completed.fetch_add(1, std::memory_order_release);
+                    });
+                if (result.Accepted()) accepted.fetch_add(1, std::memory_order_relaxed);
+                else rejected.fetch_add(1, std::memory_order_relaxed);
+                if (!burst && (i % 64u) == 0u) std::this_thread::yield();
+            }
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    const auto admissionFinished = Clock::now();
+    const auto deadline = admissionFinished + std::chrono::minutes(5);
+    while (completed.load(std::memory_order_acquire) < accepted.load(std::memory_order_relaxed)
+           && Clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto elapsed = Clock::now() - started;
+    const auto after = SampleProcess();
+    const auto acceptedCount = accepted.load(std::memory_order_relaxed);
+    const auto rejectedCount = rejected.load(std::memory_order_relaxed);
+    PrintResult(std::string("async_") + (burst ? "burst" : "steady")
+        + "_p" + std::to_string(producers) + "_c" + std::to_string(consumers)
+        + "_bytes" + std::to_string(payloadBytes),
+        count, acceptedCount, rejectedCount, std::move(latencies), elapsed, before, after);
+    const bool drained = completed.load(std::memory_order_acquire) == acceptedCount;
+    return drained && delivered.load(std::memory_order_relaxed) == acceptedCount * consumers;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::size_t count = argc > 1
+        ? static_cast<std::size_t>(std::strtoull(argv[1], nullptr, 10)) : 10000;
+    if (count == 0 || count > 1000000) {
+        std::cerr << "event count must be in [1,1000000]\n";
+        return 2;
+    }
+
+    std::cout << "benchmark=GPlatform.EventBus.ProductWorkloads"
+              << " event_count_per_scenario=" << count
+              << " hardware_threads=" << std::thread::hardware_concurrency()
+              << " latency_scope=publish_to_delivery_completion\n";
+    bool success = true;
+    constexpr std::size_t payloads[] = {64, 1024, 16384};
+    constexpr std::size_t producerCounts[] = {1, 4};
+    constexpr std::size_t consumerCounts[] = {1, 4};
+    for (const auto payload : payloads) {
+        for (const auto producers : producerCounts) {
+            for (const auto consumers : consumerCounts) {
+                success = RunSync(count, producers, consumers, payload, false) && success;
+                success = RunSync(count, producers, consumers, payload, true) && success;
+                success = RunAsync(count, producers, consumers, payload, false) && success;
+                success = RunAsync(count, producers, consumers, payload, true) && success;
+            }
+        }
+    }
+    return success ? 0 : 3;
+}
