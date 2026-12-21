@@ -3,6 +3,8 @@
 #include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Memory/MemoryErrors.hpp"
 #include "Engine/Memory/LinearArena.hpp"
+#include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -17,6 +19,7 @@
 namespace Engine {
 class MemoryManager {
 public:
+ enum class State : std::uint8_t { Running, Stopping, Stopped };
  struct PoolSnapshot {
   std::string name;
   std::size_t backing_bytes{},metadata_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
@@ -36,22 +39,35 @@ private:
  mutable std::mutex categorized_mutex_;
  std::unordered_map<void*,CategorizedAllocation> categorized_live_;
  std::size_t default_arena_size_{4u*1024u*1024u};
+ std::atomic<State> state_{State::Running};
+ std::atomic<std::uint64_t> active_operations_{0};
+ mutable std::mutex lifecycle_mutex_;
+ std::condition_variable lifecycle_cv_;
+
+ bool begin_operation() noexcept;
+ void end_operation() noexcept;
+ class OperationGuard final {
+  MemoryManager* owner_{};
+ public:
+  explicit OperationGuard(MemoryManager& owner) noexcept
+   : owner_(owner.begin_operation() ? &owner : nullptr) {}
+  ~OperationGuard() { if(owner_) owner_->end_operation(); }
+  explicit operator bool() const noexcept { return owner_ != nullptr; }
+  OperationGuard(const OperationGuard&) = delete;
+  OperationGuard& operator=(const OperationGuard&) = delete;
+ };
 public:
  explicit MemoryManager(std::size_t global_limit=256u*1024u*1024u);
  explicit MemoryManager(const MemoryConfig& config);
  std::size_t default_arena_size()const noexcept{return default_arena_size_;}
  ~MemoryManager();
- void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t)){return tracked_.allocate(bytes,alignment);}
+ [[nodiscard]] State state() const noexcept { return state_.load(std::memory_order_acquire); }
+ [[nodiscard]] bool Shutdown() noexcept;
+ void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
  void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
  void deallocate(void* p)noexcept;
- bool set_global_limit(std::size_t bytes)noexcept{
-  if(!governor_.set_global_limit(bytes))return false;
-  // The default allocation path is also constrained by the "general" category.
-  // Keep that category in sync with the global limit so increasing the global
-  // budget actually makes the additional capacity usable.
-  return governor_.set_category_limit("general",bytes);
- }
- bool set_category_limit(std::string category,std::size_t bytes){return governor_.set_category_limit(std::move(category),bytes);}
+ bool set_global_limit(std::size_t bytes)noexcept;
+ bool set_category_limit(std::string category,std::size_t bytes);
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
  MemoryResult create_pool(std::string name,std::size_t block_size,std::size_t blocks);
  MemoryResult create_arena(std::string name,std::size_t bytes=0);
