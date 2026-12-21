@@ -28,7 +28,7 @@ def load_lock(path=LOCK_PATH):
     if not isinstance(data, dict) or data.get("schema") != "gplatform.android-toolchain-lock.v1":
         raise ToolchainError("Unsupported Android toolchain lock schema")
     try:
-        required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "repositories", "supportedHostPlatforms")
+        required = ("androidStudio", "sdk", "jdk", "gradle", "agp", "ndk", "cmake", "gameActivity", "admob", "repositories", "supportedHostPlatforms")
         if any(key not in data for key in required):
             raise ToolchainError("Android toolchain lock is missing required component definitions")
         jdk = data["jdk"]

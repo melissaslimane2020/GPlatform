@@ -19,7 +19,8 @@
     "gameActivity",
     "kotlinGradlePlugin",
     "supportedHostPlatforms",
-    "compatibilitySources"
+    "compatibilitySources",
+    "admob"
   ],
   "properties": {
     "schema": {
@@ -283,6 +284,24 @@
       "items": {
         "type": "string",
         "format": "uri"
+      }
+    },
+    "admob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gmaNextGenSdk",
+        "umpSdk"
+      ],
+      "properties": {
+        "gmaNextGenSdk": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
+        "umpSdk": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
       }
     }
   }

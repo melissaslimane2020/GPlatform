@@ -1,8 +1,8 @@
 {
   "schema": "gplatform.android-toolchain-lock.v1",
   "lockVersion": 1,
-  "reviewedOn": "2026-12-18",
-  "policy": "Exact build-tool versions and official Gradle Wrapper/distribution SHA-256 values are locked; Android Studio is optional for CLI builds but its supported version range is reported.",
+  "reviewedOn": "2026-12-21",
+  "policy": "Exact build-tool versions and official Gradle Wrapper/distribution SHA-256 values are locked; Android Studio is optional for CLI builds but its supported version range is reported. AdMob SDK and UMP versions are pinned independently in the admob lock section.",
   "androidStudio": {
     "minimumVersion": "2026.1.4",
     "maximumVersion": "2026.2.3",
@@ -102,5 +102,9 @@
     "https://docs.gradle.org/current/userguide/gradle_wrapper.html",
     "https://docs.gradle.org/current/userguide/gradle_daemon.html",
     "https://docs.gradle.org/current/userguide/toolchains.html"
-  ]
+  ],
+  "admob": {
+    "gmaNextGenSdk": "1.7.0",
+    "umpSdk": "4.0.0"
+  }
 }
