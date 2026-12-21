@@ -1,118 +1,108 @@
 # FBI.MD
-# GPlatform repository forensic inventory and ownership verification
+# GPlatform repository forensic inventory and external ownership baseline
 
 **Repository:** https://github.com/melissaslimane2020/GPlatform  
-**Branch:** `main`  
-**Audited HEAD:** `fd0685a05be0d65dbc34dda0b213048c93c18851`  
-**Audit date:** 2026-12-21  
-**Method:** complete Git tree inventory (`truncated=false`), root-path classification, and inspection of the repository build/ownership guards. This is a static audit. No CMake configure/build/CTest and no GitHub Actions workflow was run as part of this inventory.
+**Branch:** main  
+**Inventory snapshot HEAD:** 495b511b8bef668f574ccb129b465eed58659cf4  
+**Inventory snapshot Tree SHA:** dcde7124e7ca3b6416db82d3a4e7b72ea2a43386  
+**Snapshot date:** 2026-12-21  
+**Method:** complete recursive Git tree (truncated=false), full root CMake inspection, RuntimeBuild CMake inspection, root guard/package-template inspection, and review of root documentation, workflow and dependency manifests.
 
-## 1. Current inventory
+## 1. Immutable inventory
 
-The audited Git tree contains **2,180 entries**, including **1,389 tracked files**. Of these, **1,373 files are under `Levels/`** and **16 tracked files are outside `Levels/`**.
+| Metric | Result |
+|---|---:|
+| Recursive tree entries | 2,180 |
+| Tracked files | 1,389 |
+| Files under Levels/ | 1,373 |
+| Files outside Levels/ | 16 |
+| CMakeLists/CMake script files | 118 |
+| Root CMake add_subdirectory declarations | 42 |
+| Root CMake add_executable declarations | 59 |
+| Root CMake add_library declarations | 4 |
+| Root CMake add_test registrations | 63 |
+| Root CMake literal Level source references | 64 |
 
-The complete current outside-`Levels/` file list is:
+The recursive tree response was not truncated. The 16 external files are the entire tracked outside-Levels inventory at the snapshot. .git/ is Git metadata and is not a tracked tree entry.
 
-```text
-.gitattributes
-.github/workflows/android-platform-readiness.yml
-.github/workflows/manual-windows-build.yml
-.gitignore
-ARCHITECTURE_BASELINE_2026-12-21.md
-CMakeLists.txt
-FBI.MD
-README.md
-REPOSITORY_ROOT_ALLOWLIST.md
-cmake/GPlatformRuntimeConfig.cmake.in
-cmake/VerifyDomainPublicInterfaceOwnership.cmake
-cmake/VerifyRepositoryLayout.cmake
-cmake/VerifyTestOwnership.cmake
-real.md
-vcpkg-configuration.json
-vcpkg.json
-```
+## 2. Complete outside-Levels inventory
 
-The only top-level directories outside `Levels/` are:
+    .gitattributes
+    .github/workflows/android-platform-readiness.yml
+    .github/workflows/manual-windows-build.yml
+    .gitignore
+    ARCHITECTURE_BASELINE_2026-12-21.md
+    CMakeLists.txt
+    FBI.MD
+    README.md
+    REPOSITORY_ROOT_ALLOWLIST.md
+    cmake/GPlatformRuntimeConfig.cmake.in
+    cmake/VerifyDomainPublicInterfaceOwnership.cmake
+    cmake/VerifyRepositoryLayout.cmake
+    cmake/VerifyTestOwnership.cmake
+    real.md
+    vcpkg-configuration.json
+    vcpkg.json
 
-- `.github/`: repository automation metadata only.
-- `cmake/`: repository-level build verification and package-config metadata.
-- `.git/`: Git's internal metadata and not part of the tracked product tree.
+Every file above has a row in ARCHITECTURE_BASELINE_2026-12-21.md identifying its current role, final owner, consumers, target/test/document links and migration decision. There are no unclassified outside-Levels files in the tracked snapshot.
 
-There is no other tracked root directory. In particular, the retired root trees `src/`, `include/`, `tests/Core/` and `Config/` are absent from the audited tree.
+## 3. Findings
 
-## 2. Root allowlist decisions
+### 3.1 Root paths
 
-The 14 files above are intentional exceptions, not product-system owners:
+- Tracked root directories outside Levels are only .github/ and cmake/.
+- Retired root product trees src/, include/, tests/Core/ and Config/ are absent.
+- Root allowlist and executable guard exist, but the map confirms that the root build file still owns declarations that should be owned by Level CMake files.
 
-| Category | Allowed paths | Reason |
-|---|---|---|
-| Git metadata | `.gitattributes`, `.gitignore` | Repository behavior and hygiene. |
-| Product documentation | `README.md`, `ARCHITECTURE_BASELINE_2026-12-21.md`, `real.md`, `REPOSITORY_ROOT_ALLOWLIST.md` | Project-level documentation/planning and root exception rationale only. |
-| Forensic record | `FBI.MD` | This inventory and its evidence. |
-| Build coordinator | `CMakeLists.txt` | Top-level policy and owner orchestration, not product source ownership. |
-| Dependency manifests | `vcpkg.json`, `vcpkg-configuration.json` | Third-party dependency resolution. |
-| Automation | The two listed `.github/workflows/*.yml` files | Workflow definitions only; this audit did not execute them. |
-| CMake support | The four listed `cmake/` files | Package-config template and static ownership/layout guards only. |
+### 3.2 Build metadata ownership debt
 
-The authoritative executable allowlist is maintained in `cmake/VerifyRepositoryLayout.cmake`; the rationale is maintained in `REPOSITORY_ROOT_ALLOWLIST.md`.
+The root CMakeLists.txt is not yet a pure coordinator:
 
-## 3. Findings and remediation status
+- 59 add_executable() declarations and 63 add_test() registrations remain in the root file, although the test sources are physically under Levels.
+- 4 add_library() declarations remain there. In particular, GPlatformLevel1DependencyGraphAdapters is a Level 1 DependencyGraph target and GPlatformSceneCommandProcessorTestSupport is Level 3 SceneManager test support; their declarations should move to those owners.
+- 42 Level subdirectory inclusions and 64 literal Level source references were recorded.
+- Runtime aggregate wiring and package install/export are distinct from system source ownership. Level 6 RuntimeBuild/CMakeLists.txt owns runtime object aggregation and GPlatformRuntime package install/export generation; it consumes cmake/GPlatformRuntimeConfig.cmake.in.
 
-| Finding | Current evidence | Status |
-|---|---|---|
-| Root product source tree | No tracked `src/` path exists. | Retired path absent. |
-| Root public include tree | No tracked `include/` path exists. | Retired path absent. |
-| Root system tests | No tracked `tests/Core/` path exists. | Retired path absent. |
-| Root configuration profiles | No tracked `Config/` path exists. | Retired path absent. |
-| Product files outside Levels | The 14-file list above contains only documentation, build coordination, dependency metadata, automation and CMake governance. | Explicit allowlist added. |
-| Stale process-entrypoint ownership guard | The prior domain guard still expected `src/Platform/Windows/WinMain.cpp`, although the entry point is now under Level 10. | Corrected to validate Level 10 owner files. |
-| Reappearance prevention | Prior checks covered only selected headers and test paths. | Configure-time whole-tree allowlist guard added. |
-| FBI baseline drift | The prior report described HEAD `47ed002e...`, not the currently audited `fd0685a...`. | This report replaces the stale inventory with the current tree. |
+### 3.3 Directly established dependency edges
 
-## 4. Single-owner placement rule
+- Root CMake invokes cmake/VerifyRepositoryLayout.cmake during configure.
+- Root CMake registers cmake/VerifyDomainPublicInterfaceOwnership.cmake and cmake/VerifyTestOwnership.cmake as CTest checks.
+- Root CMake includes Level targets and links Level-owned targets into the aggregate runtime; it also declares system test executables using Level-owned sources.
+- Level 6 RuntimeBuild includes Level-owned runtime components, declares runtime tests, installs public headers and exports GPlatformRuntimeTargets.cmake; it configures the installed package from cmake/GPlatformRuntimeConfig.cmake.in.
+- The two manual workflow files consume root build/dependency configuration and Level-owned Windows/Android inputs. Neither was executed.
+- REPOSITORY_ROOT_ALLOWLIST.md documents the same exact root-path exception contract enforced by cmake/VerifyRepositoryLayout.cmake.
 
-Every product source, public C/C++ header, system test, system-local CMake file and product-system directory must be contained by exactly one numbered owner directory:
+## 4. Ownership status
 
-`Levels/Level_<number>_<name>/<system>/...`
+**Outside-file ownership classification:** complete for the 16 tracked files at this snapshot. No external file has unknown structural ownership.
 
-The only permitted direct file under `Levels/` is the cross-level normative ownership contract `Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md`. It is architecture governance, not a product system.
+**Product ownership:** no product implementation source or public header was found in the 16-file external inventory. However, root CMake currently owns build declarations for Level-owned test and support targets. The final owners are their source-owning systems, as detailed in the architecture baseline.
 
-Repository-root CMake may set toolchain policy, options, include owner subdirectories in dependency order, and coordinate installation/export. It must not become an alternate owner for implementation sources or public interfaces. Public C++ APIs remain with their owning system under `Public/` or `include/`.
+**Semantic uniqueness:** not proven merely by this path inventory. Duplicate behavior or public APIs inside Levels require separate system-by-system contract and symbol review.
 
-## 5. Automated guard
+## 5. Include and documentation reference coverage
 
-`cmake/VerifyRepositoryLayout.cmake` now:
+Inspected in this audit:
+- the complete root CMakeLists.txt (all 928 lines);
+- Level 6 RuntimeBuild/CMakeLists.txt;
+- VerifyRepositoryLayout.cmake, VerifyDomainPublicInterfaceOwnership.cmake, VerifyTestOwnership.cmake;
+- the runtime package config template;
+- both workflow YAML files, both vcpkg manifests, root allowlist, README, architecture baseline and migration plan.
 
-1. Rejects every root directory except `.git/`, `.github/`, `cmake/` and `Levels/`.
-2. Rejects every outside-`Levels/` file not named in the exact allowlist.
-3. Rejects product files directly under `Levels/` unless they are the normative top-level Markdown ownership contract.
-4. Rejects resurrection of the retired root trees.
-5. Scans active CMake metadata for stale references to retired build/source/include/test/config paths.
-6. Runs at configure time, before any product target is added, including when optional tests are disabled.
+This proves the listed direct CMake/target/package/workflow/document dependencies. It does not prove a lexical scan of every C/C++ #include directive across all 1,389 files or every path mention in all Level documentation/examples/scripts. The current connector session did not provide a local checkout or bulk blob-reading facility for that full scan. Those scans remain open and must be completed before any file with an unresolved reference is moved or deleted.
 
-The existing domain-public-interface and test-ownership guards remain separate, narrower checks. The domain guard was corrected so it validates the Level 10 process entry point and Windows host instead of a deleted root source path.
+## 6. Build/test baseline
 
-## 6. Compatibility and archive classification
+No local CMake configure, build or CTest baseline could be executed: no local checkout or configured Windows/MSVC toolchain is mounted in this session. No GitHub Actions or other workflow was triggered. This is a static Git/CMake ownership baseline, not a successful build report.
 
-A path-name scan found historical/compatibility-labelled artifacts inside their owning Levels. They are not root-level product systems, and the label alone is not sufficient evidence that a file is an expired runtime shim:
+## 7. Migration gate
 
-- Configuration's `Tests/Legacy/Archive/` sources are explicitly documented as uncompiled historical regression evidence for the removed `GPlatform::Core` facade; the owner README maps each archived test to active Level 1 coverage.
-- EngineRuntime's `Tests/Legacy/Archive/` sources are likewise documented as uncompiled historical evidence with replacement coverage mapped to current Level 6/subsystem tests.
-- `Configuration/Documentation/LEGACY_COMPATIBILITY.md` defines supported historical file-format reading, not a second runtime API. `ConfigurationMigration.hpp` is an active data migration contract.
-- `EventBusFacadeCompatibilityTests.cpp` and `EngineRuntime/StandaloneEngine/tests/Core/ApiCompatibilityTests.cpp` exercise the current public API/facade contracts; they are tests, not compatibility implementation copies.
+No product file, public interface, test, system directory or compatibility file was moved or deleted for this baseline. The next phase must:
 
-These artifacts were retained because their current documentation describes explicit historical-evidence or data-format compatibility roles. No deletion was made solely on filename heuristics. A time-bounded compatibility facade with an expired removal date must be removed at its owning system after checking active references and replacement tests. This static filename/content sample does not claim a complete semantic audit of every compatibility-related symbol in the repository.
+1. Move each root-declared test/support target into its owning system CMake file without changing test behavior.
+2. Extract repository-wide C/C++ include references and documentation/example/script path references.
+3. Verify every CMake source path and target link against the snapshot tree.
+4. Establish configure/build/CTest evidence in the supported Windows/MSVC environment.
+5. Only then remove or relocate files whose complete consumer map and replacement coverage are proven.
 
-## 7. Verification record and limits
-
-The GitHub tree audit proves the exact tracked-path inventory at the audited commit and that the response was not truncated. The source changes in this commit add a configure-time guard, but **the guard has not yet been executed by a local CMake configure in this environment**. Consequently, this report does not claim a successful configure, build, CTest, install or package-export run.
-
-No GitHub Actions or other workflow was triggered. The workflow files were only counted as repository metadata.
-
-## 8. Acceptance status
-
-- **Tracked root-path inventory:** passes the exact allowlist by static tree inspection.
-- **Retired root trees:** absent by static tree inspection.
-- **Configure-time guard implementation:** added, execution still needs local CMake verification.
-- **Every product system has exactly one owner:** enforced structurally by requiring product files to reside under one numbered Level; deeper semantic duplicate-domain review remains a separate architecture audit.
-- **Build/install/export validation:** not proven by this static inventory.
+Do not treat the 16-file allowlist pass as proof that all target declarations or semantic system ownership are already correct.
