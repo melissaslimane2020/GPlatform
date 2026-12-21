@@ -1,7 +1,114 @@
 #include "GPlatform/Events/EventMiddlewarePipeline.hpp"
+#include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <stdexcept>
+#include <utility>
+
 namespace GPlatform::Events {
-void EventMiddlewarePipeline::Add(EventMiddleware m){if(!m)throw std::invalid_argument("Empty middleware");std::scoped_lock l(mutex_);stages_.push_back(std::move(m));}
-void EventMiddlewarePipeline::Clear(){std::scoped_lock l(mutex_);stages_.clear();}
-EventResult EventMiddlewarePipeline::Execute(const EventContext&c,const EventNext&terminal)const{std::vector<EventMiddleware>copy;{std::scoped_lock l(mutex_);copy=stages_;}EventNext next=terminal;for(auto i=copy.rbegin();i!=copy.rend();++i){auto stage=*i;auto downstream=next;next=[stage=std::move(stage),downstream,c]{return stage(c,downstream);};}return next();}
+namespace {
+bool SameResult(const EventResult& a, const EventResult& b) noexcept {
+    return a.status == b.status && a.delivered == b.delivered &&
+           a.message == b.message && a.sequence == b.sequence;
+}
+}
+
+void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+    if (!middleware) throw std::invalid_argument("Empty middleware");
+    std::string error;
+    if (!descriptor.Valid(error)) throw std::invalid_argument(error);
+    std::scoped_lock lock(mutex_);
+    if (!stages_.empty() && static_cast<unsigned>(descriptor.phase) <
+        static_cast<unsigned>(stages_.back().descriptor.phase)) {
+        throw std::invalid_argument("Middleware phases must be registered in BeforeStorage, AfterStorage, BeforeDelivery order");
+    }
+    const auto duplicate = std::find_if(stages_.begin(), stages_.end(), [&](const Stage& stage) {
+        return stage.descriptor.identity == descriptor.identity;
+    });
+    if (duplicate != stages_.end()) {
+        throw std::invalid_argument("Middleware identity is already registered; remove it before installing a new version");
+    }
+    stages_.push_back({std::move(descriptor), std::move(middleware)});
+}
+
+void EventMiddlewarePipeline::Add(EventMiddleware middleware) {
+    static std::atomic<std::uint64_t> nextLegacyId{1};
+    EventMiddlewareDescriptor descriptor;
+    descriptor.identity = "legacy.callback." + std::to_string(nextLegacyId.fetch_add(1, std::memory_order_relaxed));
+    descriptor.phase = EventMiddlewarePhase::BeforeDelivery;
+    descriptor.capabilities = EventMiddlewareCapability::ReadContext;
+    descriptor.maximumClassification = DataClassification::Internal;
+    Add(std::move(descriptor), std::move(middleware));
+}
+
+void EventMiddlewarePipeline::Clear() {
+    std::scoped_lock lock(mutex_);
+    stages_.clear();
+}
+
+std::vector<EventMiddlewareDescriptor> EventMiddlewarePipeline::Descriptors() const {
+    std::scoped_lock lock(mutex_);
+    std::vector<EventMiddlewareDescriptor> result;
+    result.reserve(stages_.size());
+    for (const auto& stage : stages_) result.push_back(stage.descriptor);
+    return result;
+}
+
+EventResult EventMiddlewarePipeline::Execute(
+    EventMiddlewarePhase phase, const EventContext& context, const EventNext& terminal) const {
+    std::vector<Stage> selected;
+    {
+        std::scoped_lock lock(mutex_);
+        for (const auto& stage : stages_)
+            if (stage.descriptor.phase == phase) selected.push_back(stage);
+    }
+
+    EventNext next = terminal;
+    for (auto it = selected.rbegin(); it != selected.rend(); ++it) {
+        const auto stage = *it;
+        const auto downstream = next;
+        next = [stage, downstream, &context]() -> EventResult {
+            const auto& descriptor = stage.descriptor;
+            if (static_cast<unsigned>(context.classification) >
+                static_cast<unsigned>(descriptor.maximumClassification)) {
+                return EventResult::Failure(EventStatus::Unauthorized,
+                    "Middleware '" + descriptor.identity + "' is not cleared for this event classification");
+            }
+            if (context.classification >= DataClassification::Confidential &&
+                !HasCapability(descriptor.capabilities, EventMiddlewareCapability::ReadConfidentialMetadata)) {
+                return EventResult::Failure(EventStatus::Unauthorized,
+                    "Middleware '" + descriptor.identity + "' lacks ReadConfidentialMetadata capability");
+            }
+
+            bool calledNext = false;
+            EventResult downstreamResult{};
+            const EventNext guardedNext = [&]() -> EventResult {
+                if (calledNext)
+                    return EventResult::Failure(EventStatus::MiddlewareRejected, "Middleware invoked next more than once");
+                calledNext = true;
+                downstreamResult = downstream();
+                return downstreamResult;
+            };
+
+            const auto started = std::chrono::steady_clock::now();
+            EventResult result = stage.middleware(context, guardedNext);
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            if (elapsed > descriptor.timeout) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' exceeded its execution budget");
+            }
+            if (!calledNext && !HasCapability(descriptor.capabilities, EventMiddlewareCapability::ShortCircuit)) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' short-circuited without capability");
+            }
+            if (calledNext && !SameResult(result, downstreamResult) &&
+                !HasCapability(descriptor.capabilities, EventMiddlewareCapability::OverrideResult)) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' changed the downstream result without capability");
+            }
+            return result;
+        };
+    }
+    return next ? next() : EventResult::Failure(EventStatus::MiddlewareRejected, "Middleware pipeline has no terminal handler");
+}
 }
