@@ -741,3 +741,41 @@ An Outbox ACK is now a single durable `OutboxAck` append plus an in-memory pendi
 A committed ACK remains successful even if opportunistic compaction fails; `RetentionCompactionHealthy()` reports the maintenance failure, and a later explicit maintenance call can retry. Expiration follows the same batched policy. Acknowledged IDs remain represented by timestamped durable tombstones in the compacted snapshot. The Outbox journal is the idempotency scope, and `EventOutbox::IdempotencyRetentionMs` defines a seven-day replay-protection window measured from ACK or expiry. `MaxRetainedEventIdentities` caps the in-memory/journal identity set at 1,000,000; if the cap is reached before entries become eligible for expiry, new distinct events are rejected with backpressure rather than evicting still-protected tombstones. When expired entries exist, a successful compaction must reclaim them before admission can resume. `MaintenanceMetrics().retainedEventIdentities` exposes current occupancy. An identity is not removed before that window elapses; after expiry, a successful durable compaction removes it before that EventId can be accepted again. New ACK/tombstone records persist their timestamp. Legacy 8-byte ACK/tombstone records have no trustworthy timestamp. On first open after this upgrade, the Outbox conservatively starts their seven-day window at migration time and durably rewrites them as timestamped tombstones; this retains protection for at least a full configured window after upgrade without preserving legacy tombstones forever. `MaintenanceMetrics()` exposes current journal bytes, ACK/expiry operations since compaction, and successful compaction count.
 
 The optional `GPlatformOutboxAckBenchmarks` target measures durable append+ACK throughput and ACK p50/p95/p99/max latency over a configurable event count (default 20,000; maximum 250,000), with a 512-byte payload and a final explicit compaction. Configure with `-DGPLATFORM_EVENTS_BUILD_BENCHMARKS=ON` and run the executable with an optional event count. Benchmark output is environment-specific and must be collected on the target storage device before setting production thresholds.
+
+
+## Durable EventRouter policy versions and startup contract
+
+EventRouter can persist complete routing-policy snapshots through the existing EventJournal; policy state is no longer required to exist only in process memory. The journal is append-only and uses the journal's process lock, checksummed records, durable append status and recovery validation.
+
+### Required startup sequence
+
+For deployments that route Confidential/Restricted or distributed events, set EventBusConfig::requirePersistentRoutePolicies = true and provide routePolicyBootstrap. The callback executes synchronously in the EventBus constructor **before dispatch workers are created**. It must:
+
+1. Open the policy journal with EventRouter::EnablePersistence(path, error).
+2. Bind every sensitive/distributed event type with BindPersistentPolicy(typeid(T), stableEventTypeName, expectedActiveVersion, error).
+3. Return success only after every required policy has loaded and its active version exactly matches the deployment's expected version.
+
+If the callback is missing, throws, cannot open/replay the journal, or finds a missing/mismatched version, EventBus construction fails. There is no fallback to an in-memory or older policy. Once persistence is enabled, sensitive/distributed events whose C++ type has not been bound to a persistent policy are denied. The caller must not publish before the EventBus constructor succeeds.
+
+### Atomic policy updates
+
+Use CommitPolicy(typeid(T), stableEventTypeName, newVersion, completeRuleSet, error) to append and activate one complete immutable rule set. Versions must increase monotonically, and every rule in the snapshot must carry the same version. Partial AddRule and RemoveRule mutations are disabled after persistence is enabled. A failed durable append does not activate the candidate snapshot.
+
+Use RollbackPolicy(typeid(T), stableEventTypeName, targetVersion, expectedActiveVersion, error) only for an explicit, authorized rollback. The expected-current-version check prevents a stale administrator from overwriting a newer activation. The rollback itself is appended as a distinct audit record before the in-memory active snapshot changes. Historical snapshots remain retained, and merely loading the journal or encountering a failure never reactivates an older version.
+
+PolicyAudit() exposes the ordered commit/rollback history, including previous and resulting versions and journal sequence. The journal's CRC and recovery checks detect malformed or corrupted records; access to the journal directory must still be restricted by the host OS. Back up the journal using the normal EventJournal backup/restore operational procedures.
+
+Example bootstrap:
+
+```cpp
+EventBusConfig config;
+config.requirePersistentRoutePolicies = true;
+config.routePolicyBootstrap = [&](EventRouter& router, std::string& error) {
+    if (!router.EnablePersistence(policyJournalPath, error)) return false;
+    return router.BindPersistentPolicy(
+        typeid(MySensitiveEvent), "my-domain.sensitive-event", 12, error);
+};
+EventBus bus(std::move(config)); // throws before workers start if bootstrap fails
+```
+
+Policy files are operational state. Do not delete, replace, or restore them as a routine version-selection mechanism. Use an audited explicit rollback and retain backups according to the deployment's recovery policy.
