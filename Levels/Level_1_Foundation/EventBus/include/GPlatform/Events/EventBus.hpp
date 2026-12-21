@@ -226,9 +226,11 @@ public:
   std::vector<std::byte>body,frame;constexpr std::size_t maxFrame=64u*1024u*1024u;
   if(!Distributed::EncodeEventEnvelope(envelope,body,maxFrame))return EventResult::Failure(EventStatus::ValidationFailed,"Distributed event envelope exceeds protocol bounds");
   Distributed::FrameHeader header;header.sequence=c.sequence;header.flags=2;
-  if(!Distributed::EncodeFrame(header,body,frame,maxFrame)||!node.Send(peer,topic,proof,frame,error))
-    return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"Distributed transport rejected the event":error);
-  return{EventStatus::Accepted,0,"Transport accepted the frame; remote consumer delivery is not acknowledged",c.sequence};
+  return state_->middleware.Execute(EventMiddlewarePhase::BeforeDelivery,c,[&]() {
+    if(!Distributed::EncodeFrame(header,body,frame,maxFrame)||!node.Send(peer,topic,proof,frame,error))
+      return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"Distributed transport rejected the event":error);
+    return EventResult{EventStatus::Accepted,0,"Transport accepted the frame; remote consumer delivery is not acknowledged",c.sequence};
+  });
  }
  template<class T>EventResult PublishDistributedDurable(const T&event,EventContext c,EventOutbox&outbox,
   Distributed::Node&node,std::string_view peer,std::string_view topic,std::span<const std::byte>proof,
@@ -257,9 +259,13 @@ public:
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
   item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(schema&&!SetRetentionExpiry(&*schema,item.createdAtUnixMs,item.expiresAtUnixMs))return EventResult::Failure(EventStatus::ValidationFailed,"Schema retention expiry exceeds timestamp range");item.payload=payload;
   if(!retryPolicy.Valid()||ackTimeout.count()<=0)return EventResult::Failure(EventStatus::ValidationFailed,"Invalid distributed retry policy or ACK timeout");
+  const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
+  if(!beforeStorage.Accepted())return beforeStorage;
   bool inserted=false;
   if(!outbox.Append(std::move(item),&inserted))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
   if(!inserted)return{EventStatus::Stored,0,"Event is already pending in the durable Outbox; the retry worker owns further delivery",c.sequence};
+  const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
+  if(!afterStorage.Accepted())return{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence};
   const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   const auto delay=std::max<std::int64_t>(1,retryPolicy.DelayForJittered(1,c.id.value).count());
   const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
