@@ -184,7 +184,7 @@ public:
   const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
   if(!afterStorage.Accepted())return{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence};
   auto r=Dispatch<T>(state_,e,c,std::move(p),false,producerAuthenticated,producerAuthenticated);if(r.status==EventStatus::Unauthorized)return{EventStatus::Stored,0,"Durable event remains pending because no authorized consumer is available",c.sequence};
-  if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return EventResult::Failure(EventStatus::StorageFailed,"Delivery completed and acknowledgement was recorded, but payload compaction is pending; retry Outbox maintenance");}
+  if(r.status==EventStatus::Delivered){if(state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(c.id);}))return r;return EventResult::Failure(EventStatus::StorageFailed,"Delivery completed and acknowledgement was recorded, but payload compaction is pending; retry Outbox maintenance");}
   if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
  }
  bool DeleteDurableEvent(EventOutbox&outbox,EventId id,EventPrincipal principal,std::string&error){
@@ -270,11 +270,11 @@ public:
   const auto delay=std::max<std::int64_t>(1,retryPolicy.DelayForJittered(1,c.id.value).count());
   const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
   if(ackTimeout.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout.count()))return EventResult::Failure(EventStatus::ValidationFailed,"Distributed retry schedule exceeds timestamp range");
-  if(!outbox.RecordAttempt(c.id,now,now+ackTimeout.count(),now+ackTimeout.count()+delay))
+  if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.RecordAttempt(c.id,now,now+ackTimeout.count(),now+ackTimeout.count()+delay);}))
    return EventResult::Failure(EventStatus::StorageFailed,"Outbox could not persist the initial distributed attempt before transport send");
   auto sent=PublishDistributed(event,c,node,peer,topic,proof,serializer,error,std::move(principal));
   if(sent.status!=EventStatus::Accepted){
-   if(!outbox.ScheduleRetry(c.id,now+delay,sent.message))return{EventStatus::Stored,0,"Event is durable; retry schedule update failed and the persisted ACK deadline remains active",c.sequence};
+   if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.ScheduleRetry(c.id,now+delay,sent.message);}))return{EventStatus::Stored,0,"Event is durable; retry schedule update failed and the persisted ACK deadline remains active",c.sequence};
    return{EventStatus::Stored,0,"Event is durable; initial transport attempt failed and automatic retry is scheduled: "+sent.message,c.sequence};
   }
   return{EventStatus::Stored,0,"Persisted in Outbox; awaiting remote processing ACK and automatic retry timeout",c.sequence};
@@ -313,7 +313,7 @@ public:
  bool QuarantineDistributedOutbox(EventOutbox&outbox,EventDeadLetterStore&deadLetters,EventId id,std::string reason,std::uint32_t attempts){
   const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==id;});if(found==pending.end())return false;
   DeadLetter letter;letter.id=found->id;letter.type=found->type;letter.reason=std::move(reason);letter.attempts=attempts;letter.payload=found->payload;
-  if(!deadLetters.Put(std::move(letter)))return false;const bool acknowledged=outbox.Acknowledge(id);if(acknowledged)WakeRetryWorker(state_,outbox);return acknowledged;
+  if(!deadLetters.Put(std::move(letter)))return false;const bool acknowledged=state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(id);});if(acknowledged)WakeRetryWorker(state_,outbox);return acknowledged;
  }
 
  template<class T> requires std::default_initializable<T>
@@ -406,13 +406,13 @@ public:
   const auto id=c.id;const auto type=c.eventType;auto state=state_;
   auto receipt=executor.Submit(id,type,[state,payload,c,principal,&outbox,delivered](){
     if(delivered->load(std::memory_order_acquire)){
-      if(outbox.Acknowledge(c.id))return EventResult{EventStatus::Delivered,1,"delivery acknowledged after retry",c.sequence};
+      if(state->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(c.id);}))return EventResult{EventStatus::Delivered,1,"delivery acknowledged after retry",c.sequence};
       return EventResult::Failure(EventStatus::StorageFailed,"Delivery succeeded but durable acknowledgement is still pending");
     }
     auto result=Dispatch<T>(state,*payload,c,principal,false,true,false);
     if(result.status==EventStatus::Delivered){
       delivered->store(true,std::memory_order_release);
-      if(outbox.Acknowledge(c.id))return result;
+      if(state->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(c.id);}))return result;
       return EventResult::Failure(EventStatus::StorageFailed,"Delivery succeeded but outbox acknowledgement failed");
     }
     if(result.status==EventStatus::NoSubscribers||result.status==EventStatus::SchemaIncompatible)
@@ -442,7 +442,7 @@ public:
     c.traceFlags=item.traceFlags;c.priority=item.priority;c.classification=static_cast<DataClassification>(item.classification);c.MarkPublished();
     auto result=Dispatch<T>(state_,event,c,principal,false);
     if(result.status==EventStatus::Delivered){
-      if(outbox.Acknowledge(item.id))++report.delivered;
+      if(state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(item.id);}))++report.delivered;
       else{++report.failed;++report.remaining;}
     }else{++report.failed;++report.remaining;}
   }
@@ -582,22 +582,22 @@ private:
       slot->idle.notify_all();budget.idle.notify_all();
      }
     }if(!admitted){if(slot->active->load(std::memory_order_acquire)&&!slot->paused.load(std::memory_order_acquire)&&std::find(rejectedConsumers.begin(),rejectedConsumers.end(),slot->budget.get())==rejectedConsumers.end()){rejectedConsumers.push_back(slot->budget.get());slot->budget->admissionRejected.fetch_add(1,std::memory_order_relaxed);s->metrics.ConsumerAdmissionRejected();admissionRejected=true;}continue;}InFlightGuard in(slot,duringDrain);
-    {const auto callbackStarted=std::chrono::steady_clock::now();CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
+    {const auto callbackStarted=std::chrono::steady_clock::now();bool callbackSucceeded=false,callbackFailed=false;CallbackDepthGuard cb;CallbackSlotGuard current(slot.get());
      for(std::uint32_t attempt=0;attempt<slot->options.retryPolicy.maxAttempts;++attempt){const auto attemptNumber=attempt+1;
-      try{if(slot->filter(&e)){slot->callback(&e,c);++r.delivered;slot->budget->delivered.fetch_add(1,std::memory_order_relaxed);}r.message.clear();break;}
-      catch(const std::exception&x){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();r.message=x.what();}
-      catch(...){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();r.message="Unknown listener/filter exception";}
+      try{if(slot->filter(&e)){slot->callback(&e,c);callbackSucceeded=true;++r.delivered;slot->budget->delivered.fetch_add(1,std::memory_order_relaxed);}r.message.clear();break;}
+      catch(const std::exception&x){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();callbackFailed=attemptNumber==slot->options.retryPolicy.maxAttempts;r.message=x.what();}
+      catch(...){slot->budget->failed.fetch_add(1,std::memory_order_relaxed);s->metrics.Failed();callbackFailed=attemptNumber==slot->options.retryPolicy.maxAttempts;r.message="Unknown listener/filter exception";}
       if(attemptNumber<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attemptNumber,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
       else failed=true;
      }
-     s->metrics.ObserveLatency(EventLatencyKind::Callback,std::chrono::steady_clock::now()-callbackStarted);s->metrics.RecordOutcome({slot->options.consumerId,c.eventType,c.tenantId},failed?EventMetricOutcome::Failed:EventMetricOutcome::Delivered);if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
+     s->metrics.ObserveLatency(EventLatencyKind::Callback,std::chrono::steady_clock::now()-callbackStarted);if(callbackSucceeded)s->metrics.RecordOutcome({slot->options.consumerId,c.eventType,c.tenantId},EventMetricOutcome::Delivered);else if(callbackFailed)s->metrics.RecordOutcome({slot->options.consumerId,c.eventType,c.tenantId},EventMetricOutcome::Failed);if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
    }
    r.status=failed?EventStatus::ListenerFailed:(admissionRejected?EventStatus::ConsumerOverloaded:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers))));if(admissionRejected&&!failed)r.message=r.delivered?"Some consumer scopes rejected admission; delivered count is partial":"Consumer admission quota reached";s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}
    return r;
   };
-  s->metrics.Published();EventResult result;try{result=s->middleware.Execute(c,terminal);}catch(const std::exception&x){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,x.what());}catch(...){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,"Middleware threw an unknown exception");}
-  s->history.Append({c,result.status,result.delivered,result.message});Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,result.Accepted()?"delivered":"failed",result.message,std::chrono::system_clock::now(),c.classification});return result;
+  s->metrics.Published();s->metrics.RecordOutcome({{},c.eventType,c.tenantId},EventMetricOutcome::Published);EventResult result;try{result=s->middleware.Execute(c,terminal);}catch(const std::exception&x){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,x.what());}catch(...){s->metrics.Failed();result=EventResult::Failure(EventStatus::MiddlewareRejected,"Middleware threw an unknown exception");}
+  s->history.Append({c,result.status,result.delivered,result.message});if(result.status==EventStatus::Delivered)s->metrics.RecordOutcome({{},c.eventType,c.tenantId},EventMetricOutcome::Delivered);else if(result.status==EventStatus::Rejected)s->metrics.RecordOutcome({{},c.eventType,c.tenantId},EventMetricOutcome::Rejected);else if(result.status==EventStatus::ListenerFailed||result.status==EventStatus::MiddlewareRejected||result.status==EventStatus::StorageFailed)s->metrics.RecordOutcome({{},c.eventType,c.tenantId},EventMetricOutcome::Failed);Audit(s,{EventOperation::Publish,c.id,c.eventType,p.subject,c.source,c.tenantId,c.workspaceId,c.channel,result.Accepted()?"delivered":"failed",result.message,std::chrono::system_clock::now(),c.classification});return result;
  }
  struct PendingGuard{std::shared_ptr<State>s;~PendingGuard(){s->pendingTasks--;NotifyDrained(s);}};
  struct DispatchGuard{std::shared_ptr<State>s;~DispatchGuard(){s->activeDispatches--;NotifyDrained(s);}};
