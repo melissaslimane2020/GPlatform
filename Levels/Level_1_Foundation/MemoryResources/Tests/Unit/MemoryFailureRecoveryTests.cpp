@@ -3,6 +3,7 @@
 #include "Engine/Memory/Resources/ResourceManager.hpp"
 
 #include <cassert>
+#include <functional>
 #include <cstddef>
 #include <memory_resource>
 #include <new>
@@ -39,6 +40,20 @@ public:
         heap_.deallocate(pointer, bytes, alignment);
         assert(live_ != 0);
         --live_;
+    }
+};
+
+class ReentrantAllocator final : public Engine::IAllocator {
+    Engine::HeapAllocator heap_;
+public:
+    std::function<void()> on_deallocate;
+    void* allocate(std::size_t bytes, std::size_t alignment) override {
+        return heap_.allocate(bytes, alignment);
+    }
+    void deallocate(void* pointer, std::size_t bytes,
+                    std::size_t alignment) noexcept override {
+        if (on_deallocate) on_deallocate();
+        heap_.deallocate(pointer, bytes, alignment);
     }
 };
 
@@ -100,6 +115,47 @@ int main() {
         assert(snapshot.active_reservations == 0);
         assert(snapshot.categories.at("test").used == 0);
         assert(governed.live_allocations() == 0);
+    }
+
+    // Wrapper destructors detach live records under their mutex, then call
+    // upstream deallocation after unlocking. Reentrant upstream callbacks must
+    // therefore be able to query the wrapper without deadlocking.
+    {
+        ReentrantAllocator upstream;
+        {
+            Engine::TrackingAllocator tracking(upstream);
+            assert(tracking.allocate(32));
+            upstream.on_deallocate = [&] { (void)tracking.live_allocations(); };
+        }
+    }
+    {
+        ReentrantAllocator upstream;
+        {
+            Engine::BudgetAllocator budget(upstream, 128);
+            assert(budget.allocate(32));
+            upstream.on_deallocate = [&] { (void)budget.live_allocations(); };
+        }
+    }
+    {
+        ReentrantAllocator upstream;
+        Engine::EngineResourceGovernor governor(128);
+        assert(governor.set_category_limit("reentrant", 128));
+        {
+            Engine::GovernedAllocator governed(upstream, governor, "reentrant");
+            assert(governed.allocate(32));
+            upstream.on_deallocate = [&] { (void)governed.live_allocations(); };
+        }
+        assert(governor.snapshot().global_used == 0);
+    }
+    {
+        ReentrantAllocator upstream;
+        {
+            Engine::GuardedAllocator guarded(upstream, 4096);
+            void* block = guarded.allocate(32);
+            assert(block);
+            guarded.deallocate(block);
+            upstream.on_deallocate = [&] { (void)guarded.stats(); };
+        }
     }
 
     // Pool initialization allocates metadata and backing storage separately.
