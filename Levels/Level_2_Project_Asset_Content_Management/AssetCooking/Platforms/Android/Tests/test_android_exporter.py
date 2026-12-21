@@ -171,7 +171,7 @@ class AndroidExporterTests(unittest.TestCase):
     def test_banner_policy_rejects_invalid_screen_and_layout_configuration(self):
         self.manifest["ads"] = self._valid_admob_config()
         banner = self.manifest["ads"]["adUnits"][2]
-        banner["banner"] = {"visibleOnScreens": ["Gameplay", " gameplay "], "size": "adaptive"}
+        banner["banner"] = {"visibleOnScreens": ["Gameplay", "gameplay"], "size": "adaptive"}
         with self.assertRaisesRegex(exporter.ExportError, "visibleOnScreens"):
             exporter.validate(self.manifest, self.manifest_path)
         banner["banner"] = {"size": "giant"}
