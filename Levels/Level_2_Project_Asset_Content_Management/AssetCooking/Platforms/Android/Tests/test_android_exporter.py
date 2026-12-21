@@ -1124,12 +1124,25 @@ class AndroidExporterTests(unittest.TestCase):
         output = self.root / "generated-rewarded-interstitial"
         exporter.generate(self.manifest_path, output)
         bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
-        self.assertIn(
-            "ad.show(activity, reward -> emitReward(unit, state, requestId, reward));",
+        signature = re.search(
+            r"private\\s+static\\s+void\\s+emitReward\\s*\\(([^)]*)\\)",
             bridge,
         )
-        self.assertNotIn(
-            "ad.show(activity, reward -> emitReward(unit, state, reward));",
+        self.assertIsNotNone(signature, "emitReward declaration must exist in generated Java")
+        parameter_count = len([part for part in signature.group(1).split(",") if part.strip()])
+        invocations = re.findall(r"\\bemitReward\\s*\\(([^)]*)\\)", bridge)
+        self.assertEqual(len(invocations), 3, "both rewarded formats must emit rewards, plus the declaration")
+        call_arguments = invocations[1:]
+        self.assertEqual(len(call_arguments), 2, "Rewarded and Rewarded Interstitial must both emit rewards")
+        for arguments in call_arguments:
+            argument_count = len([part for part in arguments.split(",") if part.strip()])
+            self.assertEqual(
+                argument_count,
+                parameter_count,
+                f"emitReward call has {argument_count} arguments but declaration requires {parameter_count}: {arguments}",
+            )
+        self.assertIn(
+            "ad.show(activity, reward -> emitReward(unit, state, requestId, reward));",
             bridge,
         )
         self.assertIn(
