@@ -63,6 +63,17 @@ The Level 6 `AndroidAdsRuntime` state machine rejects requests until both consen
 
 Every callback carries the stable unit key and request ID. Level 6 ignores callbacks from older requests, preventing a late SDK response from mutating a replacement ad. Consent revocation tears down loaded/in-flight inventory; the Java adapter independently rechecks UMP and SDK readiness before every load and show.
 
+## Per-unit frequency capping
+
+Level 6 supports an optional per-unit presentation cap and minimum interval for all directly presented formats, including Rewarded and Rewarded Interstitial. The fields are part of the Level 6 `AndroidAdUnit` contract:
+
+- `maxPresentationsPerSession`: maximum accepted SDK `Shown` callbacks for that unit in the current runtime session. Zero means unlimited.
+- `minimumPresentationIntervalMs`: minimum monotonic interval between confirmed presentations of that unit. Zero disables interval spacing.
+
+Both checks run before a direct `Show` request. Interstitials apply these additional constraints on top of their existing safe-trigger, per-unit interstitial session cap, and cross-unit cooldown. A presentation is counted only after the matching request receives the SDK `Shown` event; load attempts, failed shows, stale callbacks, and a merely accepted Java dispatch do not consume the cap. A dismissal may replenish inventory, but it cannot bypass the presentation policy.
+
+These counters are in-memory and reset with the Level 6 runtime session. They are not a durable cross-process/game-account frequency cap. A cross-session cap requires a game-owned persistence implementation and a trusted account identity; do not simulate that guarantee with local ad SDK state or claim it is enforced by this contract.
+
 ## Tests
 
 `GPlatformAndroidAdsRuntimeTests` covers all seven stable formats, UMP/GMA gate enforcement, load/show transitions, stale callback rejection, one-time reward delivery, lifecycle visibility and destruction, consent revocation, and the JNI event contract. It also injects initialization-start, retry-scheduled, adapter-failure, and initialization-success events to prove that a failed attempt can recover and that adapter/unit failures remain independently diagnosable. Android exporter tests verify conditional runtime-manifest propagation, generated bridge configuration, SDK format loaders, initialization retry bounds/timeouts, adapter status extraction, and native host wiring.
