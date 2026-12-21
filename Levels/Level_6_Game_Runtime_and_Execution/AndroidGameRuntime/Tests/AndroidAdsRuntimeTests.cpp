@@ -26,9 +26,12 @@ public:
     }
     void Destroy(std::string_view key) noexcept override { destroyed.emplace_back(key); }
     void DestroyAll() noexcept override { ++destroyAllCount; }
+    bool RequestPrivacyOptions() noexcept override { ++privacyRequests; return privacyAccept; }
     bool accept{true};
     bool ready{true};
     int destroyAllCount{};
+    int privacyRequests{};
+    bool privacyAccept{true};
     std::vector<std::tuple<std::string, AndroidAdFormat, std::uint64_t>> loads, shows;
     std::vector<std::pair<std::string, bool>> visibility;
     std::vector<std::string> destroyed;
@@ -40,8 +43,12 @@ public:
     void OnAdsDiagnostic(const AndroidAdsDiagnostic& diagnostic) noexcept override {
         diagnostics.push_back(diagnostic);
     }
+    void OnPrivacyOptionsResult(bool success, std::string_view message) noexcept override {
+        privacyResults.emplace_back(success, std::string(message));
+    }
     std::vector<AndroidAdEvent> received;
     std::vector<AndroidAdsDiagnostic> diagnostics;
+    std::vector<std::pair<bool, std::string>> privacyResults;
 };
 
 AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
@@ -68,6 +75,27 @@ int main() {
         unit("rewarded-interstitial", AndroidAdFormat::RewardedInterstitial),
         unit("native", AndroidAdFormat::Native),
         unit("app-open", AndroidAdFormat::AppOpen)}));
+
+    // The game settings/privacy menu requests UMP through the Level 6-owned API.
+    assert(runtime.ShowPrivacyOptionsForm());
+    assert(backend.privacyRequests == 1);
+    backend.privacyAccept = false;
+    assert(!runtime.ShowPrivacyOptionsForm());
+    assert(backend.privacyRequests == 2);
+    backend.privacyAccept = true;
+
+    GpAndroidAdEventV1 privacyResult{};
+    privacyResult.struct_size = sizeof(privacyResult);
+    privacyResult.event_type = GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED;
+    std::strncpy(privacyResult.unit_key, "__gplatform_privacy__",
+                 sizeof(privacyResult.unit_key) - 1);
+    runtime.OnHostEvent(privacyResult);
+    assert(events.privacyResults.size() == 1 && events.privacyResults.back().first);
+    privacyResult.event_type = GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED;
+    std::strncpy(privacyResult.message, "UMP form failed", sizeof(privacyResult.message) - 1);
+    runtime.OnHostEvent(privacyResult);
+    assert(events.privacyResults.size() == 2 && !events.privacyResults.back().first);
+    assert(events.privacyResults.back().second == "UMP form failed");
 
     // UMP consent and completed GMA initialization are both mandatory.
     assert(!runtime.Load("banner"));
