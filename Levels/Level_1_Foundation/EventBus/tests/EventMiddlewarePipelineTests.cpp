@@ -1,5 +1,6 @@
 #include <GPlatform/Events/EventMiddlewarePipeline.hpp>
 #include <cassert>
+#include <atomic>
 #include <chrono>
 #include <stdexcept>
 #include <string>
