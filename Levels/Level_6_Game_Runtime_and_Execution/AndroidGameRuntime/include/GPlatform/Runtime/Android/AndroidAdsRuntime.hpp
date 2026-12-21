@@ -548,12 +548,15 @@ private:
             ? std::numeric_limits<std::uint64_t>::max() : nowMs + delay;
     }
     [[nodiscard]] bool LoadEntry(Entry& entry, std::uint64_t nowMs = 0) noexcept {
+        if (nowMs == 0) nowMs = lastInventoryTickMs_;
+        nowMs = std::max(nowMs, lastInventoryTickMs_);
         if (!CanRequestAds() || !foreground_ || entry.state == AndroidAdState::Loading ||
             entry.state == AndroidAdState::Loaded || entry.state == AndroidAdState::Showing ||
             entry.loadRequestsThisSession >= entry.unit.maxLoadRequestsPerSession ||
             entry.consecutiveLoadFailures >= entry.unit.maxLoadAttempts ||
+            nowMs < entry.nextRetryAtMs ||
+            (entry.lastRequestAtMs != 0 && nowMs - entry.lastRequestAtMs < entry.unit.minimumRequestIntervalMs) ||
             nextRequestId_ >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
-        if (nowMs == 0) nowMs = lastInventoryTickMs_;
         const auto requestId = ++nextRequestId_;
         entry.requestId = requestId; entry.rewardDelivered = false; entry.state = AndroidAdState::Loading;
         ++entry.loadRequestsThisSession;
