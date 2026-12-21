@@ -11,10 +11,6 @@
         target_link_options(GPlatformWorldLifecycleTests PRIVATE /fsanitize=address)
     endif()
     add_test(NAME GPlatform.WorldLifecycle COMMAND GPlatformWorldLifecycleTests)
-endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformMultiWorldManagerTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/MultiWorldManagerTests.cpp
@@ -28,10 +24,6 @@ if(GPLATFORM_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.MultiWorldManager COMMAND GPlatformMultiWorldManagerTests)
     set_tests_properties(GPlatform.MultiWorldManager PROPERTIES LABELS "world;multi-world;integration" TIMEOUT 60)
-endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformWorldIntegrationStressTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/WorldIntegrationStressTests.cpp
@@ -46,4 +38,3 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldIntegrationStress COMMAND GPlatformWorldIntegrationStressTests)
     set_tests_properties(GPlatform.WorldIntegrationStress PROPERTIES
         LABELS "world;integration;stress;concurrency" TIMEOUT 180)
-endif()
