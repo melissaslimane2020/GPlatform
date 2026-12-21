@@ -163,7 +163,10 @@ public:
     }
 
     void PumpHostEvents(std::size_t maximumEvents = 32) noexcept {
-        if (!configured_ || !api_ || !api_->poll_event) return;
+        constexpr auto pollApiSize = offsetof(GpAndroidAdsApiV1, poll_event) +
+                                     sizeof(((GpAndroidAdsApiV1*)nullptr)->poll_event);
+        if (!configured_ || !api_ || api_->abi_version != GPLATFORM_ANDROID_ADS_API_V1 ||
+            api_->struct_size < pollApiSize || !api_->poll_event) return;
         RefreshReadiness();
         for (std::size_t i = 0; i < std::min<std::size_t>(maximumEvents, 256); ++i) {
             GpAndroidAdEventV1 event{};
