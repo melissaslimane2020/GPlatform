@@ -33,9 +33,11 @@ namespace
         int destroyed = 0;
         auto texture = std::make_shared<TextureResource>(&destroyed);
 
-        Require(ownership.RegisterWorld(borrower), "Borrower world identity could not be registered.");
         Require(ownership.RegisterOwner(owner, "textures/hero/albedo", texture),
             "World could not adopt a resource.");
+        Require(!ownership.Acquire<TextureResource>(borrower, "textures/hero/albedo"),
+            "An unregistered borrower world was allowed to acquire a resource.");
+        Require(ownership.RegisterWorld(borrower), "Borrower world identity could not be registered.");
         Require(!ownership.RegisterOwner(owner, "textures/hero/albedo", texture),
             "Duplicate resource identity was accepted.");
         Require(ownership.IsOwnedBy("textures/hero/albedo", owner.GetWorldId()),
@@ -61,6 +63,10 @@ namespace
             "Final lease release did not reclaim the resource.");
         texture.reset();
         Require(destroyed == 1, "Resource destructor did not run exactly once.");
+        ownership.UnregisterWorld(borrower);
+        Require(!ownership.IsRegisteredWorld(borrower) &&
+            !ownership.Acquire<TextureResource>(borrower, "textures/hero/albedo"),
+            "An unregistered borrower identity remained authorized.");
     }
 
     void TestLifecycleBoundReleaseAndWorldIsolation()
