@@ -89,8 +89,9 @@ partial-initialization rollback, reverse-order shutdown, and session restart.
 It composes Level 6 engine/runtime services, Level 3 scene services, Level 2
 project/asset services, and Level 10 editor document/UI services through their
 existing public interfaces. It does not move domain implementation into Level 10.
-The Windows process entry point owns only COM process setup, invokes the
-Composition Root, runs the platform message loop, and pairs COM teardown.
+The Windows process entry point owns only COM setup/teardown and invokes the
+Level 10 Windows editor host. The host owns the Win32 message loop and delegates
+application service startup/shutdown to the Composition Root.
 
 The application startup dependency order is Level 6 Core Engine Runtime, Level 6
 Game Runtime, Level 3 Scene Services, then Level 10 editor document services.
