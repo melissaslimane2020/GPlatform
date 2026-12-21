@@ -515,6 +515,9 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("placementGravity", bridge)
         self.assertIn("cancelRewardedInterstitial", bridge)
         self.assertIn("setAdVisible", bridge)
+        self.assertLess(bridge.index("activityRef = new WeakReference<>(activity)"),
+                        bridge.index("if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;"))
+        self.assertIn("Rebind the current Activity", bridge)
         self.assertIn('PrivacyOptionsRequirementStatus.REQUIRED', bridge)
         self.assertIn('button.setText("Privacy options")', bridge)
         self.assertIn('button.setContentDescription("Open privacy and consent options")', bridge)
