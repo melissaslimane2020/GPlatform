@@ -157,6 +157,8 @@ public final class GPlatformAdMobBridge {
         boolean rewardSent;
         boolean manuallyHidden;
         int bannerWidthDp = -1;
+        int pendingBannerWidthDp = -1;
+        Runnable bannerResizeRunnable;
         FrameLayout bannerRoot;
         View.OnLayoutChangeListener bannerRootLayoutListener;
         View.OnLayoutChangeListener bannerViewLayoutListener;
@@ -819,9 +821,7 @@ public final class GPlatformAdMobBridge {
                 ? AdSize.BANNER : AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, Math.max(1, widthDp));
     }
 
-    private static void resizeBannerForCurrentWindow(Activity activity, Unit unit, UnitState state) {
-        if (state.bannerView == null || state.bannerRoot == null) return;
-        FrameLayout root = state.bannerRoot;
+    private static int availableBannerWidthDp(Activity activity, FrameLayout root) {
         int availablePx = Math.max(1, root.getWidth() - root.getPaddingLeft() - root.getPaddingRight());
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             android.view.WindowInsets insets = root.getRootWindowInsets();
@@ -832,11 +832,36 @@ public final class GPlatformAdMobBridge {
             DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
             availablePx = Math.max(1, metrics.widthPixels - root.getPaddingLeft() - root.getPaddingRight());
         }
-        int widthDp = Math.max(1, Math.round(availablePx / activity.getResources().getDisplayMetrics().density));
+        return Math.max(1, Math.round(availablePx / activity.getResources().getDisplayMetrics().density));
+    }
+
+    /**
+     * Debounces transient layout sizes and issues a fresh SDK request for a materially
+     * different adaptive width. AdView.resize() alone is insufficient because the
+     * anchored adaptive size is part of the request configuration.
+     */
+    private static void resizeBannerForCurrentWindow(Activity activity, Unit unit, UnitState state) {
+        if (activity == null || activity.isFinishing() || state.bannerView == null ||
+                state.bannerRoot == null || !"adaptive".equals(unit.bannerSize)) return;
+        int widthDp = availableBannerWidthDp(activity, state.bannerRoot);
         if (widthDp == state.bannerWidthDp) return;
-        state.bannerWidthDp = widthDp;
-        state.bannerView.resize(bannerSize(activity, unit, widthDp));
-        state.bannerView.requestLayout();
+        state.pendingBannerWidthDp = widthDp;
+        if (state.bannerResizeRunnable != null) MAIN.removeCallbacks(state.bannerResizeRunnable);
+        state.bannerResizeRunnable = () -> {
+            state.bannerResizeRunnable = null;
+            if (state.bannerView == null || state.bannerRoot == null || activityRef.get() != activity ||
+                    STATES.get(unit.key) != state) return;
+            int settledWidthDp = availableBannerWidthDp(activity, state.bannerRoot);
+            state.pendingBannerWidthDp = -1;
+            if (settledWidthDp == state.bannerWidthDp) return;
+            long requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
+            if (requestId == 0) requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
+            destroyState(state);
+            state.requestId = requestId;
+            state.manuallyHidden = false;
+            loadBanner(activity, unit, state);
+        };
+        MAIN.postDelayed(state.bannerResizeRunnable, 180L);
     }
 
     private static void reserveBannerSpace(Unit unit, UnitState state) {
@@ -1220,6 +1245,11 @@ public final class GPlatformAdMobBridge {
 
     private static void destroyState(UnitState state) {
         final boolean hadBannerView = state.bannerView != null;
+        if (state.bannerResizeRunnable != null) {
+            MAIN.removeCallbacks(state.bannerResizeRunnable);
+            state.bannerResizeRunnable = null;
+        }
+        state.pendingBannerWidthDp = -1;
         if (state.bannerView != null) {
             if (state.bannerRoot != null && state.bannerRootLayoutListener != null)
                 state.bannerRoot.removeOnLayoutChangeListener(state.bannerRootLayoutListener);
