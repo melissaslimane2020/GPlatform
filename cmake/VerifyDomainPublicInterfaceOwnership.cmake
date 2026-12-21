@@ -41,25 +41,26 @@ foreach(_header IN LISTS _all_headers)
     endif()
 endforeach()
 
-# Catch stale build-target include roots without rejecting intentional existence
-# guards that merely verify the old directory stays absent.
+# Catch stale root include roots in complete CMake files, including
+# multi-line target_include_directories() declarations. RuntimeExecution is
+# excluded because its explicit EXISTS() guard must name the forbidden path
+# to prevent that path from being recreated; it does not expose it to a target.
 file(GLOB_RECURSE _cmake_files LIST_DIRECTORIES FALSE
     "${_root}/CMakeLists.txt" "${_root}/*/CMakeLists.txt" "${_root}/*.cmake")
 set(_legacy_project_include "\${PROJECT_SOURCE_DIR}/include")
 set(_legacy_cmake_include "\${CMAKE_SOURCE_DIR}/include")
 foreach(_cmake_file IN LISTS _cmake_files)
-    file(STRINGS "${_cmake_file}" _cmake_lines)
-    foreach(_line IN LISTS _cmake_lines)
-        if(_line MATCHES "(target_)?include_directories")
-            string(FIND "${_line}" "${_legacy_project_include}" _project_path_pos)
-            string(FIND "${_line}" "${_legacy_cmake_include}" _cmake_path_pos)
-            if(NOT _project_path_pos EQUAL -1 OR NOT _cmake_path_pos EQUAL -1)
-                file(RELATIVE_PATH _relative "${_root}" "${_cmake_file}")
-                message(FATAL_ERROR
-                    "Build target still consumes the legacy repository-root include path in ${_relative}: ${_line}")
-            endif()
-        endif()
-    endforeach()
+    if(_cmake_file MATCHES "/RuntimeExecution/CMakeLists\\.txt$")
+        continue()
+    endif()
+    file(READ "${_cmake_file}" _cmake_text)
+    string(FIND "${_cmake_text}" "${_legacy_project_include}" _project_path_pos)
+    string(FIND "${_cmake_text}" "${_legacy_cmake_include}" _cmake_path_pos)
+    if(NOT _project_path_pos EQUAL -1 OR NOT _cmake_path_pos EQUAL -1)
+        file(RELATIVE_PATH _relative "${_root}" "${_cmake_file}")
+        message(FATAL_ERROR
+            "Build metadata still refers to the legacy repository-root include path: ${_relative}")
+    endif()
 endforeach()
 
 message(STATUS "GPlatform domain public-interface ownership verified.")
