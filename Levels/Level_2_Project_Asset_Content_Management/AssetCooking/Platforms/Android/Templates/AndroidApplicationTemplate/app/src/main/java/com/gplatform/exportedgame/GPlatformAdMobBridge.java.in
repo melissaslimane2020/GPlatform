@@ -69,6 +69,7 @@ public final class GPlatformAdMobBridge {
     private static final String SDK_COMPONENT = "__gplatform_sdk__";
     private static final int SDK_INIT_STARTED = 9, SDK_INIT_COMPLETED = 10;
     private static final int SDK_INIT_FAILED = 11, SDK_RETRY_SCHEDULED = 12, SDK_ADAPTER_STATUS = 13;
+    private static final int PRIVACY_OPTIONS_COMPLETED = 14, PRIVACY_OPTIONS_FAILED = 15;
     private static final int MAX_INITIALIZATION_ATTEMPTS = 4;
     private static final long INITIALIZATION_TIMEOUT_MS = 30000L;
     private static final long INITIAL_RETRY_DELAY_MS = 1000L;
@@ -349,7 +350,7 @@ public final class GPlatformAdMobBridge {
         Activity activity = activityRef.get();
         if (activity == null || activity.isFinishing() || !privacyOptionsRequired) return false;
         MAIN.post(() -> showPrivacyOptionsForm(activity, error -> {
-            final int type = error == null ? 14 : 15;
+            final int type = error == null ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED;
             emit("__gplatform_privacy__", 0L, type, error == null ? 0 : 1,
                     0, "UMP/PrivacyOptions", error == null ? "" : error);
         }));
