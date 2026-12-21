@@ -83,10 +83,11 @@ frame but does not replace durable sequence tracking.
 - Monitor authentication failures, expired credentials, replay rejection,
   authorization denials, and key-rotation completion without logging keys,
   proofs, plaintext payloads, or authentication tags.
-- `AuthenticateOutbound` performs outbound proof-envelope validation; the
-  remote receiver performs the cryptographic HMAC verification against the
-  sender identity. The host must create the proof using the correct local
-  identity and pairwise secret.
+- Construct `OpenSslSecurityProvider` with the local node identity.
+  `AuthenticateOutbound` verifies the sender proof's HMAC against the
+  destination's pairwise key; the remote receiver independently verifies the
+  same proof against the source identity. The host must create the proof using
+  the correct local identity and pairwise secret.
 - The proof replay cache is process-local and bounded. A multi-process or
   multi-host deployment that shares one peer identity must coordinate proof
   nonces externally or issue separate identities per process.
