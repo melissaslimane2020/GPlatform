@@ -166,3 +166,32 @@ AndroidHostCoordinator coordinator(gameSession, renderer, audio, &adsSession);
 - The host coordinator pumps ads events and inventory policy independently of whether the gameplay session accepts its current frame advance. This prevents a temporary gameplay-frame stall from freezing SDK callbacks, expiry, or retry processing.
 - Pause hides persistent views and closes the host foreground gate; resume restores the gate and eligible views; stop destroys host ad objects and allows inventory to be rebuilt on resume; destroy permanently closes the session.
 - These contracts are covered by runtime tests for Banner/Native/App Open trigger routing and show-failure recovery. Device/JNI behavior still requires Android instrumentation on a configured toolchain.
+
+
+## Phase D: game reward authority and persistence
+
+`include/GPlatform/Runtime/Android/AndroidRewardService.hpp` defines the Level 6 reward contract and the authoritative client-side grant pipeline.
+
+### Reward contract
+
+Each reward contract binds exactly one rewarded ad unit to a stable game reward identifier, item key, positive amount, and verification mode. Duplicate reward IDs, duplicate ad-unit bindings, malformed identifiers, and non-positive amounts are rejected during configuration. The service accepts only the exact item and amount already validated by `AndroidAdsRuntime`; it does not trust arbitrary values from game code.
+
+### Grant and de-duplication
+
+Construct `AndroidRewardService` as the `IAndroidAdsEvents` implementation passed to `AndroidAdsSession`. It validates `RewardEarned`, commits the grant through `IAndroidRewardStore`, and only then notifies `IAndroidRewardEvents::OnRewardGranted`. Other ad events and diagnostics are forwarded to the downstream event sink.
+
+The save-system adapter must implement `IAndroidRewardStore::Commit` as one atomic durable operation: persist the reward mutation and its idempotency key together. A duplicate key returns `AlreadyCommitted` and must not mutate the player's balance again. A storage error is reported as rejection and is never acknowledged as a grant. Client-callback idempotency is scoped by session ID, ad unit, and request generation. This prevents callback replay and duplicate processing within a saved session; account-wide deduplication requires the server transaction identity.
+
+### Save-game integration
+
+The reward service deliberately does not invent a second save-file format or write directly beside the game's save system. The owner of the game's save data implements `IAndroidRewardStore` using its existing transactional save mechanism. The atomic record must contain the reward ID, item, amount, session/request identity, and idempotency key. The game save transaction must commit the inventory/currency change and receipt in the same durable operation. Do not acknowledge `OnRewardGranted` until that commit succeeds.
+
+### Server-side verification (SSV)
+
+A reward contract can require `ServerSideVerified`. In this mode the service refuses to grant unless an injected `IAndroidServerRewardVerifier` returns an authoritative server transaction ID. That transaction ID becomes the global idempotency key, so repeated client callbacks or repeated processing of the same SSV transaction cannot grant twice across sessions.
+
+The verifier is an integration boundary for the game's trusted backend, which must correlate the Google AdMob SSV notification with the ad unit, user/session, and reward transaction. A client callback is not an SSV receipt and must never be treated as one. The current Android ads host ABI does not transport an SSV transaction receipt, and this phase does not claim that the generated Java/Google Mobile Ads bridge or a game backend endpoint has been wired to Google's SSV callback. Production SSV requires that separate Level 2 generated-Android-project configuration and trusted backend endpoint before selecting `ServerSideVerified` in a shipped game.
+
+### Test coverage and boundary
+
+`GPlatformAndroidRewardServiceTests` covers contract validation, exact reward matching, replay handling, storage failure, session-scoped request keys, SSV verifier rejection, and global transaction de-duplication. These are native contract tests; they do not exercise Google SDK SSV callbacks, a remote backend, or a production save database.
