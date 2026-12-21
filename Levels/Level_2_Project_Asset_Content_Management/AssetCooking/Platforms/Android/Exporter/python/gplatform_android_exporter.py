@@ -812,6 +812,14 @@ public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCa
                 ConsentInformation.ConsentStatus.NOT_REQUIRED));
         assertEquals("OBTAINED", GPlatformAdMobBridge.consentStatusName(
                 ConsentInformation.ConsentStatus.OBTAINED));
+        assertFalse(GPlatformAdMobBridge.consentStatusNormallyAllowsAds(
+                ConsentInformation.ConsentStatus.UNKNOWN));
+        assertFalse(GPlatformAdMobBridge.consentStatusNormallyAllowsAds(
+                ConsentInformation.ConsentStatus.REQUIRED));
+        assertTrue(GPlatformAdMobBridge.consentStatusNormallyAllowsAds(
+                ConsentInformation.ConsentStatus.NOT_REQUIRED));
+        assertTrue(GPlatformAdMobBridge.consentStatusNormallyAllowsAds(
+                ConsentInformation.ConsentStatus.OBTAINED));
     }
 
     public void testGameMenuModeDoesNotCreateFloatingPrivacyControl() throws Exception {
