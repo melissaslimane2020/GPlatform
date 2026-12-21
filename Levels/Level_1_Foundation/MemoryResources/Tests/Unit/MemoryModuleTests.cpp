@@ -155,6 +155,16 @@ int main(){
  
 
 
+ bool null_pmr_rejected = false;
+ try {
+     Engine::SharedMemoryResourceAllocator<int> invalid_resource(
+         std::shared_ptr<std::pmr::memory_resource>{});
+     (void)invalid_resource;
+ } catch (const Engine::AllocationError&) {
+     null_pmr_rejected = true;
+ }
+ assert(null_pmr_rejected);
+
  // PMR registry storage and shared resource-object control blocks retain their
  // memory resource even after the registry facade has been destroyed.
  auto counting_resource = std::make_shared<CountingMemoryResource>();
