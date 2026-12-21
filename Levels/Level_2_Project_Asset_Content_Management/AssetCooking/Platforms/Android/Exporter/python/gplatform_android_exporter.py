@@ -73,7 +73,7 @@ def validate_admob_configuration(ads):
         if color_key in privacy:
             require(isinstance(privacy[color_key], str) and
                     re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", privacy[color_key]),
-                    f"ads.privacyOptions.{color_key} must be #RRGGBB or #RRGGBBAA")
+                    f"ads.privacyOptions.{color_key} must be #RRGGBB or #AARRGGBB")
     for map_key, max_length in (("labels", 64), ("contentDescriptions", 128)):
         translations = privacy.get(map_key, {})
         require(isinstance(translations, dict), f"ads.privacyOptions.{map_key} must be an object")
