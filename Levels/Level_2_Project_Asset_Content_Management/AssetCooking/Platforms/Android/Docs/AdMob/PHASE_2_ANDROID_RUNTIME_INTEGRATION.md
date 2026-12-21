@@ -136,7 +136,40 @@ Example native game integration: call `adsRuntime.SetCurrentGameScreen("MainMenu
 
 Refresh cadence is controlled by the AdMob ad-unit settings. The Next-Gen SDK performs configured automatic refresh while the banner is visible. The bridge does not run a competing timer, does not issue a second request after a refresh failure, and does not retry failed banner requests in a tight loop. If automatic refresh is not configured, subsequent requests remain under the game's normal runtime lifecycle. See Google's [Next-Gen banner refresh guidance](https://developers.google.com/admob/android/next-gen/banner) and [AdView lifecycle API](https://developers.google.com/admob/android/next-gen/reference/com/google/android/libraries/ads/mobile/sdk/banner/AdView).
 
-Exporter validation rejects malformed screen allow-lists, unsupported sizes/positions, non-boolean reservation settings, and banner policy on non-banner formats. Generated bridge tests assert screen selection, adaptive resize hooks, and reservation restoration. Device verification is still required for actual GameActivity surface insets and orientation behavior across Android versions.\n\n## Native ad presentation policy
+Exporter validation rejects malformed screen allow-lists, unsupported sizes/positions, non-boolean reservation settings, and banner policy on non-banner formats. Generated bridge tests assert screen selection, adaptive resize hooks, and reservation restoration. Device verification is still required for actual GameActivity surface insets and orientation behavior across Android versions.\n\n## App Open lifecycle manager
+
+App Open units are lifecycle policies, not ordinary full-screen placements. The validated `trigger` is one of:
+
+- `cold-start`: one opportunity for the initial foreground session after the game reports a content screen.
+- `foreground-resume`: an opportunity after the Activity/runtime returns from background.
+- `both`: both opportunities, each at most once per qualifying transition.
+
+The generated bridge owns the opportunity manager. It does not display App Open directly from `onResume` or immediately when a load completes:
+
+1. Level 6 foreground notifications are forwarded through the existing ads API to `setRuntimeResumed`. The game's screen transition notifications reach `setCurrentGameScreen`.
+2. The manager waits until UMP permits requests, GMA initialization has completed, the runtime is foregrounded, and a non-empty game screen is active. Screen IDs containing `loading`, `splash`, `boot`, `consent`, or `privacy` are treated as non-content screens.
+3. A 1200 ms stability window is applied. A screen transition cancels the pending opportunity and starts a new window for the new screen. The callback captures the screen and generation so an older delayed load cannot display over a newer transition.
+4. The app-open opportunity is deferred while UMP privacy UI is showing. It is also rejected if the Activity is finishing, consent/SDK readiness is lost, the app is backgrounded, or the loaded ad exceeds the four-hour TTL.
+5. If a valid ad is already cached it is shown; otherwise the manager loads one and shows it only if the same foreground/content opportunity remains valid. Load/show failures are surfaced as normal AdMob events and the ad is destroyed through the shared inventory cleanup path.
+
+Example:
+
+```json
+{
+  "id": "app-open-main",
+  "format": "app_open",
+  "enabled": true,
+  "trigger": "both",
+  "testUnitId": "ca-app-pub-3940256099942544/9257395921",
+  "productionUnitId": "ca-app-pub-1234567890123456/1234567896"
+}
+```
+
+The game should report stable, user-visible screen IDs through the existing Level 6 screen API, for example `Loading` while assets are being prepared and `MainMenu` after the first playable/content screen is ready. The manager intentionally does not infer readiness from Activity resume alone. If a project uses other loading/consent screen names, those names should also be kept out of its app-open trigger window by reporting the actual content screen only after readiness.
+
+Exporter validation and the JSON schema reject unsupported App Open trigger values. Regression tests cover the lifecycle manager's cold-start/resume policies, delayed stability gate, cancellation on screen transitions, UMP privacy gate, loading-screen suppression, expiry handling, and trigger validation. Android device testing is still required to verify the exact transition timing and SDK behavior across cold launch, rapid scene changes, background/foreground return, and UMP form display.
+
+## Native ad presentation policy
 
 Native ad units may declare an optional `native` object. Level 2 validates the object before generation and the generated bridge applies it when constructing the SDK-registered `NativeAdView`:
 
