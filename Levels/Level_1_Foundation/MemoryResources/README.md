@@ -378,3 +378,27 @@ MemoryResources ليست مجرد مكتبة تخصيص ذاكرة؛ إنها ع
 - WorldResourceOwnership لا يقبل هوية رقمية وحدها لإثبات صلاحية المستعير. يجب تسجيل كائن World نفسه عبر RegisterWorld، ويقارن النظام عنوان الكائن المسجل مع كائن المستعير في كل Acquire. يقوم RegisterOwner بتسجيل المالك تلقائياً، ويجب إلغاء تسجيل العوالم المستعيرة عبر UnregisterWorld أو ربط التنظيف بـWorldLifecycleManager. إلغاء التسجيل يمنع عمليات الاقتناء اللاحقة، ولا يلغي leases قائمة بالفعل.
 - اختبار FixedMemoryPool يشغّل نفسه في subprocess بوضع خاص، ويترك block مستعاراً عند الخروج. يجب أن يفشل child process عبر destructor fail-fast، بينما يظل test runner الرئيسي حياً ويتحقق من رمز الخروج غير الصفري. هذا اختبار subprocess وليس مجرد استدعاء Reset() السلبي.
 - اختبارات هذه العقود أضيفت إلى MemoryModuleTests.cpp وWorldResourceOwnershipTests.cpp وFixedMemoryPoolTests.cpp. إضافة الاختبار لا تعني نجاح تشغيله؛ يجب تسجيل نتيجة configure/build/CTest لكل منصة قبل اعتماد العقد كـVerified.
+
+
+## 29. القياسات التفصيلية ومصفوفة الاختبار والأداء
+
+- القياس التفصيلي في MemoryManager اختياري لتجنب كلفة الساعة والـatomics في المسار الساخن افتراضياً. يفعّل عبر set_diagnostics_enabled(true)، وتُقرأ لقطة DiagnosticsSnapshot عبر diagnostics_snapshot(). تشمل اللقطة عدد حالات فشل التخصيص، التخصيصات الحية والبايتات الحالية والذروة، ولقطة EngineResourceGovernor للفئات بما فيها used/peak/reservations/rejections، وتوزيع زمن allocate/deallocate.
+- تُحسب P50/P95/P99 من histogram ثابت ذي 64 خانة لوغاريتمية؛ القيم المعادة حدود عليا تقريبية للخانات وليست عينات latency خاماً أو percentiles دقيقة. لذلك تصلح للتشخيص المقارن ولا ينبغي تقديمها كقياسات nanosecond دقيقة. قياس fragmentation وRSS وmetadata attribution على مستوى كل allocator ما زال بحاجة إلى instrumented backend موحد.
+- إعدادات البناء الاختيارية: GPLATFORM_MEMORY_SANITIZER يقبل NONE أو ADDRESS أو UNDEFINED أو THREAD أو ADDRESS_UNDEFINED. استخدم مجلد بناء منفصلاً لكل قيمة، ولا تجمع ThreadSanitizer مع libFuzzer. تتطلب sanitizer configurations الحالية مترجم GCC أو Clang.
+- GPLATFORM_BUILD_FUZZERS يضيف هدف GPlatformMemoryResourcesFuzz، ويتطلب Clang مع libFuzzer. يغطي مدخل fuzz عمليات StackArena وResourceManager وEngineResourceGovernor؛ لم يتم تشغيل corpus أو fuzz campaign في هذه الجولة.
+- GPLATFORM_BUILD_BENCHMARKS يضيف GPlatformMemoryResourcesBenchmarks لقياس HeapAllocator وPoolAllocator وLinearArena وMemoryManager مع workload وعدد iterations قابل للتحديد من command line. يطبع CSV-style throughput/latency ويعرض P50/P95/P99 من MemoryManager. لا توجد baseline أو نتائج أداء معتمدة قبل تشغيله على جهاز ومنصة محددين.
+
+أمثلة إعداد منفصلة من جذر المستودع:
+
+```powershell
+cmake -S . -B build-memory-asan -DGPLATFORM_BUILD_TESTS=ON -DGPLATFORM_MEMORY_SANITIZER=ADDRESS
+cmake --build build-memory-asan --config Debug
+ctest --test-dir build-memory-asan -C Debug -L memory --output-on-failure
+
+cmake -S . -B build-memory-ubsan -DGPLATFORM_BUILD_TESTS=ON -DGPLATFORM_MEMORY_SANITIZER=UNDEFINED
+cmake -S . -B build-memory-tsan -DGPLATFORM_BUILD_TESTS=ON -DGPLATFORM_MEMORY_SANITIZER=THREAD
+cmake -S . -B build-memory-fuzz -DGPLATFORM_BUILD_FUZZERS=ON -DCMAKE_CXX_COMPILER=clang++
+cmake --build build-memory-fuzz --target GPlatformMemoryResourcesFuzz
+cmake -S . -B build-memory-bench -DGPLATFORM_BUILD_BENCHMARKS=ON
+cmake --build build-memory-bench --target GPlatformMemoryResourcesBenchmarks
+```
