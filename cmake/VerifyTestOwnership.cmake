@@ -30,27 +30,17 @@ foreach(_cmake_file IN LISTS _cmake_files)
     endif()
 endforeach()
 
-# CMake rejects duplicate concrete target definitions at configure time. This
-# source-level guard additionally catches duplicate declarations before target
-# generation and reports the owning build files.
-set(_target_owners)
-foreach(_cmake_file IN LISTS _cmake_files)
-    file(READ "${_cmake_file}" _cmake_text)
-    string(REGEX MATCHALL
-        "add_(executable|library)[ \t\r\n]*\\([ \t\r\n]*[A-Za-z0-9_.:+-]+"
-        _target_declarations "${_cmake_text}")
-    foreach(_declaration IN LISTS _target_declarations)
-        string(REGEX REPLACE
-            "^add_(executable|library)[ \t\r\n]*\\([ \t\r\n]*" ""
-            _target_name "${_declaration}")
-        string(STRIP "${_target_name}" _target_name)
-        if(_target_name IN_LIST _seen_targets)
-            message(FATAL_ERROR
-                "Duplicate CMake target '${_target_name}' found while scanning ${_cmake_file}; prior owners: ${_target_owners}")
-        endif()
-        list(APPEND _seen_targets "${_target_name}")
-        list(APPEND _target_owners "${_cmake_file}:${_target_name}")
-    endforeach()
+# A source implementation must be compiled by one root test target only.
+# Shared implementation files belong in a support library linked by consumers.
+file(READ "${_root}/CMakeLists.txt" _root_cmake)
+string(REGEX MATCHALL "[A-Za-z0-9_./-]+\\.cpp" _root_cpp_sources "${_root_cmake}")
+set(_seen_root_cpp_sources)
+foreach(_source IN LISTS _root_cpp_sources)
+    if(_source IN_LIST _seen_root_cpp_sources)
+        message(FATAL_ERROR
+            "Duplicate C++ source registration in root CMakeLists.txt: ${_source}. Compile it once in an owning support target.")
+    endif()
+    list(APPEND _seen_root_cpp_sources "${_source}")
 endforeach()
 
-message(STATUS "Test ownership layout and unique CMake target declarations verified")
+message(STATUS "Test ownership layout and unique root C++ source registration verified")
