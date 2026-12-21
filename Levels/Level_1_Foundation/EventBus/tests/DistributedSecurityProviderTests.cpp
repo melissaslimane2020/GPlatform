@@ -14,10 +14,8 @@ int main() {
     const auto now = Clock::now();
     OpenSslSecurityProvider provider;
     OpenSslSecurityProvider::Key keyA{}, keyB{};
-    for (std::size_t i = 0; i < keyA.size(); ++i) {
-        keyA[i] = static_cast<std::byte>(i + 1);
-        keyB[i] = static_cast<std::byte>(0xa0u + static_cast<unsigned>(i));
-    }
+    assert(OpenSslSecurityProvider::GenerateKey(keyA));
+    assert(OpenSslSecurityProvider::GenerateKey(keyB));
 
     OpenSslSecurityProvider::PeerKey credentialA;
     credentialA.keyId = "key-a";
@@ -28,11 +26,9 @@ int main() {
     std::string error;
     assert(provider.InstallPeerKey("node-a", credentialA, true, error));
 
-    std::array<std::byte, 16> nonce{};
-    nonce[0] = std::byte{0x11};
     std::vector<std::byte> proof;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
-        "node-a", "key-a", keyA, now, nonce, proof));
+        "node-a", "key-a", keyA, now, proof));
     assert(provider.Authenticate("node-a", proof));
     assert(!provider.Authenticate("node-a", proof)); // proof replay is rejected
     assert(provider.Authorize("node-a", "events.alpha"));
@@ -62,11 +58,9 @@ int main() {
     assert(provider.InstallPeerKey("node-a", credentialB, true, error));
     assert(provider.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
     assert(decrypted == plaintext);
-    std::array<std::byte, 16> nonceB{};
-    nonceB[0] = std::byte{0x22};
     std::vector<std::byte> proofB;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
-        "node-a", "key-b", keyB, now, nonceB, proofB));
+        "node-a", "key-b", keyB, now, proofB));
     assert(provider.Authenticate("node-a", proofB));
     std::vector<std::byte> encryptedB;
     assert(provider.ProtectFrame("node-a", "events.alpha", {}, plaintext, encryptedB, error));
@@ -78,10 +72,9 @@ int main() {
     expired.keyId = "expired";
     expired.notAfter = now - std::chrono::seconds(1);
     assert(expiredProvider.InstallPeerKey("expired-peer", expired, true, error));
-    std::array<std::byte, 16> expiredNonce{};
     std::vector<std::byte> expiredProof;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
-        "expired-peer", "expired", keyA, now, expiredNonce, expiredProof));
+        "expired-peer", "expired", keyA, now, expiredProof));
     assert(!expiredProvider.Authenticate("expired-peer", expiredProof));
 
     assert(provider.RevokePeer("node-a"));
