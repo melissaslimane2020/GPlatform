@@ -227,6 +227,21 @@ int main(){
  assert(configured_memory.create_arena("scratch", 128));
  assert(configured_memory.arena("scratch")->capacity() == 128);
  assert(configured_memory.resource_snapshot().global_used == 384);
+ Engine::MemoryManager shutdown_manager(256);
+ void* shutdown_allocation = shutdown_manager.allocate(32);
+ assert(shutdown_allocation && shutdown_manager.state()==Engine::MemoryManager::State::Running);
+ assert(shutdown_manager.Shutdown());
+ assert(shutdown_manager.state()==Engine::MemoryManager::State::Stopped);
+ assert(shutdown_manager.Shutdown()); // Shutdown is idempotent.
+ assert(shutdown_manager.allocate(16)==nullptr);
+ assert(!shutdown_manager.set_global_limit(512));
+ const auto rejected_arena = shutdown_manager.create_arena("after-shutdown",64);
+ assert(!rejected_arena && rejected_arena.code()==Engine::MemoryErrorCode::ShuttingDown);
+ const auto rejected_pool = shutdown_manager.create_pool("after-shutdown",32,4);
+ assert(!rejected_pool && rejected_pool.code()==Engine::MemoryErrorCode::ShuttingDown);
+ shutdown_manager.deallocate(shutdown_allocation); // Cleanup remains legal after admission closes.
+ assert(shutdown_manager.live_allocations()==0);
+
  Engine::ResourceManager bounded_resources(memory_config);
  auto bounded_a = bounded_resources.create<TestResource>(1);
  auto bounded_b = bounded_resources.create<TestResource>(2);
