@@ -80,14 +80,16 @@ int main(){
   assert(seed.CommitPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",1,{startupRule},bootstrapError));
  }
  {
-  EventBusConfig secureConfig;secureConfig.requirePersistentRoutePolicies=true;
+  EventBusConfig secureConfig;secureConfig.requirePersistentRoutePolicies=true;secureConfig.accessController=std::make_shared<RoutingAccessController>();
   secureConfig.routePolicyBootstrap=[&](EventRouter&router,std::string&error){
    return router.EnablePersistence(busPolicyPath,error)&&router.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",1,error);
   };
   EventBus secureBus(secureConfig);
-  EventContext startupContext;startupContext.channel="startup.events";startupContext.tenantId="tenant-a";startupContext.classification=DataClassification::Confidential;
+  assert(secureBus.Schemas().Register<RoutedContractEvent>());EventContext startupContext;startupContext.channel="startup.events";startupContext.tenantId="tenant-a";startupContext.classification=DataClassification::Confidential;startupContext.schemaVersion=3;
   auto startupDecision=secureBus.Router().Explain(typeid(RoutedContractEvent),startupContext,true);
   assert(startupDecision.allowed&&startupDecision.ruleVersion==1);
+  EventContext asyncDenied=startupContext;asyncDenied.tenantId="tenant-b";
+  assert(secureBus.PublishAsync(RoutedContractEvent{1},asyncDenied).status==EventStatus::Rejected);
   secureBus.Shutdown(true);
   EventBusConfig missingBootstrap;missingBootstrap.requirePersistentRoutePolicies=true;bool bootstrapRequired=false;
   try{EventBus invalidBus(missingBootstrap);}catch(const std::invalid_argument&){bootstrapRequired=true;}
