@@ -350,3 +350,7 @@ ECSWorld خدمة أساسية مشتركة بين الأنظمة، ويجب أ�
 ---
 
 **الخلاصة:** ECSWorld هو المصدر المنضبط لحالة الكيانات والمكوّنات داخل عوالم GPlatform. يجب أن يجمع بين سلامة الهوية والذاكرة، وكفاءة التخزين والاستعلام، وضبط التغييرات والأحداث، وتوافق البيانات على المدى الطويل، والتكامل مع بقية المنصة. وأي تنفيذ نهائي لهذا النظام يجب أن يحقق هذه العقود ومعايير القبول بوصفها متطلبات منتج، لا ميزات اختيارية.
+
+## Canonical World ownership
+
+ECSWorld is the sole owner of the live World/entity/component data model in GPlatform. SceneManager, WorldPersistence, runtime sessions, rendering, editor tools and other consumers use this contract; they must not publish alternate World or entity/component identity models for the same data. Level 3 owns the Scene/World domain even when Level 6 GameSessionController owns a disposable runtime instance. AssetReference values embedded in components are the canonical Level 2 AssetRegistry type, not a Level 3-owned copy.
