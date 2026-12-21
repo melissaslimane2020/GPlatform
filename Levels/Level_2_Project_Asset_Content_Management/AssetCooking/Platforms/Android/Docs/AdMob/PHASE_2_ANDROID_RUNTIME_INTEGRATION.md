@@ -136,6 +136,44 @@ Example native game integration: call `adsRuntime.SetCurrentGameScreen("MainMenu
 
 Refresh cadence is controlled by the AdMob ad-unit settings. The Next-Gen SDK performs configured automatic refresh while the banner is visible. The bridge does not run a competing timer, does not issue a second request after a refresh failure, and does not retry failed banner requests in a tight loop. If automatic refresh is not configured, subsequent requests remain under the game's normal runtime lifecycle. See Google's [Next-Gen banner refresh guidance](https://developers.google.com/admob/android/next-gen/banner) and [AdView lifecycle API](https://developers.google.com/admob/android/next-gen/reference/com/google/android/libraries/ads/mobile/sdk/banner/AdView).
 
-Exporter validation rejects malformed screen allow-lists, unsupported sizes/positions, non-boolean reservation settings, and banner policy on non-banner formats. Generated bridge tests assert screen selection, adaptive resize hooks, and reservation restoration. Device verification is still required for actual GameActivity surface insets and orientation behavior across Android versions.\n\n## Rewarded Interstitial opt-in and reward callback
+Exporter validation rejects malformed screen allow-lists, unsupported sizes/positions, non-boolean reservation settings, and banner policy on non-banner formats. Generated bridge tests assert screen selection, adaptive resize hooks, and reservation restoration. Device verification is still required for actual GameActivity surface insets and orientation behavior across Android versions.\n\n## Native ad presentation policy
+
+Native ad units may declare an optional `native` object. Level 2 validates the object before generation and the generated bridge applies it when constructing the SDK-registered `NativeAdView`:
+
+```json
+{
+  "id": "native-main",
+  "format": "native",
+  "enabled": true,
+  "placement": "bottom",
+  "native": {
+    "position": "bottom",
+    "visibleOnScreens": ["MainMenu", "Results"],
+    "marginDp": 12,
+    "paddingDp": 12,
+    "mediaHeightDp": 180,
+    "showBody": true,
+    "showAdvertiser": true,
+    "showCallToAction": true,
+    "showMedia": true,
+    "backgroundColor": "#FFFFFFFF",
+    "textColor": "#FF202124",
+    "accentColor": "#FF1565C0",
+    "headlineSizeSp": 18,
+    "bodySizeSp": 14
+  }
+}
+```
+
+- `position`: `top`, `bottom`, or `center`; legacy `placement` is the fallback.
+- `visibleOnScreens`: optional allow-list of game screen IDs. When present, the native presentation is rejected unless the current screen matches. The game reports screen changes through the existing Level 6 screen API.
+- `marginDp`, `paddingDp`, and `mediaHeightDp` are converted using the Activity display density. Text sizes are in sp. Values are range-checked by the exporter.
+- Optional body, advertiser, CTA, and media assets are only attached when enabled and supplied by the SDK. Empty text assets are omitted rather than rendered as blank rows. Headline remains optional and is omitted when absent.
+- Colors accept `#RRGGBB` or `#AARRGGBB`. The attribution label remains visible and the SDK-owned AdChoices overlay is not replaced or covered by a custom control.
+- The NativeAdView is registered with the NativeAd before attachment. Impression/click callbacks are accepted only while the same request and view remain current. Destruction detaches the view, destroys NativeAdView, then destroys NativeAd through the shared inventory cleanup path.
+
+Exporter regression tests cover style generation, dp conversion, optional-asset handling hooks, request/view callback identity, destruction, and invalid style rejection. Device-level verification of actual SDK asset combinations, AdChoices placement, touch interaction, and Activity recreation remains necessary before production release.
+
+## Rewarded Interstitial opt-in and reward callback
 
 The generated Rewarded Interstitial flow presents the reward description and explicit Continue/Cancel choices before invoking the SDK. Cancel or dismissing the opt-in dialog destroys the loaded ad without emitting `RewardEarned`. Continuing attaches the full-screen event callback and passes the same captured Level 6 request ID into the SDK reward callback. The reward bridge rejects callbacks whose request generation is no longer current and emits at most one reward event for that request. This request identity is required by the shared `emitReward(unit, state, requestId, reward)` contract; omitting it is a Java compile-time error and would also remove the stale-request guard.\n
