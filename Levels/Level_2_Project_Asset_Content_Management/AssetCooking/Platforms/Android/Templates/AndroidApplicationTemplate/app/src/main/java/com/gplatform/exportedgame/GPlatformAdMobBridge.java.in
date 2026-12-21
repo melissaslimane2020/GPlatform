@@ -509,6 +509,7 @@ public final class GPlatformAdMobBridge {
     public static void showPrivacyOptionsForm(Activity requestedActivity, PrivacyOptionsCallback callback) {
         MAIN.post(() -> {
             if (!PRIVACY_OPTIONS_FORM_SHOWING.compareAndSet(false, true)) {
+                emitPrivacyOptionsResult(false, 1, "Privacy options are already open.");
                 if (callback != null) callback.onDismissed("Privacy options are already open.");
                 return;
             }
@@ -517,6 +518,7 @@ public final class GPlatformAdMobBridge {
             if (activity == null || activity.isFinishing() || consentInformation == null ||
                     !privacyOptionsRequired) {
                 PRIVACY_OPTIONS_FORM_SHOWING.set(false);
+                emitPrivacyOptionsResult(false, 1, "Privacy options are not currently available.");
                 if (callback != null) callback.onDismissed("Privacy options are not currently available.");
                 return;
             }
@@ -526,7 +528,13 @@ public final class GPlatformAdMobBridge {
                     if (PRIVACY_OPTIONS_FORM_GENERATION.get() != generation) return;
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    recordError("PrivacyOptions", error);
+                    if (error != null) {
+                        lastError = "UMP/PrivacyOptions failed (" + error.getErrorCode() + "): " +
+                                error.getMessage();
+                        Log.w(TAG, lastError);
+                    }
+                    emitPrivacyOptionsResult(error == null ? 0 : error.getErrorCode(),
+                            error == null ? "" : error.getMessage());
                     refreshPrivacyOptionsRequirement();
                     ConsentInformation info = consentInformation;
                     adsAllowed = info != null && info.canRequestAds();
@@ -539,11 +547,21 @@ public final class GPlatformAdMobBridge {
                 if (PRIVACY_OPTIONS_FORM_GENERATION.get() == generation) {
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    recordRuntimeError("UMP/PrivacyOptions", -1, exception.getMessage());
+                    lastError = "UMP/PrivacyOptions failed (-1): " + exception.getMessage();
+                    Log.w(TAG, lastError);
+                    emitPrivacyOptionsResult(-1, lastError);
                     if (callback != null) callback.onDismissed(lastError);
                 }
             }
         });
+    }
+
+    private static void emitPrivacyOptionsResult(int errorCode, String message) {
+        final boolean success = errorCode == 0;
+        emit("__gplatform_privacy__", 0L,
+                success ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED,
+                success ? 0 : (errorCode == 0 ? 1 : errorCode), 0,
+                "UMP/PrivacyOptions", message == null ? "" : message);
     }
 
     /** Level 6 entry point for the game's own Settings / Privacy menu. */
@@ -551,11 +569,7 @@ public final class GPlatformAdMobBridge {
         Activity activity = activityRef.get();
         if (activity == null || activity.isFinishing() || !privacyOptionsRequired ||
                 PRIVACY_OPTIONS_FORM_SHOWING.get()) return false;
-        MAIN.post(() -> showPrivacyOptionsForm(activity, error -> {
-            final int type = error == null ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED;
-            emit("__gplatform_privacy__", 0L, type, error == null ? 0 : 1,
-                    0, "UMP/PrivacyOptions", error == null ? "" : error);
-        }));
+        MAIN.post(() -> showPrivacyOptionsForm(activity, error -> { /* Result is emitted by the shared form path. */ }));
         return true;
     }
 
@@ -584,8 +598,11 @@ public final class GPlatformAdMobBridge {
             PRIVACY_OPTIONS_FORM_SHOWING.set(false);
             PrivacyOptionsCallback pendingPrivacyCallback = activePrivacyOptionsCallback;
             activePrivacyOptionsCallback = null;
-            if (pendingPrivacyCallback != null)
+            if (pendingPrivacyCallback != null) {
+                emitPrivacyOptionsResult(1,
+                        "Activity was destroyed before privacy options completed.");
                 pendingPrivacyCallback.onDismissed("Activity was destroyed before privacy options completed.");
+            }
             if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
                 privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
             privacyOptionsLayoutRoot = null;
@@ -785,7 +802,7 @@ public final class GPlatformAdMobBridge {
         Log.w(TAG, lastError);
         emitSdkDiagnostic(SDK_ADAPTER_STATUS,
                 Math.max(1, SDK_INITIALIZATION_ATTEMPT.get()),
-                Math.max(1, errorCode), 0, component, "state=FAILED; " + detail);
+                errorCode == 0 ? 1 : errorCode, 0, component, "state=FAILED; " + detail);
     }
 
     /** Called from the Level 6 native host. Every SDK/view operation is marshalled to main. */

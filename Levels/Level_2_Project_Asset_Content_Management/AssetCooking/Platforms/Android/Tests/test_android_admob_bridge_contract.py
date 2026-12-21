@@ -129,9 +129,10 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
         self.assertNotIn("DEBUG_GEOGRAPHY_NOT_EEA", self.source)
 
     def test_ump_failures_use_normalized_error_components(self):
-        for operation in ("ConsentInfoUpdate", "ConsentForm", "PrivacyOptions"):
+        for operation in ("ConsentInfoUpdate", "ConsentForm"):
             self.assertIn(f'recordError("{operation}", error)', self.source)
-        self.assertIn('recordRuntimeError("UMP/PrivacyOptions", -1', self.source)
+        self.assertIn("emitPrivacyOptionsResult(error == null ? 0 : error.getErrorCode()", self.source)
+        self.assertIn('emitPrivacyOptionsResult(-1, lastError)', self.source)
         self.assertIn('emitSdkDiagnostic(SDK_ADAPTER_STATUS', self.source)
 
 
