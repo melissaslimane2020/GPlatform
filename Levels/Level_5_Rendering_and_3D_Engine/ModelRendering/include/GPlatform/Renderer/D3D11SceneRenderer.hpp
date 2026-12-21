@@ -33,6 +33,7 @@ namespace GPlatform::Renderer
   void RemoveTextureAsset(const std::string&) noexcept;
   void ClearModelAssets() noexcept;
  private:
+  friend struct D3D11SceneRendererTestAccess;
   struct GPUModelResource
   {
    Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer,indexBuffer;
