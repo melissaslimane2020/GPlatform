@@ -11,6 +11,8 @@
 #include <iomanip>
 #include <iostream>
 #include <mutex>
+#include <memory>
+#include <stdexcept>
 #include <numeric>
 #include <sstream>
 #include <string>
@@ -224,10 +226,14 @@ bool RunAsync(std::size_t count, std::size_t producers, std::size_t consumers,
     latencies.reserve(count);
     std::vector<EventSubscription> subscriptions;
     subscriptions.reserve(consumers);
+    EventSubscriptionOptions subscriptionOptions;
+    subscriptionOptions.maxPendingDeliveries = count;
+    subscriptionOptions.maxInFlight = 64;
+    subscriptionOptions.maxAsyncInFlight = 64;
     for (std::size_t i = 0; i < consumers; ++i)
         subscriptions.push_back(bus.Subscribe<BenchEvent>([&](const BenchEvent&) {
             delivered.fetch_add(1, std::memory_order_relaxed);
-        }));
+        }, subscriptionOptions));
 
     const auto before = SampleProcess();
     const auto started = Clock::now();
