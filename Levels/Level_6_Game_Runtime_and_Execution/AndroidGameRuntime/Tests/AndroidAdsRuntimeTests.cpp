@@ -152,7 +152,7 @@ int main() {
 
     // All seven stable formats use the same request lifecycle but retain format identity.
     const std::vector<std::string> keys{
-        "banner", "adaptive", "interstitial", "rewarded",
+        "banner", "adaptive", "rewarded",
         "rewarded-interstitial", "native", "app-open"};
     for (const auto& key : keys) {
         assert(runtime.Load(key));
@@ -163,8 +163,8 @@ int main() {
         assert(runtime.Show(key));
         assert(runtime.State(key) == AndroidAdState::Showing);
     }
-    assert(backend.loads.size() == 7);
-    assert(backend.shows.size() == 7);
+    assert(backend.loads.size() == 6);
+    assert(backend.shows.size() == 6);
 
     // Real game transitions dispatch configured interstitials through safe points.
     FakeBackend triggerBackend; FakeEvents triggerEvents;
@@ -201,10 +201,14 @@ int main() {
     assert(!triggerRuntime.Show("chapter-ad"));
 
     // Stale callbacks cannot mutate a newer request.
-    const auto oldId = runtime.RequestId("interstitial");
-    runtime.OnBackendEvent({"interstitial", oldId, AndroidAdEventType::Dismissed});
-    assert(runtime.State("interstitial") == AndroidAdState::Idle);
     assert(runtime.Load("interstitial"));
+    const auto oldId = runtime.RequestId("interstitial");
+    runtime.OnBackendEvent({"interstitial", oldId, AndroidAdEventType::Loaded});
+    assert(runtime.State("interstitial") == AndroidAdState::Loaded);
+    assert(runtime.DispatchGameTrigger("level-complete", 1000));
+    assert(runtime.State("interstitial") == AndroidAdState::Showing);
+    runtime.OnBackendEvent({"interstitial", oldId, AndroidAdEventType::Dismissed});
+    assert(runtime.State("interstitial") == AndroidAdState::Loading); // Dismissal preloads a replacement.
     const auto newId = runtime.RequestId("interstitial");
     assert(newId > oldId);
     runtime.OnBackendEvent({"interstitial", oldId, AndroidAdEventType::Loaded});
