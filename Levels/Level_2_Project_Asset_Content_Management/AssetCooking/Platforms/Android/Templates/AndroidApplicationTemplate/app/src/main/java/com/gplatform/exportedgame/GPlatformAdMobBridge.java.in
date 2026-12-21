@@ -378,6 +378,10 @@ public final class GPlatformAdMobBridge {
         if (error != null) {
             lastError = operation + " failed (" + error.getErrorCode() + "): " + error.getMessage();
             Log.w(TAG, lastError);
+            emitSdkDiagnostic(SDK_ADAPTER_STATUS,
+                    Math.max(1, SDK_INITIALIZATION_ATTEMPT.get()),
+                    Math.max(1, error.getErrorCode()), 0, "UMP/" + operation,
+                    "state=FAILED; " + error.getMessage());
         }
     }
 
