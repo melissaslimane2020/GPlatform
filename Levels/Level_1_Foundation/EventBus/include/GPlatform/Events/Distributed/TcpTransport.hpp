@@ -1,4 +1,15 @@
 #pragma once
+
+// Outbound-only TCP client transport.
+//
+// TcpTransport resolves and connects to config.host:config.port. It does not
+// bind a local endpoint, listen, accept inbound sockets, or own server-side
+// sessions. Inbound deployments must use a separately hosted TCP ingress
+// service that creates one Transport instance per accepted socket and hands
+// that session to Distributed::Node::Receive. The ingress must authenticate
+// and authorize each session/frame with the configured SecurityProvider
+// before exposing decoded events to application code. See
+// DISTRIBUTED_TRANSPORT.md for the supported topology and ingress contract.
 #include "DistributedEventTransport.hpp"
 #include <atomic>
 #include <chrono>
