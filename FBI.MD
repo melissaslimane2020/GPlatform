@@ -9,7 +9,7 @@
 
 ## 1. Current inventory
 
-The audited Git tree contains **2,180 entries**, including **1,389 tracked files**. Of these, **1,373 files are under `Levels/`** and **15 tracked files are outside `Levels/`**.
+The audited Git tree contains **2,180 entries**, including **1,389 tracked files**. Of these, **1,373 files are under `Levels/`** and **16 tracked files are outside `Levels/`**.
 
 The complete current outside-`Levels/` file list is:
 
