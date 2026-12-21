@@ -82,8 +82,9 @@ class EventRouter final {
       !PutString(out,r.projectId)||!PutString(out,r.partitionPrefix))return false;
    Put(out,r.minSchemaVersion,4);Put(out,r.maxSchemaVersion,4);Put(out,r.allowedFields.size(),4);
    for(const auto&f:r.allowedFields)if(!PutString(out,f))return false;
+   if(out.size()>EventJournal::MaxRecordPayloadBytes)return false;
   }
-  return true;
+  return out.size()<=EventJournal::MaxRecordPayloadBytes;
  }
  static bool DecodeCommit(std::span<const std::byte>in,std::string&type,std::uint64_t&version,std::vector<EventRouteRule>&rules){
   std::size_t p=0;std::uint64_t count=0;
