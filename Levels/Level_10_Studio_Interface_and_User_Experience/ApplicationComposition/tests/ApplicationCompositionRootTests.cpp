@@ -81,6 +81,22 @@ int main()
 
     {
         ApplicationCompositionRoot root;
+        int attempts = 0;
+        int shutdowns = 0;
+        assert(root.AddStage("recoverable",
+            [&] { return ++attempts > 1; },
+            [&] { ++shutdowns; }));
+        assert(!root.Initialize());
+        assert(root.GetState() == ApplicationCompositionRoot::State::Failed);
+        root.Shutdown();
+        assert(root.Initialize());
+        root.Shutdown();
+        assert(attempts == 2);
+        assert(shutdowns == 1);
+    }
+
+    {
+        ApplicationCompositionRoot root;
         std::vector<std::string> trace;
         assert(root.AddStage("first",
             [&] { return true; },
