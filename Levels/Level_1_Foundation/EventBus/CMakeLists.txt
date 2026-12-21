@@ -6,9 +6,15 @@ include(CMakePackageConfigHelpers)
 # These are module-local switches. The unit-test default follows the repository
 # setting for backwards compatibility, but every EventBus analysis profile is
 # independently selectable and defaults to OFF.
+if(DEFINED GPLATFORM_BUILD_TESTS)
+    set(_gplatform_events_default_tests "${GPLATFORM_BUILD_TESTS}")
+else()
+    set(_gplatform_events_default_tests OFF)
+endif()
 option(GPLATFORM_EVENTS_BUILD_TESTS
     "Build GPlatform EventBus unit and integration tests"
-    ${GPLATFORM_BUILD_TESTS})
+    ${_gplatform_events_default_tests})
+unset(_gplatform_events_default_tests)
 option(GPLATFORM_EVENTS_BUILD_STRESS_TESTS
     "Build EventBus concurrency and stress tests"
     OFF)
