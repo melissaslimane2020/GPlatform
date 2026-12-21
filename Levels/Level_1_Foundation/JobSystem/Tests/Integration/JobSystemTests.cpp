@@ -183,13 +183,17 @@ int main()
     { fairnessStarted.set_value(); fairnessRelease.wait(); });
     fairnessStartedFuture.wait();
     std::atomic<bool> backgroundExecuted{false};
-    auto backgroundJob = fairnessJobs.Submit(GPlatform::Core::JobPriority::Background, [&]
-    { backgroundExecuted.store(true, std::memory_order_release); });
+    auto backgroundJob = fairnessJobs.SubmitForTenant(
+        505, GPlatform::Core::JobServiceClass::Production,
+        GPlatform::Core::JobPriority::Background, [&]
+        { backgroundExecuted.store(true, std::memory_order_release); });
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     std::vector<std::future<void>> criticalBurst;
     criticalBurst.reserve(32);
     for (int index = 0; index < 32; ++index)
-        criticalBurst.push_back(fairnessJobs.Submit(GPlatform::Core::JobPriority::Critical, [] {}));
+        criticalBurst.push_back(fairnessJobs.SubmitForTenant(
+            505, GPlatform::Core::JobServiceClass::Production,
+            GPlatform::Core::JobPriority::Critical, [] {}));
     fairnessGate.set_value();
     fairnessBlocker.get();
     backgroundJob.get();
@@ -237,11 +241,13 @@ int main()
     serviceBlockerStartedFuture.wait();
     std::vector<int> serviceOrder;
     auto maintenanceTask = serviceClassJobs.SubmitForTenant(
-        404, GPlatform::Core::JobServiceClass::Maintenance, [&serviceOrder]
+        404, GPlatform::Core::JobServiceClass::Maintenance,
+        GPlatform::Core::JobPriority::Critical, [&serviceOrder]
         { serviceOrder.push_back(1); });
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     auto interactiveTask = serviceClassJobs.SubmitForTenant(
-        404, GPlatform::Core::JobServiceClass::Interactive, [&serviceOrder]
+        404, GPlatform::Core::JobServiceClass::Interactive,
+        GPlatform::Core::JobPriority::Critical, [&serviceOrder]
         { serviceOrder.push_back(2); });
     serviceGate.set_value();
     serviceBlocker.get();
