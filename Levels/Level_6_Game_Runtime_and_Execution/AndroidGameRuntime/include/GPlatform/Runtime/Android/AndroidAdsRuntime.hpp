@@ -72,6 +72,7 @@ public:
     virtual void SetPersistentAdVisible(std::string_view key, bool visible) noexcept = 0;
     virtual void Destroy(std::string_view key) noexcept = 0;
     virtual void DestroyAll() noexcept = 0;
+    [[nodiscard]] virtual bool RequestPrivacyOptions() noexcept { return false; }
 };
 
 class IAndroidAdsEvents {
@@ -79,6 +80,7 @@ public:
     virtual ~IAndroidAdsEvents() = default;
     virtual void OnAdEvent(const AndroidAdEvent& event) noexcept = 0;
     virtual void OnAdsDiagnostic(const AndroidAdsDiagnostic&) noexcept {}
+    virtual void OnPrivacyOptionsResult(bool, std::string_view) noexcept {}
 };
 
 /**
@@ -134,6 +136,12 @@ public:
                 }
             }
         }
+    }
+
+    /** Requests the publisher privacy form from a game settings/privacy menu. */
+    [[nodiscard]] bool ShowPrivacyOptionsForm() noexcept {
+        if (stopped_ || !foreground_) return false;
+        return backend_.RequestPrivacyOptions();
     }
 
     [[nodiscard]] bool CanRequestAds() const noexcept {
@@ -270,9 +278,18 @@ public:
     void OnHostEvent(const GpAndroidAdEventV1& raw) noexcept {
         if (raw.struct_size < sizeof(GpAndroidAdEventV1) ||
             raw.event_type < GP_ANDROID_AD_LOADED ||
-            raw.event_type > GP_ANDROID_ADS_ADAPTER_STATUS) return;
+            raw.event_type > GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED) return;
 
-        if (raw.event_type >= GP_ANDROID_ADS_SDK_INIT_STARTED) {
+        if (raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED ||
+            raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED) {
+            if (std::string_view(raw.unit_key) != "__gplatform_privacy__") return;
+            events_.OnPrivacyOptionsResult(
+                raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED, raw.message);
+            return;
+        }
+
+        if (raw.event_type >= GP_ANDROID_ADS_SDK_INIT_STARTED &&
+            raw.event_type <= GP_ANDROID_ADS_ADAPTER_STATUS) {
             if (raw.request_id == 0) return;
             const bool adapterEvent = raw.event_type == GP_ANDROID_ADS_ADAPTER_STATUS;
             if (adapterEvent ? raw.unit_key[0] == '\0'
@@ -453,6 +470,14 @@ public:
             for (const auto& key : active_) (void)api_->destroy(api_->user_data, key.c_str());
         }
         active_.clear();
+    }
+
+    [[nodiscard]] bool RequestPrivacyOptions() noexcept override {
+        constexpr auto requiredSize = offsetof(GpAndroidAdsApiV1, request_privacy_options) +
+                                      sizeof(GpAndroidAdsApiV1::request_privacy_options);
+        return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
+               api_->struct_size >= requiredSize && api_->request_privacy_options &&
+               api_->request_privacy_options(api_->user_data) != 0;
     }
 
 
