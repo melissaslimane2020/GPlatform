@@ -1093,6 +1093,30 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaisesRegex(exporter.ExportError, "unsupported properties"):
             exporter.generate(self.manifest_path, self.root / "unknown-native-style")
 
+    def test_app_open_lifecycle_manager_defers_until_stable_game_content(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.save()
+        output = self.root / "generated-app-open-lifecycle"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn("APP_OPEN_STABILITY_DELAY_MS = 1200L", bridge)
+        self.assertIn('appOpenUnitForTrigger("cold-start")', bridge)
+        self.assertIn('appOpenUnitForTrigger("foreground-resume")', bridge)
+        self.assertIn("cancelPendingAppOpenOpportunity()", bridge)
+        self.assertIn("screenAtSchedule.equals(currentGameScreen)", bridge)
+        self.assertIn("PRIVACY_OPTIONS_FORM_SHOWING.get()", bridge)
+        self.assertIn('normalized.contains("loading")', bridge)
+        self.assertIn("if (state.requestId != requestId) return;", bridge)
+        self.assertIn("APP_OPEN_TTL_MS", bridge)
+
+    def test_app_open_rejects_unsupported_lifecycle_trigger(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        app_open = next(unit for unit in self.manifest["ads"]["adUnits"] if unit["format"] == "app_open")
+        app_open["trigger"] = "every-screen-change"
+        self.save()
+        with self.assertRaisesRegex(exporter.ExportError, "cold-start, foreground-resume, or both"):
+            exporter.generate(self.manifest_path, self.root / "invalid-app-open-trigger")
+
     def test_rewarded_interstitial_reward_callback_keeps_request_identity(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.save()
