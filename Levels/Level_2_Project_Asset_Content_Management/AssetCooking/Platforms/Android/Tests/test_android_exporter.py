@@ -302,6 +302,12 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaisesRegex(exporter.ExportError, "ageTreatment"):
             exporter.validate(self.manifest, self.manifest_path)
 
+    def test_requires_explicit_ump_under_age_of_consent_decision(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        del self.manifest["ads"]["consent"]["tagForUnderAgeOfConsent"]
+        with self.assertRaisesRegex(exporter.ExportError, "must be explicitly set"):
+            exporter.validate(self.manifest, self.manifest_path)
+
     def test_rejects_admob_without_ump_consent_gate(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["consent"]["required"] = False
