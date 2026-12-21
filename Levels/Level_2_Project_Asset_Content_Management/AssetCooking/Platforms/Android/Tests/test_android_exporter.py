@@ -183,6 +183,18 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"]["privacyOptions"]["labels"]["ar"] = "إعدادات الخصوصية"
         exporter.validate(self.manifest, self.manifest_path)
 
+    def test_game_menu_privacy_entry_point_is_exported_without_changing_runtime_api(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["privacyOptions"]["entryPoint"] = "game_menu"
+        self.save()
+        output = self.root / "generated-privacy-menu"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        runtime_manifest = json.loads((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(runtime_manifest["ads"]["privacyOptions"]["entryPoint"], "game_menu")
+        self.assertIn("usesFloatingPrivacyEntryPoint", bridge)
+        self.assertIn("requestPrivacyOptionsForm", bridge)
+
     def test_rejects_invalid_privacy_options_position(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["privacyOptions"]["position"] = "center"
