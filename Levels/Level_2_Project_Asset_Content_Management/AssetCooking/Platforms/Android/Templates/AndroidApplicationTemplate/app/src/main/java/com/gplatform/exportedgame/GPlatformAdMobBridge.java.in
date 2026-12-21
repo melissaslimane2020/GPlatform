@@ -913,8 +913,7 @@ public final class GPlatformAdMobBridge {
         state.bannerView = view;
         FrameLayout root = activity.findViewById(android.R.id.content);
         state.bannerRoot = root;
-        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-        int widthDp = Math.max(1, Math.round((root.getWidth() > 0 ? root.getWidth() : metrics.widthPixels) / metrics.density));
+        int widthDp = availableBannerWidthDp(activity, root);
         state.bannerWidthDp = widthDp;
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, placementGravity(unit.placement));
