@@ -218,14 +218,15 @@ int main(){
  assert(configured_memory.resource_snapshot().global_limit == 1024);
  assert(configured_memory.default_arena_size() == 256);
  assert(configured_memory.create_arena("frame-default"));
- auto* configured_arena = configured_memory.arena("frame-default");
+ auto configured_arena = configured_memory.lease_arena("frame-default");
  assert(configured_arena && configured_arena->capacity() == 256);
  assert(configured_memory.resource_snapshot().global_used == 256);
  assert(configured_memory.live_bytes() == 256);
  assert(configured_arena->allocate(64, 32));
  assert(!configured_memory.create_arena("frame-default"));
  assert(configured_memory.create_arena("scratch", 128));
- assert(configured_memory.arena("scratch")->capacity() == 128);
+ auto scratch_arena = configured_memory.lease_arena("scratch");
+ assert(scratch_arena && scratch_arena->capacity() == 128);
  assert(configured_memory.resource_snapshot().global_used == 384);
  Engine::MemoryManager shutdown_manager(256);
  void* shutdown_allocation = shutdown_manager.allocate(32);
@@ -252,6 +253,32 @@ int main(){
  pool_shutdown_manager.deallocate_to_pool("shutdown-pool",checked_out);
  const auto shutdown_pool_stats = pool_shutdown_manager.pool_snapshot("shutdown-pool");
  assert(shutdown_pool_stats && shutdown_pool_stats->available_blocks==2);
+
+ // A resource lease is part of the shutdown barrier. The manager cannot
+ // finish shutdown while a caller can still dereference an arena or pool.
+ Engine::MemoryManager leased_manager(4096);
+ assert(leased_manager.create_arena("leased-arena", 128));
+ assert(leased_manager.create_pool("leased-pool", 32, 4));
+ auto arena_lease = leased_manager.lease_arena("leased-arena");
+ auto pool_lease = leased_manager.lease_pool("leased-pool");
+ assert(arena_lease && pool_lease);
+ assert(arena_lease->capacity() == 128);
+ assert(pool_lease->capacity() == 4);
+ std::atomic<bool> lease_shutdown_finished{false};
+ std::thread lease_shutdown([&] {
+     assert(leased_manager.Shutdown());
+     lease_shutdown_finished.store(true, std::memory_order_release);
+ });
+ while (leased_manager.state() == Engine::MemoryManager::State::Running)
+     std::this_thread::yield();
+ assert(leased_manager.state() == Engine::MemoryManager::State::Stopping);
+ assert(!lease_shutdown_finished.load(std::memory_order_acquire));
+ arena_lease.reset();
+ assert(!lease_shutdown_finished.load(std::memory_order_acquire));
+ pool_lease.reset();
+ lease_shutdown.join();
+ assert(lease_shutdown_finished.load(std::memory_order_acquire));
+ assert(leased_manager.state() == Engine::MemoryManager::State::Stopped);
 
  Engine::MemoryManager concurrent_shutdown(4096);
  std::atomic<bool> shutdown_worker_ready{false};
