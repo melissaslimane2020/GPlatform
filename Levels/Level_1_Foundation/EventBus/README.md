@@ -759,7 +759,7 @@ If the callback is missing, throws, cannot open/replay the journal, or finds a m
 
 ### Atomic policy updates
 
-Use CommitPolicy(typeid(T), stableEventTypeName, newVersion, completeRuleSet, error) to append and activate one complete immutable rule set. Versions must increase monotonically, and every rule in the snapshot must carry the same version. Partial AddRule and RemoveRule mutations are disabled after persistence is enabled. A failed durable append does not activate the candidate snapshot.
+Use CommitPolicy(typeid(T), stableEventTypeName, newVersion, completeRuleSet, error) to append and activate one complete immutable rule set. Versions must increase monotonically, and every rule in the snapshot must carry the same version. Partial AddRule and RemoveRule mutations are disabled after persistence is enabled. A failed durable append does not activate the candidate snapshot. If the journal reports an uncertain durability result, the router marks policy persistence unhealthy and denies subsequent sensitive/distributed routing and policy mutations until the host performs an explicit recovery/restart and validates the journal.
 
 Use RollbackPolicy(typeid(T), stableEventTypeName, targetVersion, expectedActiveVersion, error) only for an explicit, authorized rollback. The expected-current-version check prevents a stale administrator from overwriting a newer activation. The rollback itself is appended as a distinct audit record before the in-memory active snapshot changes. Historical snapshots remain retained, and merely loading the journal or encountering a failure never reactivates an older version.
 
