@@ -210,3 +210,15 @@ Exporter regression tests cover style generation, dp conversion, optional-asset 
 ## Rewarded Interstitial opt-in and reward callback
 
 The generated Rewarded Interstitial flow presents the reward description and explicit Continue/Cancel choices before invoking the SDK. Cancel or dismissing the opt-in dialog destroys the loaded ad without emitting `RewardEarned`. Continuing attaches the full-screen event callback and passes the same captured Level 6 request ID into the SDK reward callback. The reward bridge rejects callbacks whose request generation is no longer current and emits at most one reward event for that request. This request identity is required by the shared `emitReward(unit, state, requestId, reward)` contract; omitting it is a Java compile-time error and would also remove the stale-request guard.\n
+
+## Level 6 frequency-cap configuration hand-off
+
+The Android export schema accepts two optional fields on each `ads.adUnits[]` entry:
+
+- `maxPresentationsPerSession`: integer from 0 to 1000. Zero or omission means no additional per-unit cap.
+- `minimumPresentationIntervalMs`: integer from 0 to 86,400,000. Zero or omission disables per-unit spacing.
+
+These values are part of the validated `ads` configuration copied into the generated runtime manifest. Level 6 maps them to the matching `AndroidAdUnit` fields and enforces them before direct presentation. The cap is consumed only on the matching SDK `Shown` event, not on load, show dispatch, or failure. Interstitials retain their additional safe-trigger and global cooldown rules.
+
+This is a per-runtime-session policy, not an account-wide or cross-process cap. Durable caps require a game-owned store and a stable player/account key. The exporter must not silently claim persistence or create an unreliable local identity.
+
