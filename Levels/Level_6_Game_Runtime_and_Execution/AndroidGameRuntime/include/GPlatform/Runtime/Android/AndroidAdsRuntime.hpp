@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -283,9 +284,10 @@ public:
 
         if (raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED ||
             raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED) {
-            if (std::string_view(raw.unit_key) != "__gplatform_privacy__") return;
+            if (BoundedText(raw.unit_key, sizeof(raw.unit_key)) != "__gplatform_privacy__") return;
             events_.OnPrivacyOptionsResult(
-                raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED, raw.message);
+                raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED,
+                BoundedText(raw.message, sizeof(raw.message)));
             return;
         }
 
@@ -293,16 +295,18 @@ public:
             raw.event_type <= GP_ANDROID_ADS_ADAPTER_STATUS) {
             if (raw.request_id == 0) return;
             const bool adapterEvent = raw.event_type == GP_ANDROID_ADS_ADAPTER_STATUS;
-            if (adapterEvent ? raw.unit_key[0] == '\0'
-                             : std::string_view(raw.unit_key) != "__gplatform_sdk__")
+            const auto rawUnitKey = BoundedText(raw.unit_key, sizeof(raw.unit_key));
+            if (adapterEvent ? rawUnitKey.empty() : rawUnitKey != "__gplatform_sdk__")
                 return;
             AndroidAdsDiagnostic diagnostic;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
                 raw.request_id, std::numeric_limits<std::uint32_t>::max()));
             diagnostic.latencyMs = std::max<std::int32_t>(0, raw.reward_amount);
             diagnostic.errorCode = raw.error_code;
-            diagnostic.component = adapterEvent ? raw.unit_key : raw.reward_item;
-            diagnostic.message = raw.message;
+            diagnostic.component = adapterEvent ? rawUnitKey :
+                std::string(BoundedText(raw.reward_item, sizeof(raw.reward_item)));
+            const std::string diagnosticMessage(BoundedText(raw.message, sizeof(raw.message)));
+            diagnostic.message = diagnosticMessage;
             switch (raw.event_type) {
             case GP_ANDROID_ADS_SDK_INIT_STARTED:
                 diagnostic.state = AndroidAdsInitializationState::Initializing;
@@ -319,7 +323,8 @@ public:
             case GP_ANDROID_ADS_SDK_RETRY_SCHEDULED:
                 diagnostic.state = AndroidAdsInitializationState::RetryScheduled;
                 sdkInitializationState_ = diagnostic.state;
-                if (std::sscanf(raw.message, "retry_after_ms=%d", &diagnostic.retryAfterMs) != 1)
+                if (std::sscanf(diagnosticMessage.c_str(), "retry_after_ms=%d",
+                                &diagnostic.retryAfterMs) != 1)
                     diagnostic.retryAfterMs = 0;
                 break;
             case GP_ANDROID_ADS_ADAPTER_STATUS:
@@ -335,10 +340,12 @@ public:
             return;
         }
 
-        if (raw.request_id == 0 || raw.unit_key[0] == '\0') return;
+        const auto rawUnitKey = BoundedText(raw.unit_key, sizeof(raw.unit_key));
+        if (raw.request_id == 0 || rawUnitKey.empty()) return;
         const AndroidAdEvent event{
-            raw.unit_key, raw.request_id, static_cast<AndroidAdEventType>(raw.event_type),
-            raw.error_code, raw.message, raw.reward_item, raw.reward_amount};
+            std::string(rawUnitKey), raw.request_id, static_cast<AndroidAdEventType>(raw.event_type),
+            raw.error_code, std::string(BoundedText(raw.message, sizeof(raw.message))),
+            std::string(BoundedText(raw.reward_item, sizeof(raw.reward_item))), raw.reward_amount};
         const bool unitFailure = event.type == AndroidAdEventType::LoadFailed ||
                                  event.type == AndroidAdEventType::ShowFailed;
         if (unitFailure) {
@@ -383,6 +390,14 @@ public:
     }
 
 private:
+    static std::string_view BoundedText(const char* value, std::size_t capacity) noexcept {
+        if (!value || capacity == 0) return {};
+        const void* terminator = std::memchr(value, '\0', capacity);
+        return {value, terminator
+            ? static_cast<std::size_t>(static_cast<const char*>(terminator) - value)
+            : capacity};
+    }
+
     static constexpr std::size_t kMaxDiagnosticHistory = 128;
     void RefreshHostGate() noexcept {
         if (!backend_.IsReady() && (consentAllowed_ || sdkInitialized_))
