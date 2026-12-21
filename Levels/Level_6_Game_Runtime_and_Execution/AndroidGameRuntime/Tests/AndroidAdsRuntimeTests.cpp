@@ -322,6 +322,11 @@ int main() {
                       "Initialization attempt failed: transient initialization exception");
     assert(diagnosticEvents.diagnostics.back().state ==
            AndroidAdsInitializationState::Failed);
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Sdk);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::SdkInitialization);
+    assert(diagnosticEvents.diagnostics.back().requestId == 1);
+    assert(diagnosticEvents.diagnostics.back().retryable);
+    assert(!diagnosticEvents.diagnostics.back().consentAllowed);
     assert(diagnosticRuntime.SdkInitializationState() ==
            AndroidAdsInitializationState::Failed);
     sendSdkDiagnostic(GP_ANDROID_ADS_SDK_RETRY_SCHEDULED, 1, -1, 0, "GMA",
@@ -351,6 +356,18 @@ int main() {
     assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
     assert(diagnosticRuntime.InitializationDiagnostics().size() == 7);
     assert(diagnosticEvents.diagnostics.size() == 7);
+    GpAndroidAdEventV1 privacyFailure{};
+    privacyFailure.struct_size = sizeof(privacyFailure);
+    privacyFailure.event_type = GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED;
+    privacyFailure.error_code = 12;
+    std::strncpy(privacyFailure.unit_key, "__gplatform_privacy__",
+                 sizeof(privacyFailure.unit_key) - 1);
+    std::strncpy(privacyFailure.message, "UMP privacy form unavailable.",
+                 sizeof(privacyFailure.message) - 1);
+    diagnosticRuntime.OnHostEvent(privacyFailure);
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Consent);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::PrivacyOptions);
+    assert(diagnosticEvents.diagnostics.back().errorCode == 12);
 
     // Unit-specific load failures are retained as component diagnostics as well.
     diagnosticRuntime.SetConsentAndSdkReady(true, true);
@@ -367,6 +384,12 @@ int main() {
            AndroidAdsInitializationState::ComponentFailed);
     assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
     assert(diagnosticEvents.diagnostics.back().errorCode == 3);
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Network);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::Load);
+    assert(diagnosticEvents.diagnostics.back().unitKey == "diagnostic-unit");
+    assert(diagnosticEvents.diagnostics.back().requestId != 0);
+    assert(diagnosticEvents.diagnostics.back().retryable);
+    assert(diagnosticEvents.diagnostics.back().sdkInitialized);
 
     // Presentation failures are attributed to the current unit/request as well.
     assert(diagnosticRuntime.Load("diagnostic-unit"));
@@ -386,6 +409,11 @@ int main() {
            AndroidAdsInitializationState::ComponentFailed);
     assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
     assert(diagnosticEvents.diagnostics.back().errorCode == 7);
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Presentation);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::Show);
+    assert(diagnosticEvents.diagnostics.back().unitKey == "diagnostic-unit");
+    assert(diagnosticEvents.diagnostics.back().requestId == showFailureRequest);
+    assert(!diagnosticEvents.diagnostics.back().retryable);
     // The Level 6 game-facing facade exposes load/readiness/show/cancel/privacy
     // while the runtime event sink remains the single callback delivery path.
     FakeBackend gameBackend;
