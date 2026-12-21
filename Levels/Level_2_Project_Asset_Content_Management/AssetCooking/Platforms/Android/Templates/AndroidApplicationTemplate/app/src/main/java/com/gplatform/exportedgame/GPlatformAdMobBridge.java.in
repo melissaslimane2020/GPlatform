@@ -24,6 +24,8 @@ import com.google.android.libraries.ads.mobile.sdk.initialization.Initialization
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationStatus;
 import com.google.android.libraries.ads.mobile.sdk.initialization.AdapterStatus;
 import com.google.android.libraries.ads.mobile.sdk.common.Ad;
+import com.google.android.libraries.ads.mobile.sdk.common.AgeRestrictedTreatment;
+import com.google.android.libraries.ads.mobile.sdk.common.RequestConfiguration;
 import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback;
 import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError;
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize;
@@ -48,6 +50,7 @@ import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdRequest;
 import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView;
 import com.google.android.libraries.ads.mobile.sdk.nativead.MediaView;
 import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.ConsentDebugSettings;
 import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.FormError;
 import com.google.android.ump.UserMessagingPlatform;
@@ -78,6 +81,7 @@ public final class GPlatformAdMobBridge {
     private static final long INITIAL_RETRY_DELAY_MS = 1000L;
     private static final String APP_ID = "__GPLATFORM_ADMOB_APP_ID__";
     private static final String CONFIG_JSON = __GPLATFORM_AD_UNITS_JSON__;
+    private static final boolean DEBUG_SETTINGS_ALLOWED = __GPLATFORM_DEBUG_SETTINGS_ALLOWED__;
     private static final long FULLSCREEN_TTL_MS = 60L * 60L * 1000L;
     private static final long APP_OPEN_TTL_MS = 4L * 60L * 60L * 1000L;
     private static final int LOADED = 1, LOAD_FAILED = 2, SHOWN = 3, IMPRESSION = 4;
@@ -106,6 +110,7 @@ public final class GPlatformAdMobBridge {
 
     private static volatile WeakReference<Activity> activityRef = new WeakReference<>(null);
     private static volatile ConsentInformation consentInformation;
+    private static volatile JSONObject consentConfig = new JSONObject();
     private static volatile boolean adsAllowed;
     private static volatile boolean sdkInitialized;
     private static volatile boolean privacyOptionsRequired;
@@ -149,6 +154,8 @@ public final class GPlatformAdMobBridge {
         try {
             JSONObject config = new JSONObject(CONFIG_JSON);
             boolean testMode = config.getBoolean("testMode");
+            consentConfig = config.getJSONObject("consent");
+            applyAudiencePolicy(config.getJSONObject("audience"), consentConfig, testMode);
             privacyOptionsConfig = config.optJSONObject("privacyOptions");
             if (privacyOptionsConfig == null) privacyOptionsConfig = new JSONObject();
             JSONArray units = config.getJSONArray("adUnits");
@@ -181,7 +188,10 @@ public final class GPlatformAdMobBridge {
         MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
         if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
         consentInformation = UserMessagingPlatform.getConsentInformation(activity);
-        ConsentRequestParameters parameters = new ConsentRequestParameters.Builder().build();
+        ConsentRequestParameters parameters = buildConsentRequestParameters(activity);
+        if (DEBUG_SETTINGS_ALLOWED && CONFIG_TEST_MODE && consentConfig.optBoolean("resetStateBeforeRequest", false)) {
+            consentInformation.reset();
+        }
         consentInformation.requestConsentInfoUpdate(activity, parameters,
                 () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
                     recordError("UMP consent form", error);
