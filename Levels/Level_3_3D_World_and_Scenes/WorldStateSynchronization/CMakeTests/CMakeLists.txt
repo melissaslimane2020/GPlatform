@@ -13,5 +13,3 @@
     add_test(NAME GPlatform.WorldStateSynchronization COMMAND GPlatformWorldStateSynchronizationTests)
     set_tests_properties(GPlatform.WorldStateSynchronization PROPERTIES LABELS "world;synchronization;concurrency" TIMEOUT 60)
 endif()
-
-if(GPLATFORM_BUILD_TESTS)
