@@ -375,7 +375,7 @@ public:
         case AndroidAdEventType::Loaded:
             if (entry->state != AndroidAdState::Loading || !CanRequestAds()) return;
             entry->state = AndroidAdState::Loaded;
-            entry->loadedAtMs = lastInventoryTickMs_;
+            entry->loadedAtMs = std::max(lastInventoryTickMs_, lastObservedTimeMs_);
             entry->consecutiveLoadFailures = 0;
             entry->nextRetryAtMs = 0;
             if (IsPersistent(entry->unit.format)) backend_.SetPersistentAdVisible(event.key, foreground_);
