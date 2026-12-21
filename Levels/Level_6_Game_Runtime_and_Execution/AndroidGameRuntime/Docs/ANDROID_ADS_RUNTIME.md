@@ -29,6 +29,7 @@ PiP and Squeezeback are not included. They remain Beta and are not accepted by t
 - `set_visible`: controls persistent Banner/Native presentation without destroying the loaded ad.
 - `set_foreground`: synchronizes Activity foreground state.
 - `poll_event`: non-blocking Java event queue drain.
+- Optional tail `set_game_screen`: forwards a stable game scene/screen ID to Level 2's banner presentation manager. The callback is guarded by `struct_size`; older API v1 host tables remain valid.
 - `shutdown`: releases the generated Java adapter's runtime-owned state.
 
 The host discovers `GPlatformAdMobBridge` using the generated Activity class loader, so arbitrary Android application IDs remain supported. SDK and View operations are marshalled to the Activity main thread. The native host drains up to 32 queued events per pump and forwards them through the optional `GpAndroidRuntimeApiV1.on_ad_event` callback. The callback is optional to preserve the previous Runtime API v1 prefix.
@@ -53,7 +54,7 @@ The Level 6 `AndroidAdsRuntime` state machine rejects requests until both consen
 
 ## Lifecycle and format behavior
 
-- Banner and Adaptive Banner use `AdView` and `BannerAdRequest`; Adaptive Banner derives its anchored width from the current display width. The host hides and restores persistent ad views across pause/resume and destroys them on stop/teardown.
+- Banner and Adaptive Banner use `AdView` and `BannerAdRequest`; Adaptive Banner derives its anchored width from the actual Activity content area and recalculates after layout/orientation changes. The host hides and restores persistent ad views across pause/resume and destroys them on stop/teardown.
 - Interstitial loads one-shot inventory, shows only at the game-selected natural transition, expires after one hour, and is destroyed after dismissal or show failure.
 - Rewarded uses the SDK reward callback. Level 6 accepts only one reward event per request and verifies the returned reward item and amount against the manifest contract.
 - Rewarded Interstitial displays an explicit opt-in reward disclosure before showing, allowing cancellation. The SDK reward callback is authoritative; a dismissal without reward grants nothing.
@@ -83,3 +84,19 @@ The result returns through the existing `GpAndroidAdEventV1` queue:
 The Java floating entry point is independently configurable by the Level 2 `ads.privacyOptions` export contract. `entryPoint` supports `floating_button`, `game_menu`, and `both`; menu-only projects call the Level 6 method. Position, visual style, dp margin, colors, localized labels, and localized accessibility descriptions are exporter-validated. The generated Activity explicitly releases the control on destruction and refreshes it on configuration changes; a root-layout listener recalculates safe-area placement after window resize. UMP form presentation is serialized, and a generation token prevents a late callback from an old Activity from completing or clearing a newer form request. The button exposes a localized accessible name, focus/click semantics, and a minimum 48 dp target.
 
 Android exporter generation also emits an instrumentation test Activity and `PrivacyOptionsAccessibilityTest`. The test exercises the real Android Button accessibility node and activation, touch-target size, resize handling, old-window detachment, and reattachment after Activity recreation. These are device/emulator instrumentation tests, not host-side C++ simulations; run the generated project's `connectedDebugAndroidTest` task on an Android test device to execute them. No workflow is run by repository automation as part of this change.
+
+
+## Banner screen policy
+
+The Level 2 export contract accepts a per-banner `banner.visibleOnScreens` allow-list, `size` (`standard` or `adaptive`), `position` (`top` or `bottom`), and `reserveContentSpace`. Level 6 forwards screen transitions through:
+
+```cpp
+adsRuntime.SetCurrentGameScreen("MainMenu");
+adsRuntime.SetCurrentGameScreen("Gameplay");
+```
+
+The IDs must match the export allow-list exactly. An omitted/empty allow-list preserves the legacy all-screen behavior. The C ABI extension is an optional tail field, so consumers that provide the earlier v1 struct size continue to work and simply do not receive automatic screen notifications.
+
+Level 2 chooses the first enabled banner matching the active screen, automatically loads it once consent and SDK gates are open, hides other banner units, and reuses a loaded view when the game returns to a matching screen. The manager reserves the measured banner height in the Activity content root when `reserveContentSpace` is enabled, restoring the previous root padding when hidden or destroyed. Adaptive width is recalculated from the actual content root and Android window insets after orientation/configuration changes.
+
+The generated instrumentation policy test verifies empty allow-list behavior and exact screen matching. Level 6 host tests verify the optional screen callback and backwards compatibility with older v1 API struct sizes. Refresh cadence remains configured in AdMob; the Java bridge does not compete with SDK refresh using its own timer or retry failed refreshes.
