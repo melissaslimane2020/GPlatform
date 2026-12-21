@@ -649,7 +649,7 @@ dependencies {{ {chr(10).join(dependency_lines)} }}
             bridge_template = template_root / "app/src/main/java/com/gplatform/exportedgame/GPlatformAdMobBridge.java.in"
             require(bridge_template.is_file(), "AdMob Java bridge template is missing.")
             bridge_source = bridge_template.read_text(encoding="utf-8")
-            bridge_source = bridge_source.replace("__GPLATFORM_PACKAGE__", package).replace("__GPLATFORM_ADMOB_APP_ID__", m["ads"]["appId"]).replace("__GPLATFORM_AD_UNITS_JSON__", json.dumps(json.dumps(m["ads"], separators=(",", ":"), ensure_ascii=False)))
+            bridge_source = bridge_source.replace("__GPLATFORM_PACKAGE__", package).replace("__GPLATFORM_ADMOB_APP_ID__", m["ads"]["appId"]).replace("__GPLATFORM_AD_UNITS_JSON__", json.dumps(json.dumps(m["ads"], separators=(",", ":"), ensure_ascii=False))).replace("__GPLATFORM_DEBUG_SETTINGS_ALLOWED__", str(m["build"]["variant"] != "release").lower())
             require("__GPLATFORM_" not in bridge_source, "AdMob Java bridge template contains unresolved placeholders.")
             write(java_dir / "GPlatformAdMobBridge.java", bridge_source)
             activity_on_create = """
