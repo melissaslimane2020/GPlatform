@@ -252,3 +252,26 @@
 - لم يتم تشغيل CMake أو CTest أو sanitizers أو benchmarks في هذه الجولة؛ لا توجد نتيجة بناء أو اختبار ناجحة مدعاة هنا.
 - لم يتم تشغيل GitHub Actions أو أي workflow.
 - ما زالت عناصر التقرير الأخرى، ومنها lifecycle الكامل لـMemoryManager، وReserved Quotas، والقياسات التفصيلية، وsanitizer/fuzz matrix، وbenchmark suite، بحاجة إلى تنفيذ مستقل.
+
+
+### تحديث متابعة الإصلاحات
+
+- **`include/Engine/Memory/Resources/ResourceManager.hpp`**  
+  **الحالة:** تم الإصلاح واختبار الانحدار مضاف.  
+  **التفصيل:** استُبدلت قائمة `free_` الديناميكية بقائمة intrusive داخل `Slot`، لذلك لا ينفذ `destroy()` أي تخصيص metadata. اختبار `MemoryFailureRecoveryTests.cpp` يفرض فشل تخصيص PMR التالي أثناء التدمير ثم يتحقق من إعادة استخدام index نفسه بجيل جديد.
+
+- **`src/Memory/Allocator.cpp`**  
+  **الحالة:** تم إصلاح مسارات destructors.  
+  **التفصيل:** destructors الخاصة بـTrackingAllocator وBudgetAllocator وGovernedAllocator وGuardedAllocator تنقل سجلات التخصيص إلى حاويات محلية تحت القفل، ثم تستدعي upstream deallocate بعد تحرير القفل. هذا يمنع إعادة الدخول من allocator خارجي إلى wrapper أثناء امتلاك mutex الداخلي.
+
+- **`Tests/Unit/MemoryFailureRecoveryTests.cpp`**  
+  **الحالة:** أضيفت اختبارات انحدار، ولم تُشغّل بعد.  
+  **التفصيل:** إضافة ReentrantAllocator يستدعي callback من deallocate، والـcallback يستعلم من wrapper نفسه أثناء destructor. الاختبارات تغطي Tracking/Budget/Governed/Guarded وتغطي كذلك إعادة تدوير ResourceManager عند فشل PMR.
+
+- **`include/GPlatform/Audio/FixedMemoryPool.hpp`**  
+  **الحالة:** تم تشديد الإغلاق، لكن اختبار destructor-fail-fast subprocess غير مضاف.  
+  **التفصيل:** destructor لا يحرر backing storage إذا بقيت blocks مستعارة، بل ينهي العملية لمنع dangling pointers. اختبار Reset الرافض مع outstanding blocks موجود مسبقاً؛ يلزم اختبار death مستقل لكل منصة لإثبات سلوك destructor.
+
+- **`CMakeLists.txt`**  
+  **الحالة:** أضيف هدف WorldResourceOwnership integration test مع مسارات ترويسات WorldLifecycleManager وSystemScheduler وECSWorld وEventBus.  
+  **التفصيل:** ما زال يلزم تشغيل configure/build/CTest للتأكد من dependency closure ومن أن جميع الرموز المطلوبة متاحة في target المحلي.
