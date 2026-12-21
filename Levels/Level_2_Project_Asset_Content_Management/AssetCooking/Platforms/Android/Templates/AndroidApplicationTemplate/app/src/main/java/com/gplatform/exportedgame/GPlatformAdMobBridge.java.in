@@ -123,7 +123,7 @@ public final class GPlatformAdMobBridge {
     private static View.OnLayoutChangeListener privacyOptionsLayoutListener;
     private static final AtomicBoolean PRIVACY_OPTIONS_FORM_SHOWING = new AtomicBoolean(false);
     private static final AtomicInteger PRIVACY_OPTIONS_FORM_GENERATION = new AtomicInteger(0);
-    private static final AtomicLong INTERNAL_BANNER_REQUEST_ID = new AtomicLong(1L);
+    private static final AtomicLong INTERNAL_BANNER_REQUEST_ID = new AtomicLong(Long.MIN_VALUE);
     private static volatile String currentGameScreen = "";
     private static FrameLayout reservedBannerRoot;
     private static int[] reservedBannerBasePadding;
@@ -783,6 +783,7 @@ public final class GPlatformAdMobBridge {
     public static void setCurrentGameScreen(String screenId) {
         final String normalized = screenId == null ? "" : screenId.trim();
         MAIN.post(() -> {
+            if (normalized.equals(currentGameScreen)) return;
             currentGameScreen = normalized;
             updateBannerPresentation(activityRef.get());
         });
@@ -807,7 +808,7 @@ public final class GPlatformAdMobBridge {
             UnitState state = STATES.get(selected.key);
             if (state != null && state.bannerView == null && canRequestAds() && sdkInitialized) {
                 long requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
-                if (requestId <= 0) requestId = INTERNAL_BANNER_REQUEST_ID.incrementAndGet();
+                if (requestId == 0) requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
                 loadOnMain(activity, selected.key, requestId);
             }
         }
