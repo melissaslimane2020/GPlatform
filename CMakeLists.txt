@@ -57,9 +57,9 @@ endif()
 if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.ConfigurationProfileSourceOfTruth
         COMMAND ${CMAKE_COMMAND}
-            -DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles
-            -DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}
-            -P ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake)
+            "-DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles"
+            "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake")
 endif()
 
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
