@@ -51,10 +51,13 @@ public:
 };
 
 class ResourceManager final {
+    static constexpr std::uint32_t InvalidIndex = UINT32_MAX;
+
     struct Slot {
         std::shared_ptr<void> object;
         std::type_index type{typeid(void)};
         ResourceGeneration generation{1};
+        std::uint32_t next_free{InvalidIndex};
     };
 
     static std::shared_ptr<std::pmr::memory_resource> default_resource() {
@@ -68,7 +71,7 @@ class ResourceManager final {
     const std::size_t max_resource_count_;
     std::shared_ptr<std::pmr::memory_resource> memory_resource_owner_;
     std::pmr::vector<Slot> slots_;
-    std::pmr::vector<std::uint32_t> free_;
+    std::uint32_t free_head_{InvalidIndex};
     std::size_t live_count_{};
     mutable std::mutex mutex_;
 
@@ -79,8 +82,7 @@ public:
         : registry_id_(NextResourceRegistryId()),
           max_resource_count_(max_resource_count),
           memory_resource_owner_(memory_resource ? std::move(memory_resource) : default_resource()),
-          slots_(memory_resource_owner_.get()),
-          free_(memory_resource_owner_.get()) {
+          slots_(memory_resource_owner_.get()) {
         if (registry_id_ == 0) {
             throw AllocationError("resource registry identity space exhausted");
         }
@@ -112,15 +114,16 @@ public:
         }
 
         std::uint32_t index;
-        if (free_.empty()) {
+        if (free_head_ == InvalidIndex) {
             if (slots_.size() >= UINT32_MAX) {
                 throw AllocationError("resource index space exhausted");
             }
             index = static_cast<std::uint32_t>(slots_.size());
             slots_.emplace_back();
         } else {
-            index = free_.back();
-            free_.pop_back();
+            index = free_head_;
+            free_head_ = slots_[index].next_free;
+            slots_[index].next_free = InvalidIndex;
         }
 
         auto& slot = slots_[index];
@@ -177,9 +180,11 @@ public:
             --live_count_;
             if (slot.generation == std::numeric_limits<ResourceGeneration>::max()) {
                 slot.generation = InvalidResourceGeneration;
+                slot.next_free = InvalidIndex;
             } else {
                 ++slot.generation;
-                try { free_.push_back(handle.index); } catch (...) {}
+                slot.next_free = free_head_;
+                free_head_ = handle.index;
             }
         }
         return true;
