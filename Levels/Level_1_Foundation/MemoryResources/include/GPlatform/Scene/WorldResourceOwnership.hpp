@@ -51,6 +51,7 @@ namespace GPlatform::Scene
             using EntryMap = std::unordered_map<std::string, Entry>;
             mutable std::mutex mutex;
             EntryMap entries;
+            std::unordered_map<std::uint64_t, const World*> registeredWorlds;
         };
 
     public:
@@ -137,12 +138,42 @@ namespace GPlatform::Scene
             });
         }
 
+        // World identity is an explicit capability, not merely a caller-supplied
+        // numeric ID. Registration must be removed when the World is no longer live.
+        [[nodiscard]] bool RegisterWorld(World& world)
+        {
+            const auto id = world.GetWorldId();
+            if (!id) return false;
+            std::scoped_lock lock(m_state->mutex);
+            const auto [it, inserted] = m_state->registeredWorlds.emplace(id, &world);
+            return inserted || it->second == &world;
+        }
+
+        [[nodiscard]] bool IsRegisteredWorld(const World& world) const noexcept
+        {
+            const auto id = world.GetWorldId();
+            if (!id) return false;
+            std::scoped_lock lock(m_state->mutex);
+            const auto found = m_state->registeredWorlds.find(id);
+            return found != m_state->registeredWorlds.end() && found->second == &world;
+        }
+
+        // Unregistration also releases resources owned by this world and invalidates
+        // its ability to borrow from other worlds.
+        void UnregisterWorld(World& world) noexcept
+        {
+            ReleaseWorldState(*m_state, world.GetWorldId(), &world);
+        }
+
         template<class Resource>
         [[nodiscard]] bool RegisterOwner(World& world, std::string key,
             std::shared_ptr<Resource> resource)
         {
             if (!world.GetWorldId() || key.empty() || !resource) return false;
             std::scoped_lock lock(m_state->mutex);
+            const auto [worldIt, worldInserted] =
+                m_state->registeredWorlds.emplace(world.GetWorldId(), &world);
+            if (!worldInserted && worldIt->second != &world) return false;
             const auto found = m_state->entries.find(key);
             if (found != m_state->entries.end()) return false;
             m_state->entries.emplace(std::move(key), Entry{
@@ -159,6 +190,9 @@ namespace GPlatform::Scene
             // Copy before changing the count: allocation failure cannot leak a lease.
             std::string leaseKey(key);
             std::scoped_lock lock(m_state->mutex);
+            const auto registered = m_state->registeredWorlds.find(borrower.GetWorldId());
+            if (registered == m_state->registeredWorlds.end() || registered->second != &borrower)
+                return {};
             const auto found = m_state->entries.find(key);
             if (found == m_state->entries.end()) return {};
             auto& entry = found->second;
@@ -220,7 +254,8 @@ namespace GPlatform::Scene
     private:
         std::shared_ptr<State> m_state;
 
-        static void ReleaseWorldState(State& state, std::uint64_t worldId) noexcept
+        static void ReleaseWorldState(State& state, std::uint64_t worldId,
+            const World* expectedWorld = nullptr) noexcept
         {
             for (;;)
             {
@@ -239,7 +274,14 @@ namespace GPlatform::Scene
                             break;
                         }
                     }
-                    if (found == state.entries.end()) return;
+                    if (found == state.entries.end())
+                    {
+                        const auto registered = state.registeredWorlds.find(worldId);
+                        if (registered != state.registeredWorlds.end() &&
+                            (!expectedWorld || registered->second == expectedWorld))
+                            state.registeredWorlds.erase(registered);
+                        return;
+                    }
                     retired = state.entries.extract(found);
                 }
                 // The extracted node and its resource are destroyed outside the lock.
