@@ -5,7 +5,8 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
-#include <cstdint>\n#include <functional>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -45,6 +46,7 @@ public:
 
     bool Authenticate(std::string_view peer, std::span<const std::byte> proof) override;
     bool Authorize(std::string_view peer, std::string_view topic) override;
+    bool ProvidesEmbeddedAuthentication() const noexcept override { return true; }
     bool ProtectFrame(std::string_view peer, std::string_view topic,
                       std::span<const std::byte> proof,
                       std::span<const std::byte> frame,
@@ -66,7 +68,7 @@ public:
         std::chrono::system_clock::time_point issuedAt,
         std::vector<std::byte>& proof);
 
-    // Generates a fresh cryptographic nonce internally for every proof.
+    // The generated proof is embedded in the protected frame and verified by the receiver.
 
 private:
     struct KeyRecord {
