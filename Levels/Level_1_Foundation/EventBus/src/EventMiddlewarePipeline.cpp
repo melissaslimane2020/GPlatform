@@ -28,7 +28,7 @@ void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMid
         return stage.descriptor.identity == descriptor.identity;
     });
     if (duplicate != stages_.end()) {
-        throw std::invalid_argument("Middleware identity is already registered; remove it before installing a new version");
+        throw std::invalid_argument("Middleware identity is already registered; use Replace with a strictly newer version");
     }
     stages_.push_back({std::move(descriptor), std::move(middleware)});
 }
