@@ -90,7 +90,7 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
             "onAdFailedToShowFullScreenContent",
         ):
             matches = re.findall(
-                rf"@Override public void {callback}\\([^)]*\\) \\{{([^}}]*)\\}}",
+                rf"@Override public void {callback}\([^)]*\) \{{([^}}]*)\}}",
                 self.source,
             )
             self.assertGreaterEqual(len(matches), 4, callback)
