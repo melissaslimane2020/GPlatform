@@ -513,7 +513,7 @@ public final class GPlatformAdMobBridge {
         if (privacyOptionsButton == null || privacyOptionsButtonParent != root) return;
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) privacyOptionsButton.getLayoutParams();
         String position = privacyOptionsConfig.optString("position", "top_end");
-        params.gravity = privacyGravity(position);
+        int gravity = privacyGravity(position);
         int margin = dp(activity, Math.max(0, Math.min(64,
                 privacyOptionsConfig.optInt("marginDp", 16))));
         Rect visible = new Rect();
@@ -523,14 +523,13 @@ public final class GPlatformAdMobBridge {
         int topInset = Math.max(0, visible.top - location[1]);
         int bottomInset = Math.max(0, location[1] + root.getHeight() - visible.bottom);
         boolean top = position.startsWith("top_");
-        params.setMargins(margin, margin + (top ? topInset : 0), margin,
-                margin + (top ? 0 : bottomInset));
-        if (params.gravity != privacyGravity(position) || params.leftMargin != margin ||
-                params.rightMargin != margin || params.topMargin != margin + (top ? topInset : 0) ||
-                params.bottomMargin != margin + (top ? 0 : bottomInset)) {
-            params.gravity = privacyGravity(position);
-            params.setMargins(margin, margin + (top ? topInset : 0), margin,
-                    margin + (top ? 0 : bottomInset));
+        int topMargin = margin + (top ? topInset : 0);
+        int bottomMargin = margin + (top ? 0 : bottomInset);
+        if (params.gravity != gravity || params.leftMargin != margin ||
+                params.rightMargin != margin || params.topMargin != topMargin ||
+                params.bottomMargin != bottomMargin) {
+            params.gravity = gravity;
+            params.setMargins(margin, topMargin, margin, bottomMargin);
             privacyOptionsButton.setLayoutParams(params);
         }
     }
