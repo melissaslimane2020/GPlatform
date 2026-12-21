@@ -218,3 +218,7 @@
 
 
 - **[تم الإصلاح] `Source/JobSystem.cpp` + `Public/GPlatform/Core/JobSystem.hpp` — worker shutdown deadlock:** أضيف `RequestShutdown()` غير الحاجب، وأصبح `Shutdown()` عند استدعائه من عامل يطلب الإغلاق ويعود دون انتظار lifecycle mutex. أضيف اختبار يبدأ Shutdown خارجياً ثم يجعل العامل يستدعي Shutdown قبل الخروج، ويتحقق من اكتمال join الخارجي. يظل تدمير JobSystem من داخل عامله ممنوعاً ويجب أن يتم بعد الإغلاق الخارجي.
+
+
+- **[تم التحقق بإضافة اختبار انحدار] `Tests/Integration/JobSystemTests.cpp` — TaskGraph partial submission:** أضيف سيناريو يملأ الطابور ثم يبدأ الإغلاق أثناء إرسال دفعة DAG متعددة العقد. يتحقق الاختبار من أن العقدة التي قُبلت تُنتظر وتكتمل، وأن العقدة التي رُفضت لا تعمل، وأن الرسم يصبح مستهلكاً بعد أول قبول.
+- **[تم التحقق بإضافة اختبار انحدار] `Tests/Integration/JobSystemTests.cpp` — TaskGraph worker guard:** أضيف اختبار يثبت أن محاولة Execute من عامل ترفض دون استهلاك الرسم، ثم ينجح تنفيذه من الخيط الخارجي.
