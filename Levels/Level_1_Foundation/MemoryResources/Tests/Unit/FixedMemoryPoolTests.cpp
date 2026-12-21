@@ -51,8 +51,8 @@ int main(int argc, char** argv) {
     }
 
     {
-        const std::string command = std::string("\\\"") + argv[0]
-            + "\\\" --destroy-with-outstanding-block";
+        const std::string command = std::string("\"") + argv[0]
+            + "\" --destroy-with-outstanding-block";
         const int childStatus = std::system(command.c_str());
         assert(childStatus != 0);
     }
