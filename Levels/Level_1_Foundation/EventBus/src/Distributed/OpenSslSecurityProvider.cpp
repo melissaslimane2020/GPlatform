@@ -164,13 +164,16 @@ bool OpenSslSecurityProvider::FindUsableKeyLocked(
 }
 
 bool OpenSslSecurityProvider::GenerateKey(Key& key) noexcept {
-    return RAND_bytes(reinterpret_cast<unsigned char*>(key.data()),
-                      static_cast<int>(key.size())) == 1;
+    if (RAND_bytes(reinterpret_cast<unsigned char*>(key.data()),
+                   static_cast<int>(key.size())) == 1) return true;
+    OPENSSL_cleanse(key.data(), key.size());
+    return false;
 }
 
 bool OpenSslSecurityProvider::CreateAuthenticationProof(
     std::string_view peer, std::string_view keyId, const Key& key,
     std::chrono::system_clock::time_point issuedAt, std::vector<std::byte>& proof) {
+    proof.clear();
     if (peer.empty() || peer.size() > 255 || !IsValidKeyId(keyId)) return false;
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
         issuedAt.time_since_epoch()).count();
@@ -283,6 +286,7 @@ std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
 bool OpenSslSecurityProvider::ProtectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte> proof,
     std::span<const std::byte> frame, std::vector<std::byte>& output, std::string& error) {
+    output.clear();
     if (!Authorize(peer, topic) || proof.empty() || proof.size() > MaxProofBytes ||
         frame.empty() || frame.size() > 16u * 1024u * 1024u) {
         error = "Frame destination is unauthorized, proof is invalid, or frame size is invalid";
@@ -351,6 +355,7 @@ bool OpenSslSecurityProvider::ProtectFrame(
 bool OpenSslSecurityProvider::UnprotectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte>,
     std::span<const std::byte> input, std::vector<std::byte>& frame, std::string& error) {
+    frame.clear();
     constexpr std::size_t fixedPrefix = 4 + 1 + 1 + 2;
     if (input.size() < fixedPrefix + 1 + NonceBytes + TagBytes ||
         input.size() > 16u * 1024u * 1024u + MaxProofBytes + 128u ||
