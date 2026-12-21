@@ -2,5 +2,23 @@
 #include "EventMiddleware.hpp"
 #include <mutex>
 #include <vector>
-#include <stdexcept>
-namespace GPlatform::Events {class EventMiddlewarePipeline final{public:void Add(EventMiddleware);void Clear();EventResult Execute(const EventContext&,const EventNext&)const;private:mutable std::mutex mutex_;std::vector<EventMiddleware> stages_;};}
+
+namespace GPlatform::Events {
+class EventMiddlewarePipeline final {
+public:
+    void Add(EventMiddlewareDescriptor descriptor, EventMiddleware middleware);
+    // Compatibility adapter: legacy callbacks are untrusted, Internal-only,
+    // BeforeDelivery middleware and cannot short-circuit or rewrite results.
+    void Add(EventMiddleware middleware);
+    void Clear();
+    EventResult Execute(EventMiddlewarePhase phase, const EventContext& context, const EventNext& terminal) const;
+    EventResult Execute(const EventContext& context, const EventNext& terminal) const {
+        return Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    }
+    std::vector<EventMiddlewareDescriptor> Descriptors() const;
+private:
+    struct Stage { EventMiddlewareDescriptor descriptor; EventMiddleware middleware; };
+    mutable std::mutex mutex_;
+    std::vector<Stage> stages_;
+};
+}
