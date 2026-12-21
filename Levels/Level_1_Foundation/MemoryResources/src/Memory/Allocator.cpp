@@ -168,7 +168,7 @@ void* GuardedAllocator::allocate(std::size_t n,std::size_t alignment){
    if(needsEviction){
     retired=take_oldest();
     evicted=true;
-   }else{
+   }else if(n<=std::numeric_limits<std::size_t>::max()-live_bytes_){
     auto result=live_.emplace(user,block);
     inserted=result.second;
     if(inserted){
