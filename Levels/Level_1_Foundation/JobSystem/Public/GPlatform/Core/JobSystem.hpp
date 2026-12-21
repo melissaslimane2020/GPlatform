@@ -101,7 +101,7 @@ private:
   const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
   auto bound=std::bind(std::forward<F>(f),std::forward<A>(a)...);
   auto task=std::make_shared<std::packaged_task<R()>>(
-   [this,bound=std::move(bound),id,priority,startDeadline]()mutable->R{
+   [this,bound=std::move(bound),id,priority,tenantId,serviceClass,startDeadline]()mutable->R{
     try{
      if(startDeadline&&std::chrono::steady_clock::now()>=*startDeadline)
       throw JobDeadlineExceeded();
