@@ -23,6 +23,9 @@ file(GLOB_RECURSE _cmake_files LIST_DIRECTORIES FALSE
     "${_root}/cmake/*.cmake")
 list(REMOVE_DUPLICATES _cmake_files)
 foreach(_cmake_file IN LISTS _cmake_files)
+    if(_cmake_file STREQUAL CMAKE_CURRENT_LIST_FILE)
+        continue()
+    endif()
     file(STRINGS "${_cmake_file}" _legacy_test_references REGEX "tests/Core/")
     if(_legacy_test_references)
         message(FATAL_ERROR
