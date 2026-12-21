@@ -16,6 +16,7 @@ class EngineResourceGovernor final {
     struct State final {
         struct CategorySnapshot {
             std::size_t limit{};
+            std::size_t reserved{};
             std::size_t used{};
             std::size_t peak{};
             std::uint64_t reservations{}; // cumulative successful reservations
@@ -102,7 +103,13 @@ public:
 
     bool set_global_limit(std::size_t limit) noexcept {
         std::lock_guard lock(state_->mutex);
-        if (limit < state_->global_used) return false;
+        std::size_t reserved_total = 0;
+        for (const auto& [name, category] : state_->categories) {
+            (void)name;
+            if (category.reserved > limit - reserved_total) return false;
+            reserved_total += category.reserved;
+        }
+        if (limit < state_->global_used || limit < reserved_total) return false;
         state_->global_limit = limit;
         return true;
     }
@@ -111,12 +118,30 @@ public:
         if (category.empty()) return false;
         std::lock_guard lock(state_->mutex);
         auto it = state_->categories.find(category);
-        if (it != state_->categories.end() && limit < it->second.used) return false;
+        if (it != state_->categories.end() &&
+            (limit < it->second.used || limit < it->second.reserved)) return false;
         if (it == state_->categories.end()) {
             state_->categories.emplace(std::move(category), CategorySnapshot{limit});
         } else {
             it->second.limit = limit;
         }
+        return true;
+    }
+
+    // Protect a minimum global-budget share for one category.
+    bool set_category_reserved_quota(std::string category, std::size_t bytes) {
+        if (category.empty()) return false;
+        std::lock_guard lock(state_->mutex);
+        auto it = state_->categories.find(category);
+        if (it == state_->categories.end() || bytes > it->second.limit) return false;
+        std::size_t other_reserved = 0;
+        for (const auto& [name, current] : state_->categories) {
+            if (name == category) continue;
+            if (current.reserved > state_->global_limit - other_reserved) return false;
+            other_reserved += current.reserved;
+        }
+        if (bytes > state_->global_limit - other_reserved) return false;
+        it->second.reserved = bytes;
         return true;
     }
 
@@ -129,8 +154,22 @@ public:
         std::string owned_category(category);
         std::lock_guard lock(state_->mutex);
         auto it = state_->categories.find(owned_category);
+        std::size_t protected_for_others = 0;
+        if (it != state_->categories.end()) {
+            for (const auto& [name, current] : state_->categories) {
+                if (name == owned_category || current.reserved <= current.used) continue;
+                const auto unconsumed = current.reserved - current.used;
+                if (unconsumed > state_->global_limit - protected_for_others) {
+                    protected_for_others = state_->global_limit;
+                    break;
+                }
+                protected_for_others += unconsumed;
+            }
+        }
+        const auto global_available = state_->global_limit - state_->global_used;
         if (it == state_->categories.end() ||
-            bytes > state_->global_limit - state_->global_used ||
+            bytes > global_available ||
+            bytes > global_available - protected_for_others ||
             bytes > it->second.limit - it->second.used) {
             increment_saturated(state_->total_rejections);
             if (it != state_->categories.end()) increment_saturated(it->second.rejections);
