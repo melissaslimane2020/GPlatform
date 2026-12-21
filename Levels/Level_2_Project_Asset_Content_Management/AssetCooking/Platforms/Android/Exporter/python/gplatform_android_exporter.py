@@ -684,6 +684,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.test.InstrumentationTestCase;
 import java.lang.reflect.Field;
+import org.json.JSONObject;
 
 public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCase {
     private Activity launchTestActivity() {
@@ -766,6 +767,24 @@ public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCa
             assertSame(recreated.findViewById(android.R.id.content), recreatedButton.getParent());
         } finally {
             recreated.finish();
+            getInstrumentation().waitForIdleSync();
+        }
+    }
+
+    public void testGameMenuModeDoesNotCreateFloatingPrivacyControl() throws Exception {
+        Activity activity = launchTestActivity();
+        Field configField = GPlatformAdMobBridge.class.getDeclaredField("privacyOptionsConfig");
+        configField.setAccessible(true);
+        Object originalConfig = configField.get(null);
+        try {
+            JSONObject menuConfig = new JSONObject();
+            menuConfig.put("entryPoint", "game_menu");
+            configField.set(null, menuConfig);
+            Button button = attachPrivacyButton(activity);
+            assertNull("game-menu mode leaves the game Settings menu as the entry point", button);
+        } finally {
+            configField.set(null, originalConfig);
+            activity.finish();
             getInstrumentation().waitForIdleSync();
         }
     }
