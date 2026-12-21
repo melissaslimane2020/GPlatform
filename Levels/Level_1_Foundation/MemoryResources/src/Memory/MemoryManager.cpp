@@ -27,9 +27,23 @@ bool MemoryManager::begin_operation() noexcept {
  end_operation();
  return false;
 }
+bool MemoryManager::begin_cleanup_operation() noexcept {
+ if(state_.load(std::memory_order_acquire)==State::Stopped)return false;
+ auto active=active_operations_.load(std::memory_order_relaxed);
+ for(;;){
+  if(active==std::numeric_limits<std::uint64_t>::max())return false;
+  if(active_operations_.compare_exchange_weak(active,active+1,
+      std::memory_order_acq_rel,std::memory_order_relaxed))break;
+ }
+ if(state_.load(std::memory_order_acquire)!=State::Stopped)return true;
+ end_operation();
+ return false;
+}
 void MemoryManager::end_operation() noexcept {
- if(active_operations_.fetch_sub(1,std::memory_order_acq_rel)==1)
+ if(active_operations_.fetch_sub(1,std::memory_order_acq_rel)==1){
+  std::lock_guard lock(lifecycle_mutex_);
   lifecycle_cv_.notify_all();
+ }
 }
 bool MemoryManager::Shutdown() noexcept {
  State expected=State::Running;
@@ -156,16 +170,23 @@ void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::s
  if(category.empty()||category=="general"||!bytes)return nullptr;
  auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
  void* p=heap_.allocate(bytes,alignment);if(!p)return nullptr;
- try{std::lock_guard l(categorized_mutex_);auto [it,ok]=categorized_live_.emplace(p,CategorizedAllocation{AllocationRecord{bytes,alignment},std::move(reservation)});if(!ok){heap_.deallocate(p,bytes,alignment);return nullptr;}}
- catch(...){heap_.deallocate(p,bytes,alignment);return nullptr;}
+ bool inserted=false;
+ try{
+  std::lock_guard l(categorized_mutex_);
+  auto result=categorized_live_.emplace(p,CategorizedAllocation{AllocationRecord{bytes,alignment},std::move(reservation)});
+  inserted=result.second;
+ }catch(...){heap_.deallocate(p,bytes,alignment);return nullptr;}
+ if(!inserted){heap_.deallocate(p,bytes,alignment);return nullptr;}
  return p;
 }
 void MemoryManager::deallocate(void* p)noexcept{
  if(!p)return;
+ const bool guarded=begin_cleanup_operation();
  CategorizedAllocation allocation;
  {std::lock_guard l(categorized_mutex_);auto i=categorized_live_.find(p);if(i!=categorized_live_.end()){allocation=std::move(i->second);categorized_live_.erase(i);}}
- if(allocation.reservation){heap_.deallocate(p,allocation.record.bytes,allocation.record.alignment);allocation.reservation.reset();return;}
- tracked_.deallocate(p);
+ if(allocation.reservation){heap_.deallocate(p,allocation.record.bytes,allocation.record.alignment);allocation.reservation.reset();}
+ else tracked_.deallocate(p);
+ if(guarded)end_operation();
 }
 std::size_t MemoryManager::live_allocations()const{
  const auto tracked_count=tracked_.live_allocations();std::lock_guard l(categorized_mutex_);return tracked_count+categorized_live_.size();
@@ -195,5 +216,9 @@ void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std:
  {std::lock_guard l(mutex_);auto i=pools_.find(name);if(i!=pools_.end())allocator=i->second.allocator.get();}
  return allocator?allocator->allocate(n,a):nullptr;
 }
-void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{if(auto* a=pool(name))a->deallocate(p);}
+void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{
+ const bool guarded=begin_cleanup_operation();
+ if(auto* allocator=pool(name))allocator->deallocate(p);
+ if(guarded)end_operation();
+}
 }
