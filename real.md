@@ -1,3 +1,5 @@
+> **تنبيه حالة:** هذا المستند يحتوي على جرد وتحليل تاريخيين لمرحلة سابقة. اعتمد ملحق حسم الملكية في نهاية المستند و`Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md` بوصفهما المرجع الأحدث؛ لا تُعامل المسارات الخارجية أو التعارضات القديمة كحالة حالية.
+
 # REAL.md
 # الخطة التنفيذية الملزمة لتوحيد معمارية GPlatform
 
@@ -477,3 +479,21 @@
 - `REAL.md`: ما البنية الرسمية؟ وما الذي يجب نقله أو دمجه أو حذفه؟ وكيف نثبت انتهاء الترحيل؟
 
 لا يعد هذا الملف دليلاً على أن الترحيل قد نُفذ. لا تتحقق النتيجة إلا بعد تنفيذ الخطة والتحقق من جميع بوابات القبول وتوثيق النتيجة في تقرير متابعة جديد.
+
+---
+
+## ملحق حسم الملكية — 2026-12-21
+
+**هذا الملحق هو المرجع الأحدث لملكية العقود.** المقاطع أعلاه التي تتحدث عن واجهات جذرية تحت `include/GPlatform/` أو تصف تعارض الملكية قبل هذا التاريخ هي أدلة تاريخية على حالة سابقة، وليست وصفاً للشجرة الحالية أو قرارات ملكية نافذة.
+
+تم اعتماد العقد المعياري في `Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md`، وتحديث READMEs للأنظمة والمستويات المالكة. الخلاصة التنفيذية:
+
+- **Level 6** هو المالك الوحيد لـ EngineRuntime ودورة تنفيذ اللعبة. `Engine::EngineRuntime` يملك دورة حياة الأنظمة؛ `GameRuntime` هو واجهة مضيف اللعبة؛ `GameSessionController` يملك جلسة لعب معزولة؛ `FrameExecutionPipeline` يملك ترتيب مراحل الإطار. هذه مسؤوليات متتابعة ومختلفة وليست أربع واجهات لنفس العقد.
+- **Level 3** هو المالك الوحيد لعقود World وScene. يملك ECSWorld نموذج World، ويملك SceneManager تنسيق Scene؛ لا ينقل امتلاك نسخة تشغيلية من Scene إلى Level 6 ملكية نوع Scene أو World.
+- **Level 2 AssetRegistry** هو المالك الوحيد لـ `AssetReference` و`AssetType` و`ProjectId` و`RegistryNamespace`. AssetReferenceResolution مستهلك لهذه الأنواع ومالك لخوارزمية الحل وإعادة الربط فقط.
+- **Level 6 RuntimeExecution** هو المالك الوحيد لـ `InputSystem` وحالة الإدخال وربط الأفعال. مضيف المنصة يملك نافذة النظام ورسائلها ويرسل الأحداث إلى هذا العقد.
+- أزيلت النسخ السبعة المتطابقة من واجهات/مصادر TaskGraph وRealTimeTaskScheduler وThreadPool من Level 1 JobSystem؛ النسخ الوحيدة المتبقية ضمن Level 6 EngineRuntime/StandaloneEngine. Level 1 JobSystem يبقى مالك GPlatformJobSystem وRuntimeTaskCoordinator.
+- أزيلت إحالة Level 1 Foundation إلى مجلد CoreEngineRuntime غير الموجود، وأزيل اسم الهدف الخاطئ `GPlatform::Level1::CoreEngineRuntime`. جرى ربط CoreEngineRuntime بمكتبة Engine support المملوكة لـ Level 6 وإضافتهما إلى بناء الجذر بالترتيب الصحيح.
+- نُقلت وحدة تنفيذ `Engine::RuntimeObservability` من شجرة RuntimeDiagnostics إلى `EngineRuntime/CoreEngineRuntime/Observability/` حيث يملكها عقد EngineRuntime ويُبنى مصدرها ضمن هدفه.
+
+لا تُستخدم الأقسام التاريخية أعلاه لإعادة إنشاء واجهات جذرية أو نسخ موازية. عند أي تعارض، يُقدّم عقد الملكية الجديد وREADME النظام المالك.
