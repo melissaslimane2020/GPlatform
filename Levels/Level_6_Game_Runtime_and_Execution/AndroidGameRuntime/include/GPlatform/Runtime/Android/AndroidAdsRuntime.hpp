@@ -1,0 +1,366 @@
+#pragma once
+
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <tuple>
+#include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Runtime::Android {
+
+enum class AndroidAdFormat : std::uint8_t {
+    Banner, AdaptiveBanner, Interstitial, Rewarded, RewardedInterstitial, Native, AppOpen
+};
+
+enum class AndroidAdState : std::uint8_t {
+    Unconfigured, Idle, Loading, Loaded, Showing, Failed, Destroyed
+};
+
+enum class AndroidAdEventType : std::uint8_t {
+    Loaded, LoadFailed, Shown, Impression, Clicked, Dismissed, ShowFailed, RewardEarned
+};
+
+struct AndroidAdUnit final {
+    std::string key;
+    AndroidAdFormat format{AndroidAdFormat::Banner};
+    std::string rewardItem;
+    std::int32_t rewardAmount{};
+    std::string placement;
+    std::string trigger;
+    bool enabled{true};
+};
+
+struct AndroidAdEvent final {
+    std::string key;
+    std::uint64_t requestId{};
+    AndroidAdEventType type{AndroidAdEventType::LoadFailed};
+    std::int32_t errorCode{};
+    std::string message;
+    std::string rewardItem;
+    std::int32_t rewardAmount{};
+};
+
+class IAndroidAdsBackend {
+public:
+    virtual ~IAndroidAdsBackend() = default;
+    [[nodiscard]] virtual bool IsReady() const noexcept { return true; }
+    [[nodiscard]] virtual bool Load(std::string_view key, AndroidAdFormat format,
+                                    std::uint64_t requestId) noexcept = 0;
+    [[nodiscard]] virtual bool Show(std::string_view key, AndroidAdFormat format,
+                                    std::uint64_t requestId) noexcept = 0;
+    virtual void SetPersistentAdVisible(std::string_view key, bool visible) noexcept = 0;
+    virtual void Destroy(std::string_view key) noexcept = 0;
+    virtual void DestroyAll() noexcept = 0;
+};
+
+class IAndroidAdsEvents {
+public:
+    virtual ~IAndroidAdsEvents() = default;
+    virtual void OnAdEvent(const AndroidAdEvent& event) noexcept = 0;
+};
+
+/**
+ * Level 6 owner of ad request and presentation lifecycle.
+ *
+ * SDK calls are delegated to the Android Java backend. No request is issued until
+ * both UMP consent and GMA initialization have been confirmed by the host.
+ * All public methods are safe to call from the game/runtime thread; the backend
+ * must marshal Android UI work to the Activity main thread.
+ */
+class AndroidAdsRuntime final {
+public:
+    AndroidAdsRuntime(IAndroidAdsBackend& backend, IAndroidAdsEvents& events) noexcept
+        : backend_(backend), events_(events) {}
+
+    AndroidAdsRuntime(const AndroidAdsRuntime&) = delete;
+    AndroidAdsRuntime& operator=(const AndroidAdsRuntime&) = delete;
+
+    [[nodiscard]] bool Configure(std::vector<AndroidAdUnit> units) {
+        if (stopped_ || !units_.empty()) return false;
+        std::unordered_map<std::string, Entry> staged;
+        for (auto& unit : units) {
+            if (!unit.enabled) continue;
+            const bool rewarded = unit.format == AndroidAdFormat::Rewarded ||
+                                  unit.format == AndroidAdFormat::RewardedInterstitial;
+            if (unit.key.empty() || unit.key.size() > 96 ||
+                (rewarded && (unit.rewardItem.empty() || unit.rewardAmount <= 0)) ||
+                staged.find(unit.key) != staged.end()) return false;
+            Entry entry;
+            entry.unit = std::move(unit);
+            entry.state = AndroidAdState::Idle;
+            const std::string mapKey = entry.unit.key;
+            staged.emplace(mapKey, std::move(entry));
+        }
+        if (staged.empty()) return false;
+        units_.swap(staged);
+        return true;
+    }
+
+    void SetConsentAndSdkReady(bool consentAllowed, bool sdkInitialized) noexcept {
+        const bool wasReady = !stopped_ && consentAllowed_ && sdkInitialized_;
+        consentAllowed_ = consentAllowed;
+        sdkInitialized_ = sdkInitialized;
+        if (!CanRequestAds() && wasReady) {
+            for (auto& pair : units_) {
+                auto& entry = pair.second;
+                if (entry.state == AndroidAdState::Loading ||
+                    entry.state == AndroidAdState::Loaded ||
+                    entry.state == AndroidAdState::Showing) {
+                    backend_.Destroy(pair.first);
+                    entry.state = AndroidAdState::Idle;
+                    entry.rewardDelivered = false;
+                }
+            }
+        }
+    }
+
+    [[nodiscard]] bool CanRequestAds() const noexcept {
+        return !stopped_ && consentAllowed_ && sdkInitialized_ && backend_.IsReady();
+    }
+
+    [[nodiscard]] bool Load(std::string_view key) noexcept {
+        RefreshHostGate();
+        Entry* entry = Find(key);
+        if (!entry || !CanRequestAds() || !foreground_ ||
+            entry->state == AndroidAdState::Loading ||
+            entry->state == AndroidAdState::Loaded ||
+            entry->state == AndroidAdState::Showing) return false;
+        if (nextRequestId_ >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+        const auto requestId = ++nextRequestId_;
+        entry->requestId = requestId;
+        entry->rewardDelivered = false;
+        entry->state = AndroidAdState::Loading;
+        if (!backend_.Load(key, entry->unit.format, requestId)) {
+            entry->state = AndroidAdState::Failed;
+            Emit(*entry, AndroidAdEventType::LoadFailed, -1, "Android ad backend rejected load.");
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool Show(std::string_view key) noexcept {
+        RefreshHostGate();
+        Entry* entry = Find(key);
+        if (!entry || !CanRequestAds() || !foreground_ ||
+            entry->state != AndroidAdState::Loaded) return false;
+        if (!backend_.Show(key, entry->unit.format, entry->requestId)) {
+            entry->state = AndroidAdState::Failed;
+            Emit(*entry, AndroidAdEventType::ShowFailed, -1, "Android ad backend rejected show.");
+            return false;
+        }
+        if (IsPersistent(entry->unit.format)) {
+            entry->state = AndroidAdState::Showing;
+        } else {
+            entry->state = AndroidAdState::Showing;
+        }
+        return true;
+    }
+
+    void OnLifecycleResume() noexcept {
+        if (stopped_) return;
+        foreground_ = true;
+        for (auto& pair : units_) {
+            auto& entry = pair.second;
+            if (IsPersistent(entry.unit.format) &&
+                (entry.state == AndroidAdState::Loaded || entry.state == AndroidAdState::Showing)) {
+                backend_.SetPersistentAdVisible(pair.first, true);
+            }
+        }
+    }
+
+    void OnLifecyclePause() noexcept {
+        foreground_ = false;
+        for (auto& pair : units_) {
+            if (IsPersistent(pair.second.unit.format)) {
+                backend_.SetPersistentAdVisible(pair.first, false);
+            }
+        }
+    }
+
+    void OnLifecycleStop() noexcept {
+        OnLifecyclePause();
+        for (auto& pair : units_) {
+            backend_.Destroy(pair.first);
+            pair.second.state = AndroidAdState::Idle;
+            pair.second.rewardDelivered = false;
+        }
+    }
+
+    void OnLifecycleDestroy() noexcept {
+        if (stopped_) return;
+        backend_.DestroyAll();
+        for (auto& pair : units_) pair.second.state = AndroidAdState::Destroyed;
+        stopped_ = true;
+        foreground_ = false;
+        consentAllowed_ = false;
+        sdkInitialized_ = false;
+    }
+
+    void OnBackendEvent(const AndroidAdEvent& event) noexcept {
+        Entry* entry = Find(event.key);
+        if (!entry || stopped_ || event.requestId == 0 ||
+            event.requestId != entry->requestId) return; // Ignore stale SDK callbacks.
+
+        switch (event.type) {
+        case AndroidAdEventType::Loaded:
+            if (entry->state != AndroidAdState::Loading || !CanRequestAds()) return;
+            entry->state = AndroidAdState::Loaded;
+            if (IsPersistent(entry->unit.format))
+                backend_.SetPersistentAdVisible(event.key, foreground_);
+            break;
+        case AndroidAdEventType::LoadFailed:
+            if (entry->state != AndroidAdState::Loading) return;
+            entry->state = AndroidAdState::Failed;
+            break;
+        case AndroidAdEventType::Shown:
+            if (entry->state != AndroidAdState::Showing) return;
+            break;
+        case AndroidAdEventType::Impression:
+        case AndroidAdEventType::Clicked:
+            if (entry->state != AndroidAdState::Showing &&
+                entry->state != AndroidAdState::Loaded) return;
+            break;
+        case AndroidAdEventType::Dismissed:
+        case AndroidAdEventType::ShowFailed:
+            if (entry->state != AndroidAdState::Showing) return;
+            if (IsPersistent(entry->unit.format)) {
+                entry->state = AndroidAdState::Loaded;
+                backend_.SetPersistentAdVisible(event.key, foreground_);
+            } else {
+                entry->state = AndroidAdState::Idle;
+                backend_.Destroy(event.key);
+            }
+            break;
+        case AndroidAdEventType::RewardEarned:
+            if ((entry->unit.format != AndroidAdFormat::Rewarded &&
+                 entry->unit.format != AndroidAdFormat::RewardedInterstitial) ||
+                entry->state != AndroidAdState::Showing || entry->rewardDelivered ||
+                event.rewardAmount != entry->unit.rewardAmount ||
+                event.rewardItem != entry->unit.rewardItem) return;
+            entry->rewardDelivered = true;
+            break;
+        default:
+            return;
+        }
+        events_.OnAdEvent(event);
+    }
+
+    void OnHostEvent(const GpAndroidAdEventV1& raw) noexcept {
+        if (raw.struct_size < sizeof(GpAndroidAdEventV1) || raw.request_id == 0 ||
+            raw.event_type < GP_ANDROID_AD_LOADED || raw.event_type > GP_ANDROID_AD_REWARD_EARNED ||
+            raw.unit_key[0] == '\0') return;
+        OnBackendEvent(AndroidAdEvent{
+            raw.unit_key, raw.request_id, static_cast<AndroidAdEventType>(raw.event_type),
+            raw.error_code, raw.message, raw.reward_item, raw.reward_amount});
+    }
+
+    [[nodiscard]] AndroidAdState State(std::string_view key) const noexcept {
+        const auto it = units_.find(std::string(key));
+        return it == units_.end() ? AndroidAdState::Unconfigured : it->second.state;
+    }
+
+    [[nodiscard]] std::uint64_t RequestId(std::string_view key) const noexcept {
+        const auto it = units_.find(std::string(key));
+        return it == units_.end() ? 0 : it->second.requestId;
+    }
+
+private:
+    void RefreshHostGate() noexcept {
+        if (!backend_.IsReady() && (consentAllowed_ || sdkInitialized_))
+            SetConsentAndSdkReady(false, false);
+    }
+
+    struct Entry {
+        AndroidAdUnit unit;
+        AndroidAdState state{AndroidAdState::Idle};
+        std::uint64_t requestId{};
+        bool rewardDelivered{};
+    };
+
+    [[nodiscard]] Entry* Find(std::string_view key) noexcept {
+        const auto it = units_.find(std::string(key));
+        return it == units_.end() ? nullptr : &it->second;
+    }
+
+    static bool IsPersistent(AndroidAdFormat format) noexcept {
+        return format == AndroidAdFormat::Banner ||
+               format == AndroidAdFormat::AdaptiveBanner ||
+               format == AndroidAdFormat::Native;
+    }
+
+    void Emit(const Entry& entry, AndroidAdEventType type, std::int32_t error,
+              std::string message) noexcept {
+        events_.OnAdEvent(AndroidAdEvent{entry.unit.key, entry.requestId, type,
+                                        error, std::move(message), {}, 0});
+    }
+
+    IAndroidAdsBackend& backend_;
+    IAndroidAdsEvents& events_;
+    std::unordered_map<std::string, Entry> units_;
+    std::uint64_t nextRequestId_{};
+    bool consentAllowed_{};
+    bool sdkInitialized_{};
+    bool foreground_{true};
+    bool stopped_{};
+};
+
+
+/** Adapter from the Level 6 state machine to the versioned Java-host function table. */
+class AndroidAdsHostBackend final : public IAndroidAdsBackend {
+public:
+    explicit AndroidAdsHostBackend(const GpAndroidAdsApiV1* api) noexcept : api_(api) {}
+
+    [[nodiscard]] bool IsReady() const noexcept override {
+        return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
+               api_->struct_size >= sizeof(GpAndroidAdsApiV1) && api_->is_ready &&
+               api_->is_ready(api_->user_data) != 0;
+    }
+
+    [[nodiscard]] bool Load(std::string_view key, AndroidAdFormat,
+                            std::uint64_t requestId) noexcept override {
+        if (!api_ || api_->abi_version != GPLATFORM_ANDROID_ADS_API_V1 ||
+            api_->struct_size < sizeof(GpAndroidAdsApiV1) || !api_->load) return false;
+        std::string owned(key);
+        const bool accepted = api_->load(api_->user_data, owned.c_str(), requestId) != 0;
+        if (accepted) active_.insert(std::move(owned));
+        return accepted;
+    }
+
+    [[nodiscard]] bool Show(std::string_view key, AndroidAdFormat,
+                            std::uint64_t requestId) noexcept override {
+        if (!api_ || !api_->show) return false;
+        std::string owned(key);
+        return api_->show(api_->user_data, owned.c_str(), requestId) != 0;
+    }
+
+    void SetPersistentAdVisible(std::string_view key, bool visible) noexcept override {
+        if (!api_ || !api_->set_visible) return;
+        std::string owned(key);
+        (void)api_->set_visible(api_->user_data, owned.c_str(), visible ? 1 : 0);
+    }
+
+    void Destroy(std::string_view key) noexcept override {
+        std::string owned(key);
+        if (api_ && api_->destroy) (void)api_->destroy(api_->user_data, owned.c_str());
+        active_.erase(owned);
+    }
+
+    void DestroyAll() noexcept override {
+        if (api_ && api_->destroy) {
+            for (const auto& key : active_) (void)api_->destroy(api_->user_data, key.c_str());
+        }
+        active_.clear();
+    }
+
+
+private:
+    const GpAndroidAdsApiV1* api_{};
+    std::unordered_set<std::string> active_;
+};
+
+} // namespace GPlatform::Runtime::Android

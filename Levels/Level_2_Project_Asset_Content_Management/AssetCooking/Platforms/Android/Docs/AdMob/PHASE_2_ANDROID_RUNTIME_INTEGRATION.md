@@ -31,3 +31,9 @@ When `ads` is absent, generated projects contain no AdMob/UMP Gradle dependencie
 ## Verification boundary
 
 Exporter tests cover conditional dependencies, Manifest metadata, bridge generation, and UMP-before-GMA ordering. A device build and consent-flow test still need to be run on an Android SDK-equipped machine. Until that verification is complete, this bootstrap is not a claim that ad-format support is ready.
+
+## Phase 3 runtime hand-off
+
+The generated runtime manifest now carries the validated `ads` configuration when enabled. Level 6 consumes unit keys and reward contracts through its versioned Android ads API; the GameActivity host bridges that API to the generated Java GMA adapter and forwards asynchronous events back to the runtime. Format-specific loading and presentation lifecycle are documented in `Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime/Docs/ANDROID_ADS_RUNTIME.md`.
+
+The native host contract and Level 6 state machine are implemented with host-side tests. Android Gradle compilation and real-device consent/ad lifecycle verification remain required before treating the integration as production-ready.

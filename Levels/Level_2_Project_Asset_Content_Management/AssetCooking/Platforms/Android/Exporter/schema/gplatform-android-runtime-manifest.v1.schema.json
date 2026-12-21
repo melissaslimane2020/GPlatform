@@ -138,6 +138,9 @@
       },
       "additionalProperties": false
     },
+    "ads": {
+      "$ref": "gplatform-android-export-manifest.v1.schema.json#/properties/ads"
+    },
     "nativeLibraries": {
       "type": "object",
       "propertyNames": {

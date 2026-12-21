@@ -22,6 +22,44 @@ typedef struct GpAndroidAssetApiV1 {
     void (*close)(void* asset);
 } GpAndroidAssetApiV1;
 
+#define GPLATFORM_ANDROID_ADS_API_V1 1u
+
+typedef enum GpAndroidAdEventTypeV1 {
+    GP_ANDROID_AD_LOADED = 1,
+    GP_ANDROID_AD_LOAD_FAILED = 2,
+    GP_ANDROID_AD_SHOWN = 3,
+    GP_ANDROID_AD_IMPRESSION = 4,
+    GP_ANDROID_AD_CLICKED = 5,
+    GP_ANDROID_AD_DISMISSED = 6,
+    GP_ANDROID_AD_SHOW_FAILED = 7,
+    GP_ANDROID_AD_REWARD_EARNED = 8
+} GpAndroidAdEventTypeV1;
+
+typedef struct GpAndroidAdEventV1 {
+    uint32_t struct_size;
+    uint32_t event_type;
+    uint64_t request_id;
+    int32_t error_code;
+    int32_t reward_amount;
+    char unit_key[97];
+    char reward_item[65];
+    char message[256];
+} GpAndroidAdEventV1;
+
+typedef struct GpAndroidAdsApiV1 {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    void* user_data;
+    int32_t (*is_ready)(void* user_data);
+    int32_t (*load)(void* user_data, const char* unit_key, uint64_t request_id);
+    int32_t (*show)(void* user_data, const char* unit_key, uint64_t request_id);
+    int32_t (*destroy)(void* user_data, const char* unit_key);
+    int32_t (*set_visible)(void* user_data, const char* unit_key, int32_t visible);
+    int32_t (*set_foreground)(void* user_data, int32_t foreground);
+    int32_t (*poll_event)(void* user_data, GpAndroidAdEventV1* event_out);
+    void (*shutdown)(void* user_data);
+} GpAndroidAdsApiV1;
+
 typedef struct GpAndroidRuntimeHostV1 {
     uint32_t struct_size;
     uint32_t abi_version;
@@ -29,7 +67,9 @@ typedef struct GpAndroidRuntimeHostV1 {
     void* asset_manager;     /* Borrowed AAssetManager; valid until destroy(). */
     void* asset_store;       /* Borrowed Level 2 asset store; valid until destroy(). */
     const GpAndroidAssetApiV1* asset_api; /* Borrowed versioned callbacks; valid until destroy(). */
-    const char* runtime_manifest_asset_path; /* "gplatform-runtime-manifest.json", relative to the Level 2 provider prefix. */
+    const char* runtime_manifest_asset_path;
+    const GpAndroidAdsApiV1* ads_api;
+    void* ads_user_data;
 } GpAndroidRuntimeHostV1;
 
 typedef struct GpAndroidInputPointerV1 {
@@ -100,6 +140,7 @@ typedef struct GpAndroidRuntimeApiV1 {
     int32_t (*on_input_event)(void* runtime, const GpAndroidInputEventV1* event);
     /* Must be non-blocking. Metrics are valid only for the supplied surface generation. */
     void (*on_display_metrics)(void* runtime, const GpAndroidDisplayMetricsV1* metrics);
+    void (*on_ad_event)(void* runtime, const GpAndroidAdEventV1* event);
 } GpAndroidRuntimeApiV1;
 
 typedef const GpAndroidRuntimeApiV1* (*GpAndroidRuntimeGetApiFn)(uint32_t requested_abi);

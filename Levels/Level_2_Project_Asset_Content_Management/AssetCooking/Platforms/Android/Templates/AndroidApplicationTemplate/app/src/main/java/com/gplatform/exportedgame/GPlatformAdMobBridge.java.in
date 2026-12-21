@@ -1,114 +1,214 @@
 package __GPLATFORM_PACKAGE__;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.google.android.libraries.ads.mobile.sdk.MobileAds;
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig;
+import com.google.android.libraries.ads.mobile.sdk.common.Ad;
+import com.google.android.libraries.ads.mobile.sdk.common.AdLoadCallback;
+import com.google.android.libraries.ads.mobile.sdk.common.LoadAdError;
+import com.google.android.libraries.ads.mobile.sdk.banner.AdSize;
+import com.google.android.libraries.ads.mobile.sdk.banner.AdView;
+import com.google.android.libraries.ads.mobile.sdk.banner.BannerAd;
+import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdEventCallback;
+import com.google.android.libraries.ads.mobile.sdk.banner.BannerAdRequest;
+import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAd;
+import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAdEventCallback;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAd;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAdEventCallback;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedInterstitialAd;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedInterstitialAdEventCallback;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.OnUserEarnedRewardListener;
+import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardItem;
+import com.google.android.libraries.ads.mobile.sdk.appopen.AppOpenAd;
+import com.google.android.libraries.ads.mobile.sdk.appopen.AppOpenAdEventCallback;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAd;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoader;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdLoaderCallback;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdRequest;
+import com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdView;
+import com.google.android.libraries.ads.mobile.sdk.nativead.MediaView;
 import com.google.android.ump.ConsentInformation;
 import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.FormError;
 import com.google.android.ump.UserMessagingPlatform;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.lang.ref.WeakReference;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Consent-first bootstrap for GMA Next-Gen.
- * This bridge initializes the SDK but deliberately does not request or show ads.
- */
+/** Level 2 generated SDK adapter. Level 6 owns request policy and consumes its event queue. */
 public final class GPlatformAdMobBridge {
     private static final String TAG = "GPlatformAdMob";
     private static final String APP_ID = "__GPLATFORM_ADMOB_APP_ID__";
-    private static final ExecutorService SDK_INITIALIZER =
-            Executors.newSingleThreadExecutor(runnable -> {
-                Thread thread = new Thread(runnable, "GPlatform-AdMob-Init");
-                thread.setDaemon(true);
-                return thread;
-            });
+    private static final String CONFIG_JSON = __GPLATFORM_AD_UNITS_JSON__;
+    private static final long FULLSCREEN_TTL_MS = 60L * 60L * 1000L;
+    private static final long APP_OPEN_TTL_MS = 4L * 60L * 60L * 1000L;
+    private static final int LOADED = 1, LOAD_FAILED = 2, SHOWN = 3, IMPRESSION = 4;
+    private static final int CLICKED = 5, DISMISSED = 6, SHOW_FAILED = 7, REWARD_EARNED = 8;
 
+    private static final ExecutorService SDK_INITIALIZER = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "GPlatform-AdMob-Init");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean BOOTSTRAP_STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean SDK_INITIALIZATION_STARTED = new AtomicBoolean(false);
+    private static final ConcurrentLinkedQueue<String[]> EVENTS = new ConcurrentLinkedQueue<>();
+    private static final Map<String, Unit> UNITS = new HashMap<>();
+    private static final Map<String, UnitState> STATES = new HashMap<>();
 
+    private static volatile WeakReference<Activity> activityRef = new WeakReference<>(null);
     private static volatile ConsentInformation consentInformation;
     private static volatile boolean adsAllowed;
     private static volatile boolean sdkInitialized;
     private static volatile boolean privacyOptionsRequired;
+    private static volatile boolean runtimeResumed;
     private static volatile String lastError;
 
-    public interface PrivacyOptionsCallback {
-        void onDismissed(String error);
+    private static final class Unit {
+        final String key, format, adUnitId, rewardItem, placement, trigger;
+        final int rewardAmount;
+        Unit(String key, String format, String adUnitId, String rewardItem, int rewardAmount, String placement, String trigger) {
+            this.key = key; this.format = format; this.adUnitId = adUnitId;
+            this.rewardItem = rewardItem; this.rewardAmount = rewardAmount;
+            this.placement = placement; this.trigger = trigger;
+        }
     }
+
+    private static final class UnitState {
+        long requestId, loadedAt;
+        Object ad;
+        AdView bannerView;
+        NativeAd nativeAd;
+        View overlay;
+        boolean rewardSent;
+    }
+
+    public interface PrivacyOptionsCallback { void onDismissed(String error); }
 
     private GPlatformAdMobBridge() {}
 
-    /** Refreshes UMP consent and displays any required form once per process launch. */
-    public static void initialize(Activity activity) {
-        if (activity == null || !BOOTSTRAP_STARTED.compareAndSet(false, true)) {
-            return;
+    /** Parses only the exporter-validated, build-time ad unit configuration. */
+    public static synchronized void configure() {
+        if (!UNITS.isEmpty()) return;
+        try {
+            JSONObject config = new JSONObject(CONFIG_JSON);
+            boolean testMode = config.getBoolean("testMode");
+            JSONArray units = config.getJSONArray("adUnits");
+            for (int i = 0; i < units.length(); ++i) {
+                JSONObject item = units.getJSONObject(i);
+                if (!item.optBoolean("enabled", false)) continue;
+                String key = item.getString("id");
+                String format = item.getString("format");
+                String id = item.getString(testMode ? "testUnitId" : "productionUnitId");
+                JSONObject reward = item.optJSONObject("reward");
+                Unit unit = new Unit(key, format, id,
+                        reward == null ? "" : reward.optString("item", ""),
+                        reward == null ? 0 : reward.optInt("amount", 0),
+                        item.optString("placement", "bottom"), item.optString("trigger", ""));
+                if (UNITS.put(key, unit) != null) throw new IllegalStateException("Duplicate ad unit key: " + key);
+                STATES.put(key, new UnitState());
+            }
+        } catch (Exception exception) {
+            lastError = "Invalid generated AdMob configuration: " + exception.getMessage();
+            Log.e(TAG, lastError, exception);
         }
+    }
 
+    /** UMP is refreshed on every process launch; no format can request before this gate opens. */
+    public static void initialize(Activity activity) {
+        if (activity == null || !BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
+        activityRef = new WeakReference<>(activity);
         consentInformation = UserMessagingPlatform.getConsentInformation(activity);
-        ConsentRequestParameters parameters =
-                new ConsentRequestParameters.Builder().build();
-
-        consentInformation.requestConsentInfoUpdate(
-                activity,
-                parameters,
-                () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(
-                        activity,
-                        formError -> {
-                            recordError("UMP consent form", formError);
-                            refreshPrivacyOptionsRequirement();
-                            maybeInitializeAds(activity);
-                        }),
-                requestError -> {
-                    recordError("UMP consent information update", requestError);
-                    // A failed refresh may use a still-valid previous-session decision,
-                    // but UMP remains the sole authority through canRequestAds().
+        ConsentRequestParameters parameters = new ConsentRequestParameters.Builder().build();
+        consentInformation.requestConsentInfoUpdate(activity, parameters,
+                () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+                    recordError("UMP consent form", error);
+                    refreshPrivacyOptionsRequirement();
+                    maybeInitializeAds(activity);
+                }),
+                error -> {
+                    recordError("UMP consent information update", error);
                     refreshPrivacyOptionsRequirement();
                     maybeInitializeAds(activity);
                 });
     }
 
     private static void maybeInitializeAds(Activity activity) {
-        ConsentInformation information = consentInformation;
-        if (information == null || !information.canRequestAds()) {
+        ConsentInformation info = consentInformation;
+        if (info == null || !info.canRequestAds()) {
             adsAllowed = false;
-            Log.i(TAG, "Ad requests remain disabled because UMP has not authorized them.");
+            disableAdsAndDestroyInventory();
             return;
         }
-
         adsAllowed = true;
-        if (!SDK_INITIALIZATION_STARTED.compareAndSet(false, true)) {
-            return;
-        }
-
+        if (!SDK_INITIALIZATION_STARTED.compareAndSet(false, true)) return;
         SDK_INITIALIZER.execute(() -> {
             try {
-                MobileAds.initialize(
-                        activity.getApplicationContext(),
+                MobileAds.initialize(activity.getApplicationContext(),
                         new InitializationConfig.Builder(APP_ID).build(),
-                        initializationStatus -> {
+                        status -> {
                             sdkInitialized = true;
-                            Log.i(TAG, "GMA Next-Gen SDK initialization completed.");
+                            Log.i(TAG, "GMA Next-Gen initialization completed.");
                         });
             } catch (RuntimeException exception) {
-                lastError = "GMA SDK initialization failed: " + exception.getMessage();
+                lastError = "GMA initialization failed: " + exception.getMessage();
                 SDK_INITIALIZATION_STARTED.set(false);
                 Log.e(TAG, lastError, exception);
             }
         });
     }
 
+    public static boolean canRequestAds() {
+        ConsentInformation info = consentInformation;
+        return adsAllowed && info != null && info.canRequestAds();
+    }
+    public static boolean isSdkInitialized() { return sdkInitialized; }
+    public static boolean isReady() { return canRequestAds() && sdkInitialized; }
+    public static boolean isPrivacyOptionsRequired() { return privacyOptionsRequired; }
+    public static String getLastError() { return lastError; }
+
+    public static void showPrivacyOptionsForm(Activity activity, PrivacyOptionsCallback callback) {
+        if (activity == null || consentInformation == null || !privacyOptionsRequired) {
+            if (callback != null) callback.onDismissed(null);
+            return;
+        }
+        UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
+            recordError("UMP privacy options form", error);
+            refreshPrivacyOptionsRequirement();
+            ConsentInformation info = consentInformation;
+            adsAllowed = info != null && info.canRequestAds();
+            if (!adsAllowed) disableAdsAndDestroyInventory();
+            else maybeInitializeAds(activity);
+            if (callback != null) callback.onDismissed(error == null ? null : error.getMessage());
+        });
+    }
+
     private static void refreshPrivacyOptionsRequirement() {
-        ConsentInformation information = consentInformation;
-        privacyOptionsRequired = information != null
-                && information.getPrivacyOptionsRequirementStatus()
-                == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+        ConsentInformation info = consentInformation;
+        privacyOptionsRequired = info != null &&
+                info.getPrivacyOptionsRequirementStatus() ==
+                        ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
     }
 
     private static void recordError(String operation, FormError error) {
@@ -118,42 +218,431 @@ public final class GPlatformAdMobBridge {
         }
     }
 
-    /** Both conditions must be true before any future ad-format loader makes a request. */
-    public static boolean canRequestAds() {
-        ConsentInformation information = consentInformation;
-        return adsAllowed && information != null && information.canRequestAds();
+    /** Called from the Level 6 native host. Every SDK/view operation is marshalled to main. */
+    public static void loadAd(String key, long requestId) {
+        Activity activity = activityRef.get();
+        if (activity == null || key == null || requestId <= 0) return;
+        MAIN.post(() -> loadOnMain(activity, key, requestId));
     }
 
-    /** True only after the GMA SDK initialization callback has completed. */
-    public static boolean isSdkInitialized() {
-        return sdkInitialized;
-    }
-
-    /** Whether the generated app must expose a visible privacy-options entry point. */
-    public static boolean isPrivacyOptionsRequired() {
-        return privacyOptionsRequired;
-    }
-
-    /** Presents the UMP privacy options form when the current message configuration requires it. */
-    public static void showPrivacyOptionsForm(Activity activity, PrivacyOptionsCallback callback) {
-        if (activity == null || consentInformation == null || !privacyOptionsRequired) {
-            if (callback != null) callback.onDismissed(null);
+    private static void loadOnMain(Activity activity, String key, long requestId) {
+        Unit unit = UNITS.get(key);
+        UnitState state = STATES.get(key);
+        if (unit == null || state == null || !canRequestAds() || !sdkInitialized) {
+            emit(key, requestId, LOAD_FAILED, 1, 0, "", "Consent or SDK initialization gate is closed.");
             return;
         }
+        destroyState(state);
+        state.requestId = requestId;
+        state.rewardSent = false;
+        switch (unit.format) {
+            case "banner": case "adaptive_banner": loadBanner(activity, unit, state); break;
+            case "interstitial": loadInterstitial(unit, state); break;
+            case "rewarded": loadRewarded(unit, state); break;
+            case "rewarded_interstitial": loadRewardedInterstitial(unit, state); break;
+            case "native": loadNative(activity, unit, state); break;
+            case "app_open": loadAppOpen(unit, state); break;
+            default: emit(key, requestId, LOAD_FAILED, 2, 0, "", "Unsupported generated ad format.");
+        }
+    }
 
-        UserMessagingPlatform.showPrivacyOptionsForm(activity, formError -> {
-            recordError("UMP privacy options form", formError);
-            refreshPrivacyOptionsRequirement();
-            ConsentInformation information = consentInformation;
-            adsAllowed = information != null && information.canRequestAds();
-            if (callback != null) {
-                callback.onDismissed(formError == null ? null : formError.getMessage());
+    private static void loadBanner(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        AdView view = new AdView(activity);
+        state.bannerView = view;
+        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        int widthDp = Math.max(1, Math.round(metrics.widthPixels / metrics.density));
+        AdSize size = "adaptive_banner".equals(unit.format)
+                ? AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, widthDp) : AdSize.BANNER;
+        FrameLayout root = activity.findViewById(android.R.id.content);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, placementGravity(unit.placement));
+        root.addView(view, params);
+        view.setVisibility(runtimeResumed ? View.VISIBLE : View.GONE);
+        view.loadAd(new BannerAdRequest.Builder(unit.adUnitId, size).build(),
+                new AdLoadCallback<BannerAd>() {
+                    @Override public void onAdLoaded(BannerAd ad) {
+                        if (state.requestId != requestId || state.bannerView != view) { ad.destroy(); return; }
+                        state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                        ad.setAdEventCallback(new BannerAdEventCallback() {
+                            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+                            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+                        });
+                        emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        if (state.requestId != requestId || state.bannerView != view) return;
+                        emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
+                        destroyState(state);
+                    }
+                });
+    }
+
+    private static void loadInterstitial(Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        InterstitialAd.load(new com.google.android.libraries.ads.mobile.sdk.common.AdRequest.Builder(unit.adUnitId).build(),
+                new AdLoadCallback<InterstitialAd>() {
+                    @Override public void onAdLoaded(InterstitialAd ad) {
+                        if (state.requestId != requestId) { ad.destroy(); return; }
+                        state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                        emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        if (state.requestId != requestId) return;
+                        emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
+                    }
+                });
+    }
+
+    private static void loadRewarded(Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        RewardedAd.load(new com.google.android.libraries.ads.mobile.sdk.common.AdRequest.Builder(unit.adUnitId).build(),
+                new AdLoadCallback<RewardedAd>() {
+                    @Override public void onAdLoaded(RewardedAd ad) {
+                        if (state.requestId != requestId) { ad.destroy(); return; }
+                        state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                        emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        if (state.requestId != requestId) return;
+                        emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
+                    }
+                });
+    }
+
+    private static void loadRewardedInterstitial(Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        RewardedInterstitialAd.load(new com.google.android.libraries.ads.mobile.sdk.common.AdRequest.Builder(unit.adUnitId).build(),
+                new AdLoadCallback<RewardedInterstitialAd>() {
+                    @Override public void onAdLoaded(RewardedInterstitialAd ad) {
+                        if (state.requestId != requestId) { ad.destroy(); return; }
+                        state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                        emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        if (state.requestId != requestId) return;
+                        emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
+                    }
+                });
+    }
+
+    private static void loadAppOpen(Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        AppOpenAd.load(new com.google.android.libraries.ads.mobile.sdk.common.AdRequest.Builder(unit.adUnitId).build(),
+                new AdLoadCallback<AppOpenAd>() {
+                    @Override public void onAdLoaded(AppOpenAd ad) {
+                        if (state.requestId != requestId) { ad.destroy(); return; }
+                        state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                        emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        if (state.requestId != requestId) return;
+                        emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
+                    }
+                });
+    }
+
+    private static void loadNative(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        NativeAdRequest request = new NativeAdRequest.Builder(unit.adUnitId,
+                java.util.Collections.singletonList(NativeAd.NativeAdType.NATIVE)).build();
+        NativeAdLoader.load(request, new NativeAdLoaderCallback() {
+            @Override public void onNativeAdLoaded(NativeAd ad) {
+                if (state.requestId != requestId) { ad.destroy(); return; }
+                state.nativeAd = ad; state.ad = ad; state.loadedAt = System.currentTimeMillis();
+                emit(unit.key, requestId, LOADED, 0, 0, "", "");
+            }
+            @Override public void onAdFailedToLoad(LoadAdError error) {
+                if (state.requestId != requestId) return;
+                emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
             }
         });
     }
 
-    /** Diagnostic only; never exposes consent strings or personal data. */
-    public static String getLastError() {
-        return lastError;
+    public static void showAd(String key, long requestId) {
+        Activity activity = activityRef.get();
+        if (activity == null || key == null || requestId <= 0) return;
+        MAIN.post(() -> showOnMain(activity, key, requestId));
+    }
+
+    private static void showOnMain(Activity activity, String key, long requestId) {
+        Unit unit = UNITS.get(key);
+        UnitState state = STATES.get(key);
+        if (unit == null || state == null || state.requestId != requestId ||
+                state.ad == null || !canRequestAds() || !sdkInitialized || !runtimeResumed) {
+            emit(key, requestId, SHOW_FAILED, 3, 0, "", "Ad is not ready or runtime is not foregrounded.");
+            return;
+        }
+        if (state.loadedAt > 0 && System.currentTimeMillis() - state.loadedAt >
+                ("app_open".equals(unit.format) ? APP_OPEN_TTL_MS : FULLSCREEN_TTL_MS)) {
+            destroyState(state);
+            emit(key, requestId, SHOW_FAILED, 4, 0, "", "Loaded ad expired; reload is required.");
+            return;
+        }
+        switch (unit.format) {
+            case "banner": case "adaptive_banner":
+                if (state.bannerView != null) state.bannerView.setVisibility(View.VISIBLE);
+                emit(key, requestId, SHOWN, 0, 0, "", "");
+                break;
+            case "native": showNative(activity, unit, state); break;
+            case "interstitial": showInterstitial(activity, unit, state); break;
+            case "rewarded": showRewarded(activity, unit, state); break;
+            case "rewarded_interstitial": showRewardedInterstitial(activity, unit, state); break;
+            case "app_open": showAppOpen(activity, unit, state); break;
+            default: emit(key, requestId, SHOW_FAILED, 2, 0, "", "Unsupported ad format.");
+        }
+    }
+
+    private static void attachFullScreenEvents(InterstitialAd ad, Unit unit, UnitState state, long requestId) {
+        ad.setAdEventCallback(new InterstitialAdEventCallback() {
+            @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdDismissedFullScreenContent() {
+                if (state.requestId != requestId) return;
+                emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
+            }
+            @Override public void onAdFailedToShowFullScreenContent(
+                    com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError error) {
+                if (state.requestId != requestId) return;
+                emit(unit.key, requestId, SHOW_FAILED, error.getCode(), 0, "", error.getMessage());
+                destroyState(state);
+            }
+        });
+    }
+
+    private static void showInterstitial(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        InterstitialAd ad = (InterstitialAd) state.ad;
+        attachFullScreenEvents(ad, unit, state, requestId);
+        ad.show(activity);
+    }
+
+    private static void showRewarded(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        RewardedAd ad = (RewardedAd) state.ad;
+        ad.setAdEventCallback(new RewardedAdEventCallback() {
+            @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdDismissedFullScreenContent() {
+                if (state.requestId != requestId) return;
+                            emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
+            }
+            @Override public void onAdFailedToShowFullScreenContent(
+                    com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError error) {
+                if (state.requestId != requestId) return;
+                                emit(unit.key, requestId, SHOW_FAILED, error.getCode(), 0, "", error.getMessage());
+                destroyState(state);
+            }
+        });
+        ad.show(activity, reward -> emitReward(unit, state, requestId, reward));
+    }
+
+    private static void cancelRewardedInterstitial(Unit unit, UnitState state, long requestId) {
+        if (state.requestId != requestId) return;
+        emit(unit.key, requestId, DISMISSED, 0, 0, "", "Rewarded interstitial was cancelled before presentation.");
+        destroyState(state);
+    }
+
+    private static void showRewardedInterstitial(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        new AlertDialog.Builder(activity)
+                .setTitle("Optional reward")
+                .setMessage("Watch this ad to earn " + unit.rewardAmount + " " + unit.rewardItem + ".")
+                .setNegativeButton(android.R.string.cancel,
+                        (dialog, which) -> cancelRewardedInterstitial(unit, state, requestId))
+                .setOnCancelListener(dialog -> cancelRewardedInterstitial(unit, state, requestId))
+                .setPositiveButton("Continue", (dialog, which) -> {
+                    if (state.requestId != requestId) return;
+                    if (state.ad == null || !canRequestAds() || !runtimeResumed) {
+                        emit(unit.key, requestId, SHOW_FAILED, 5, 0, "",
+                                "Rewarded interstitial could not start after the opt-in screen.");
+                        destroyState(state);
+                        return;
+                    }
+                    RewardedInterstitialAd ad = (RewardedInterstitialAd) state.ad;
+                    ad.setAdEventCallback(new RewardedInterstitialAdEventCallback() {
+                        @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+                        @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+                        @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+                        @Override public void onAdDismissedFullScreenContent() {
+                            if (state.requestId != requestId) return;
+                            emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
+                        }
+                        @Override public void onAdFailedToShowFullScreenContent(
+                                com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError error) {
+                            if (state.requestId != requestId) return;
+                                emit(unit.key, requestId, SHOW_FAILED, error.getCode(), 0, "", error.getMessage());
+                            destroyState(state);
+                        }
+                    });
+                    ad.show(activity, reward -> emitReward(unit, state, reward));
+                }).show();
+    }
+
+    private static void showAppOpen(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        AppOpenAd ad = (AppOpenAd) state.ad;
+        ad.setAdEventCallback(new AppOpenAdEventCallback() {
+            @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdDismissedFullScreenContent() {
+                if (state.requestId != requestId) return;
+                            emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
+            }
+            @Override public void onAdFailedToShowFullScreenContent(
+                    com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError error) {
+                if (state.requestId != requestId) return;
+                                emit(unit.key, requestId, SHOW_FAILED, error.getCode(), 0, "", error.getMessage());
+                destroyState(state);
+            }
+        });
+        ad.show(activity);
+    }
+
+    private static int placementGravity(String placement) {
+        if ("top".equalsIgnoreCase(placement)) return Gravity.TOP;
+        if ("center".equalsIgnoreCase(placement)) return Gravity.CENTER;
+        return Gravity.BOTTOM;
+    }
+
+    private static void showNative(Activity activity, Unit unit, UnitState state) {
+        final long requestId = state.requestId;
+        NativeAd ad = state.nativeAd;
+        if (ad == null) return;
+        NativeAdView nativeView = new NativeAdView(activity);
+        LinearLayout content = new LinearLayout(activity);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(16, 12, 16, 12);
+        TextView attribution = new TextView(activity);
+        attribution.setText("Ad");
+        TextView headline = new TextView(activity);
+        headline.setText(ad.getHeadline() == null ? "" : ad.getHeadline());
+        TextView body = new TextView(activity);
+        body.setText(ad.getBody() == null ? "" : ad.getBody());
+        TextView advertiser = new TextView(activity);
+        advertiser.setText(ad.getAdvertiser() == null ? "Ad" : ad.getAdvertiser());
+        TextView cta = new TextView(activity);
+        cta.setText(ad.getCallToAction() == null ? "" : ad.getCallToAction());
+        MediaView media = new MediaView(activity);
+        nativeView.setHeadlineView(headline);
+        nativeView.setBodyView(body);
+        nativeView.setAdvertiserView(advertiser);
+        nativeView.setCallToActionView(cta);
+        nativeView.setMediaView(media);
+        content.addView(attribution);
+        content.addView(advertiser);
+        content.addView(headline);
+        content.addView(body);
+        content.addView(media, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 180));
+        content.addView(cta);
+        nativeView.addView(content);
+        nativeView.registerNativeAd(ad, media);
+        FrameLayout root = activity.findViewById(android.R.id.content);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, placementGravity(unit.placement));
+        root.addView(nativeView, params);
+        nativeView.setVisibility(runtimeResumed ? View.VISIBLE : View.GONE);
+        state.overlay = nativeView;
+        ad.setAdEventCallback(new com.google.android.libraries.ads.mobile.sdk.nativead.NativeAdEventCallback() {
+            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+        });
+        emit(unit.key, requestId, SHOWN, 0, 0, "", "");
+    }
+
+    private static void emitReward(Unit unit, UnitState state, long requestId, RewardItem reward) {
+        if (state.requestId != requestId || state.rewardSent || reward == null) return;
+        state.rewardSent = true;
+        emit(unit.key, requestId, REWARD_EARNED, 0, reward.getAmount(),
+                reward.getType(), "");
+    }
+
+    public static void destroyAd(String key) {
+        if (key == null) return;
+        MAIN.post(() -> {
+            UnitState state = STATES.get(key);
+            if (state != null) destroyState(state);
+        });
+    }
+
+    private static void destroyState(UnitState state) {
+        if (state.bannerView != null) {
+            ViewGroup parent = (ViewGroup) state.bannerView.getParent();
+            if (parent != null) parent.removeView(state.bannerView);
+            state.bannerView.destroy();
+            state.bannerView = null;
+        }
+        if (state.overlay != null) {
+            ViewGroup parent = (ViewGroup) state.overlay.getParent();
+            if (parent != null) parent.removeView(state.overlay);
+            if (state.overlay instanceof NativeAdView) ((NativeAdView) state.overlay).destroy();
+            state.overlay = null;
+        }
+        if (state.ad instanceof Ad) ((Ad) state.ad).destroy();
+        else if (state.nativeAd != null) state.nativeAd.destroy();
+        state.nativeAd = null;
+        state.ad = null;
+        state.loadedAt = 0;
+        state.requestId = 0;
+        state.rewardSent = false;
+    }
+
+    private static void disableAdsAndDestroyInventory() {
+        MAIN.post(() -> {
+            for (UnitState state : STATES.values()) destroyState(state);
+        });
+    }
+
+    public static void setAdVisible(String key, boolean visible) {
+        if (key == null) return;
+        MAIN.post(() -> {
+            UnitState state = STATES.get(key);
+            if (state == null) return;
+            boolean show = visible && isReady();
+            if (state.bannerView != null) state.bannerView.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (state.overlay != null) state.overlay.setVisibility(show ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    public static void setRuntimeResumed(boolean resumed) {
+        runtimeResumed = resumed;
+        MAIN.post(() -> {
+            boolean show = resumed && isReady();
+            for (UnitState state : STATES.values()) {
+                if (state.bannerView != null)
+                    state.bannerView.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (state.overlay != null)
+                    state.overlay.setVisibility(show ? View.VISIBLE : View.GONE);
+            }
+        });
+    }
+
+    /** Native poll contract: [key, requestId, eventType, errorCode, rewardAmount, rewardItem, message]. */
+    public static String[] pollEvent() { return EVENTS.poll(); }
+
+    public static void shutdown() {
+        MAIN.post(() -> {
+            for (UnitState state : STATES.values()) destroyState(state);
+            STATES.clear();
+            EVENTS.clear();
+            runtimeResumed = false;
+        });
+    }
+
+    private static void emit(String key, long requestId, int type, int errorCode,
+                             int rewardAmount, String rewardItem, String message) {
+        EVENTS.offer(new String[] {
+                key == null ? "" : key,
+                Long.toString(requestId),
+                Integer.toString(type),
+                Integer.toString(errorCode),
+                Integer.toString(rewardAmount),
+                rewardItem == null ? "" : rewardItem,
+                message == null ? "" : message
+        });
     }
 }

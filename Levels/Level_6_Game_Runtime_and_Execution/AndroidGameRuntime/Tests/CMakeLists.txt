@@ -52,3 +52,13 @@ if(TARGET GPlatformAndroidGraphicsBackend)
     set_tests_properties(GPlatformAndroidVulkanRendererHostAdapterTests PROPERTIES
         LABELS "android;vulkan;validation;level6;adapter" TIMEOUT 30)
 endif()
+
+add_executable(GPlatformAndroidAdsRuntimeTests
+    AndroidAdsRuntimeTests.cpp)
+target_link_libraries(GPlatformAndroidAdsRuntimeTests
+    PRIVATE GPlatformAndroidHostCoordinator)
+target_compile_features(GPlatformAndroidAdsRuntimeTests PRIVATE cxx_std_20)
+add_test(NAME GPlatformAndroidAdsRuntimeTests
+    COMMAND GPlatformAndroidAdsRuntimeTests)
+set_tests_properties(GPlatformAndroidAdsRuntimeTests PROPERTIES
+    LABELS "android;admob;ads;lifecycle;level6;contract" TIMEOUT 30)

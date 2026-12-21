@@ -78,7 +78,7 @@ def validate_admob_configuration(ads):
         if fmt in ("rewarded", "rewarded_interstitial"):
             reward = unit.get("reward")
             require(isinstance(reward, dict) and isinstance(reward.get("item"), str) and reward["item"].strip()
-                    and type(reward.get("amount")) is int and reward["amount"] > 0,
+                    and type(reward.get("amount")) is int and 0 < reward["amount"] <= 2147483647,
                     f"{label} requires a positive reward amount and item")
         if fmt in ("interstitial", "app_open"):
             trigger = unit.get("trigger")
@@ -517,7 +517,7 @@ def generate(manifest_path, output):
         runtime_contract_root = repository_root / "Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime/include/GPlatform/Runtime/Android"
         runtime_include = cpp / "include/GPlatform/Runtime/Android"
         runtime_include.mkdir(parents=True, exist_ok=True)
-        for header_name in ("AndroidLifecycleState.hpp", "AndroidHostCoordinator.hpp", "AndroidGameSessionApi.h"):
+        for header_name in ("AndroidLifecycleState.hpp", "AndroidHostCoordinator.hpp", "AndroidGameSessionApi.h", "AndroidAdsRuntime.hpp", "AndroidAdsJniBridge.hpp"):
             source_header = runtime_contract_root / header_name
             require(source_header.is_file(), f"Level 6 Android runtime contract header is missing: {header_name}")
             shutil.copy2(source_header, runtime_include / header_name)
@@ -592,12 +592,13 @@ dependencies {{ {chr(10).join(dependency_lines)} }}
             bridge_template = template_root / "app/src/main/java/com/gplatform/exportedgame/GPlatformAdMobBridge.java.in"
             require(bridge_template.is_file(), "AdMob Java bridge template is missing.")
             bridge_source = bridge_template.read_text(encoding="utf-8")
-            bridge_source = bridge_source.replace("__GPLATFORM_PACKAGE__", package).replace("__GPLATFORM_ADMOB_APP_ID__", m["ads"]["appId"])
+            bridge_source = bridge_source.replace("__GPLATFORM_PACKAGE__", package).replace("__GPLATFORM_ADMOB_APP_ID__", m["ads"]["appId"]).replace("__GPLATFORM_AD_UNITS_JSON__", json.dumps(json.dumps(m["ads"], separators=(",", ":"), ensure_ascii=False)))
             require("__GPLATFORM_" not in bridge_source, "AdMob Java bridge template contains unresolved placeholders.")
             write(java_dir / "GPlatformAdMobBridge.java", bridge_source)
             activity_on_create = """
  @Override protected void onCreate(android.os.Bundle savedInstanceState) {
   super.onCreate(savedInstanceState);
+  GPlatformAdMobBridge.configure();
   GPlatformAdMobBridge.initialize(this);
  }
 """
@@ -639,6 +640,8 @@ public final class GPlatformGameActivity extends GameActivity {{
         runtime_documents = [dict(item, packagedPath="project/" + item["path"]) for item in m["contentDocuments"]]
         runtime_native = {abi: [dict(lib, packagedPath="jniLibs/" + abi + "/" + lib["name"]) for lib in libs] for abi, libs in m["nativeLibraries"].items()}
         runtime_manifest = {"schema": "gplatform.android-runtime-manifest.v1", "exportId": m["exportId"], "project": m["project"], "entrySceneId": m["game"]["entrySceneId"], "runtimeApiVersion": m["runtime"]["apiVersion"], "renderer": m["renderer"], "android": {"applicationId": package, "abis": m["android"]["abis"]}, "androidHost": {"abiVersion": 1, "assetProviderApiVersion": 1, "runtimeLibrary": "libgplatform_runtime.so", "gameActivityVersion": locked_activity["version"], "runtimeManifestProviderPath": "gplatform-runtime-manifest.json"}, "nativeLibraries": runtime_native, "assets": {"dependencyClosureSha256": m["assets"]["dependencyClosureSha256"], "dependencies": runtime_assets}, "contentDocuments": runtime_documents, "shaderArtifacts": shader_manifest, "integration": m["integration"]}
+        if "ads" in m:
+            runtime_manifest["ads"] = m["ads"]
         validate_runtime_manifest(runtime_manifest)
         write(asset_dir / "gplatform-runtime-manifest.json", json.dumps(runtime_manifest, indent=2, ensure_ascii=False))
         write(asset_dir / "gplatform-shader-manifest.json", json.dumps(shader_manifest, indent=2, ensure_ascii=False))

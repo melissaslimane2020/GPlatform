@@ -2,6 +2,7 @@
 #include <GPlatform/Configuration/ConfigurationAndroidSecretProtector.hpp>
 #include <GPlatform/Android/AndroidAssetProvider.h>
 #include <GPlatform/Runtime/Android/AndroidGameSessionApi.h>
+#include <GPlatform/Runtime/Android/AndroidAdsJniBridge.hpp>
 #include <GPlatform/Runtime/Android/AndroidHostCoordinator.hpp>
 #include "GPlatformAndroidDiagnostics.hpp"
 #include <game-activity/GameActivity.h>
@@ -144,6 +145,7 @@ struct State {
     Destroy destroyRenderer{};
     Destroy destroyAudio{};
     GpAndroidAssetStore assets{};
+    AndroidAdsJniBridge adsBridge;
     bool manifestAvailable{};
     bool framePosted{};
     bool hasFrameTime{};
@@ -153,6 +155,23 @@ struct State {
     long lastFrameTime{};
 };
 void postFrame(State* s);
+
+void drainAdsEvents(State* s) {
+    if (!s || !s->runtimeApi || !s->runtime ||
+        s->runtimeApi->struct_size <
+            offsetof(GpAndroidRuntimeApiV1, on_ad_event) + sizeof(s->runtimeApi->on_ad_event) ||
+        !s->runtimeApi->on_ad_event) return;
+    const auto* adsApi = s->adsBridge.Api();
+    if (!adsApi || !adsApi->poll_event) return;
+    GpAndroidAdEventV1 event{};
+    event.struct_size = sizeof(event);
+    for (std::uint32_t drained = 0; drained < 32; ++drained) {
+        const auto status = adsApi->poll_event(adsApi->user_data, &event);
+        if (status <= 0) break;
+        s->runtimeApi->on_ad_event(s->runtime, &event);
+    }
+}
+
 
 bool initializeConfigurationSecretBridge(android_app* app) noexcept {
     if (!app || !app->activity || !app->activity->vm || !app->activity->clazz) return false;
@@ -298,6 +317,7 @@ void onFrame(long frameTimeNanos, void* context) {
         ? currentFrame : currentFrame + 1;
     ScopedAsyncTraceSection frameIdentity("GPlatform.Frame",
         static_cast<std::int32_t>(nextFrame & 0x7fffffffULL));
+    drainAdsEvents(s);
     if (!s->host->OnFrame(dt)) {
         if (!s->failureLogged) {
             __android_log_print(ANDROID_LOG_ERROR, kTag, "Runtime frame advancement/presentation failed; scheduling stopped.");
@@ -343,14 +363,24 @@ void onAppCommand(android_app* app, std::int32_t cmd) {
         GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_resumed");
         s->hasFrameTime = false; s->failureLogged = false;
         ok = s->host->Apply(LifecycleEvent::Resume);
-        if (ok) postFrame(s);
+        if (ok) {
+            if (const auto* adsApi = s->adsBridge.Api(); adsApi && adsApi->set_foreground)
+                (void)adsApi->set_foreground(adsApi->user_data, 1);
+            postFrame(s);
+        }
         break;
     case APP_CMD_PAUSE:
         GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_paused");
-        s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Pause); break;
+        s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Pause);
+        if (const auto* adsApi = s->adsBridge.Api(); adsApi && adsApi->set_foreground)
+            (void)adsApi->set_foreground(adsApi->user_data, 0);
+        break;
     case APP_CMD_STOP:
         GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "activity_stopped");
-        s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Stop); break;
+        s->hasFrameTime = false; ok = s->host->Apply(LifecycleEvent::Stop);
+        if (const auto* adsApi = s->adsBridge.Api(); adsApi && adsApi->set_foreground)
+            (void)adsApi->set_foreground(adsApi->user_data, 0);
+        break;
     case APP_CMD_GAINED_FOCUS:
         GPlatform::Android::Diagnostics::Write(GPlatform::Android::Diagnostics::Severity::Info, GPlatform::Android::Diagnostics::Subsystem::AndroidHost, "window_focus_gained");
         ok = s->host->Apply(LifecycleEvent::FocusGained); break;
@@ -393,6 +423,8 @@ extern "C" void android_main(android_app* app) {
             "Android Keystore bridge initialization failed; secret configuration operations will fail closed.");
     }
     s.choreographer = AChoreographer_getInstance();
+    if (app->activity && app->activity->vm && app->activity->clazz)
+        (void)s.adsBridge.Initialize(app->activity->vm, app->activity->clazz);
     s.assets = gplatform_android_asset_store_create(app->activity ? app->activity->assetManager : nullptr);
     if (s.assets) {
         auto manifest = gplatform_android_asset_open(s.assets, kManifest);
@@ -433,7 +465,7 @@ extern "C" void android_main(android_app* app) {
     if (getApi && s.assets && s.manifestAvailable) {
         const auto* api = getApi(GPLATFORM_ANDROID_RUNTIME_ABI_V1);
         if (api && api->abi_version == GPLATFORM_ANDROID_RUNTIME_ABI_V1 &&
-            api->struct_size >= sizeof(GpAndroidRuntimeApiV1) && api->create && api->destroy &&
+            api->struct_size >= offsetof(GpAndroidRuntimeApiV1, on_ad_event) && api->create && api->destroy &&
             api->start && api->pause && api->resume && api->stop && api->advance_frame &&
             api->is_ready && api->on_input_event && api->on_display_metrics) {
             GpAndroidRuntimeHostV1 hostInfo{};
@@ -444,6 +476,8 @@ extern "C" void android_main(android_app* app) {
             hostInfo.asset_store = s.assets;
             hostInfo.asset_api = &kAssetApi;
             hostInfo.runtime_manifest_asset_path = kManifest;
+            hostInfo.ads_api = s.adsBridge.Api();
+            hostInfo.ads_user_data = hostInfo.ads_api ? hostInfo.ads_api->user_data : nullptr;
             void* runtime = nullptr;
             const auto createStatus = api->create(&hostInfo, &runtime);
             if (createStatus != 0 && runtime) {
@@ -478,6 +512,7 @@ extern "C" void android_main(android_app* app) {
         const int result = ALooper_pollOnce(-1, nullptr, &events, reinterpret_cast<void**>(&source));
         if (result >= 0 && source) source->process(app, source);
         processInputEvents(&s);
+        drainAdsEvents(&s);
     }
     if (!coordinator.State().destroyed) (void)coordinator.Apply(LifecycleEvent::Destroy);
     app->onAppCmd = nullptr;
@@ -485,6 +520,9 @@ extern "C" void android_main(android_app* app) {
     if (s.runtime && s.runtimeApi) s.runtimeApi->destroy(s.runtime);
     if (s.renderer && s.destroyRenderer) s.destroyRenderer(s.renderer);
     if (s.audio && s.destroyAudio) s.destroyAudio(s.audio);
+    if (const auto* adsApi = s.adsBridge.Api(); adsApi && adsApi->shutdown)
+        adsApi->shutdown(adsApi->user_data);
+    s.adsBridge.Release();
     if (s.assets) gplatform_android_asset_store_destroy(s.assets);
     if (s.runtimeLibrary) dlclose(s.runtimeLibrary);
     if (s.rendererLibrary) dlclose(s.rendererLibrary);

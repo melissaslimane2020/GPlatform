@@ -121,6 +121,36 @@ class AndroidExporterTests(unittest.TestCase):
                 "productionUnitId": "ca-app-pub-1234567890123456/1234567890",
                 "enabled": True,
                 "reward": {"item": "coins", "amount": 25},
+            }, {
+                "id": "rewarded-interstitial-main", "format": "rewarded_interstitial",
+                "testUnitId": "ca-app-pub-3940256099942544/5354046379",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567891",
+                "enabled": True, "reward": {"item": "gems", "amount": 5},
+            }, {
+                "id": "banner-main", "format": "banner",
+                "testUnitId": "ca-app-pub-3940256099942544/6300978111",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567892",
+                "enabled": True, "placement": "top",
+            }, {
+                "id": "adaptive-main", "format": "adaptive_banner",
+                "testUnitId": "ca-app-pub-3940256099942544/6300978111",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567893",
+                "enabled": True, "placement": "bottom",
+            }, {
+                "id": "interstitial-main", "format": "interstitial",
+                "testUnitId": "ca-app-pub-3940256099942544/1033173712",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567894",
+                "enabled": True, "trigger": "level-complete",
+            }, {
+                "id": "native-main", "format": "native",
+                "testUnitId": "ca-app-pub-3940256099942544/2247696110",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567895",
+                "enabled": True, "placement": "bottom",
+            }, {
+                "id": "app-open-main", "format": "app_open",
+                "testUnitId": "ca-app-pub-3940256099942544/9257395921",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567896",
+                "enabled": True, "trigger": "cold-start",
             }],
         }
 
@@ -165,6 +195,12 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"] = self._valid_admob_config()
         del self.manifest["ads"]["adUnits"][0]["reward"]
         with self.assertRaisesRegex(exporter.ExportError, "requires a positive reward"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_reward_amount_outside_runtime_abi_range(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["adUnits"][0]["reward"]["amount"] = 2147483648
+        with self.assertRaisesRegex(exporter.ExportError, "positive reward amount"):
             exporter.validate(self.manifest, self.manifest_path)
 
     def test_profile_export_requires_exact_source_revision(self):
@@ -431,6 +467,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertEqual(runtime_manifest["androidHost"]["assetProviderApiVersion"], 1)
         self.assertEqual(runtime_manifest["androidHost"]["runtimeLibrary"], "libgplatform_runtime.so")
         self.assertEqual(runtime_manifest["androidHost"]["runtimeManifestProviderPath"], "gplatform-runtime-manifest.json")
+        self.assertNotIn("ads", runtime_manifest)
         self.assertEqual(report["gradleWrapperStatus"], "generated")
         self.assertEqual(report["gradleWrapperSource"], "official-verified-artifact")
         self.assertTrue((output / "gradlew").is_file())
@@ -459,9 +496,37 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("canRequestAds()", bridge)
         self.assertIn("MobileAds.initialize", bridge)
         self.assertIn("newSingleThreadExecutor", bridge)
+        self.assertIn("CONFIG_JSON", bridge)
+        self.assertIn("rewarded_interstitial", bridge)
+        self.assertIn("NativeAdLoader.load", bridge)
+        self.assertIn("AppOpenAd.load", bridge)
+        self.assertIn("RewardedAd.load", bridge)
+        self.assertIn("InterstitialAd.load", bridge)
+        self.assertIn("BannerAdRequest.Builder", bridge)
+        self.assertIn("pollEvent()", bridge)
+        self.assertIn("isReady()", bridge)
+        self.assertIn("else maybeInitializeAds(activity)", bridge)
+        self.assertIn("banner-main", bridge)
+        self.assertIn("adaptive-main", bridge)
+        self.assertIn("interstitial-main", bridge)
+        self.assertIn("rewarded-interstitial-main", bridge)
+        self.assertIn("native-main", bridge)
+        self.assertIn("app-open-main", bridge)
+        self.assertIn("placementGravity", bridge)
+        self.assertIn("cancelRewardedInterstitial", bridge)
+        self.assertIn("setAdVisible", bridge)
         self.assertIn(self.manifest["ads"]["appId"], bridge)
         activity = (package_dir / "GPlatformGameActivity.java").read_text(encoding="utf-8")
+        self.assertIn("GPlatformAdMobBridge.configure()", activity)
         self.assertIn("GPlatformAdMobBridge.initialize(this)", activity)
+        runtime_manifest = json.loads((output / "app/src/main/assets/gplatform/gplatform-runtime-manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(runtime_manifest["ads"], self.manifest["ads"])
+        native_host = (output / "app/src/main/cpp/GameActivityHost.cpp").read_text(encoding="utf-8")
+        self.assertIn("AndroidAdsJniBridge", native_host)
+        self.assertIn("hostInfo.ads_api", native_host)
+        self.assertIn("poll_event", native_host)
+        self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidAdsRuntime.hpp").is_file())
+        self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidAdsJniBridge.hpp").is_file())
 
     def test_admob_bootstrap_orders_ump_before_gma_initialization(self):
         self.manifest["ads"] = self._valid_admob_config()
