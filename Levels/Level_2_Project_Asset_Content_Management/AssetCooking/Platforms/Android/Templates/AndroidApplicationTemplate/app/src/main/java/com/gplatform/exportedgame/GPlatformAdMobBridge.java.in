@@ -1,6 +1,10 @@
 package __GPLATFORM_PACKAGE__;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +13,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -105,6 +110,9 @@ public final class GPlatformAdMobBridge {
     private static volatile boolean runtimeResumed;
     private static Button privacyOptionsButton;
     private static ViewGroup privacyOptionsButtonParent;
+    private static JSONObject privacyOptionsConfig = new JSONObject();
+    private static View privacyOptionsLayoutRoot;
+    private static View.OnLayoutChangeListener privacyOptionsLayoutListener;
     private static volatile String lastError;
 
     private static final class Unit {
@@ -136,6 +144,8 @@ public final class GPlatformAdMobBridge {
         try {
             JSONObject config = new JSONObject(CONFIG_JSON);
             boolean testMode = config.getBoolean("testMode");
+            privacyOptionsConfig = config.optJSONObject("privacyOptions");
+            if (privacyOptionsConfig == null) privacyOptionsConfig = new JSONObject();
             JSONArray units = config.getJSONArray("adUnits");
             for (int i = 0; i < units.length(); ++i) {
                 JSONObject item = units.getJSONObject(i);
@@ -320,7 +330,7 @@ public final class GPlatformAdMobBridge {
             Activity activity = requestedActivity != null ? requestedActivity : activityRef.get();
             if (activity == null || activity.isFinishing() || consentInformation == null ||
                     !privacyOptionsRequired) {
-                if (callback != null) callback.onDismissed(null);
+                if (callback != null) callback.onDismissed("Privacy options are not currently available.");
                 return;
             }
             UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
@@ -336,10 +346,52 @@ public final class GPlatformAdMobBridge {
         });
     }
 
-    /**
-     * Keeps a real, accessible publisher UI entry point in the generated game.
-     * UMP requires this control only when the latest consent update reports REQUIRED.
-     */
+    /** Level 6 entry point for the game's own Settings / Privacy menu. */
+    public static boolean requestPrivacyOptionsForm() {
+        Activity activity = activityRef.get();
+        if (activity == null || activity.isFinishing() || !privacyOptionsRequired) return false;
+        MAIN.post(() -> showPrivacyOptionsForm(activity, error -> {
+            final int type = error == null ? 14 : 15;
+            emit("__gplatform_privacy__", 0L, type, error == null ? 0 : 1,
+                    0, "UMP/PrivacyOptions", error == null ? "" : error);
+        }));
+        return true;
+    }
+
+    /** Called by the generated Activity when its window configuration changes. */
+    public static void onActivityConfigurationChanged(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        activityRef = new WeakReference<>(activity);
+        MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
+    }
+
+    /** Releases Activity-owned views before Android destroys/recreates the window. */
+    public static void onActivityDestroyed(Activity activity) {
+        if (activity == null) return;
+        MAIN.post(() -> {
+            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
+                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
+            privacyOptionsLayoutRoot = null;
+            privacyOptionsLayoutListener = null;
+            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
+                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
+            privacyOptionsLayoutRoot = null;
+            privacyOptionsLayoutListener = null;
+            if (privacyOptionsButton != null) {
+                ViewGroup parent = (ViewGroup) privacyOptionsButton.getParent();
+                if (parent != null) parent.removeView(privacyOptionsButton);
+            }
+            privacyOptionsButton = null;
+            privacyOptionsButtonParent = null;
+            if (activityRef.get() == activity) activityRef = new WeakReference<>(null);
+        });
+    }
+
+    private static boolean usesFloatingPrivacyEntryPoint() {
+        String entryPoint = privacyOptionsConfig.optString("entryPoint", "floating_button");
+        return "floating_button".equals(entryPoint) || "both".equals(entryPoint);
+    }
+
     private static void updatePrivacyOptionsEntryPoint(Activity activity) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
@@ -352,42 +404,131 @@ public final class GPlatformAdMobBridge {
         if (privacyOptionsButton != null && privacyOptionsButtonParent != root) {
             ViewGroup oldParent = (ViewGroup) privacyOptionsButton.getParent();
             if (oldParent != null) oldParent.removeView(privacyOptionsButton);
+            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
+                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
+            privacyOptionsLayoutRoot = null;
+            privacyOptionsLayoutListener = null;
             privacyOptionsButton = null;
             privacyOptionsButtonParent = null;
         }
 
-        if (!privacyOptionsRequired) {
+        if (!privacyOptionsRequired || !usesFloatingPrivacyEntryPoint()) {
             if (privacyOptionsButton != null) privacyOptionsButton.setVisibility(View.GONE);
             return;
         }
 
         if (privacyOptionsButton == null) {
             Button button = new Button(activity);
-            button.setText("Privacy options");
-            button.setContentDescription("Open privacy and consent options");
             button.setAllCaps(false);
             button.setFocusable(true);
             button.setClickable(true);
             button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            button.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             button.setMinWidth(dp(activity, 48));
             button.setMinHeight(dp(activity, 48));
-            button.setPadding(dp(activity, 16), dp(activity, 8),
-                    dp(activity, 16), dp(activity, 8));
-            button.setElevation(dp(activity, 8));
+            button.setPadding(dp(activity, 12), dp(activity, 8), dp(activity, 12), dp(activity, 8));
             button.setOnClickListener(view -> showPrivacyOptionsForm(null, error -> {
                 if (error != null) Log.w(TAG, "Privacy options form: " + error);
             }));
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.END);
-            int margin = dp(activity, 16);
-            params.setMargins(margin, margin, margin, margin);
-            root.addView(button, params);
+            root.addView(button, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             privacyOptionsButton = button;
             privacyOptionsButtonParent = root;
         }
+
+        if (privacyOptionsLayoutRoot != root) {
+            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
+                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
+            privacyOptionsLayoutRoot = root;
+            privacyOptionsLayoutListener = (view, left, top, right, bottom,
+                    oldLeft, oldTop, oldRight, oldBottom) -> updatePrivacyOptionsButtonLayout(activity, root);
+            root.addOnLayoutChangeListener(privacyOptionsLayoutListener);
+        }
+        applyPrivacyOptionsButtonAppearance(activity, privacyOptionsButton);
+        updatePrivacyOptionsButtonLayout(activity, root);
         privacyOptionsButton.setVisibility(runtimeResumed ? View.VISIBLE : View.GONE);
         privacyOptionsButton.bringToFront();
+    }
+
+    private static void applyPrivacyOptionsButtonAppearance(Activity activity, Button button) {
+        String language = activity.getResources().getConfiguration().getLocales().isEmpty()
+                ? java.util.Locale.getDefault().getLanguage()
+                : activity.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        JSONObject labels = privacyOptionsConfig.optJSONObject("labels");
+        JSONObject descriptions = privacyOptionsConfig.optJSONObject("contentDescriptions");
+        String label = localizedPrivacyText(labels, language, "Privacy options");
+        String description = localizedPrivacyText(descriptions, language,
+                "Open privacy and consent options");
+        String style = privacyOptionsConfig.optString("style", "filled");
+        int background = privacyColor("backgroundColor", "#263238");
+        int foreground = privacyColor("textColor", "#FFFFFF");
+        button.setTextColor(foreground);
+        button.setTextSize(14.0f);
+        button.setContentDescription(description);
+        button.setText("icon".equals(style) ? "" : label);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape("icon".equals(style) ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+        shape.setCornerRadius(dp(activity, "outlined".equals(style) ? 8 : 24));
+        if ("text".equals(style)) {
+            shape.setColor(Color.TRANSPARENT);
+            button.setElevation(0.0f);
+        } else if ("outlined".equals(style)) {
+            shape.setColor(Color.TRANSPARENT);
+            shape.setStroke(dp(activity, 1), foreground);
+            button.setElevation(0.0f);
+        } else {
+            shape.setColor(background);
+            button.setElevation(dp(activity, 4));
+        }
+        button.setBackground(shape);
+        button.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
+        if ("icon".equals(style)) {
+            button.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_manage, 0, 0, 0);
+            button.setMinWidth(dp(activity, 48));
+            button.setMinHeight(dp(activity, 48));
+        } else {
+            button.setCompoundDrawablesWithIntrinsicBounds(0, 0, 0, 0);
+        }
+    }
+
+    private static String localizedPrivacyText(JSONObject translations, String language, String fallback) {
+        if (translations == null) return fallback;
+        String value = translations.optString(language, "");
+        if (value.isEmpty()) value = translations.optString("en", "");
+        return value.isEmpty() ? fallback : value;
+    }
+
+    private static int privacyColor(String key, String fallback) {
+        try { return Color.parseColor(privacyOptionsConfig.optString(key, fallback)); }
+        catch (IllegalArgumentException ignored) { return Color.parseColor(fallback); }
+    }
+
+    private static int privacyGravity(String position) {
+        switch (position) {
+            case "top_start": return Gravity.TOP | Gravity.START;
+            case "bottom_start": return Gravity.BOTTOM | Gravity.START;
+            case "bottom_end": return Gravity.BOTTOM | Gravity.END;
+            default: return Gravity.TOP | Gravity.END;
+        }
+    }
+
+    private static void updatePrivacyOptionsButtonLayout(Activity activity, FrameLayout root) {
+        if (privacyOptionsButton == null || privacyOptionsButtonParent != root) return;
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) privacyOptionsButton.getLayoutParams();
+        String position = privacyOptionsConfig.optString("position", "top_end");
+        params.gravity = privacyGravity(position);
+        int margin = dp(activity, Math.max(0, Math.min(64,
+                privacyOptionsConfig.optInt("marginDp", 16))));
+        Rect visible = new Rect();
+        root.getWindowVisibleDisplayFrame(visible);
+        int[] location = new int[2];
+        root.getLocationOnScreen(location);
+        int topInset = Math.max(0, visible.top - location[1]);
+        int bottomInset = Math.max(0, location[1] + root.getHeight() - visible.bottom);
+        boolean top = position.startsWith("top_");
+        params.setMargins(margin, margin + (top ? topInset : 0), margin,
+                margin + (top ? 0 : bottomInset));
+        privacyOptionsButton.setLayoutParams(params);
     }
 
     private static int dp(Activity activity, int value) {
