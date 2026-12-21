@@ -687,6 +687,66 @@ int main()
     Require(zeroEstimateGraph.RemoveDependency(zeroMiddle, zeroLeaf));
     Require(!zeroEstimateGraph.RemoveDependency(zeroMiddle, zeroLeaf));
 
+    // TaskGraph rejects worker-thread execution without consuming the graph.
+    GPlatform::Core::TaskGraph workerTypedGraph;
+    auto workerTypedResult = workerTypedGraph.AddTask("worker-guard", [] { return 7; });
+    auto workerGraphCall = jobs.Submit([&]
+    {
+        try { (void)workerTypedGraph.Execute(jobs); }
+        catch (const std::logic_error&) { return true; }
+        return false;
+    });
+    Require(workerGraphCall.get());
+    Require(workerTypedGraph.Execute(jobs).completedTasks == 1);
+    Require(workerTypedResult.Get() == 7);
+
+    // If a later submission in a ready batch is rejected during shutdown,
+    // TaskGraph still waits for every node already accepted by the pool.
+    GPlatform::Core::JobSystem partialGraphJobs;
+    Require(partialGraphJobs.ConfigureQueueBackpressure(1, 100, 50));
+    Require(partialGraphJobs.Start(1));
+    std::promise<void> partialGraphGate;
+    auto partialGraphRelease = partialGraphGate.get_future().share();
+    std::promise<void> partialGraphBlockerStarted;
+    auto partialGraphBlockerStartedFuture = partialGraphBlockerStarted.get_future();
+    auto partialGraphBlocker = partialGraphJobs.Submit(
+        [partialGraphRelease, &partialGraphBlockerStarted]
+        { partialGraphBlockerStarted.set_value(); partialGraphRelease.wait(); });
+    partialGraphBlockerStartedFuture.wait();
+    GPlatform::Core::TaskGraph partialGraph;
+    std::atomic<int> partialGraphExecutions{0};
+    (void)partialGraph.AddTask("accepted-before-rejection", [&]
+    { partialGraphExecutions.fetch_add(1, std::memory_order_relaxed); });
+    (void)partialGraph.AddTask("rejected-during-shutdown", [&]
+    { partialGraphExecutions.fetch_add(100, std::memory_order_relaxed); });
+    auto partialGraphExecution = std::async(std::launch::async, [&]
+    {
+        try { (void)partialGraph.Execute(partialGraphJobs); }
+        catch (const std::logic_error&) { return true; }
+        return false;
+    });
+    const auto partialSubmitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (partialGraphJobs.BackpressureSnapshot().blockedProducers == 0 &&
+        std::chrono::steady_clock::now() < partialSubmitDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Require(partialGraphJobs.BackpressureSnapshot().blockedProducers == 1);
+    auto partialGraphShutdown = std::async(std::launch::async, [&partialGraphJobs]
+    { return partialGraphJobs.Shutdown(); });
+    const auto partialShutdownDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (partialGraphJobs.IsRunning() &&
+        std::chrono::steady_clock::now() < partialShutdownDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Require(!partialGraphJobs.IsRunning());
+    partialGraphGate.set_value();
+    partialGraphBlocker.get();
+    Require(partialGraphExecution.get());
+    Require(partialGraphExecutions.load(std::memory_order_relaxed) == 1);
+    Require(partialGraphShutdown.get().completed);
+    bool partialGraphConsumed = false;
+    try { (void)partialGraph.AddTask("after-partial-submit", [] {}); }
+    catch (const std::logic_error&) { partialGraphConsumed = true; }
+    Require(partialGraphConsumed);
+
     GPlatform::Core::TaskGraph cyclicTypedGraph;
     auto cycleA = cyclicTypedGraph.AddTask("cycle-a", [] {});
     auto cycleB = cyclicTypedGraph.AddTask("cycle-b", [] {});
