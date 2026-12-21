@@ -724,6 +724,30 @@ public final class PrivacyOptionsTestActivity extends Activity {
     }
 }
 """.replace("__PACKAGE__", package))
+
+            write(test_java_dir / "BannerPresentationPolicyTest.java", """package __PACKAGE__;
+
+import android.test.InstrumentationTestCase;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+
+public final class BannerPresentationPolicyTest extends InstrumentationTestCase {
+    public void testEmptyAllowListKeepsLegacyAllScreensBehavior() {
+        assertTrue(GPlatformAdMobBridge.bannerScreenMatches(
+                Collections.<String>emptySet(), "MainMenu"));
+        assertTrue(GPlatformAdMobBridge.bannerScreenMatches(null, "Gameplay"));
+    }
+
+    public void testConfiguredAllowListSelectsOnlyMatchingGameScreens() {
+        HashSet<String> screens = new HashSet<>(Arrays.asList("MainMenu", "Gameplay"));
+        assertTrue(GPlatformAdMobBridge.bannerScreenMatches(screens, "MainMenu"));
+        assertTrue(GPlatformAdMobBridge.bannerScreenMatches(screens, "Gameplay"));
+        assertFalse(GPlatformAdMobBridge.bannerScreenMatches(screens, "Settings"));
+        assertFalse(GPlatformAdMobBridge.bannerScreenMatches(screens, ""));
+    }
+}
+""".replace("__PACKAGE__", package))
             write(test_java_dir / "PrivacyOptionsAccessibilityTest.java", """package __PACKAGE__;
 
 import android.app.Activity;
