@@ -45,8 +45,8 @@ int main(int argc, char** argv) {
     // fail-fast cannot terminate the main test runner.
     if (argc == 2 && std::string(argv[1]) == "--destroy-with-outstanding-block") {
         FixedMemoryPool pool;
-        if (!pool.Initialize(32, 1)) return 90;
-        if (pool.TryAcquire() == nullptr) return 91;
+        if (!pool.Initialize(32, 1)) return 0;
+        if (pool.TryAcquire() == nullptr) return 0;
         return 0; // The destructor must terminate before this return completes.
     }
 
