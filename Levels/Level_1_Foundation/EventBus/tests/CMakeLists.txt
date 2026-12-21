@@ -1,5 +1,6 @@
 foreach(test_name IN ITEMS
  EventCoreTests
+ EventHistoryTests
  EventRoutingContractTests
  EventConcurrencyTests
  EventFailureRecoveryTests
