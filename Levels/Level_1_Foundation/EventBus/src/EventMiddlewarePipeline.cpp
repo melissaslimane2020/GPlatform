@@ -124,6 +124,8 @@ EventResult EventMiddlewarePipeline::Execute(
                     "Middleware '" + descriptor.identity + "' lacks ReadConfidentialMetadata capability");
             }
 
+            const auto started = std::chrono::steady_clock::now();
+            const EventMiddlewareExecutionContext execution{started, descriptor.timeout};
             bool calledNext = false;
             bool calledNextMoreThanOnce = false;
             EventResult downstreamResult{};
@@ -137,11 +139,10 @@ EventResult EventMiddlewarePipeline::Execute(
                 const auto downstreamStarted = std::chrono::steady_clock::now();
                 downstreamResult = downstream();
                 downstreamElapsed = std::chrono::steady_clock::now() - downstreamStarted;
+                execution.ExcludeDownstream(downstreamElapsed);
                 return downstreamResult;
             };
 
-            const auto started = std::chrono::steady_clock::now();
-            const EventMiddlewareExecutionContext execution{started + descriptor.timeout};
             EventResult result;
             try {
                 result = stage.middleware(context, guardedNext, execution);
@@ -153,9 +154,7 @@ EventResult EventMiddlewarePipeline::Execute(
                     "Middleware '" + descriptor.identity + "' threw an unknown exception");
             }
             const auto elapsed = std::chrono::steady_clock::now() - started;
-            const auto middlewareElapsed = elapsed > downstreamElapsed ? elapsed - downstreamElapsed :
-                std::chrono::steady_clock::duration::zero();
-            if (middlewareElapsed > descriptor.timeout) {
+            if (execution.DeadlineExceeded()) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' exceeded its execution budget");
             }
