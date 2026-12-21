@@ -1,5 +1,6 @@
 #pragma once
 #include <GPlatform/Runtime/Android/AndroidLifecycleState.hpp>
+#include <GPlatform/Runtime/Android/AndroidAdsSession.hpp>
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
@@ -58,8 +59,9 @@ public:
 // nativeWindow is borrowed for AttachWindow; a retaining renderer must acquire its own ANativeWindow reference.
 class AndroidHostCoordinator final {
 public:
- AndroidHostCoordinator(IAndroidGameSession& session, IAndroidRendererHost& renderer, IAndroidAudioHost& audio) noexcept
-  : m_session(session), m_renderer(renderer), m_audio(audio) {}
+ AndroidHostCoordinator(IAndroidGameSession& session, IAndroidRendererHost& renderer, IAndroidAudioHost& audio,
+                        AndroidAdsSession* ads = nullptr) noexcept
+  : m_session(session), m_renderer(renderer), m_audio(audio), m_ads(ads) {}
  AndroidHostCoordinator(const AndroidHostCoordinator&) = delete;
  AndroidHostCoordinator& operator=(const AndroidHostCoordinator&) = delete;
 
@@ -77,11 +79,16 @@ public:
     if (!m_audio.Start()) { m_session.Pause(); m_state = previous; return false; }
     m_audioStarted = true;
    } else m_audio.Resume();
+   if (m_ads) m_ads->OnResume();
    break;
   case LifecycleEvent::Pause:
   case LifecycleEvent::Stop:
    if (m_audioStarted) m_audio.Pause();
    if (m_sessionStarted) m_session.Pause();
+   if (m_ads) {
+    m_ads->OnPause();
+    if (event == LifecycleEvent::Stop) m_ads->OnStop();
+   }
    break;
   case LifecycleEvent::SurfaceCreated:
    if (previous.surfaceAvailable) break; // Duplicate INIT_WINDOW must not attach twice.
@@ -100,6 +107,7 @@ public:
    if (m_rendererAttached) { m_renderer.DetachWindow(previous.surfaceGeneration); m_rendererAttached = false; }
    if (m_audioStarted) { m_audio.Stop(); m_audioStarted = false; }
    if (m_sessionStarted) { m_session.Stop(); m_sessionStarted = false; }
+   if (m_ads) m_ads->OnDestroy();
    break;
   case LifecycleEvent::FocusGained:
    m_audio.SetFocused(true);
@@ -139,8 +147,14 @@ public:
   if (m_frameIndex == std::numeric_limits<std::uint64_t>::max()) return false;
   const auto frameIndex = ++m_frameIndex;
   if (!m_session.AdvanceFrame(deltaSeconds)) return false;
+  if (m_ads) {
+   m_adsClockMs += static_cast<std::uint64_t>(deltaSeconds * 1000.0);
+   m_ads->PumpHostEvents();
+   m_ads->Tick(m_adsClockMs);
+  }
   return m_renderer.RenderFrame(frameIndex);
  }
+ [[nodiscard]] AndroidAdsSession* Ads() const noexcept { return m_ads; }
  [[nodiscard]] const LifecycleState& State() const noexcept { return m_state; }
  [[nodiscard]] bool SessionStarted() const noexcept { return m_sessionStarted; }
  [[nodiscard]] bool RendererAttached() const noexcept { return m_rendererAttached; }
@@ -149,6 +163,8 @@ private:
  IAndroidGameSession& m_session;
  IAndroidRendererHost& m_renderer;
  IAndroidAudioHost& m_audio;
+ AndroidAdsSession* m_ads{};
+ std::uint64_t m_adsClockMs{};
  LifecycleState m_state{};
  bool m_sessionStarted{false};
  bool m_audioStarted{false};
