@@ -640,3 +640,7 @@ auto result = accepted->get();
 يوفر `RequestShutdown()` طلب إيقاف استقبال الأعمال وإيقاظ العمال دون محاولة الانضمام إلى الخيوط. يمكن استدعاؤه من عامل JobSystem نفسه. أما `Shutdown()` فينفذ مرحلة الانتظار والانضمام من خيط خارجي؛ وإذا استُدعي من عامل، يحوّل الاستدعاء إلى طلب إغلاق غير حاجب ويعيد تقريراً غير مكتمل، ويجب على مالك المحرك استدعاء `Shutdown()` لاحقاً من خارج العمال لإتمام join وتحرير موارد الخيوط.
 
 هذا الفصل يمنع deadlock عندما يكون خيط خارجي قد بدأ Shutdown وينتظر خروج العمال بينما يحاول عامل تنفيذ Shutdown أيضاً. لا يجوز تدمير كائن JobSystem من داخل أحد عماله؛ يجب أن يبقى عمر المحرك ممتداً حتى خروج العمال واكتمال Shutdown الخارجي.
+
+## Boundary with Level 6 EngineRuntime
+
+Level 1 JobSystem is the canonical GPlatform job/task execution service. It owns `GPlatformJobSystem`, job groups, synchronization and RuntimeTaskCoordinator; it does not own EngineRuntime or the game execution lifecycle. The byte-identical `RealTimeTaskScheduler`, `TaskGraph` and `ThreadPool` mirror files formerly under `JobSystem/EngineRuntime/StandaloneEngine` are not part of the Level 1 JobSystem API and are removed in favor of their single copies under `Level_6_Game_Runtime_and_Execution/EngineRuntime/StandaloneEngine`. Do not recreate this mirror. EngineRuntime is a Level 6 owner; JobSystem remains a foundational dependency consumed by runtime systems.
