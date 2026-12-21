@@ -186,8 +186,7 @@ public:
     }
     void Tick(std::uint64_t monotonicNowMs, std::size_t maxNewRequests = 2) noexcept {
         RefreshReadiness();
-        runtime_.TickInventory(monotonicNowMs, maxNewRequests);
-        runtime_.TickInterstitialPolicy(monotonicNowMs);
+        runtime_.TickInterstitialPolicy(monotonicNowMs, maxNewRequests);
     }
 
     [[nodiscard]] AndroidGameAds& GameApi() noexcept { return gameAds_; }
