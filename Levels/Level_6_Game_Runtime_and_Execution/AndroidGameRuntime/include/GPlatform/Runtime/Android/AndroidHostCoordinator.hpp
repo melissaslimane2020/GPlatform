@@ -146,12 +146,15 @@ public:
   deltaSeconds = std::min(deltaSeconds, 0.25);
   if (m_frameIndex == std::numeric_limits<std::uint64_t>::max()) return false;
   const auto frameIndex = ++m_frameIndex;
-  if (!m_session.AdvanceFrame(deltaSeconds)) return false;
+  // Ads callbacks and retry/expiry policy are host lifecycle work, not
+  // gameplay-frame work. Keep them progressing even if the game session
+  // temporarily declines an advance (for example while loading or suspended).
   if (m_ads) {
    m_adsClockMs += static_cast<std::uint64_t>(deltaSeconds * 1000.0);
    m_ads->PumpHostEvents();
    m_ads->Tick(m_adsClockMs);
   }
+  if (!m_session.AdvanceFrame(deltaSeconds)) return false;
   return m_renderer.RenderFrame(frameIndex);
  }
  [[nodiscard]] AndroidAdsSession* Ads() const noexcept { return m_ads; }
