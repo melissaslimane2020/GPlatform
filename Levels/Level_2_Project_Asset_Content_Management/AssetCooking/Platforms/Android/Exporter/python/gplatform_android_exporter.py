@@ -570,8 +570,8 @@ dependencies {{ {chr(10).join(dependency_lines)} }}
         write(app / "src/main/AndroidManifest.xml", f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 {perms}
 {feats}
-{ads_metadata} <application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
-  <activity android:name=".GPlatformGameActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
+<application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
+{ads_metadata}  <activity android:name=".GPlatformGameActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
    <meta-data android:name="android.app.lib_name" android:value="gplatform_android_game" />
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>

@@ -450,6 +450,8 @@ class AndroidExporterTests(unittest.TestCase):
         manifest = (output / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
         self.assertIn('android:name="com.google.android.gms.ads.APPLICATION_ID"', manifest)
         self.assertIn(self.manifest["ads"]["appId"], manifest)
+        self.assertLess(manifest.index("<application"), manifest.index("com.google.android.gms.ads.APPLICATION_ID"))
+        self.assertLess(manifest.index("com.google.android.gms.ads.APPLICATION_ID"), manifest.index("<activity"))
         package_dir = output / "app/src/main/java/com/example/samplegame"
         bridge = (package_dir / "GPlatformAdMobBridge.java").read_text(encoding="utf-8")
         self.assertIn("requestConsentInfoUpdate", bridge)
