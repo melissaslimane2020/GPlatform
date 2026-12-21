@@ -17,7 +17,7 @@ if(NOT "${_engine_api_major}" STREQUAL "${PROJECT_VERSION_MAJOR}" OR
 endif()
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-option(ENGINE_BUILD_TESTS "Build engine tests" ON)
+option(ENGINE_BUILD_TESTS "Build engine tests" ${GPLATFORM_BUILD_TESTS})
 option(ENGINE_BUILD_EXAMPLES "Build engine examples" ON)
 option(ENGINE_ENABLE_ASAN "Enable AddressSanitizer" OFF)
 option(ENGINE_ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
