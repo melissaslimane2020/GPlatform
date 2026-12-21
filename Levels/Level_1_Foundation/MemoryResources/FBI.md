@@ -306,3 +306,22 @@
   **المشكلة المعالجة:** deadlock في destructors عند callback upstream يعيد استدعاء query على wrapper.
 
 - **قيد متبقٍ:** ما زال عقد `MemoryManager` يعتمد على quiescence من المستهلكين الذين يحتفظون بمؤشرات خام إلى arenas/pools قبل destructor. كما أن shutdown لا ينهي ملكية هذه المؤشرات عبر handles/leases بعد؛ لذلك لا أعتبر مشكلة raw-pointer lifetime محلولة بالكامل.
+
+
+- **`include/Engine/Memory/MemoryManager.hpp`، `src/Memory/MemoryManager.cpp`**  
+  **الحالة:** تم توسيع lifecycle barrier ليشمل عمليات التنظيف التي تبدأ أثناء Running/Stopping.  
+  **المشكلة المعالجة:** عدم تنسيق تحرير الموارد الجارية مع انتقال المدير إلى Stopped.  
+  **التغيير:** cleanup operations التي تبدأ قبل اكتمال Shutdown تدخل عداد العمليات، ويوقظ آخر خروج شرط الانتظار تحت lifecycle mutex لتجنب lost wakeup. بعد Stopped تبقى عمليات التحرير مسموحة ما دام المدير حياً؛ تدمير المدير بالتزامن مع أي API call ممنوع.
+
+- **`Tests/Unit/MemoryModuleTests.cpp`**  
+  **الحالة:** أضيف اختبار تنافس بين خيط تخصيص/تحرير وخيط Shutdown، ولم يُشغّل بعد.  
+  **المشكلة المعالجة:** سباق الإغلاق مع تخصيصات متكررة.
+
+- **`src/Memory/MemoryManager.cpp`**  
+  **الحالة:** تم إصلاح استدعاء upstream deallocate داخل categorized allocation lock.  
+  **المشكلة المعالجة:** callback من heap/upstream أثناء امتلاك categorized mutex.  
+  **التغيير:** نتيجة إدراج السجل تُحفظ ثم ينفذ التحرير بعد فك القفل عند فشل الإدراج.
+
+- **`CMakeLists.txt`**  
+  **الحالة:** هدف WorldResourceOwnership مشروط بوجود وحدات ECSWorld/SystemScheduler/EventBus في المستودع.  
+  **المشكلة المعالجة:** كسر بناء حزمة MemoryResources المستقلة بسبب اعتماد اختبار تكامل على وحدات خارج الحزمة.
