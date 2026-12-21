@@ -143,6 +143,35 @@ def validate_admob_configuration(ads, build_variant=None):
             require(isinstance(reward, dict) and isinstance(reward.get("item"), str) and reward["item"].strip()
                     and type(reward.get("amount")) is int and 0 < reward["amount"] <= 2147483647,
                     f"{label} requires a positive reward amount and item")
+        native = unit.get("native")
+        if native is not None:
+            require(fmt == "native", f"{label}.native is only valid for native ad formats")
+            require(isinstance(native, dict), f"{label}.native must be an object")
+            allowed_native = {"position", "visibleOnScreens", "marginDp", "paddingDp", "mediaHeightDp",
+                              "showBody", "showAdvertiser", "showCallToAction", "showMedia",
+                              "backgroundColor", "textColor", "accentColor", "headlineSizeSp", "bodySizeSp"}
+            require(set(native) <= allowed_native, f"{label}.native contains unsupported properties")
+            require(native.get("position", unit.get("placement", "bottom")) in ("top", "bottom", "center"),
+                    f"{label}.native.position must be top, bottom, or center")
+            screens = native.get("visibleOnScreens", [])
+            require(isinstance(screens, list) and len(screens) <= 128 and
+                    all(isinstance(screen, str) and screen == screen.strip() and
+                    re.fullmatch(r"[A-Za-z0-9_.:/ -]{1,128}", screen) for screen in screens) and
+                    len({screen.casefold() for screen in screens}) == len(screens),
+                    f"{label}.native.visibleOnScreens must contain unique non-empty screen IDs")
+            for dimension, default, maximum in (("marginDp", 12, 64), ("paddingDp", 12, 48),
+                                                ("mediaHeightDp", 180, 480), ("headlineSizeSp", 18, 40),
+                                                ("bodySizeSp", 14, 32)):
+                value = native.get(dimension, default)
+                require(type(value) is int and 0 <= value <= maximum,
+                        f"{label}.native.{dimension} must be an integer from 0 to {maximum}")
+            for flag in ("showBody", "showAdvertiser", "showCallToAction", "showMedia"):
+                require(type(native.get(flag, True)) is bool, f"{label}.native.{flag} must be boolean")
+            for color_key in ("backgroundColor", "textColor", "accentColor"):
+                if color_key in native:
+                    require(isinstance(native[color_key], str) and
+                            re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", native[color_key]),
+                            f"{label}.native.{color_key} must be #RRGGBB or #AARRGGBB")
         banner = unit.get("banner")
         if banner is not None:
             require(fmt in ("banner", "adaptive_banner"),
