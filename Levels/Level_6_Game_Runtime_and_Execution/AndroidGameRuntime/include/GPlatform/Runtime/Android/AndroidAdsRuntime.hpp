@@ -395,7 +395,7 @@ public:
         case AndroidAdEventType::LoadFailed:
             if (entry->state != AndroidAdState::Loading) return;
             entry->state = AndroidAdState::Failed;
-            ScheduleRetry(*entry, lastInventoryTickMs_);
+            ScheduleRetry(*entry, std::max(lastInventoryTickMs_, lastObservedTimeMs_));
             break;
         case AndroidAdEventType::Shown:
             if (entry->state != AndroidAdState::Showing) return;
