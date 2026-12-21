@@ -385,3 +385,7 @@
 ---
 
 **المبدأ النهائي:** كل عملية مهمة في GPlatform يجب أن تكون قابلة للرصد والفهم والتشخيص والتحسين، دون التضحية بالأداء أو الخصوصية أو سلامة عمل المستخدم.
+
+## Canonical runtime ownership boundary
+
+RuntimeDiagnostics owns diagnostic collection, health reporting, logging/export integration and runtime-facing observability adapters. It does not own EngineRuntime lifecycle, GameRuntime project/session state, GameSessionController state or FrameExecutionPipeline phase order. The engine-specific `Engine::RuntimeObservability` implementation is part of Level 6 EngineRuntime/CoreEngineRuntime; RuntimeDiagnostics consumes or exports diagnostic information through its own contracts and must not provide a competing engine lifecycle or observability state store.
