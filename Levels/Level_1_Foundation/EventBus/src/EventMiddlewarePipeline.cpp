@@ -15,7 +15,7 @@ bool SameResult(const EventResult& a, const EventResult& b) noexcept {
 }
 }
 
-void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMiddlewareHandler middleware) {
     if (!middleware) throw std::invalid_argument("Empty middleware");
     std::string error;
     if (!descriptor.Valid(error)) throw std::invalid_argument(error);
@@ -33,7 +33,16 @@ void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMid
     stages_.push_back({std::move(descriptor), std::move(middleware)});
 }
 
-void EventMiddlewarePipeline::Replace(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+    if (!middleware) throw std::invalid_argument("Empty middleware");
+    Add(std::move(descriptor),
+        [middleware = std::move(middleware)](const EventContext& context, const EventNext& next,
+            const EventMiddlewareExecutionContext&) {
+            return middleware(context, next);
+        });
+}
+
+void EventMiddlewarePipeline::Replace(EventMiddlewareDescriptor descriptor, EventMiddlewareHandler middleware) {
     if (!middleware) throw std::invalid_argument("Empty middleware");
     std::string error;
     if (!descriptor.Valid(error)) throw std::invalid_argument(error);
@@ -54,6 +63,15 @@ void EventMiddlewarePipeline::Replace(EventMiddlewareDescriptor descriptor, Even
         throw std::invalid_argument("Replacement would violate middleware phase ordering");
     current->descriptor = std::move(descriptor);
     current->middleware = std::move(middleware);
+}
+
+void EventMiddlewarePipeline::Replace(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+    if (!middleware) throw std::invalid_argument("Empty middleware");
+    Replace(std::move(descriptor),
+        [middleware = std::move(middleware)](const EventContext& context, const EventNext& next,
+            const EventMiddlewareExecutionContext&) {
+            return middleware(context, next);
+        });
 }
 
 void EventMiddlewarePipeline::Add(EventMiddleware middleware) {
@@ -123,9 +141,10 @@ EventResult EventMiddlewarePipeline::Execute(
             };
 
             const auto started = std::chrono::steady_clock::now();
+            const EventMiddlewareExecutionContext execution{started + descriptor.timeout};
             EventResult result;
             try {
-                result = stage.middleware(context, guardedNext);
+                result = stage.middleware(context, guardedNext, execution);
             } catch (const std::exception& error) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' threw: " + error.what());
