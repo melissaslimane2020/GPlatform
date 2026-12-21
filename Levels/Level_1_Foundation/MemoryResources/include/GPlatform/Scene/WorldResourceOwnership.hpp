@@ -172,11 +172,11 @@ namespace GPlatform::Scene
         {
             if (!world.GetWorldId() || key.empty() || !resource) return false;
             std::scoped_lock lock(m_state->mutex);
+            const auto found = m_state->entries.find(key);
+            if (found != m_state->entries.end()) return false;
             const auto [worldIt, worldInserted] =
                 m_state->registeredWorlds.emplace(world.GetWorldId(), &world);
             if (!worldInserted && worldIt->second != &world) return false;
-            const auto found = m_state->entries.find(key);
-            if (found != m_state->entries.end()) return false;
             m_state->entries.emplace(std::move(key), Entry{
                 world.GetWorldId(), std::type_index(typeid(Resource)),
                 std::move(resource), 0, true});
