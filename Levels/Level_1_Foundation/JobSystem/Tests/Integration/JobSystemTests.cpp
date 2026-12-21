@@ -307,6 +307,34 @@ int main()
     catch (const std::logic_error&) { closedGroupRejected = true; }
     Require(closedGroupRejected);
 
+    // A worker-side shutdown request must not block on the lifecycle mutex
+    // held by an external shutdown caller waiting for that worker to exit.
+    GPlatform::Core::JobSystem concurrentShutdownJobs;
+    Require(concurrentShutdownJobs.Start(1));
+    std::promise<void> concurrentShutdownGate;
+    auto concurrentShutdownRelease = concurrentShutdownGate.get_future().share();
+    std::promise<void> concurrentShutdownStarted;
+    auto concurrentShutdownStartedFuture = concurrentShutdownStarted.get_future();
+    auto workerShutdownRequest = concurrentShutdownJobs.Submit(
+        [&concurrentShutdownJobs, concurrentShutdownRelease, &concurrentShutdownStarted]
+        {
+            concurrentShutdownStarted.set_value();
+            concurrentShutdownRelease.wait();
+            (void)concurrentShutdownJobs.Shutdown();
+        });
+    concurrentShutdownStartedFuture.wait();
+    auto externalShutdown = std::async(std::launch::async, [&concurrentShutdownJobs]
+    { return concurrentShutdownJobs.Shutdown(); });
+    const auto concurrentShutdownDeadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(2);
+    while (concurrentShutdownJobs.IsRunning() &&
+        std::chrono::steady_clock::now() < concurrentShutdownDeadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Require(!concurrentShutdownJobs.IsRunning());
+    concurrentShutdownGate.set_value();
+    workerShutdownRequest.get();
+    Require(externalShutdown.get().completed);
+
     // A worker must not block waiting for work that may require the same pool.
     // The guard turns a one-worker nested wait into a deterministic error.
     GPlatform::Core::JobSystem nestedGroupJobs;
