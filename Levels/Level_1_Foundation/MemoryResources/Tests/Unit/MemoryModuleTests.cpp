@@ -137,6 +137,17 @@ int main(){
  assert(thread_arena.used()>=16);
 
 
+ Engine::MemoryManager manager_reserved_quota(100);
+ assert(manager_reserved_quota.set_category_limit("audio", 100));
+ assert(manager_reserved_quota.set_category_reserved_quota("audio", 60));
+ void* general_quota_allocation = manager_reserved_quota.allocate(40);
+ assert(general_quota_allocation);
+ assert(manager_reserved_quota.allocate(1) == nullptr);
+ void* audio_quota_allocation = manager_reserved_quota.allocate("audio", 60);
+ assert(audio_quota_allocation);
+ manager_reserved_quota.deallocate(general_quota_allocation);
+ manager_reserved_quota.deallocate(audio_quota_allocation);
+
  // Reserved quotas protect capacity for critical categories from unrelated
  // consumers while allowing the owning category to consume its own reservation.
  Engine::EngineResourceGovernor reserved_governor(100);
@@ -267,7 +278,7 @@ int main(){
  void* checked_out = pool_shutdown_manager.allocate_from_pool("shutdown-pool",32);
  assert(checked_out);
  assert(pool_shutdown_manager.Shutdown());
- assert(pool_shutdown_manager.pool("shutdown-pool")==nullptr);
+ assert(!pool_shutdown_manager.lease_pool("shutdown-pool"));
  assert(pool_shutdown_manager.allocate_from_pool("shutdown-pool",32)==nullptr);
  pool_shutdown_manager.deallocate_to_pool("shutdown-pool",checked_out);
  const auto shutdown_pool_stats = pool_shutdown_manager.pool_snapshot("shutdown-pool");
