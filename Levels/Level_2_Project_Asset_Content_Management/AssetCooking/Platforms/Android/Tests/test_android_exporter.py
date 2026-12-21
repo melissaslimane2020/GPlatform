@@ -262,6 +262,20 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaisesRegex(exporter.ExportError, "testMode must be false"):
             exporter.validate(self.manifest, self.manifest_path)
 
+    def test_release_generation_disables_ump_debug_and_reset_code_path(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["testMode"] = False
+        self.manifest["build"]["variant"] = "release"
+        self.manifest["build"]["signingPolicy"] = "external"
+        self.manifest["build"]["expectedSigningCertificateSha256"] = "b" * 64
+        self.manifest["sourceRevision"] = "a" * 40
+        self.save()
+        output = self.root / "generated-release-consent"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn("DEBUG_SETTINGS_ALLOWED = false", bridge)
+        self.assertIn("if (!DEBUG_SETTINGS_ALLOWED || !isTestMode()) return parameters.build()", bridge)
+
     def test_requires_explicit_audience_policy(self):
         self.manifest["ads"] = self._valid_admob_config()
         del self.manifest["ads"]["audience"]
