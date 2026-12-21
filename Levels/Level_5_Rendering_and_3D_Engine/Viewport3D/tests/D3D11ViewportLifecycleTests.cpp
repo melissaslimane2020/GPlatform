@@ -37,6 +37,18 @@ namespace GPlatform::Renderer
         static UINT Width(const D3D11Viewport& viewport) noexcept { return viewport.m_width; }
         static UINT Height(const D3D11Viewport& viewport) noexcept { return viewport.m_height; }
         static bool IsMinimized(const D3D11Viewport& viewport) noexcept { return viewport.m_minimized; }
+        static bool HasPreviewCameraFit(const D3D11Viewport& viewport) noexcept
+        {
+            return viewport.m_previewCameraFit;
+        }
+        static DirectX::XMFLOAT3 CameraFocus(const D3D11Viewport& viewport) noexcept
+        {
+            return viewport.m_cameraFocus;
+        }
+        static float CameraDistance(const D3D11Viewport& viewport) noexcept
+        {
+            return viewport.m_cameraDistance;
+        }
     };
 }
 
@@ -170,6 +182,35 @@ namespace
         DestroyWindow(parent);
     }
 
+    void TestPreviewCameraFramesOriginalMeshCoordinates()
+    {
+        HWND parent = CreateParentWindow();
+        Renderer::D3D11Viewport viewport;
+        assert(viewport.Create(parent, GetModuleHandleW(nullptr)));
+        viewport.Resize(800, 600);
+
+        auto mesh = std::make_shared<Project::MeshAsset>();
+        mesh->vertices = {
+            {{10.0f, -4.0f, 2.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+            {{14.0f, -4.0f, 2.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+            {{10.0f,  2.0f, 8.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}}
+        };
+        mesh->indices = {0, 1, 2};
+        assert(viewport.SetPreviewMesh(mesh));
+
+        assert(Renderer::D3D11ViewportTestAccess::HasPreviewCameraFit(viewport));
+        const auto focus = Renderer::D3D11ViewportTestAccess::CameraFocus(viewport);
+        assert(std::abs(focus.x - 12.0f) < 1.0e-5f);
+        assert(std::abs(focus.y + 1.0f) < 1.0e-5f);
+        assert(std::abs(focus.z - 5.0f) < 1.0e-5f);
+        assert(Renderer::D3D11ViewportTestAccess::CameraDistance(viewport) > 4.0f);
+
+        assert(viewport.SetPreviewMesh(nullptr));
+        assert(!Renderer::D3D11ViewportTestAccess::HasPreviewCameraFit(viewport));
+        viewport.Destroy();
+        DestroyWindow(parent);
+    }
+
     void TestDeviceRecoveryRecreatesViewportResources()
     {
         HWND parent = CreateParentWindow();
@@ -216,6 +257,7 @@ int main()
 {
     TestResizeAndMinimizeLifecycle();
     TestPickingAndGizmoDrag();
+    TestPreviewCameraFramesOriginalMeshCoordinates();
     TestDeviceRecoveryRecreatesViewportResources();
     return 0;
 }
