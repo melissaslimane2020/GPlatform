@@ -298,6 +298,11 @@ int main(){
  const auto shutdown_pool_stats = pool_shutdown_manager.pool_snapshot("shutdown-pool");
  assert(shutdown_pool_stats && shutdown_pool_stats->available_blocks==2);
 
+ Engine::MemoryManager missing_lease_manager(256);
+ assert(!missing_lease_manager.lease_arena("missing"));
+ assert(!missing_lease_manager.lease_pool("missing"));
+ assert(missing_lease_manager.Shutdown());
+
  // A resource lease is part of the shutdown barrier. The manager cannot
  // finish shutdown while a caller can still dereference an arena or pool.
  Engine::MemoryManager leased_manager(4096);
