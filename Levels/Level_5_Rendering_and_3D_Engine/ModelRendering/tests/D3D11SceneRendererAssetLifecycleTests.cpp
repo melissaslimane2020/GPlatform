@@ -5,7 +5,9 @@
 #include <Windows.h>
 #include <DirectXMath.h>
 
+#include <array>
 #include <atomic>
+#include <cmath>
 #include <cassert>
 #include <cstdint>
 #include <memory>
