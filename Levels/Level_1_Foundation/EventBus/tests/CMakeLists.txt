@@ -24,6 +24,7 @@ foreach(test_name IN ITEMS
  DistributedSecurityProviderTests
  TransactionalConsumerTests
  EventSchemaRegistryPersistenceTests
+ EventBinaryPropertyTests
 )
  add_executable(${test_name} ${test_name}.cpp)
  target_link_libraries(${test_name} PRIVATE GPlatform::Events)
@@ -53,3 +54,29 @@ else()
  target_compile_options(DistributedProcessIntegrationTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
 endif()
 add_test(NAME GPlatform.Events.DistributedProcessIntegrationTests COMMAND DistributedProcessIntegrationTests)
+
+
+option(GPLATFORM_EVENTS_BUILD_FUZZERS
+    "Build Clang libFuzzer harnesses for binary event parsers and journal recovery"
+    OFF)
+if(GPLATFORM_EVENTS_BUILD_FUZZERS)
+    if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR
+            "GPLATFORM_EVENTS_BUILD_FUZZERS requires a Clang toolchain with libFuzzer support.")
+    endif()
+
+    target_compile_options(GPlatformLevel1EventBus PRIVATE
+        -fsanitize=fuzzer-no-link,address
+        -fno-omit-frame-pointer
+    )
+
+    add_executable(EventBinaryFuzz EventBinaryFuzz.cpp)
+    target_link_libraries(EventBinaryFuzz PRIVATE GPlatform::Events)
+    target_compile_features(EventBinaryFuzz PRIVATE cxx_std_20)
+    target_compile_options(EventBinaryFuzz PRIVATE
+        -Wall -Wextra -Wpedantic
+        -fsanitize=fuzzer,address
+        -fno-omit-frame-pointer
+    )
+    target_link_options(EventBinaryFuzz PRIVATE -fsanitize=fuzzer,address)
+endif()
