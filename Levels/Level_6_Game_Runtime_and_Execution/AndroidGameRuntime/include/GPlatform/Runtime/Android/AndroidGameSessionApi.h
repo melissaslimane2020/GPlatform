@@ -37,7 +37,9 @@ typedef enum GpAndroidAdEventTypeV1 {
     GP_ANDROID_ADS_SDK_INIT_COMPLETED = 10,
     GP_ANDROID_ADS_SDK_INIT_FAILED = 11,
     GP_ANDROID_ADS_SDK_RETRY_SCHEDULED = 12,
-    GP_ANDROID_ADS_ADAPTER_STATUS = 13
+    GP_ANDROID_ADS_ADAPTER_STATUS = 13,
+    GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED = 14,
+    GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED = 15
 } GpAndroidAdEventTypeV1;
 
 /*
@@ -45,7 +47,9 @@ typedef enum GpAndroidAdEventTypeV1 {
  * for the adapter/component identifier. For all diagnostic types request_id
  * is the initialization attempt, reward_amount is latency in milliseconds,
  * reward_item is the lifecycle component (types 9-12), and message carries
- * the SDK-provided detail / retry_after_ms prefix.
+ * the SDK-provided detail / retry_after_ms prefix. Types 14-15 report the
+ * completion/failure of a Level 6 privacy-options request; unit_key is
+ * __gplatform_privacy__ and message carries a failure detail when present.
  */
 
 typedef struct GpAndroidAdEventV1 {
@@ -71,6 +75,8 @@ typedef struct GpAndroidAdsApiV1 {
     int32_t (*set_foreground)(void* user_data, int32_t foreground);
     int32_t (*poll_event)(void* user_data, GpAndroidAdEventV1* event_out);
     void (*shutdown)(void* user_data);
+    /* Optional tail extension: request the UMP privacy form on the Activity main thread. */
+    int32_t (*request_privacy_options)(void* user_data);
 } GpAndroidAdsApiV1;
 
 typedef struct GpAndroidRuntimeHostV1 {
