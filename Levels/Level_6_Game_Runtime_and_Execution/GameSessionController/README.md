@@ -492,3 +492,9 @@
 ---
 
 **GPlatform GameSessionController — إدارة موثوقة لدورة حياة اللعب، من طلب التشغيل إلى الإنهاء الآمن.**
+
+## Canonical ownership contract
+
+GameSessionController is the sole owner of one GPlatform play session. It creates a disposable runtime Scene snapshot, owns the session scheduler/plugin/synchronization registrations and session generation, and coordinates Editor/Game input-context transitions. Level 3 remains the owner of the Scene and World types and their domain lifecycle rules; Level 2 remains the owner of AssetReference identity; RuntimeExecution's InputSystem remains the only owner of input device/action state.
+
+GameSessionController does not own EngineRuntime lifecycle and does not implement a second frame loop. It delegates frame execution to FrameExecutionPipeline. A session stop must not destroy the runtime Scene while the pipeline is executing.
