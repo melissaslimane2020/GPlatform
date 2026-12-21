@@ -6,7 +6,7 @@ add_library(GPlatformD3D11RuntimeRenderer STATIC
     src/Renderer/RuntimeAssetResolver.cpp
 )
 target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
+    
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include"
@@ -24,7 +24,7 @@ endif()
 
 add_library(GPlatformPlayerHost STATIC src/PlayerHost.cpp)
 target_include_directories(GPlatformPlayerHost PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
+    
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_compile_definitions(GPlatformPlayerHost PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -37,7 +37,6 @@ if(MSVC)
 endif()
 
 add_executable(GPlatformPlayer WIN32 src/PlayerMain.cpp)
-target_include_directories(GPlatformPlayer PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(GPlatformPlayer PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformPlayer PRIVATE GPlatformPlayerHost)
 if(GPLATFORM_BUILD_TESTS)
