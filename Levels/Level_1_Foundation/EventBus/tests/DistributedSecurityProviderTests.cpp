@@ -1,6 +1,5 @@
 #include <GPlatform/Events/Distributed/OpenSslSecurityProvider.hpp>
 
-#include <array>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
@@ -9,67 +8,81 @@
 
 using namespace GPlatform::Events::Distributed;
 
+namespace {
+OpenSslSecurityProvider::PeerKey MakeCredential(
+    std::string id, const OpenSslSecurityProvider::Key& key,
+    std::chrono::system_clock::time_point now) {
+    OpenSslSecurityProvider::PeerKey credential;
+    credential.keyId = std::move(id);
+    credential.key = key;
+    credential.notBefore = now - std::chrono::minutes(1);
+    credential.notAfter = now + std::chrono::hours(1);
+    credential.allowedTopics = {"events.alpha"};
+    return credential;
+}
+}
+
 int main() {
     using Clock = std::chrono::system_clock;
     const auto now = Clock::now();
-    OpenSslSecurityProvider provider;
+    OpenSslSecurityProvider sender;
+    OpenSslSecurityProvider receiver;
     OpenSslSecurityProvider::Key keyA{}, keyB{};
     assert(OpenSslSecurityProvider::GenerateKey(keyA));
     assert(OpenSslSecurityProvider::GenerateKey(keyB));
 
-    OpenSslSecurityProvider::PeerKey credentialA;
-    credentialA.keyId = "key-a";
-    credentialA.key = keyA;
-    credentialA.notBefore = now - std::chrono::minutes(1);
-    credentialA.notAfter = now + std::chrono::hours(1);
-    credentialA.allowedTopics = {"events.alpha"};
     std::string error;
-    assert(provider.InstallPeerKey("node-a", credentialA, true, error));
-
-    std::vector<std::byte> proof;
-    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
-        "node-a", "key-a", keyA, now, proof));
-    assert(provider.Authenticate("node-a", proof));
-    assert(!provider.Authenticate("node-a", proof)); // proof replay is rejected
-    assert(provider.Authorize("node-a", "events.alpha"));
-    assert(!provider.Authorize("node-a", "events.admin"));
+    auto credentialA = MakeCredential("key-a", keyA, now);
+    assert(sender.InstallPeerKey("node-a", credentialA, true, error));
+    assert(receiver.InstallPeerKey("node-a", credentialA, true, error));
+    assert(sender.ProvidesEmbeddedAuthentication());
+    assert(receiver.Authorize("node-a", "events.alpha"));
+    assert(!receiver.Authorize("node-a", "events.admin"));
 
     const std::vector<std::byte> plaintext{
         std::byte{0x47}, std::byte{0x50}, std::byte{0x4c},
         std::byte{0x41}, std::byte{0x54}, std::byte{0x46}, std::byte{0x4f}, std::byte{0x52},
         std::byte{0x4d}};
+    std::vector<std::byte> proof;
+    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
+        "node-a", "key-a", keyA, now, proof));
+    assert(sender.Authenticate("node-a", proof));
     std::vector<std::byte> encrypted;
-    assert(provider.ProtectFrame("node-a", "events.alpha", {}, plaintext, encrypted, error));
+    assert(sender.ProtectFrame("node-a", "events.alpha", proof, plaintext, encrypted, error));
     assert(encrypted != plaintext);
-    std::vector<std::byte> decrypted;
-    assert(provider.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
-    assert(decrypted == plaintext);
 
+    // Authentication is carried inside the encrypted envelope. The receiver
+    // validates it only after the GCM tag succeeds, so corrupted ciphertext
+    // cannot consume a legitimate one-time proof.
     auto tampered = encrypted;
     tampered.back() ^= std::byte{0x01};
-    assert(!provider.UnprotectFrame("node-a", "events.alpha", {}, tampered, decrypted, error));
-    assert(!provider.UnprotectFrame("node-a", "events.admin", {}, encrypted, decrypted, error));
-
-    // Rotation: new frames use key-b, while key-a remains valid for in-flight
-    // and persisted frames until its validity window ends.
-    auto credentialB = credentialA;
-    credentialB.keyId = "key-b";
-    credentialB.key = keyB;
-    assert(provider.InstallPeerKey("node-a", credentialB, true, error));
-    assert(provider.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
+    std::vector<std::byte> decrypted;
+    assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, tampered, decrypted, error));
+    assert(receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
     assert(decrypted == plaintext);
+    assert(!receiver.UnprotectFrame("node-a", "events.admin", {}, encrypted, decrypted, error));
+    assert(!receiver.UnprotectFrame("different-peer", "events.alpha", {}, encrypted, decrypted, error));
+
+    // The same proof cannot authenticate a second delivery.
+    assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
+
+    // Rotation: install a new key on both endpoints before activating it.
+    // The old key remains accepted for in-flight frames until it expires.
+    auto credentialB = MakeCredential("key-b", keyB, now);
+    assert(sender.InstallPeerKey("node-a", credentialB, true, error));
+    assert(receiver.InstallPeerKey("node-a", credentialB, true, error));
     std::vector<std::byte> proofB;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-b", keyB, now, proofB));
-    assert(provider.Authenticate("node-a", proofB));
+    assert(sender.Authenticate("node-a", proofB));
     std::vector<std::byte> encryptedB;
-    assert(provider.ProtectFrame("node-a", "events.alpha", {}, plaintext, encryptedB, error));
-    assert(provider.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
+    assert(sender.ProtectFrame("node-a", "events.alpha", proofB, plaintext, encryptedB, error));
+    assert(receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
+    assert(decrypted == plaintext);
 
     // Expired credentials and explicit revocation fail closed.
     OpenSslSecurityProvider expiredProvider;
-    auto expired = credentialA;
-    expired.keyId = "expired";
+    auto expired = MakeCredential("expired", keyA, now);
     expired.notAfter = now - std::chrono::seconds(1);
     assert(expiredProvider.InstallPeerKey("expired-peer", expired, true, error));
     std::vector<std::byte> expiredProof;
@@ -77,9 +90,10 @@ int main() {
         "expired-peer", "expired", keyA, now, expiredProof));
     assert(!expiredProvider.Authenticate("expired-peer", expiredProof));
 
-    assert(provider.RevokePeer("node-a"));
-    assert(!provider.Authorize("node-a", "events.alpha"));
-    assert(!provider.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
-    assert(!provider.Authenticate("node-a", proofB));
+    assert(sender.RevokePeer("node-a"));
+    assert(receiver.RevokePeer("node-a"));
+    assert(!receiver.Authorize("node-a", "events.alpha"));
+    assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
+    assert(!sender.Authenticate("node-a", proofB));
     return 0;
 }
