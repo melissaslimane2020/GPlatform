@@ -379,3 +379,36 @@
 - تم إرسال تغييرات الملفات عبر GitHub Contents API إلى الفرع `main`، لكن يلزم إعادة جلب الملفات ومقارنة commits للتحقق من الحالة النهائية.
 - لم يتم تشغيل CMake أو CTest أو fuzzers أو sanitizers أو benchmarks؛ لذلك لا توجد نتائج نجاح تشغيل مدعاة.
 - لم يتم تشغيل GitHub Actions أو أي workflow.
+
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp` و`src/Memory/MemoryManager.cpp` و`Tests/Unit/MemoryModuleTests.cpp`  
+  **اسم المشكلة:** Missing Detailed Allocation Latency and Percentile Diagnostics.  
+  **التغيير الفعلي:** إضافة DiagnosticsSnapshot مع قياسات تخصيص/تحرير اختيارية، وعدد فشل التخصيص، والموارد الحية والبايتات والذروة ولقطة فئات governor. أضيف histogram ثابت من 64 خانة لوغاريتمية لحساب P50/P95/P99 دون تخصيص metadata في مسار القياس. القياس معطل افتراضياً ويمكن تفعيله صراحة. أضيف اختبار يراجع وجود العينات وترتيب percentiles وعدد حالات الفشل.  
+  **الحدود:** قيم percentiles حدود عليا تقريبية للخانات وليست latency خاماً دقيقة. ما زال fragmentation وRSS وmetadata attribution التفصيلي لكل allocator غير منفذ.
+
+- **الملف:** `Tests/Fuzz/MemoryResourcesFuzz.cpp` و`CMakeLists.txt`  
+  **اسم المشكلة:** Missing Property/Fuzz Harness.  
+  **التغيير الفعلي:** إضافة libFuzzer harness يغذي StackArena وResourceManager وEngineResourceGovernor بسلاسل عمليات عشوائية ويتحقق من invariants الأساسية بعد العمليات. إضافة خيار GPLATFORM_BUILD_FUZZERS، اشتراط Clang/libFuzzer، تفعيل ASan/UBSan على المكتبة نفسها، وإضافة smoke test بعدد 1000 run عند تفعيل الاختبارات.  
+  **الحالة:** target موجود في CMake، لكن لم يتم تشغيل fuzz campaign أو seed corpus بعد.
+
+- **الملف:** `CMakeLists.txt`  
+  **اسم المشكلة:** Missing Configurable Sanitizer Matrix.  
+  **التغيير الفعلي:** إضافة GPLATFORM_MEMORY_SANITIZER بالقيم NONE/ADDRESS/UNDEFINED/THREAD/ADDRESS_UNDEFINED، مع إعداد MSVC ADDRESS فقط وإعدادات GCC/Clang لبقية الأنواع. تتطلب كل configuration مجلد build منفصلاً، ويُرفض الجمع بين ThreadSanitizer وlibFuzzer.  
+  **الحالة:** إعدادات البناء أضيفت، ولم تُنفذ configure/build/CTest على أي compiler بعد. لا توجد نتيجة sanitizer مؤكدة.
+
+- **الملف:** `Tests/Benchmarks/MemoryResourcesBenchmarks.cpp` و`CMakeLists.txt`  
+  **اسم المشكلة:** Missing Reproducible Benchmark Suite.  
+  **التغيير الفعلي:** إضافة workloads لـHeapAllocator وPoolAllocator وLinearArena وMemoryManager، بالإضافة إلى workload متعدد الخيوط لقياس contention. يقبل عدد iterations من command line، ويصدر إجمالي الزمن وns/op، ثم يطبع P50/P95/P99 من diagnostics. إضافة خيار GPLATFORM_BUILD_BENCHMARKS مستقل.
+  **الحالة:** suite أضيفت، ولم تُشغّل. لا توجد baseline أو أرقام throughput/latency معتمدة، ولا benchmark fragmentation حتى الآن.
+
+- **الملف:** `src/Memory/MemoryManager.cpp` و`README.md`  
+  **اسم المشكلة:** Outstanding Pool Blocks at Manager Teardown.  
+  **التغيير الفعلي:** بعد إغلاق حاجز العمليات والـleases، يفحص destructor كل pool ويستدعي std::terminate إذا بقي in_use_blocks غير صفري، بدلاً من تدمير backing storage مع blocks ما زالت مستعارة. توثيق أن على المستهلك إعادة كل blocks قبل إنهاء المدير.
+  **الحالة:** التنفيذ موجود، لكن لم يضف subprocess regression مستقل لهذا المسار ولم يُشغّل.
+
+### حالة التحقق الحالية
+
+- تغييرات هذه المتابعة أُرسلت تباعاً عبر GitHub إلى `main`، لكن لم يجر حتى الآن تشغيل CMake/CTest أو sanitizer builds أو fuzz campaign أو benchmark suite.
+- تم إجراء مراجعة ساكنة للمصادر والتأكد من وجود الملفات والتغييرات عبر إعادة جلبها، كما تم فحص نمط C++ nested lease/histogram في ترجمة C++20 مصغرة مستقلة. هذا لا يعادل ترجمة المشروع أو اختبار التكامل.
+- محاولة الوصول من بيئة التنفيذ المحلية إلى GitHub عبر git فشلت بسبب تعذر حل اسم github.com؛ لذلك لا يمكن ادعاء نجاح build محلي في هذه الجولة.
+- لا تزال متطلبات التحقق الفعلي على Windows/MSVC وLinux/GCC أو Clang، ومصفوفة fuzz/sanitizer والـbenchmark baselines، مفتوحة. لا تعتبر MemoryResources مكتملة أو Verified حتى تنفيذها وتسجيل نتائجها.
