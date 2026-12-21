@@ -16,7 +16,7 @@ int main() {
     OpenSslSecurityProvider::Key keyA{}, keyB{};
     for (std::size_t i = 0; i < keyA.size(); ++i) {
         keyA[i] = static_cast<std::byte>(i + 1);
-        keyB[i] = static_cast<std::byte>(0xa0 + i);
+        keyB[i] = static_cast<std::byte>(0xa0u + static_cast<unsigned>(i));
     }
 
     OpenSslSecurityProvider::PeerKey credentialA;
