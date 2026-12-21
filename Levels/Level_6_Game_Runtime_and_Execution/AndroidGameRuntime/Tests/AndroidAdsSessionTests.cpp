@@ -11,6 +11,7 @@ using namespace GPlatform::Runtime::Android;
 namespace {
 struct HostState {
     bool ready{true};
+    bool foreground{};
     std::vector<std::string> loaded;
     std::vector<std::string> shown;
     std::vector<GpAndroidAdEventV1> events;
@@ -24,7 +25,7 @@ int32_t show(void* user, const char* key, uint64_t) {
 }
 int32_t destroy(void*, const char*) { return 1; }
 int32_t visible(void*, const char*, int32_t) { return 1; }
-int32_t foreground(void*, int32_t) { return 1; }
+int32_t foreground(void* user, int32_t value) { static_cast<HostState*>(user)->foreground = value != 0; return 1; }
 int32_t poll(void* user, GpAndroidAdEventV1* out) {
     auto& events = static_cast<HostState*>(user)->events;
     if (events.empty()) return 0;
@@ -114,6 +115,7 @@ int main() {
     assert(error.empty());
     assert(session.Configured());
     session.OnResume();
+    assert(host.foreground);
     assert(session.GameApi().CanRequestAds());
     assert(session.GameApi().Load("banner-main"));
     assert(host.loaded.size() == 1 && host.loaded.back() == "banner-main");
@@ -142,6 +144,7 @@ int main() {
     assert(session.DispatchGameTrigger("level-complete", 1000));
     assert(host.loaded.back() == "level-interstitial");
     session.OnPause();
+    assert(!host.foreground);
     session.OnStop();
     session.OnDestroy();
 
