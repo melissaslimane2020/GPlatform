@@ -1,4 +1,5 @@
-#include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
+#include "D3D11SceneRenderer.hpp"
+#include "GPlatform/Renderer/SceneRenderer.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include "TestFixtures/DebugCubeMesh.hpp"
@@ -13,10 +14,13 @@
 #include <cstdint>
 #include <memory>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 using namespace GPlatform;
+
+static_assert(std::is_base_of_v<Renderer::SceneRenderer, Renderer::D3D11SceneRenderer>);
 
 namespace GPlatform::Renderer
 {
@@ -144,6 +148,13 @@ namespace
         assert(core.Initialize(window, 160, 120));
         Renderer::D3D11SceneRenderer renderer(core);
         assert(renderer.Initialize());
+
+        // Exercise the backend-neutral contract through its abstract type.
+        Renderer::SceneRenderer& sceneRenderer = renderer;
+        Renderer::SceneRenderRequest request{};
+        request.viewMatrix = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        request.projectionMatrix = request.viewMatrix;
+        sceneRenderer.Render(request);
 
         auto mesh = std::make_shared<Project::MeshAsset>();
         mesh->vertices = {

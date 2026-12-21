@@ -1,4 +1,4 @@
-#include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
+#include "D3D11SceneRenderer.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -794,6 +794,16 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
                 m_previewIndexCount, DXGI_FORMAT_R32_UINT, nullptr, nullptr, nullptr);
         }
     }
+
+void D3D11SceneRenderer::Render(const SceneRenderRequest& request) noexcept
+{
+    XMFLOAT4X4 viewStorage{};
+    XMFLOAT4X4 projectionStorage{};
+    std::copy(request.viewMatrix.begin(), request.viewMatrix.end(), &viewStorage._11);
+    std::copy(request.projectionMatrix.begin(), request.projectionMatrix.end(), &projectionStorage._11);
+    RenderScene(request.scene, XMLoadFloat4x4(&viewStorage), XMLoadFloat4x4(&projectionStorage),
+        request.editorModelingActive, request.fallbackRotation);
+}
  void D3D11SceneRenderer::Shutdown() noexcept
  {
         if (m_deviceCallbackToken != 0)

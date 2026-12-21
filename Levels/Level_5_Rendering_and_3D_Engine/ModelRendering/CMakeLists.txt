@@ -8,11 +8,14 @@ add_library(GPlatformModelRendering STATIC
 target_include_directories(GPlatformModelRendering
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 
 target_compile_definitions(GPlatformModelRendering PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformModelRendering
-    PUBLIC GPlatformRuntime GPlatformD3D11RenderCore d3dcompiler windowscodecs
+    PUBLIC GPlatformRuntime
+    PRIVATE GPlatformD3D11RenderCore d3dcompiler windowscodecs
 )
 
 if(MSVC)
@@ -28,8 +31,11 @@ if(GPLATFORM_BUILD_TESTS)
     )
     # GPlatformRuntime exports SystemScheduler's owning include directory.
     # Linking ModelRendering therefore supplies the full runtime header closure.
+    target_include_directories(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
     target_link_libraries(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
-        GPlatformModelRendering user32
+        GPlatformModelRendering GPlatformD3D11RenderCore user32
     )
     target_compile_options(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
         /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG

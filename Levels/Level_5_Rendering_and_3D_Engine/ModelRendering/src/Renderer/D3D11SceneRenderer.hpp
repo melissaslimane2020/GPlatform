@@ -1,5 +1,5 @@
 #pragma once
-#include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Renderer/SceneRenderer.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
 #include <DirectXMath.h>
@@ -13,17 +13,18 @@
 #include <vector>
 namespace GPlatform::Renderer
 {
- class D3D11SceneRenderer final
+ class D3D11SceneRenderer final : public SceneRenderer
  {
  public:
   explicit D3D11SceneRenderer(D3D11RenderCore& core) noexcept : m_core(core) {}
-  ~D3D11SceneRenderer();
+  ~D3D11SceneRenderer() override;
   D3D11SceneRenderer(const D3D11SceneRenderer&) = delete;
   D3D11SceneRenderer& operator=(const D3D11SceneRenderer&) = delete;
-  [[nodiscard]] bool Initialize() noexcept;
-  [[nodiscard]] bool IsInitialized() const noexcept { std::lock_guard lock(m_resourceMutex); return m_initialized; }
+  [[nodiscard]] bool Initialize() noexcept override;
+  [[nodiscard]] bool IsInitialized() const noexcept override { std::lock_guard lock(m_resourceMutex); return m_initialized; }
+  void Render(const SceneRenderRequest& request) noexcept override;
   void RenderScene(const Scene::Scene*, const DirectX::XMMATRIX&, const DirectX::XMMATRIX&, bool editorModelingActive, float fallbackRotation) noexcept;
-  void Shutdown() noexcept;
+  void Shutdown() noexcept override;
   [[nodiscard]] bool SetPreviewMesh(std::shared_ptr<const Project::MeshAsset>) noexcept;
   [[nodiscard]] bool SetModelAsset(const std::string&, std::shared_ptr<const Project::MeshAsset>) noexcept;
   [[nodiscard]] bool SetMaterialAsset(const std::string&, std::shared_ptr<const Project::MaterialDefinition>) noexcept;
