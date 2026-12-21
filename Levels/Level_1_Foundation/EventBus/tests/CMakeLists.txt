@@ -3,6 +3,7 @@ option(GPLATFORM_EVENTS_BUILD_FUZZERS
     OFF)
 
 foreach(test_name IN ITEMS
+ EventBusFacadeCompatibilityTests
  EventMetricsTests
  EventCoreTests
  EventMiddlewarePipelineTests
