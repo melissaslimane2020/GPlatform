@@ -348,3 +348,34 @@
 - **`Tests/Unit/MemoryModuleTests.cpp`**  
   **الحالة:** أضيف اختبار reentrant teardown، ولم يُشغّل بعد.  
   **المشكلة المعالجة:** تدمير ResourceManager مع كائن حي يستعلم من live_count داخل destructor.
+
+
+### متابعة تنفيذ الفجوات الأربع
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp` و`src/Memory/MemoryManager.cpp` و`Tests/Unit/MemoryModuleTests.cpp`  
+  **اسم المشكلة:** Raw Arena/Pool Borrowing Without Lifetime Lease.  
+  **التغيير الفعلي:** إضافة `ArenaLease` و`PoolLease` عبر قالب `ResourceLease<T>` غير قابل للنسخ وقابل للنقل. الحصول على lease يدخل عملية طويلة العمر في حاجز MemoryManager؛ تحريره يخرج العملية. بالتالي ينتظر `Shutdown()` وتدمير المدير انتهاء جميع leases قبل تحرير arena/pool. تمت إضافة `lease_arena()` و`lease_pool()` ووسم `arena()` و`pool()` الخامين deprecated. أضيف اختبار يحجز lease على arena وpool ويتحقق من بقاء Shutdown في Stopping إلى حين تحرير الاثنين.  
+  **الحالة:** التنفيذ واختبار الانحدار مضافان، لكن لم يُشغّل البناء أو الاختبار بعد. يبقى على المستهلك تحرير lease قبل استدعاء Shutdown على الخيط نفسه، وإلا ينتظر حاجز الإغلاق عمداً.
+
+- **الملف:** `Tests/Unit/FixedMemoryPoolTests.cpp`  
+  **اسم المشكلة:** Missing Destructor Fail-Fast Subprocess Test.  
+  **التغيير الفعلي:** إضافة child mode إلى الاختبار نفسه؛ ينشئ FixedMemoryPool ويستعير block ثم ينتهي نطاقه دون Release، ويُشغّل parent executable كعملية فرعية ويتحقق من رمز خروج غير صفري. إذا فشل Initialize أو TryAcquire في child فإنه يرجع صفراً حتى لا يُقبل الفشل غير المتوقع كنجاح للاختبار.  
+  **الحالة:** الاختبار أضيف، ولم يُشغّل بعد. يلزم تأكيد سلوك system() والرمز غير الصفري على Windows وLinux/macOS ضمن المنصات المستهدفة.
+
+- **الملف:** `include/GPlatform/Scene/WorldResourceOwnership.hpp` و`Tests/Integration/WorldResourceOwnershipTests.cpp`  
+  **اسم المشكلة:** Borrower World Identity Not Authenticated.  
+  **التغيير الفعلي:** إضافة سجل `worldId -> World object address` داخل حالة الملكية، وواجهتي `RegisterWorld` و`IsRegisteredWorld` و`UnregisterWorld`. يسجل RegisterOwner المالك تلقائياً. يرفض Acquire المستعير غير المسجل أو كائن World مختلفاً حتى لو قدم هوية رقمية مطابقة. إزالة التسجيل تسحب صلاحية الاقتناءات الجديدة وتحرر الموارد المملوكة لذلك العالم، دون إبطال leases قائمة. أضيفت حالات اختبار للمستعير غير المسجل وإلغاء التسجيل.
+  **الحالة:** التنفيذ واختبارات الانحدار مضافة، ولم تُشغّل بعد. يلزم مراجعة كل مستهلك لـAcquire للتأكد من تسجيل عالم المستعير وربط UnregisterWorld بدورة حياته.
+
+- **الملف:** `include/Engine/Memory/EngineResourceGovernor.hpp` و`include/Engine/Memory/MemoryManager.hpp` و`src/Memory/MemoryManager.cpp` و`Tests/Unit/MemoryModuleTests.cpp`  
+  **اسم المشكلة:** No Protected Reserved Quotas.  
+  **التغيير الفعلي:** إضافة reserved quota لكل فئة عبر `set_category_reserved_quota`. يمنع governor الفئات الأخرى من استهلاك الجزء غير المستخدم من الحصة المحمية، ويسمح للفئة المالكة باستهلاك حصتها. يرفض ضبط حصة لا تتسع لها الميزانية المتاحة، ويمنع خفض الحد العام أو حد الفئة دون احترام الحجوزات والاستخدام الحالي. إتاحة الواجهة أيضاً من MemoryManager. أضيفت اختبارات عزل الحصة وحالة الاستهلاك الكامل.
+  **الحالة:** التنفيذ واختبارات الانحدار مضافة، ولم تُشغّل بعد. لم تنفذ بعد واجهة إعداد quotas عبر MemoryConfig أو سياسة إعادة توزيع ديناميكية للحصص.
+
+- **الملفات المطلوبة المتبقية:** قياسات تفصيلية مع توزيع latency وP50/P95/P99، fragmentation وmetadata attribution؛ Fuzz/property harness؛ sanitizer matrix قابلة للتشغيل على المترجمات والمنصات المدعومة؛ وBenchmark Suite بأحمال ممثلة ونتائج baseline قابلة لإعادة الإنتاج. لم تُنفذ هذه العناصر في هذه الجولة، ولا يجوز وصفها بأنها مكتملة.
+
+### التحقق والرفع لهذه الجولة
+
+- تم إرسال تغييرات الملفات عبر GitHub Contents API إلى الفرع `main`، لكن يلزم إعادة جلب الملفات ومقارنة commits للتحقق من الحالة النهائية.
+- لم يتم تشغيل CMake أو CTest أو fuzzers أو sanitizers أو benchmarks؛ لذلك لا توجد نتائج نجاح تشغيل مدعاة.
+- لم يتم تشغيل GitHub Actions أو أي workflow.
