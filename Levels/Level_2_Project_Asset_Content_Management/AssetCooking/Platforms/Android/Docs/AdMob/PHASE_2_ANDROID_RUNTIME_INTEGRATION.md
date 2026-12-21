@@ -58,6 +58,38 @@ The optional `ads.privacyOptions` object is validated by the exporter and copied
 
 The generated Activity notifies the bridge on configuration changes and destruction. The bridge detaches the old window view, avoids stale Activity callbacks removing a newer Activity's control, and recalculates position after root layout changes. The button is keyboard-focusable, clickable, explicitly included in accessibility, has a localized content description, and enforces a 48 dp minimum touch target. Projects using `entryPoint: game_menu` do not receive a floating button and are expected to call the Level 6 API from their own privacy menu.
 
+## Consent testing and audience policy
+
+Every AdMob export now requires an explicit `audience` policy. The project must choose `ageTreatment` (`unspecified`, `child`, or `teen`) and `maxAdContentRating` (`G`, `PG`, `T`, or `MA`). Level 2 applies these values to GMA Next-Gen `RequestConfiguration` before SDK initialization using `AgeRestrictedTreatment` and `MaxAdContentRating`. The UMP consent contract separately exposes `tagForUnderAgeOfConsent`; it is passed to `ConsentRequestParameters.Builder.setTagForUnderAgeOfConsent`. These are deliberate publisher declarations, not automatic age detection. Select them based on the actual target audience and applicable legal obligations; consult qualified legal counsel. Google warns that the publisher certifies its authority and accuracy when setting age treatment.
+
+Example:
+
+```json
+{
+  "consent": {
+    "required": true,
+    "provider": "ump",
+    "testDeviceHashedIds": ["33BE2250B43518CCDA7DE426D04EE231"],
+    "debugGeography": "EEA",
+    "resetStateBeforeRequest": true,
+    "tagForUnderAgeOfConsent": false
+  },
+  "audience": {
+    "ageTreatment": "child",
+    "maxAdContentRating": "G"
+  }
+}
+```
+
+- `testDeviceHashedIds` accepts unique 32-character hexadecimal UMP hashed device IDs. UMP logs the ID after `requestConsentInfoUpdate`; emulators are already treated as test devices by UMP and do not need manual registration.
+- `debugGeography` accepts `disabled`, `EEA`, or `NOT_EEA`. UMP applies forced geography only on test devices. The bridge maps the values to `ConsentDebugSettings.DebugGeography` and passes the settings into `ConsentRequestParameters`.
+- `resetStateBeforeRequest` invokes UMP `ConsentInformation.reset()` immediately before the next update, allowing a clean first-run/UNKNOWN-state test. This is a test-only switch and is rejected for release exports.
+- Test device IDs, forced geography, and consent reset require `testMode: true` and are rejected for release builds. Release exports must set `testMode: false`; the generated release bridge compiles the debug-settings gate to `false`.
+- `tagForUnderAgeOfConsent` is an explicit UMP request parameter. It is independent of the GMA age-treatment setting and must be chosen intentionally.
+- UMP statuses are logged distinctly as `UNKNOWN`, `REQUIRED`, `NOT_REQUIRED`, and `OBTAINED`. Ads remain gated by UMP's authoritative `canRequestAds()`, not by a locally inferred status mapping. `UNKNOWN` is expected before the first completed update; `REQUIRED` means consent is pending; `NOT_REQUIRED` means no consent message applies; `OBTAINED` means consent was collected.
+
+The generated Android instrumentation suite verifies the status-name mapping for UNKNOWN, REQUIRED, NOT_REQUIRED, and OBTAINED. Exporter tests verify test-device validation, EEA debug settings, reset behavior, audience policy generation, and rejection of debug/test settings in release builds. A forced EEA result still depends on a valid AdMob app, an approved account, and a published UMP message targeted to the app; debug geography cannot manufacture an unpublished or ineligible message.
+
 ## Non-AdMob exports
 
 When `ads` is absent, generated projects contain no AdMob/UMP Gradle dependencies, no AdMob App ID metadata, no AdMob bridge class, and no Activity bootstrap call.
