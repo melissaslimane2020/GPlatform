@@ -83,34 +83,6 @@ bool D3D11SceneRenderer::Initialize() noexcept
         if (FAILED(m_core.Device()->CreateInputLayout(layout, static_cast<UINT>(std::size(layout)),
             vertexCode->GetBufferPointer(), vertexCode->GetBufferSize(), &m_inputLayout))) return false;
 
-        constexpr Vertex vertices[]{
-            {{-1,-1,-1},{0.95f,0.25f,0.22f}}, {{-1, 1,-1},{0.95f,0.45f,0.20f}},
-            {{ 1, 1,-1},{0.95f,0.75f,0.20f}}, {{ 1,-1,-1},{0.90f,0.35f,0.18f}},
-            {{-1,-1, 1},{0.18f,0.65f,0.95f}}, {{-1, 1, 1},{0.25f,0.85f,0.95f}},
-            {{ 1, 1, 1},{0.30f,0.90f,0.65f}}, {{ 1,-1, 1},{0.20f,0.75f,0.55f}}
-        };
-        constexpr std::uint16_t indices[]{
-            0,1,2, 0,2,3, 4,6,5, 4,7,6,
-            4,5,1, 4,1,0, 3,2,6, 3,6,7,
-            1,5,6, 1,6,2, 4,0,3, 4,3,7
-        };
-
-        D3D11_BUFFER_DESC vertexDescription{};
-        vertexDescription.ByteWidth = sizeof(vertices);
-        vertexDescription.Usage = D3D11_USAGE_DEFAULT;
-        vertexDescription.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-        D3D11_SUBRESOURCE_DATA vertexData{};
-        vertexData.pSysMem = vertices;
-        if (!m_core.CreateBuffer(vertexDescription, &vertexData, &m_vertexBuffer)) return false;
-
-        D3D11_BUFFER_DESC indexDescription{};
-        indexDescription.ByteWidth = sizeof(indices);
-        indexDescription.Usage = D3D11_USAGE_DEFAULT;
-        indexDescription.BindFlags = D3D11_BIND_INDEX_BUFFER;
-        D3D11_SUBRESOURCE_DATA indexData{};
-        indexData.pSysMem = indices;
-        if (!m_core.CreateBuffer(indexDescription, &indexData, &m_indexBuffer)) return false;
-
         D3D11_BUFFER_DESC constantsDescription{};
         constantsDescription.ByteWidth = sizeof(MatrixConstants);
         constantsDescription.Usage = D3D11_USAGE_DEFAULT;
@@ -168,8 +140,6 @@ void D3D11SceneRenderer::ReleaseDeviceResources() noexcept
     m_materialBuffer.Reset();
     m_constantBuffer.Reset();
     m_gridVertexBuffer.Reset();
-    m_indexBuffer.Reset();
-    m_vertexBuffer.Reset();
     m_inputLayout.Reset();
     m_pixelShader.Reset();
     m_vertexShader.Reset();
@@ -583,13 +553,9 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &gridConstants, 0, 0);
         m_core.Context()->Draw(m_gridVertexCount, 0);
 
-        if (m_previewMesh && !m_previewVertexBuffer) (void)UploadPreviewMesh();
-        const bool usePreviewMesh = m_previewVertexBuffer && m_previewIndexBuffer && m_previewIndexCount > 0;
-        ID3D11Buffer* vertexBuffer = usePreviewMesh ? m_previewVertexBuffer.Get() : m_vertexBuffer.Get();
-        ID3D11Buffer* indexBuffer = usePreviewMesh ? m_previewIndexBuffer.Get() : m_indexBuffer.Get();
+        if (editorModelingActive && m_previewMesh && !m_previewVertexBuffer)
+            (void)UploadPreviewMesh();
         m_core.Context()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        m_core.Context()->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
-        m_core.Context()->IASetIndexBuffer(indexBuffer, usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, 0);
 
         const auto drawEntity = [&](const Scene::TransformComponent& transform, const Runtime::RuntimeTransformComponent* runtimeTransform,
             ID3D11Buffer* entityVertexBuffer, ID3D11Buffer* entityIndexBuffer,
@@ -649,7 +615,6 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         };
 
         bool renderedEntity = false;
-        bool hasSceneEntity = false;
         if (scene && !editorModelingActive)
         {
             for (const auto& entity : scene->world.GetEntities())
@@ -657,7 +622,6 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
                 if (!entity.enabled) continue;
                 const auto* transform = scene->world.GetComponent<Scene::TransformComponent>(entity.id);
                 if (!transform) continue;
-                hasSceneEntity = true;
                 const auto* runtimeTransform = scene->world.GetComponent<Runtime::RuntimeTransformComponent>(entity.id);
                 const auto* model = scene->world.GetComponent<Scene::ModelComponent>(entity.id);
                 const auto* material = scene->world.GetComponent<Scene::MaterialComponent>(entity.id);
@@ -675,18 +639,19 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
                 }
                 else
                 {
-                    drawEntity(*transform, runtimeTransform, vertexBuffer, indexBuffer, usePreviewMesh ? m_previewIndexCount : 36U,
-                        usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, nullptr, materialOverride, textureOverride);
+                    // A transform without a registered model is not renderable.
+                    continue;
                 }
                 renderedEntity = true;
             }
         }
-        if (!renderedEntity && !hasSceneEntity)
+        if (editorModelingActive && !renderedEntity &&
+            m_previewVertexBuffer && m_previewIndexBuffer && m_previewIndexCount > 0)
         {
-            Scene::TransformComponent sample{};
-            sample.rotation[1] = editorModelingActive ? 0.0f : fallbackRotation;
-            drawEntity(sample, nullptr, vertexBuffer, indexBuffer, usePreviewMesh ? m_previewIndexCount : 36U,
-                usePreviewMesh ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT, nullptr, nullptr, nullptr);
+            Scene::TransformComponent previewTransform{};
+            previewTransform.rotation[1] = fallbackRotation;
+            drawEntity(previewTransform, nullptr, m_previewVertexBuffer.Get(), m_previewIndexBuffer.Get(),
+                m_previewIndexCount, DXGI_FORMAT_R32_UINT, nullptr, nullptr, nullptr);
         }
     }
  void D3D11SceneRenderer::Shutdown() noexcept
@@ -703,7 +668,7 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         m_materialTextureAssetIds.clear(); m_gpuTextures.clear();
         m_previewIndexBuffer.Reset(); m_previewVertexBuffer.Reset(); m_previewMesh.reset(); m_previewIndexCount = 0;
         m_materialSampler.Reset(); m_materialBuffer.Reset(); m_constantBuffer.Reset();
-        m_gridVertexBuffer.Reset(); m_indexBuffer.Reset(); m_vertexBuffer.Reset();
+        m_gridVertexBuffer.Reset();
         m_inputLayout.Reset(); m_pixelShader.Reset(); m_vertexShader.Reset();
         m_gridVertexCount = 0;
         m_initialized = false;
