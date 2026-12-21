@@ -15,6 +15,7 @@ When present, the object pins:
 - A valid AdMob application ID.
 - An explicit `testMode` switch and separate test and production ad-unit IDs for every placement.
 - Mandatory UMP consent metadata. Runtime work must complete the consent flow and apply applicable privacy settings before initializing the Mobile Ads SDK.
+- An explicit audience policy (`ageTreatment` and `maxAdContentRating`) plus test-only UMP debug controls (`testDeviceHashedIds`, `debugGeography`, and consent reset). Test controls are rejected from release exports; age-treatment values are publisher declarations, not automatic age detection.
 - A stable list of enabled/disabled ad placements, each with a unique project-local ID and a supported format.
 
 The stable Phase 1 format allowlist is Banner, Adaptive Banner, Interstitial, Rewarded, Rewarded Interstitial, Native, and App Open. PiP Beta and Squeezeback Beta are intentionally excluded until their public APIs, compatibility requirements, and runtime behavior are implemented and tested.
