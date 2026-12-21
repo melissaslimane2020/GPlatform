@@ -108,6 +108,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
         ${CMAKE_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include
     )
     target_compile_features(GPlatformWorldResourceOwnershipTests PRIVATE cxx_std_20)
     target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformLevel1MemoryResources Threads::Threads)
