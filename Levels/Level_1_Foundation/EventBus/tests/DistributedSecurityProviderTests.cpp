@@ -169,7 +169,10 @@ int main() {
     assert(!receiver.Authorize("node-a", "events.alpha"));
     assert(!sender.Authorize("node-b", "events.alpha"));
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
-    assert(!sender.AuthenticateOutbound("node-b", proofB));
-    assert(!senderNode.Send("node-b", "events.alpha", proofB, protocolFrame, error));
+    std::vector<std::byte> revokedProof;
+    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
+        "node-a", "key-b", keyB, Clock::now(), revokedProof));
+    assert(!sender.AuthenticateOutbound("node-b", revokedProof));
+    assert(!senderNode.Send("node-b", "events.alpha", revokedProof, protocolFrame, error));
     return 0;
 }
