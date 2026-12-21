@@ -793,6 +793,7 @@ import android.widget.FrameLayout;
 import android.test.InstrumentationTestCase;
 import java.lang.reflect.Field;
 import org.json.JSONObject;
+import com.google.android.ump.ConsentDebugSettings;
 import com.google.android.ump.ConsentInformation;
 
 public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCase {
