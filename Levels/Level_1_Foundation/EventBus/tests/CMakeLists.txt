@@ -19,6 +19,7 @@ foreach(test_name IN ITEMS
  DistributedReliabilityTests
  DistributedOutboxRetryWorkerTests
  DistributedOutboxSenderTests
+ DistributedSecurityProviderTests
  TransactionalConsumerTests
  EventSchemaRegistryPersistenceTests
 )
