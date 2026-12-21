@@ -51,6 +51,9 @@ public:
     std::vector<std::pair<bool, std::string>> privacyResults;
 };
 
+int32_t alwaysReady(void*) { return 1; }
+int32_t acceptPrivacyRequest(void*) { return 1; }
+
 AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
     AndroidAdUnit result;
     result.key = std::move(key);
@@ -64,6 +67,21 @@ AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
 }
 
 int main() {
+    // Existing ABI v1 hosts remain usable when they provide only the original API prefix.
+    GpAndroidAdsApiV1 legacyApi{};
+    legacyApi.struct_size = static_cast<std::uint32_t>(
+        offsetof(GpAndroidAdsApiV1, request_privacy_options));
+    legacyApi.abi_version = GPLATFORM_ANDROID_ADS_API_V1;
+    legacyApi.is_ready = &alwaysReady;
+    AndroidAdsHostBackend legacyBackend(&legacyApi);
+    assert(legacyBackend.IsReady());
+    assert(!legacyBackend.RequestPrivacyOptions());
+    legacyApi.struct_size = sizeof(GpAndroidAdsApiV1);
+    legacyApi.request_privacy_options = &acceptPrivacyRequest;
+    AndroidAdsHostBackend extendedBackend(&legacyApi);
+    assert(extendedBackend.IsReady());
+    assert(extendedBackend.RequestPrivacyOptions());
+
     FakeBackend backend;
     FakeEvents events;
     AndroidAdsRuntime runtime(backend, events);
