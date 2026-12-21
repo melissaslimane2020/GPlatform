@@ -172,6 +172,22 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"] = self._valid_admob_config()
         exporter.validate(self.manifest, self.manifest_path)
 
+    def test_generated_bridge_applies_ump_debug_and_audience_policy(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["33BE2250B43518CCDA7DE426D04EE231"]
+        self.manifest["ads"]["consent"]["debugGeography"] = "EEA"
+        self.manifest["ads"]["consent"]["resetStateBeforeRequest"] = True
+        self.manifest["ads"]["consent"]["tagForUnderAgeOfConsent"] = True
+        self.manifest["ads"]["audience"] = {"ageTreatment": "child", "maxAdContentRating": "G"}
+        self.save()
+        output = self.root / "generated-consent-policy"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        for expected in ("ConsentDebugSettings.Builder", "DEBUG_GEOGRAPHY_EEA", "addTestDeviceHashedId", "resetStateBeforeRequest", "setTagForUnderAgeOfConsent", "AgeRestrictedTreatment.CHILD", "MAX_AD_CONTENT_RATING_G", "DEBUG_SETTINGS_ALLOWED = true", "consentStatusName"):
+            self.assertIn(expected, bridge)
+        generated_test = (output / "app/src/androidTest/java/com/example/samplegame/PrivacyOptionsAccessibilityTest.java").read_text(encoding="utf-8")
+        self.assertIn("testConsentStatusClassificationCoversUnknownRequiredAndNotRequired", generated_test)
+
     def test_rejects_invalid_admob_app_id(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["appId"] = "not-an-admob-app-id"
@@ -619,6 +635,11 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("48dp", accessibility_test)
         self.assertIn("testResizeAndActivityRecreationRebindPrivacyButton", accessibility_test)
         self.assertIn("testGameMenuModeDoesNotCreateFloatingPrivacyControl", accessibility_test)
+        self.assertIn("testConsentStatusClassificationCoversUnknownRequiredAndNotRequired", accessibility_test)
+        self.assertIn("consentStatusName", bridge)
+        self.assertIn("applyAudiencePolicy", bridge)
+        self.assertIn("buildConsentRequestParameters", bridge)
+        self.assertIn("DEBUG_SETTINGS_ALLOWED", bridge)
         self.assertIn("isReady()", bridge)
         self.assertIn("MAX_INITIALIZATION_ATTEMPTS = 4", bridge)
         self.assertIn("INITIALIZATION_TIMEOUT_MS = 30000L", bridge)
