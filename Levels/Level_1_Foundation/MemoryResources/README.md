@@ -402,3 +402,6 @@ cmake --build build-memory-fuzz --target GPlatformMemoryResourcesFuzz
 cmake -S . -B build-memory-bench -DGPLATFORM_BUILD_BENCHMARKS=ON
 cmake --build build-memory-bench --target GPlatformMemoryResourcesBenchmarks
 ```
+
+- يجب إبقاء PoolLease حياً طوال استخدام PoolAllocator، وإعادة كل blocks التي اقتناها المستهلك قبل إنهاء عمر MemoryManager. يتحقق destructor من in_use_blocks بعد اكتمال حاجز leases وينهي العملية عبر std::terminate إذا بقيت كتل مستعارة، بدلاً من تحرير backing storage وإحداث dangling pointers.
+- عداد leases في WorldResourceOwnership يرفض الاقتناء عند بلوغ SIZE_MAX بدلاً من الالتفاف إلى صفر وإفساد deferred reclamation.
