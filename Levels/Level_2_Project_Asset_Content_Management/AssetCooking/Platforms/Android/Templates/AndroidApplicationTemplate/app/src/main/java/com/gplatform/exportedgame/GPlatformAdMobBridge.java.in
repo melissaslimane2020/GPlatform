@@ -166,6 +166,7 @@ public final class GPlatformAdMobBridge {
         boolean rewardSent;
         boolean manuallyHidden;
         boolean automaticAppOpen;
+        long automaticAppOpenGeneration;
         int bannerWidthDp = -1;
         int pendingBannerWidthDp = -1;
         Runnable bannerResizeRunnable;
@@ -1022,7 +1023,7 @@ public final class GPlatformAdMobBridge {
                         state.ad = ad; state.loadedAt = System.currentTimeMillis();
                         emit(unit.key, requestId, LOADED, 0, 0, "", "");
                         if (state.automaticAppOpen) {
-                            final long generation = appOpenOpportunityGeneration;
+                            final long generation = state.automaticAppOpenGeneration;
                             MAIN.post(() -> {
                                 if (generation != appOpenOpportunityGeneration ||
                                         state.requestId != requestId || !state.automaticAppOpen ||
@@ -1527,6 +1528,7 @@ public final class GPlatformAdMobBridge {
             if (requestId == 0) requestId = INTERNAL_APP_OPEN_REQUEST_ID.getAndIncrement();
             state.requestId = requestId;
             state.automaticAppOpen = true;
+            state.automaticAppOpenGeneration = generation;
             state.rewardSent = false;
             loadAppOpen(unit, state);
         };
