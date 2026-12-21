@@ -120,9 +120,9 @@ public:
    if(record.type=="RoutePolicyCommit"){
     std::string type;std::uint64_t version=0;std::vector<EventRouteRule>rules;
     if(!DecodeCommit(record.payload,type,version,rules)){error="Invalid persisted route policy commit";valid=false;return false;}
-    auto&policy=restored[type];if(version<=policy.latestVersion){error="Persisted route policy versions are not strictly increasing";valid=false;return false;}
+    auto&policy=restored[type];const auto previousVersion=policy.activeVersion;if(version<=policy.latestVersion){error="Persisted route policy versions are not strictly increasing";valid=false;return false;}
     policy.latestVersion=version;policy.activeVersion=version;policy.versions.emplace(version,std::move(rules));
-    audit.push_back({type,"commit",0,version,record.sequence});return true;
+    audit.push_back({type,"commit",previousVersion,version,record.sequence});return true;
    }
    if(record.type=="RoutePolicyRollback"){
     std::string type;std::uint64_t expected=0,target=0;
@@ -142,7 +142,7 @@ public:
  // Bind the C++ event type to a stable schema/event name and require an exact
  // active version. A missing or mismatched version is a startup failure.
  bool BindPersistentPolicy(std::type_index type,const std::string&stableEventType,std::uint64_t expectedVersion,std::string&error){
-  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_){error="Route policy persistence is not enabled";return false;}
+  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_||!policyHealthy_){error="Route policy persistence is not enabled or healthy";return false;}
   if(stableEventType.empty()||stableEventType.size()>512||stableEventType.find(char{})!=std::string::npos||!expectedVersion){error="Invalid persistent route policy identity or version";return false;}
   auto existing=persistentTypes_.find(type);if(existing!=persistentTypes_.end()&&existing->second!=stableEventType){error="Event type is already bound to another persistent policy";return false;}
   auto policy=persistedPolicies_.find(stableEventType);
@@ -153,32 +153,33 @@ public:
  // Commits one complete immutable policy version. Partial AddRule calls are
  // deliberately unavailable once persistence is enabled.
  bool CommitPolicy(std::type_index type,const std::string&stableEventType,std::uint64_t version,std::vector<EventRouteRule>rules,std::string&error){
-  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_){error="Route policy persistence is not enabled";return false;}
+  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_||!policyHealthy_){error="Route policy persistence is not enabled or healthy";return false;}
   if(stableEventType.empty()||stableEventType.size()>512||stableEventType.find(char{})!=std::string::npos||!version||rules.empty()||rules.size()>65536){error="Invalid route policy identity, version, or rule set";return false;}
   auto binding=persistentTypes_.find(type);if(binding!=persistentTypes_.end()&&binding->second!=stableEventType){error="Event type is bound to another persistent policy";return false;}
   auto&stored=persistedPolicies_[stableEventType];if(version<=stored.latestVersion){error="Policy versions must increase monotonically; use explicit rollback for a controlled reactivation";return false;}
   for(const auto&r:rules)if(r.version!=version||!ValidRule(r)){error="Policy contains an invalid rule or a rule with a different version";return false;}
   std::vector<std::byte>payload;if(!EncodeCommit(stableEventType,version,rules,payload)){error="Could not encode route policy";return false;}
-  if(policyJournal_->AppendDetailed("RoutePolicyCommit",payload)!=JournalAppendStatus::Committed){error="Route policy commit was not durably committed";return false;}
+  const auto previousVersion=stored.activeVersion;const auto appendStatus=policyJournal_->AppendDetailed("RoutePolicyCommit",payload);if(appendStatus!=JournalAppendStatus::Committed){policyHealthy_=false;error="Route policy commit was not durably committed; routing is now fail-closed";return false;}
   stored.latestVersion=version;stored.activeVersion=version;stored.versions.emplace(version,rules);
   persistentTypes_[type]=stableEventType;rules_[type]=std::move(rules);activeRuleVersion_[type]=version;
-  policyAudit_.push_back({stableEventType,"commit",0,version,policyJournal_->LastSequence()});return true;
+  policyAudit_.push_back({stableEventType,"commit",previousVersion,version,policyJournal_->LastSequence()});return true;
  }
  // Rollback is an explicit, audited activation of a retained version. It never
  // happens as a side effect of loading, deleting rules, or a failed bootstrap.
  bool RollbackPolicy(std::type_index type,const std::string&stableEventType,std::uint64_t targetVersion,std::uint64_t expectedActiveVersion,std::string&error){
-  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_){error="Route policy persistence is not enabled";return false;}
+  std::scoped_lock lock(mutex_);if(!persistenceEnabled_||!policyJournal_||!policyHealthy_){error="Route policy persistence is not enabled or healthy";return false;}
   auto binding=persistentTypes_.find(type);if(binding==persistentTypes_.end()||binding->second!=stableEventType){error="Persistent event type is not bound to this policy";return false;}
   auto i=persistedPolicies_.find(stableEventType);
   if(i==persistedPolicies_.end()||i->second.activeVersion!=expectedActiveVersion||targetVersion>=expectedActiveVersion||!i->second.versions.contains(targetVersion)){
    error="Rollback target is unavailable or active version changed";return false;
   }
   auto payload=EncodeVersionChange(stableEventType,expectedActiveVersion,targetVersion);
-  if(payload.empty()||policyJournal_->AppendDetailed("RoutePolicyRollback",payload)!=JournalAppendStatus::Committed){error="Policy rollback was not durably committed";return false;}
+  if(payload.empty()){error="Could not encode policy rollback";return false;}const auto appendStatus=policyJournal_->AppendDetailed("RoutePolicyRollback",payload);if(appendStatus!=JournalAppendStatus::Committed){policyHealthy_=false;error="Policy rollback was not durably committed; routing is now fail-closed";return false;}
   i->second.activeVersion=targetVersion;rules_[type]=i->second.versions.at(targetVersion);activeRuleVersion_[type]=targetVersion;
   policyAudit_.push_back({stableEventType,"rollback",expectedActiveVersion,targetVersion,policyJournal_->LastSequence()});return true;
  }
  bool PersistenceEnabled()const noexcept{std::scoped_lock lock(mutex_);return persistenceEnabled_;}
+ bool PersistenceHealthy()const noexcept{std::scoped_lock lock(mutex_);return persistenceEnabled_&&policyHealthy_;}
  std::vector<EventRoutePolicyAuditEntry> PolicyAudit()const{std::scoped_lock lock(mutex_);return policyAudit_;}
 
  void Add(std::type_index type,std::string channel){
@@ -206,6 +207,7 @@ public:
  EventRouteDecision Explain(std::type_index type,const EventContext&context,bool requireExplicit=false,const std::vector<std::string>&schemaFields={},bool checkFields=false)const{
   requireExplicit=requireExplicit||static_cast<unsigned>(context.classification)>=static_cast<unsigned>(DataClassification::Confidential);
   std::scoped_lock lock(mutex_);
+  if(persistenceEnabled_&&requireExplicit&&!policyHealthy_)return{false,0,"persistent route policy journal is unhealthy; sensitive routing is fail-closed"};
   if(persistenceEnabled_&&requireExplicit&&!persistentTypes_.contains(type))return{false,0,"persistent route policy has not been bootstrapped for this event type"};
   auto r=rules_.find(type);
   if(r!=rules_.end()){
@@ -243,7 +245,7 @@ public:
  std::vector<EventRouteRule> Rules(std::type_index type)const{std::scoped_lock lock(mutex_);auto i=rules_.find(type);return i==rules_.end()?std::vector<EventRouteRule>{}:i->second;}
  bool AllowsFields(std::type_index type,const EventContext&context,const std::vector<std::string>&schemaFields)const{return Explain(type,context,false,schemaFields,true).allowed;}
 private:
- mutable std::mutex mutex_;bool allowUnregisteredLocal_=false,persistenceEnabled_=false;
+ mutable std::mutex mutex_;bool allowUnregisteredLocal_=false,persistenceEnabled_=false,policyHealthy_=true;
  std::unordered_map<std::type_index,std::vector<std::string>>routes_;
  std::unordered_map<std::type_index,std::vector<EventRouteRule>>rules_;
  std::unordered_map<std::type_index,std::uint64_t>activeRuleVersion_;
