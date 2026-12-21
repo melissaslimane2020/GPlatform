@@ -1,5 +1,6 @@
 #include "GPlatform/Editor/WindowsEditorHost.hpp"
 
+#include <objbase.h>
 #include <cstdlib>
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
