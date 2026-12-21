@@ -50,7 +50,7 @@ Enable the test explicitly in PowerShell:
 
 ```powershell
 $env:GPLATFORM_ANDROID_ADMOB_JAVA_COMPILE = "1"
-$env:ANDROID_SDK_ROOT = "C:\\Android\\Sdk"
+$env:ANDROID_SDK_ROOT = "C:\Android\Sdk"
 python -m unittest discover -s Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Tests -p "test_android_admob_java_compile.py" -v
 ```
 
