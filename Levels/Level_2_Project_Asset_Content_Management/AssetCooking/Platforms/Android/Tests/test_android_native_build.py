@@ -261,5 +261,19 @@ class AndroidNativeManifestCompositionTests(unittest.TestCase):
                              ["gplatform-audio"])
 
 
+class AndroidNativeGraphTests(unittest.TestCase):
+    def test_android_native_graph_builds_and_exports_level6_localization(self):
+        android_root = Path(__file__).resolve().parents[1]
+        graph = (android_root / "BuildSystem/CMake/GPlatformAndroidNative/CMakeLists.txt").read_text(
+            encoding="utf-8")
+        localization_path = (
+            "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/LocalizationRuntime")
+        self.assertIn(localization_path, graph)
+        self.assertIn("GPlatformLocalizationRuntime", graph)
+        native_interface = graph.split("add_library(GPlatformAndroidNative INTERFACE)", 1)[1]
+        self.assertIn("GPlatformLocalizationRuntime)", native_interface)
+        artifact_target = graph.split("add_custom_target(GPlatformAndroidNativeArtifacts", 1)[1]
+        self.assertIn("GPlatformLocalizationRuntime)", artifact_target)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
