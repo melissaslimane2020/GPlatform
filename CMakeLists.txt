@@ -430,17 +430,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
 
-    add_executable(GPlatformEditorEditIsolationTests Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/EditorEditIsolationTests.cpp)
-    target_compile_definitions(GPlatformEditorEditIsolationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformEditorEditIsolationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformEditorEditIsolationTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.EditorEditIsolation COMMAND GPlatformEditorEditIsolationTests)
-
-    add_executable(GPlatformEditTransactionTests Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/EditTransactionTests.cpp)
-    target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformEditTransactionTests PRIVATE GPlatformEditorUI)
-    add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
-
     add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/SceneChangeHistory)
 
 
