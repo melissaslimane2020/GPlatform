@@ -507,3 +507,7 @@ AssetRegistry يملك سجل الأصول وهوياتها وبياناتها �
 AssetRegistry هو الذاكرة المرجعية لهوية الأصول داخل GPlatform. يجب أن يعرف النظام ما هو الأصل، وأين ينتمي، وما الذي يثبت محتواه، وما الذي تغير فيه، وما مدى موثوقية البيانات المسجلة عنه. ويجب أن يوفر هذه المعرفة بصورة متسقة وآمنة وقابلة للتوسع، دون أن يخلط بين الملف والهوية أو بين الفهرسة والاستيراد أو بين السجل والاعتماديات.
 
 **النتيجة النهائية المطلوبة:** سجل مركزي دائم وموثوق يجعل كل أصل معروف الهوية والنطاق والبيانات والمنشأ، ويمنح جميع أجزاء GPlatform أساساً واحداً متسقاً يمكن البناء عليه بثقة في مشاريع صغيرة أو مكتبات مؤسسية ضخمة.
+
+## Canonical AssetReference ownership
+
+AssetRegistry is the sole owner of canonical asset identity and the public `AssetReference` value contract. The canonical type declarations (`AssetReference`, `AssetType`, `ProjectId`, `RegistryNamespace`) live only in `AssetRegistry/include/GPlatform/Project/AssetReference.hpp`. AssetReferenceResolution consumes this value and a registry snapshot; it may own resolution policy, evidence, diagnostics and rebind planning, but must not redeclare these types or create a parallel identity registry. Scene/World and Timeline consumers store the canonical value without becoming identity owners.
