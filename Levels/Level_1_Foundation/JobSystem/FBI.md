@@ -203,3 +203,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — حصة الطابور لكل Tenant:** أضيف `ConfigureTenantQueueQuota(maxPendingPerTenant)` قبل Start. يرفض Submit عند تجاوز عدد المهام المعلقة للطابور الخاص بالـTenant، ويعيد TrySubmit الرفض عبر مساره غير الحاجب. تنخفض الحصة عند سحب المهمة من الطابور، لذلك لا تمثل حد المهام الجارية أو حصة CPU/ذاكرة. اختبار التكامل يثبت رفض المهمة الثالثة عند ضبط الحد إلى اثنتين.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — ServiceClass مع Aging:** أضيفت فئات `Interactive` و`Production` و`Background` و`Maintenance` إلى إرسال Tenant، وتُرقّى الفئة الفعالة مع الانتظار باستخدام فترة aging نفسها. أضيف اختبار يثبت أن Maintenance قديمة لا تُتجاوز بواسطة Interactive أحدث من Tenant نفسه. لا تزال الأوزان القابلة للضبط، الحصص، والقياسات حسب الفئة غير موجودة.
