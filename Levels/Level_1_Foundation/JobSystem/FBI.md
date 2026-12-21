@@ -209,3 +209,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Tenant Queue Snapshot:** أضيف `TenantSnapshots()` لإرجاع قائمة مرتبة بعدد المهام المعلقة وعداد المهام المسحوبة لكل Tenant، مع اختبار يثبت ظهور حد الطابور الفعلي. لا تزال المقاييس الزمنية وP50/P95/P99 ومقاييس CPU/ServiceClass غير متاحة.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — سياق فشل Tenant/ServiceClass:** أضيف TenantId وServiceClass إلى `JobFailure`، وتنتقل القيم من `SubmitImpl` إلى FailureHandler. أضيف اختبار يفشل مهمة ضمن Tenant مسمى وفئة Background ويتحقق من وصول السياق. لا تزال بيانات Trace/Correlation وProject/Workspace والتصنيف الأمني وتوقيتات الفشل غير مضافة.
