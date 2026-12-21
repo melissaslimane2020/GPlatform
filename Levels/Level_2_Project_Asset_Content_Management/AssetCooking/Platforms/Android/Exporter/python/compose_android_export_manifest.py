@@ -290,6 +290,8 @@ def compose(project_manifest_path: Path, profile_path: Path, asset_root: Path, o
         "shaderArtifacts": profile["shaderArtifacts"],
         "integration": profile["integration"],
     }
+    if profile.get("ads") is not None:
+        manifest["ads"] = profile["ads"]
     if profile.get("sourceRevision") is not None:
         manifest["sourceRevision"] = profile["sourceRevision"]
     validate_instance(manifest, "gplatform-android-export-manifest.v1.schema.json", "composed Android export manifest")

@@ -41,6 +41,54 @@ def file_at(root, record, label):
     if "sizeBytes" in record: require(record["sizeBytes"] == p.stat().st_size, f"sizeBytes mismatch: {label}")
     return p
 
+def validate_admob_configuration(ads):
+    """Validate the export-time AdMob contract without adding an SDK dependency."""
+    require(isinstance(ads, dict), "ads must be an object")
+    require(ads.get("provider") == "admob", "ads.provider must be admob")
+    require(ads.get("sdkLine") == "next-gen", "ads.sdkLine must be next-gen")
+    app_id = ads.get("appId")
+    require(isinstance(app_id, str) and re.fullmatch(r"ca-app-pub-[0-9]{16}~[0-9]{10}", app_id),
+            "ads.appId must be a valid AdMob application ID")
+    require(type(ads.get("testMode")) is bool, "ads.testMode must be boolean")
+    consent = ads.get("consent")
+    require(isinstance(consent, dict) and consent.get("required") is True and consent.get("provider") == "ump",
+            "AdMob exports require UMP consent before SDK initialization")
+    units = ads.get("adUnits")
+    supported = {"banner", "adaptive_banner", "interstitial", "rewarded",
+                 "rewarded_interstitial", "native", "app_open"}
+    require(isinstance(units, list) and units, "ads.adUnits must be a non-empty array")
+    seen = set()
+    for index, unit in enumerate(units):
+        label = f"ads.adUnits[{index}]"
+        require(isinstance(unit, dict), f"{label} must be an object")
+        unit_id, fmt = unit.get("id"), unit.get("format")
+        require(isinstance(unit_id, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", unit_id),
+                f"{label}.id is invalid")
+        require(unit_id.casefold() not in seen, f"duplicate AdMob ad unit id: {unit_id}")
+        seen.add(unit_id.casefold())
+        require(fmt in supported, f"{label}.format is not supported by the stable AdMob contract")
+        for key in ("testUnitId", "productionUnitId"):
+            value = unit.get(key)
+            require(isinstance(value, str) and
+                    re.fullmatch(r"ca-app-pub-[0-9]{16}/[0-9]{10}", value),
+                    f"{label}.{key} must be a valid AdMob ad unit ID")
+        require(type(unit.get("enabled")) is bool, f"{label}.enabled must be boolean")
+        if fmt in ("rewarded", "rewarded_interstitial"):
+            reward = unit.get("reward")
+            require(isinstance(reward, dict) and isinstance(reward.get("item"), str) and reward["item"].strip()
+                    and type(reward.get("amount")) is int and reward["amount"] > 0,
+                    f"{label} requires a positive reward amount and item")
+        if fmt in ("interstitial", "app_open"):
+            trigger = unit.get("trigger")
+            require(isinstance(trigger, str) and trigger.strip(),
+                    f"{label}.trigger is required")
+        for key in ("placement", "trigger"):
+            if key in unit:
+                require(isinstance(unit[key], str) and unit[key].strip() and len(unit[key]) <= 128,
+                        f"{label}.{key} must be a non-empty string of at most 128 characters")
+    return True
+
+
 def validate(m, path):
     require(isinstance(m, dict) and m.get("schema") == SCHEMA, f"manifest schema must be {SCHEMA}")
     require(isinstance(m.get("exportId"), str) and m["exportId"], "exportId is required")
@@ -52,6 +100,8 @@ def validate(m, path):
     renderer = m["renderer"].get("backend")
     require(renderer in ("vulkan", "opengles"), "renderer.backend must be vulkan or opengles")
     android = m["android"]
+    if "ads" in m:
+        validate_admob_configuration(m["ads"])
     require(PACKAGE.fullmatch(str(android.get("applicationId", ""))) is not None, "android.applicationId is invalid")
     abis = android.get("abis")
     require(isinstance(abis, list) and abis and all(isinstance(x, str) for x in abis) and len(abis) == len(set(abis)) and set(abis) <= ABIS, "android.abis is invalid")
