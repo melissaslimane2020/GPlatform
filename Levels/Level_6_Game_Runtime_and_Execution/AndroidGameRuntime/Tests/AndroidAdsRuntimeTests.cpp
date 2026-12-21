@@ -64,6 +64,7 @@ AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
     AndroidAdUnit result;
     result.key = std::move(key);
     result.format = format;
+    if (format == AndroidAdFormat::Interstitial) result.trigger = "level-complete";
     if (format == AndroidAdFormat::Rewarded || format == AndroidAdFormat::RewardedInterstitial) {
         result.rewardItem = "coins";
         result.rewardAmount = 25;
