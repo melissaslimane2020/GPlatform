@@ -12,3 +12,18 @@ set_tests_properties(GPlatform.AssetCooking.PackageExtraction PROPERTIES
     LABELS "asset-cooking;package;security;integration"
     TIMEOUT 30
 )
+
+add_executable(GPlatformMaterialCookerTests
+    ../3D/MaterialCooker/tests/MaterialCookerTests.cpp
+)
+target_link_libraries(GPlatformMaterialCookerTests PRIVATE GPlatformRuntime)
+target_include_directories(GPlatformMaterialCookerTests PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/3D/MaterialCooker/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include"
+)
+target_compile_options(GPlatformMaterialCookerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+add_test(NAME GPlatform.AssetCooking.MaterialCooker COMMAND GPlatformMaterialCookerTests)
+set_tests_properties(GPlatform.AssetCooking.MaterialCooker PROPERTIES
+    LABELS "asset-cooking;3d;material;pbr;serialization"
+    TIMEOUT 30
+)
