@@ -530,3 +530,20 @@ if (ads.CanRequestAds()) {
 - إيقاف الموافقة أو جاهزية SDK يوقف التحميل ويزيل المخزون القائم. استئناف الجلسة يسمح للـ tick باستكمال التحميل وفق القيود.
 
 يجب ألا يستدعي المضيف TickInventory من أكثر من خيط، ويجب ألا يستخدم ساعة النظام الجدارية. هذه الميزانيات داخل الجلسة وليست حدوداً دائمة عبر إعادة تشغيل العملية. تغطي اختبارات Level 6 ترتيب الأولويات، حد الطلبات في tick، انتهاء TTL، No Fill، backoff، وحدود محاولات الجلسة. لا تمثل سياسة SDK ضماناً بأن المزاد سيعيد إعلاناً متاحاً.
+## 32. Unified Android Ads Diagnostics and Error Contract
+
+يملك Level 6 سجل التشخيص الموحد ويستقبل أحداث Java/JNI الخاصة بالموافقة وتهيئة Google Mobile Ads وحالة adapters وعمليات الوحدات. لا يُعد lastError في Java واجهة التشخيص العامة؛ بل تُرسل أخطاء التهيئة والتكوين عبر event queue إلى OnHostEvent ثم IAndroidAdsEvents::OnAdsDiagnostic.
+
+يحمل AndroidAdsDiagnostic الحقول التالية:
+- domain: Consent أو Sdk أو Adapter أو Network أو Presentation أو Runtime.
+- errorCode وoperation لتحديد رمز الخطأ والعملية الفاشلة.
+- unitKey وrequestId لربط الخطأ بوحدة الإعلان والجيل الصحيح للطلب.
+- timestampMs بوحدة milliseconds من ساعة Runtime monotonic عند آخر نقطة زمنية مرصودة.
+- retryable لتمييز الفشل الذي تسمح السياسة بمحاولة استعادته.
+- consentAllowed وsdkInitialized لالتقاط بوابتي الموافقة والتهيئة وقت معالجة الحدث.
+- component وmessage لتحديد المكوّن والتفاصيل التي وفرها المضيف/SDK.
+- attempt وlatencyMs وretryAfterMs لأحداث تهيئة SDK وadapter.
+
+يحتفظ Level 6 بآخر 128 تشخيصاً، ويرسل كل سجل إلى IAndroidAdsEvents فوراً. أخطاء UMP تصنف ضمن Consent، وفشل تهيئة GMA ضمن Sdk، وفشل mediation adapter ضمن Adapter، وNo Fill/تحميل الوحدة ضمن Network، وفشل العرض أو غياب callback مكافأة صالح قبل إغلاق إعلان مكافأة ضمن Presentation. أخطاء إعداد التصدير تصنف Runtime.
+
+الوقت ليس توقيتاً جدارياً من Java، بل آخر timestamp monotonic متاح لدى Runtime عند معالجة الحدث؛ لذلك قد يكون صفراً إذا وصل الحدث قبل أول tick زمني. لا يجوز استنتاج أن المكافأة مستحقة من سجل غياب callback، ولا يجوز منحها إلا من حدث RewardEarned الذي اجتاز تحقق العقد. يجب أن تعرض أدوات التشخيص domain وoperation وunitKey وrequestId مع message دون كشف بيانات المستخدم أو مفاتيح الإعلانات السرية.
