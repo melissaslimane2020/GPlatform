@@ -137,6 +137,20 @@ int main(){
  assert(thread_arena.used()>=16);
 
 
+ Engine::MemoryManager measured_memory(1024);
+ measured_memory.set_diagnostics_enabled(true);
+ void* measured_block = measured_memory.allocate(64);
+ assert(measured_block);
+ assert(measured_memory.allocate(2048) == nullptr);
+ measured_memory.deallocate(measured_block);
+ const auto measured = measured_memory.diagnostics_snapshot();
+ assert(measured.allocation_latency.samples >= 2);
+ assert(measured.deallocation_latency.samples == 1);
+ assert(measured.allocation_failures >= 1);
+ assert(measured.live_allocations == 0 && measured.live_bytes == 0);
+ assert(measured.allocation_latency.p50_nanoseconds <= measured.allocation_latency.p95_nanoseconds);
+ assert(measured.allocation_latency.p95_nanoseconds <= measured.allocation_latency.p99_nanoseconds);
+
  Engine::MemoryManager manager_reserved_quota(100);
  assert(manager_reserved_quota.set_category_limit("audio", 100));
  assert(manager_reserved_quota.set_category_reserved_quota("audio", 60));
