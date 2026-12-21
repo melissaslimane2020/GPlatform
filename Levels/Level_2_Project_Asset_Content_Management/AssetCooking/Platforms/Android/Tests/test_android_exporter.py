@@ -1056,5 +1056,25 @@ class AndroidExporterTests(unittest.TestCase):
                 exporter.subprocess.Popen([str(executable.resolve()), str(project.resolve())], shell=False, close_fds=(os.name != "nt"))
                 launch.assert_called_once()
 
+
+    def test_rewarded_interstitial_reward_callback_keeps_request_identity(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.save()
+        output = self.root / "generated-rewarded-interstitial"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn(
+            "ad.show(activity, reward -> emitReward(unit, state, requestId, reward));",
+            bridge,
+        )
+        self.assertNotIn(
+            "ad.show(activity, reward -> emitReward(unit, state, reward));",
+            bridge,
+        )
+        self.assertIn(
+            "if (state.requestId != requestId || state.rewardSent || reward == null) return;",
+            bridge,
+        )
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
