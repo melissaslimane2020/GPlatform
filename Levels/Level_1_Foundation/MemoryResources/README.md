@@ -357,3 +357,7 @@ MemoryResources ليست مجرد مكتبة تخصيص ذاكرة؛ إنها ع
 - `ResourceManager::destroy` لا يخصص ذاكرة لإعادة تدوير slot؛ قائمة الخانات الحرة intrusive داخل Slot، وتبقى إعادة التدوير ممكنة حتى عند فشل مخصص PMR في تخصيص metadata أخرى.
 
 - يجب أن تبقى الـupstream allocator حية طوال عمر كل wrapper. عند تدمير TrackingAllocator أو BudgetAllocator أو GovernedAllocator أو GuardedAllocator تُفصل سجلات التخصيص تحت القفل ثم يُستدعى upstream deallocate بعد تحرير القفل؛ لا يجوز تدمير wrapper بالتزامن مع عمليات allocate/deallocate أخرى.
+
+- يمتلك `MemoryManager` حالات `Running` و`Stopping` و`Stopped`. تستدعي جهة الإغلاق `Shutdown()` لإيقاف قبول تخصيصات وموارد جديدة، وانتظار العمليات التي دخلت قبل بدء الإغلاق. العملية idempotent وآمنة عند استدعائها من أكثر من خيط.
+- بعد `Shutdown()` تُرفض `allocate` و`allocate_from_pool` وإنشاء arenas/pools وتغيير الميزانيات. تبقى عمليات `deallocate` و`deallocate_to_pool` مسموحة لتنظيف allocations/blocks الموجودة ما دام كائن MemoryManager حياً. لا تحرر Shutdown arenas أو pools الحالية؛ تبقى حتى destructor كي لا تبطل المؤشرات الخام التي أعادتها واجهات الاستعلام أثناء عمر المدير.
+- يجب على مالك MemoryManager إيقاف المستخدمين الذين يحتفظون بمؤشرات خام إلى arenas/pools وانتظارهم قبل تدمير المدير. لا يجوز تشغيل destructor بالتزامن مع أي استدعاء API.
