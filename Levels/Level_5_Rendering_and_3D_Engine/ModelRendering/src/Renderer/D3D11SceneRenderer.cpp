@@ -446,42 +446,17 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
 
         try
         {
-            float minimum[3]{
-                (std::numeric_limits<float>::max)(),
-                (std::numeric_limits<float>::max)(),
-                (std::numeric_limits<float>::max)()
-            };
-            float maximum[3]{
-                (std::numeric_limits<float>::lowest)(),
-                (std::numeric_limits<float>::lowest)(),
-                (std::numeric_limits<float>::lowest)()
-            };
-            for (const auto& source : mesh.vertices)
-            {
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    minimum[axis] = (std::min)(minimum[axis], source.position[axis]);
-                    maximum[axis] = (std::max)(maximum[axis], source.position[axis]);
-                }
-            }
-            const float center[3]{
-                (minimum[0] + maximum[0]) * 0.5f,
-                (minimum[1] + maximum[1]) * 0.5f,
-                (minimum[2] + maximum[2]) * 0.5f
-            };
-            const float largestExtent = (std::max)({maximum[0] - minimum[0],
-                maximum[1] - minimum[1], maximum[2] - minimum[2]});
-            const float normalization = largestExtent > 1.0e-6f ? 2.0f / largestExtent : 1.0f;
-
+            // GPU upload is a lossless representation step: mesh coordinates are
+            // asset data, not preview-camera input. Keep the imported local-space
+            // positions intact and let entity transforms / preview cameras decide
+            // how large the model appears on screen.
             std::vector<Vertex> vertices;
             vertices.reserve(mesh.vertices.size());
             for (const auto& source : mesh.vertices)
             {
                 const auto shade = [](const float normal) { return 0.35f + 0.65f * std::abs(normal); };
                 vertices.push_back({
-                    {(source.position[0] - center[0]) * normalization,
-                     (source.position[1] - center[1]) * normalization,
-                     (source.position[2] - center[2]) * normalization},
+                    {source.position[0], source.position[1], source.position[2]},
                     {shade(source.normal[0]), shade(source.normal[1]), shade(source.normal[2])},
                     {source.texcoord[0], source.texcoord[1]}
                 });
