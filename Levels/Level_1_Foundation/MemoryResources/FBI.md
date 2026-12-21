@@ -330,3 +330,12 @@
   **الحالة:** تم إغلاق واجهات الحصول على المؤشرات الجديدة بعد Shutdown، مع إبقاء إعادة الكتل مسموحة.  
   **المشكلة المعالجة:** الحصول على borrowed pool/arena pointer جديد بعد توقف المدير.  
   **التغيير:** `pool()` و`arena()` يرفضان الطلب بعد بدء الإغلاق، و`deallocate_to_pool()` يبحث عن pool داخلياً حتى يسمح بإرجاع block بعد Shutdown. الاختبار يغطي رفض lookup/allocation مع نجاح إعادة block. المؤشرات الخام التي سبق تسليمها لا يمكن إبطالها بأمان، ويظل التزام المستهلك بالتوقف عن استخدامها قبل التدمير قيداً موثقاً.
+
+- **`include/Engine/Memory/Allocator.hpp`، `src/Memory/Allocator.cpp`**  
+  **الحالة:** تم إصلاح مسارات quarantine التي كانت تستدعي upstream تحت mutex.  
+  **المشكلة المعالجة:** GuardedAllocator upstream callback deadlock أثناء eviction/drain/limit reduction.  
+  **التغيير:** فصل `take_oldest()` عن التحرير الفعلي، ثم تنفيذ upstream deallocate خارج القفل في allocate/deallocate/set_quarantine_limit/drain_quarantine/destructor. أضيف تشبيع لعدادات violations وحماية من overflow في quarantine/live-byte accounting وعنوان بداية block.
+
+- **`Tests/Unit/MemoryFailureRecoveryTests.cpp`**  
+  **الحالة:** أضيفت اختبارات reentrant quarantine paths، ولم تُشغّل بعد.  
+  **المشكلة المعالجة:** إعادة دخول upstream إلى `GuardedAllocator::stats()` أثناء تحرير quarantine.
