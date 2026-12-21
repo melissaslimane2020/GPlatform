@@ -85,6 +85,18 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
         ):
             with self.subTest(callback=callback):
                 self.assertIn(callback, self.source)
+        for callback in (
+            "onAdDismissedFullScreenContent",
+            "onAdFailedToShowFullScreenContent",
+        ):
+            matches = re.findall(
+                rf"@Override public void {callback}\\([^)]*\\) \\{{([^}}]*)\\}}",
+                self.source,
+            )
+            self.assertGreaterEqual(len(matches), 4, callback)
+            for body in matches:
+                self.assertIn("state.requestId != requestId", body, callback)
+
         # Every one-line show/impression/click callback must reject an obsolete request.
         for callback, event in (
             ("onAdShowedFullScreenContent", "SHOWN"),
