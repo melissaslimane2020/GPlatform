@@ -190,6 +190,10 @@ target_link_libraries(GPlatformRuntime PUBLIC GPlatformLocalizationRuntime)
 add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/LocalizationEditor)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
+# Level 3 publishes immutable render snapshots before Level 5 consumes them.
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
+# Backend-neutral extraction is configured before any graphics-specific renderer.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Viewport3D)
@@ -204,7 +208,7 @@ add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandPermissi
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandPermissionSystem GPlatformTransactionalCommandExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformColorCorrection GPlatformColorGrading GPlatformAudioVideoSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SystemScheduler)
-add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
+
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 
