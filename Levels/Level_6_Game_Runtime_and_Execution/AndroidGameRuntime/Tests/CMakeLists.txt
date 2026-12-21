@@ -72,3 +72,13 @@ add_test(NAME GPlatformAndroidAdsSessionTests
     COMMAND GPlatformAndroidAdsSessionTests)
 set_tests_properties(GPlatformAndroidAdsSessionTests PROPERTIES
     LABELS "android;admob;ads;manifest;level6;session;integration-contract" TIMEOUT 30)
+
+add_executable(GPlatformAndroidRewardServiceTests
+    AndroidRewardServiceTests.cpp)
+target_link_libraries(GPlatformAndroidRewardServiceTests
+    PRIVATE GPlatformAndroidHostCoordinator)
+target_compile_features(GPlatformAndroidRewardServiceTests PRIVATE cxx_std_20)
+add_test(NAME GPlatformAndroidRewardServiceTests
+    COMMAND GPlatformAndroidRewardServiceTests)
+set_tests_properties(GPlatformAndroidRewardServiceTests PROPERTIES
+    LABELS "android;admob;reward;ssv;persistence;level6;contract" TIMEOUT 30)
