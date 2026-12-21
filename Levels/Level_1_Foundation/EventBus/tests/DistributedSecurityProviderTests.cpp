@@ -1,4 +1,5 @@
 #include <GPlatform/Events/Distributed/OpenSslSecurityProvider.hpp>
+#include <GPlatform/Events/Distributed/DistributedEventNode.hpp>
 
 #include <cassert>
 #include <chrono>
@@ -9,6 +10,22 @@
 using namespace GPlatform::Events::Distributed;
 
 namespace {
+class MemoryTransport final : public Transport {
+public:
+    bool Send(std::span<const std::byte> frame, std::string&) override {
+        sent.assign(frame.begin(), frame.end());
+        return true;
+    }
+    bool Receive(std::vector<std::byte>& frame, std::string&) override {
+        frame = inbound;
+        return !frame.empty();
+    }
+    void Close() noexcept override { closed = true; }
+    std::vector<std::byte> sent;
+    std::vector<std::byte> inbound;
+    bool closed = false;
+};
+
 OpenSslSecurityProvider::PeerKey MakeCredential(
     std::string id, const OpenSslSecurityProvider::Key& key,
     std::chrono::system_clock::time_point now) {
@@ -79,6 +96,28 @@ int main() {
     assert(sender.ProtectFrame("node-a", "events.alpha", proofB, plaintext, encryptedB, error));
     assert(receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
     assert(decrypted == plaintext);
+
+    // Exercise the complete Node path: the proof travels inside the encrypted
+    // envelope and the receiver authenticates it before protocol decoding.
+    auto senderTransport = std::make_shared<MemoryTransport>();
+    auto receiverTransport = std::make_shared<MemoryTransport>();
+    Node senderNode(Config{}, senderTransport, std::shared_ptr<SecurityProvider>(&sender, [](SecurityProvider*) {}));
+    Node receiverNode(Config{}, receiverTransport, std::shared_ptr<SecurityProvider>(&receiver, [](SecurityProvider*) {}));
+    FrameHeader header;
+    header.sequence = 1;
+    std::vector<std::byte> protocolFrame;
+    assert(EncodeFrame(header, plaintext, protocolFrame, Config{}.maxFrameBytes));
+    std::vector<std::byte> nodeProof;
+    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
+        "node-a", "key-b", keyB, Clock::now(), nodeProof));
+    assert(senderNode.Send("node-a", "events.alpha", nodeProof, protocolFrame, error));
+    receiverTransport->inbound = senderTransport->sent;
+    std::vector<std::byte> nodePayload;
+    FrameHeader receivedHeader;
+    assert(receiverNode.Receive("node-a", "events.alpha", {}, nodePayload, error, &receivedHeader));
+    assert(nodePayload == plaintext && receivedHeader.sequence == 1);
+    receiverTransport->inbound = senderTransport->sent;
+    assert(!receiverNode.Receive("node-a", "events.alpha", {}, nodePayload, error));
 
     // Expired credentials and explicit revocation fail closed.
     OpenSslSecurityProvider expiredProvider;
