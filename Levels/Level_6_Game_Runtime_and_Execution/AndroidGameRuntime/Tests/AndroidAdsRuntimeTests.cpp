@@ -27,11 +27,16 @@ public:
     void Destroy(std::string_view key) noexcept override { destroyed.emplace_back(key); }
     void DestroyAll() noexcept override { ++destroyAllCount; }
     bool RequestPrivacyOptions() noexcept override { ++privacyRequests; return privacyAccept; }
+    bool SetCurrentGameScreen(std::string_view screen) noexcept override {
+        gameScreens.emplace_back(screen); return screenAccept;
+    }
     bool accept{true};
     bool ready{true};
     int destroyAllCount{};
     int privacyRequests{};
     bool privacyAccept{true};
+    bool screenAccept{true};
+    std::vector<std::string> gameScreens;
     std::vector<std::tuple<std::string, AndroidAdFormat, std::uint64_t>> loads, shows;
     std::vector<std::pair<std::string, bool>> visibility;
     std::vector<std::string> destroyed;
@@ -53,6 +58,7 @@ public:
 
 int32_t alwaysReady(void*) { return 1; }
 int32_t acceptPrivacyRequest(void*) { return 1; }
+int32_t acceptGameScreen(void*, const char* screen) { return screen && *screen ? 1 : 0; }
 
 AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
     AndroidAdUnit result;
@@ -76,11 +82,14 @@ int main() {
     AndroidAdsHostBackend legacyBackend(&legacyApi);
     assert(legacyBackend.IsReady());
     assert(!legacyBackend.RequestPrivacyOptions());
+    assert(!legacyBackend.SetCurrentGameScreen("MainMenu"));
     legacyApi.struct_size = sizeof(GpAndroidAdsApiV1);
     legacyApi.request_privacy_options = &acceptPrivacyRequest;
+    legacyApi.set_game_screen = &acceptGameScreen;
     AndroidAdsHostBackend extendedBackend(&legacyApi);
     assert(extendedBackend.IsReady());
     assert(extendedBackend.RequestPrivacyOptions());
+    assert(extendedBackend.SetCurrentGameScreen("MainMenu"));
 
     FakeBackend backend;
     FakeEvents events;
@@ -93,6 +102,11 @@ int main() {
         unit("rewarded-interstitial", AndroidAdFormat::RewardedInterstitial),
         unit("native", AndroidAdFormat::Native),
         unit("app-open", AndroidAdFormat::AppOpen)}));
+
+    // The active scene is forwarded through the optional tail of the versioned host API.
+    assert(runtime.SetCurrentGameScreen("MainMenu"));
+    assert(backend.gameScreens.size() == 1 && backend.gameScreens.back() == "MainMenu");
+    assert(!runtime.SetCurrentGameScreen(std::string(129, 'x')));
 
     // The game settings/privacy menu requests UMP through the Level 6-owned API.
     assert(runtime.ShowPrivacyOptionsForm());
