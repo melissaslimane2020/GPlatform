@@ -355,3 +355,5 @@ MemoryResources ليست مجرد مكتبة تخصيص ذاكرة؛ إنها ع
 - يجب تحرير جميع الكتل التي أعادها `FixedMemoryPool::TryAcquire` قبل تدمير الـpool. `Reset()` يعيد `false` ما دامت هناك كتل مستعارة. إذا انتهى عمر الـpool مع كتل غير محررة، يفشل destructor سريعاً عبر `std::terminate` بدلاً من تحرير ذاكرة ما زالت مملوكة للمستهلكين وتحويل مؤشراتهم إلى dangling pointers.
 - يجب تنفيذ destructors للمستهلكين قبل إغلاق الـpool، وعلى مالك دورة الحياة إيقاف callbacks أولاً ثم انتظار خروجها ثم إعادة كل block ثم استدعاء `Reset()` أو تدمير الـpool.
 - `ResourceManager::destroy` لا يخصص ذاكرة لإعادة تدوير slot؛ قائمة الخانات الحرة intrusive داخل Slot، وتبقى إعادة التدوير ممكنة حتى عند فشل مخصص PMR في تخصيص metadata أخرى.
+
+- يجب أن تبقى الـupstream allocator حية طوال عمر كل wrapper. عند تدمير TrackingAllocator أو BudgetAllocator أو GovernedAllocator أو GuardedAllocator تُفصل سجلات التخصيص تحت القفل ثم يُستدعى upstream deallocate بعد تحرير القفل؛ لا يجوز تدمير wrapper بالتزامن مع عمليات allocate/deallocate أخرى.
