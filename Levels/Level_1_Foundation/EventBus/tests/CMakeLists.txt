@@ -1,3 +1,7 @@
+option(GPLATFORM_EVENTS_BUILD_FUZZERS
+    "Build Clang libFuzzer harnesses for binary event parsers and journal recovery"
+    OFF)
+
 foreach(test_name IN ITEMS
  EventMetricsTests
  EventCoreTests
@@ -35,6 +39,9 @@ foreach(test_name IN ITEMS
   target_compile_options(${test_name} PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
  endif()
  add_test(NAME GPlatform.Events.${test_name} COMMAND ${test_name})
+ if(GPLATFORM_EVENTS_BUILD_FUZZERS)
+  target_link_options(${test_name} PRIVATE -fsanitize=address)
+ endif()
 endforeach()
 
 if(NOT WIN32)
@@ -43,6 +50,9 @@ if(NOT WIN32)
  target_compile_features(DistributedTcpTransportTests PRIVATE cxx_std_20)
  target_compile_options(DistributedTcpTransportTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
  add_test(NAME GPlatform.Events.DistributedTcpTransportTests COMMAND DistributedTcpTransportTests)
+ if(GPLATFORM_EVENTS_BUILD_FUZZERS)
+  target_link_options(DistributedTcpTransportTests PRIVATE -fsanitize=address)
+ endif()
 endif()
 
 add_executable(DistributedProcessIntegrationTests DistributedProcessIntegrationTests.cpp)
@@ -54,11 +64,11 @@ else()
  target_compile_options(DistributedProcessIntegrationTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
 endif()
 add_test(NAME GPlatform.Events.DistributedProcessIntegrationTests COMMAND DistributedProcessIntegrationTests)
+if(GPLATFORM_EVENTS_BUILD_FUZZERS)
+ target_link_options(DistributedProcessIntegrationTests PRIVATE -fsanitize=address)
+endif()
 
 
-option(GPLATFORM_EVENTS_BUILD_FUZZERS
-    "Build Clang libFuzzer harnesses for binary event parsers and journal recovery"
-    OFF)
 if(GPLATFORM_EVENTS_BUILD_FUZZERS)
     if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         message(FATAL_ERROR
