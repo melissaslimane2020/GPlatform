@@ -65,4 +65,23 @@ foreach(_cmake_file IN LISTS _cmake_files)
     endif()
 endforeach()
 
+# Keep the actual process entrypoint thin: system composition and the
+# Win32 editor/message-loop implementation belong to Level 10.
+set(_winmain "${_root}/src/Platform/Windows/WinMain.cpp")
+set(_windows_host "${_root}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/src/WindowsEditorHost.cpp")
+if(NOT EXISTS "${_winmain}" OR NOT EXISTS "${_windows_host}")
+    message(FATAL_ERROR "The Windows process entrypoint or Level 10 editor host is missing.")
+endif()
+file(READ "${_winmain}" _winmain_text)
+file(READ "${_windows_host}" _windows_host_text)
+if(NOT _winmain_text MATCHES "wWinMain" OR
+   _winmain_text MATCHES "g_runtime|g_gameRuntime|g_scenes|g_project|g_assets|RunEditor|WindowProcedure")
+    message(FATAL_ERROR "WinMain must remain a process entrypoint and must not own editor systems or the message loop.")
+endif()
+if(_windows_host_text MATCHES "wWinMain" OR
+   NOT _windows_host_text MATCHES "RunWindowsEditorHost" OR
+   NOT _windows_host_text MATCHES "RegisterApplicationCompositionStages")
+    message(FATAL_ERROR "The Level 10 Windows editor host must own the UI host and delegate lifecycle to ApplicationComposition.")
+endif()
+
 message(STATUS "GPlatform domain public-interface ownership verified.")
