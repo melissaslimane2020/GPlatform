@@ -92,6 +92,7 @@ public:
             shutdownMethod_ = env->GetStaticMethodID(bridgeClass_, "shutdown", "()V");
             privacyOptionsMethod_ = env->GetStaticMethodID(bridgeClass_, "requestPrivacyOptionsForm", "()Z");
             gameScreenMethod_ = env->GetStaticMethodID(bridgeClass_, "setCurrentGameScreen", "(Ljava/lang/String;)V");
+            if (env->ExceptionCheck()) { env->ExceptionClear(); gameScreenMethod_ = nullptr; }
             ok = bridgeClass_ && readyMethod_ && loadMethod_ && showMethod_ && destroyMethod_ &&
                  visibleMethod_ && foregroundMethod_ && pollMethod_ && shutdownMethod_ &&
                  privacyOptionsMethod_ && !env->ExceptionCheck();
