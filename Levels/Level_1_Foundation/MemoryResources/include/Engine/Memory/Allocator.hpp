@@ -49,7 +49,7 @@ class GuardedAllocator final:public IAllocator {
  struct Block{void* raw{};std::byte* user{};std::size_t bytes{},total{},alignment{};};
  IAllocator& upstream_;mutable std::mutex mutex_;std::unordered_map<void*,Block> live_,freed_;std::deque<Block> quarantine_;std::size_t quarantine_limit_,quarantine_bytes_{},live_bytes_{};MemorySafetyStats stats_{};
  static constexpr std::size_t GuardSize=16;
- bool guards_intact(const Block&)const noexcept;bool freed_pattern_intact(const Block&)const noexcept;void record_violation(MemoryViolation)noexcept;void release_oldest()noexcept;
+ bool guards_intact(const Block&)const noexcept;bool freed_pattern_intact(const Block&)const noexcept;void record_violation(MemoryViolation)noexcept;Block take_oldest()noexcept;
 public:
  explicit GuardedAllocator(IAllocator&,std::size_t quarantine_limit_bytes=1024*1024)noexcept;~GuardedAllocator()override;
  GuardedAllocator(const GuardedAllocator&)=delete;GuardedAllocator& operator=(const GuardedAllocator&)=delete;
