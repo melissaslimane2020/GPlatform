@@ -107,6 +107,8 @@ int main() {
     assert(runtime.SetCurrentGameScreen("MainMenu"));
     assert(backend.gameScreens.size() == 1 && backend.gameScreens.back() == "MainMenu");
     assert(!runtime.SetCurrentGameScreen(std::string(129, 'x')));
+    assert(!runtime.SetCurrentGameScreen("Main Menu "));
+    assert(!runtime.SetCurrentGameScreen("القائمة"));
 
     // The game settings/privacy menu requests UMP through the Level 6-owned API.
     assert(runtime.ShowPrivacyOptionsForm());
