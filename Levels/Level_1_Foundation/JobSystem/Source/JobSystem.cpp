@@ -255,6 +255,18 @@ namespace GPlatform::Core
         return true;
     }
 
+    void JobSystem::RequestShutdown() noexcept
+    {
+        {
+            std::scoped_lock lock(m_mutex);
+            m_accepting = false;
+            if (!m_workers.empty())
+                m_stopping = true;
+        }
+        m_condition.notify_all();
+        m_spaceCondition.notify_all();
+    }
+
     JobSystemShutdownReport JobSystem::Shutdown(const std::chrono::milliseconds timeout) noexcept
     {
         JobSystemShutdownReport report;
@@ -264,18 +276,10 @@ namespace GPlatform::Core
         // Waiting for m_lifecycleMutex here would deadlock the joiner.
         if (g_currentJobSystem == this)
         {
-            std::unique_lock workerLock(m_mutex);
-            if (!m_workers.empty())
-            {
-                m_accepting = false;
-                m_stopping = true;
-                report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
-                report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
-                workerLock.unlock();
-                m_condition.notify_all();
-                m_spaceCondition.notify_all();
-                return report;
-            }
+            RequestShutdown();
+            report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
+            report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
+            return report;
         }
 
         std::unique_lock lifecycleLock(m_lifecycleMutex);
