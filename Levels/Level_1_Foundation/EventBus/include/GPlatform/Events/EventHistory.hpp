@@ -9,6 +9,7 @@
 namespace GPlatform::Events {
 struct EventHistoryRecord{EventContext context;EventStatus status=EventStatus::Delivered;std::size_t delivered=0;std::string reason;bool redacted=false;};
 struct EventHistoryFilter{EventId eventId{};std::string eventType,source,tenantId,workspaceId,channel,traceIdHex;std::uint64_t correlationId=0,afterSequence=0;std::optional<EventStatus> status;std::size_t limit=100;};
+// Bounded in-memory diagnostics only. Durable audit records are written through EventAuditSink.
 class EventHistory final{
 public:
  explicit EventHistory(std::size_t capacity=4096):capacity_(capacity){}

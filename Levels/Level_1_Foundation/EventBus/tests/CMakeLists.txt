@@ -7,6 +7,7 @@ foreach(test_name IN ITEMS
  EventRetrySchedulerTests
  EventDeliveryExecutorTests
  EventJournalTests
+ EventAuditStoreTests
  EventDeadLetterStoreTests
  EventSubscriptionLifecycleTests
  EventSecurityTests

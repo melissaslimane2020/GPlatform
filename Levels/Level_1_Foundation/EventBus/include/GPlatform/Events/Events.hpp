@@ -25,6 +25,7 @@
 #include "EventSubscriber.hpp"
 #include "EventTrace.hpp"
 #include "EventSecurity.hpp"
+#include "EventAuditStore.hpp"
 #include "EventHistory.hpp"
 #include "RuntimeEventOrchestrator.hpp"
 #include "AdvancedEventBus.hpp"
