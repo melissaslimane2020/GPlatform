@@ -83,9 +83,13 @@ int main() {
     assert(legacyBackend.IsReady());
     assert(!legacyBackend.RequestPrivacyOptions());
     assert(!legacyBackend.SetCurrentGameScreen("MainMenu"));
-    legacyApi.struct_size = sizeof(GpAndroidAdsApiV1);
+    legacyApi.struct_size = offsetof(GpAndroidAdsApiV1, set_game_screen);
     legacyApi.request_privacy_options = &acceptPrivacyRequest;
     legacyApi.set_game_screen = &acceptGameScreen;
+    AndroidAdsHostBackend privacyOnlyBackend(&legacyApi);
+    assert(privacyOnlyBackend.RequestPrivacyOptions());
+    assert(!privacyOnlyBackend.SetCurrentGameScreen("MainMenu"));
+    legacyApi.struct_size = sizeof(GpAndroidAdsApiV1);
     AndroidAdsHostBackend extendedBackend(&legacyApi);
     assert(extendedBackend.IsReady());
     assert(extendedBackend.RequestPrivacyOptions());
