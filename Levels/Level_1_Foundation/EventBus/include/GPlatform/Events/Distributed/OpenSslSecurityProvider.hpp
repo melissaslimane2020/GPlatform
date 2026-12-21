@@ -32,6 +32,7 @@ public:
     };
 
     explicit OpenSslSecurityProvider(
+        std::string localIdentity,
         std::chrono::seconds authenticationClockSkew = std::chrono::seconds{30});
     ~OpenSslSecurityProvider() override;
 
@@ -88,9 +89,10 @@ private:
                              std::chrono::system_clock::time_point now,
                              PeerKey& result) const;
     static std::vector<std::byte> FrameAssociatedData(
-        std::string_view peer, std::string_view topic,
-        std::span<const std::byte> envelopeHeader);
+        std::string_view sourceIdentity, std::string_view destinationIdentity,
+        std::string_view topic, std::span<const std::byte> envelopeHeader);
 
+    const std::string localIdentity_;
     const std::chrono::seconds clockSkew_;
     mutable std::mutex mutex_;
     std::map<std::string, PeerRecord, std::less<>> peers_;
