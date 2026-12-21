@@ -218,6 +218,11 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
 
+    add_test(NAME GPlatform.TestOwnershipContracts
+        COMMAND ${CMAKE_COMMAND}
+            "-DGPLATFORM_SOURCE_ROOT=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/VerifyTestOwnership.cmake")
+
     add_executable(GPlatformStateMachineTests Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Runtime/RuntimeStateMachineTests.cpp)
     target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformStateMachineTests PRIVATE GPlatformCoreEngineRuntime)
