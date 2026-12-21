@@ -688,8 +688,8 @@ import java.lang.reflect.Field;
 public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCase {
     private Activity launchTestActivity() {
         Intent intent = new Intent();
-        intent.setClassName(getInstrumentation().getTargetContext(),
-                getInstrumentation().getTargetContext().getPackageName() + ".PrivacyOptionsTestActivity");
+        intent.setClassName(getInstrumentation().getContext(),
+                "__PACKAGE__.PrivacyOptionsTestActivity");
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return getInstrumentation().startActivitySync(intent);
     }
