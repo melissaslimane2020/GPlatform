@@ -76,6 +76,7 @@ class ResourceManager final {
     std::pmr::vector<Slot> slots_;
     std::uint32_t free_head_{InvalidIndex};
     std::size_t live_count_{};
+    bool destroying_{};
     mutable std::mutex mutex_;
 
 public:
@@ -108,6 +109,7 @@ public:
         std::pmr::vector<Slot> retired(memory_resource_owner_.get());
         {
             std::lock_guard lock(mutex_);
+            destroying_ = true;
             retired.swap(slots_);
             live_count_ = 0;
             free_head_ = InvalidIndex;
@@ -124,6 +126,9 @@ public:
             SharedMemoryResourceAllocator<T>{memory_resource_owner_},
             std::forward<Args>(args)...);
         std::lock_guard lock(mutex_);
+        if (destroying_) {
+            throw AllocationError("resource registry is shutting down");
+        }
         if (live_count_ >= max_resource_count_) {
             throw AllocationError("resource registry capacity exhausted");
         }
