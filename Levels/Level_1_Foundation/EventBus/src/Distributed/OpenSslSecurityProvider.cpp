@@ -336,9 +336,11 @@ bool OpenSslSecurityProvider::ProtectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte> proof,
     std::span<const std::byte> frame, std::vector<std::byte>& output, std::string& error) {
     output.clear();
-    if (!Authorize(peer, topic) || proof.empty() || proof.size() > MaxProofBytes ||
+    ParsedProof parsedProof;
+    if (!Authorize(peer, topic) || !ParseProof(proof, parsedProof) ||
+        parsedProof.identity != localIdentity_ ||
         frame.empty() || frame.size() > 16u * 1024u * 1024u) {
-        error = "Frame destination is unauthorized, proof is invalid, or frame size is invalid";
+        error = "Frame destination is unauthorized, sender proof is invalid, or frame size is invalid";
         return false;
     }
     PeerKey credential;
@@ -363,6 +365,8 @@ bool OpenSslSecurityProvider::ProtectFrame(
     header.push_back(std::byte{1});
     header.push_back(static_cast<std::byte>(keyId.size()));
     for (unsigned char c : keyId) header.push_back(static_cast<std::byte>(c));
+    header.push_back(static_cast<std::byte>(peer.size()));
+    for (unsigned char c : peer) header.push_back(static_cast<std::byte>(c));
     header.push_back(static_cast<std::byte>((proof.size() >> 8) & 0xffu));
     header.push_back(static_cast<std::byte>(proof.size() & 0xffu));
     header.insert(header.end(), proof.begin(), proof.end());
@@ -373,7 +377,7 @@ bool OpenSslSecurityProvider::ProtectFrame(
         return false;
     }
     for (auto value : nonce) header.push_back(static_cast<std::byte>(value));
-    const auto aad = FrameAssociatedData(peer, topic, header);
+    const auto aad = FrameAssociatedData(localIdentity_, peer, topic, header);
     EVP_CIPHER_CTX* raw = EVP_CIPHER_CTX_new();
     if (!raw) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); error = "OpenSSL cipher context allocation failed"; return false; }
     std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> ctx(raw, EVP_CIPHER_CTX_free);
@@ -418,20 +422,30 @@ bool OpenSslSecurityProvider::UnprotectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte>,
     std::span<const std::byte> input, std::vector<std::byte>& frame, std::string& error) {
     frame.clear();
-    constexpr std::size_t fixedPrefix = 4 + 1 + 1 + 2;
-    if (input.size() < fixedPrefix + 1 + NonceBytes + TagBytes ||
-        input.size() > 16u * 1024u * 1024u + MaxProofBytes + 128u ||
+    constexpr std::size_t fixedPrefix = 4 + 1 + 1 + 1 + 2;
+    if (input.size() < fixedPrefix + 1 + 1 + NonceBytes + TagBytes ||
+        input.size() > 16u * 1024u * 1024u + MaxProofBytes + 384u ||
         !std::equal(std::begin(EnvelopeMagic), std::end(EnvelopeMagic), input.begin()) ||
         input[4] != std::byte{1}) {
         error = "Invalid encrypted frame envelope";
         return false;
     }
     const auto keyLength = std::to_integer<unsigned char>(input[5]);
-    if (keyLength == 0 || keyLength > 64 || input.size() < 8u + keyLength + NonceBytes + TagBytes) {
+    if (keyLength == 0 || keyLength > 64 || input.size() < 7u + keyLength + 1u + 2u + NonceBytes + TagBytes) {
         error = "Encrypted frame key identifier length is invalid";
         return false;
     }
-    const auto proofLengthOffset = 6u + keyLength;
+    const auto destinationLengthOffset = 6u + keyLength;
+    const auto destinationLength = std::to_integer<unsigned char>(input[destinationLengthOffset]);
+    if (destinationLength == 0 || destinationLength > 255 ||
+        input.size() < destinationLengthOffset + 1u + destinationLength + 2u + NonceBytes + TagBytes) {
+        error = "Encrypted frame destination identity length is invalid";
+        return false;
+    }
+    const auto destinationOffset = destinationLengthOffset + 1u;
+    const std::string destinationIdentity(
+        reinterpret_cast<const char*>(input.data() + destinationOffset), destinationLength);
+    const auto proofLengthOffset = destinationOffset + destinationLength;
     const auto proofLength = (static_cast<std::size_t>(std::to_integer<unsigned char>(input[proofLengthOffset])) << 8) |
         static_cast<std::size_t>(std::to_integer<unsigned char>(input[proofLengthOffset + 1]));
     if (proofLength == 0 || proofLength > MaxProofBytes) {
@@ -446,7 +460,11 @@ bool OpenSslSecurityProvider::UnprotectFrame(
         return false;
     }
     const std::string keyId(reinterpret_cast<const char*>(input.data() + 6), keyLength);
-    if (!IsValidKeyId(keyId) || !Authorize(peer, topic)) {
+    const auto embeddedProof = input.subspan(proofOffset, proofLength);
+    ParsedProof parsedProof;
+    if (!IsValidKeyId(keyId) || destinationIdentity != localIdentity_ ||
+        !ParseProof(embeddedProof, parsedProof) || parsedProof.identity != peer ||
+        !Authorize(peer, topic)) {
         error = "Encrypted frame peer or destination is unauthorized";
         return false;
     }
@@ -464,7 +482,7 @@ bool OpenSslSecurityProvider::UnprotectFrame(
     }
     const auto ciphertextOffset = headerLength;
     const auto ciphertextSize = input.size() - headerLength - TagBytes;
-    const auto aad = FrameAssociatedData(peer, topic, input.first(headerLength));
+    const auto aad = FrameAssociatedData(peer, destinationIdentity, topic, input.first(headerLength));
     EVP_CIPHER_CTX* raw = EVP_CIPHER_CTX_new();
     if (!raw) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); error = "OpenSSL cipher context allocation failed"; return false; }
     std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> ctx(raw, EVP_CIPHER_CTX_free);
@@ -506,7 +524,6 @@ bool OpenSslSecurityProvider::UnprotectFrame(
             return false;
         }
     }
-    const auto embeddedProof = input.subspan(proofOffset, proofLength);
     if (!Authenticate(peer, embeddedProof) || !Authorize(peer, topic)) {
         OPENSSL_cleanse(plaintext.data(), plaintext.size());
         error = "Embedded peer authentication failed, was replayed, or is no longer authorized";
