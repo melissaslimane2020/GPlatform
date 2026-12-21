@@ -28,7 +28,9 @@ struct EventMiddlewareExecutionContext {
         const auto active = elapsed > excludedDownstream_ ? elapsed - excludedDownstream_ :
             std::chrono::steady_clock::duration::zero();
         if (active >= budget) return std::chrono::milliseconds::zero();
-        return std::chrono::duration_cast<std::chrono::milliseconds>(budget - active);
+        const auto remaining = budget - active;
+        const auto rounded = std::chrono::duration_cast<std::chrono::milliseconds>(remaining);
+        return rounded.count() == 0 ? std::chrono::milliseconds(1) : rounded;
     }
 private:
     mutable std::chrono::steady_clock::duration excludedDownstream_{};
