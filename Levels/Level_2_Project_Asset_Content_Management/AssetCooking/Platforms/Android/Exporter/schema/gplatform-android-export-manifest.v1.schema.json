@@ -890,7 +890,8 @@
         "appId",
         "testMode",
         "consent",
-        "adUnits"
+        "adUnits",
+        "audience"
       ],
       "properties": {
         "provider": {
@@ -919,6 +920,27 @@
             },
             "provider": {
               "const": "ump"
+            },
+            "testDeviceHashedIds": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Fa-f0-9]{32}$"
+              }
+            },
+            "debugGeography": {
+              "enum": [
+                "disabled",
+                "EEA",
+                "NOT_EEA"
+              ]
+            },
+            "resetStateBeforeRequest": {
+              "type": "boolean"
+            },
+            "tagForUnderAgeOfConsent": {
+              "type": "boolean"
             }
           }
         },
@@ -994,6 +1016,31 @@
                 "minLength": 1,
                 "maxLength": 128
               }
+            }
+          }
+        },
+        "audience": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "ageTreatment",
+            "maxAdContentRating"
+          ],
+          "properties": {
+            "ageTreatment": {
+              "enum": [
+                "unspecified",
+                "child",
+                "teen"
+              ]
+            },
+            "maxAdContentRating": {
+              "enum": [
+                "G",
+                "PG",
+                "T",
+                "MA"
+              ]
             }
           }
         }
