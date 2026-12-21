@@ -42,12 +42,41 @@ std::uint64_t ReadU64(std::span<const std::byte> bytes, std::size_t offset) {
         value |= static_cast<std::uint64_t>(std::to_integer<unsigned char>(bytes[offset + i])) << (i * 8);
     return value;
 }
+struct ParsedProof {
+    std::string_view identity;
+    std::string_view keyId;
+    std::uint64_t issuedSeconds = 0;
+    std::span<const std::byte> prefix;
+    std::span<const std::byte> mac;
+};
 bool IsValidKeyId(std::string_view value) {
     return !value.empty() && value.size() <= 64 &&
         std::all_of(value.begin(), value.end(), [](unsigned char c) {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                    (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
         });
+}
+bool ParseProof(std::span<const std::byte> proof, ParsedProof& parsed) {
+    if (proof.size() < 1 + 1 + 1 + 1 + 8 + ProofNonceBytes + MacBytes ||
+        proof[0] != std::byte{1}) return false;
+    const auto identityLength = std::to_integer<unsigned char>(proof[1]);
+    if (identityLength == 0) return false;
+    const std::size_t keyLengthOffset = 2u + identityLength;
+    if (keyLengthOffset >= proof.size()) return false;
+    const auto keyLength = std::to_integer<unsigned char>(proof[keyLengthOffset]);
+    if (keyLength == 0 || keyLength > 64) return false;
+    const std::size_t timestampOffset = keyLengthOffset + 1u + keyLength;
+    const std::size_t prefixLength = timestampOffset + 8u + ProofNonceBytes;
+    if (proof.size() != prefixLength + MacBytes) return false;
+    parsed.identity = std::string_view(
+        reinterpret_cast<const char*>(proof.data() + 2), identityLength);
+    parsed.keyId = std::string_view(
+        reinterpret_cast<const char*>(proof.data() + keyLengthOffset + 1), keyLength);
+    if (!IsValidKeyId(parsed.keyId)) return false;
+    parsed.issuedSeconds = ReadU64(proof, timestampOffset);
+    parsed.prefix = proof.first(prefixLength);
+    parsed.mac = proof.subspan(prefixLength, MacBytes);
+    return true;
 }
 std::vector<std::byte> ProofMacInput(std::string_view peer, std::span<const std::byte> prefix) {
     std::vector<std::byte> input;
@@ -83,8 +112,10 @@ bool HmacSha256(const OpenSslSecurityProvider::Key& key,
 }
 } // namespace
 
-OpenSslSecurityProvider::OpenSslSecurityProvider(std::chrono::seconds skew)
-    : clockSkew_(skew) {
+OpenSslSecurityProvider::OpenSslSecurityProvider(std::string localIdentity, std::chrono::seconds skew)
+    : localIdentity_(std::move(localIdentity)), clockSkew_(skew) {
+    if (localIdentity_.empty() || localIdentity_.size() > 255)
+        throw std::invalid_argument("OpenSSL security provider requires a local peer identity of 1..255 bytes");
     if (skew < std::chrono::seconds::zero() || skew > std::chrono::minutes(5))
         throw std::invalid_argument("Authentication clock skew must be between 0 and 5 minutes");
 }
@@ -183,10 +214,10 @@ bool OpenSslSecurityProvider::GenerateKey(Key& key) noexcept {
 }
 
 bool OpenSslSecurityProvider::CreateAuthenticationProof(
-    std::string_view peer, std::string_view keyId, const Key& key,
+    std::string_view identity, std::string_view keyId, const Key& key,
     std::chrono::system_clock::time_point issuedAt, std::vector<std::byte>& proof) {
     proof.clear();
-    if (peer.empty() || peer.size() > 255 || !IsValidKeyId(keyId)) return false;
+    if (identity.empty() || identity.size() > 255 || !IsValidKeyId(keyId)) return false;
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
         issuedAt.time_since_epoch()).count();
     if (seconds < 0) return false;
@@ -194,13 +225,15 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
     if (RAND_bytes(reinterpret_cast<unsigned char*>(nonce.data()),
                    static_cast<int>(nonce.size())) != 1) return false;
     std::vector<std::byte> prefix;
-    prefix.reserve(2 + keyId.size() + 8 + nonce.size());
+    prefix.reserve(1 + 1 + identity.size() + 1 + keyId.size() + 8 + nonce.size());
     prefix.push_back(std::byte{1});
+    prefix.push_back(static_cast<std::byte>(identity.size()));
+    for (unsigned char c : identity) prefix.push_back(static_cast<std::byte>(c));
     prefix.push_back(static_cast<std::byte>(keyId.size()));
     for (unsigned char c : keyId) prefix.push_back(static_cast<std::byte>(c));
     AppendU64(prefix, static_cast<std::uint64_t>(seconds));
     prefix.insert(prefix.end(), nonce.begin(), nonce.end());
-    const auto input = ProofMacInput(peer, prefix);
+    const auto input = ProofMacInput(identity, prefix);
     std::array<unsigned char, MacBytes> mac{};
     if (!HmacSha256(key, input, mac)) { OPENSSL_cleanse(mac.data(), mac.size()); return false; }
     proof = std::move(prefix);
@@ -211,32 +244,22 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
 
 bool OpenSslSecurityProvider::AuthenticateOutbound(
     std::string_view destination, std::span<const std::byte> proof) {
-    if (destination.empty() || destination.size() > 255 ||
-        proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
-        proof[0] != std::byte{1}) return false;
-    const auto keyLength = std::to_integer<unsigned char>(proof[1]);
-    if (keyLength == 0 || keyLength > 64 ||
-        proof.size() != 2u + keyLength + 8u + ProofNonceBytes + MacBytes) return false;
-    return IsValidKeyId(std::string_view(
-        reinterpret_cast<const char*>(proof.data() + 2), keyLength));
+    ParsedProof parsed;
+    return !destination.empty() && destination.size() <= 255 &&
+        ParseProof(proof, parsed) && parsed.identity == localIdentity_;
 }
 
 bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
                                             std::span<const std::byte> proof) {
-    if (peer.empty() || peer.size() > 255 || proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
-        proof[0] != std::byte{1}) return false;
-    const auto keyLength = std::to_integer<unsigned char>(proof[1]);
-    const auto prefixLength = 2u + keyLength + 8u + ProofNonceBytes;
-    if (keyLength == 0 || keyLength > 64 || proof.size() != prefixLength + MacBytes) return false;
-    const std::string keyId(reinterpret_cast<const char*>(proof.data() + 2), keyLength);
-    if (!IsValidKeyId(keyId)) return false;
-    const auto issuedSeconds = ReadU64(proof, 2 + keyLength);
+    ParsedProof parsed;
+    if (peer.empty() || peer.size() > 255 || !ParseProof(proof, parsed) ||
+        parsed.identity != peer) return false;
     const auto maximumSeconds = std::chrono::duration_cast<std::chrono::seconds>(
         std::chrono::system_clock::time_point::max().time_since_epoch()).count();
     if (maximumSeconds <= clockSkew_.count() ||
-        issuedSeconds > static_cast<std::uint64_t>(maximumSeconds - clockSkew_.count())) return false;
+        parsed.issuedSeconds > static_cast<std::uint64_t>(maximumSeconds - clockSkew_.count())) return false;
     const auto issued = std::chrono::system_clock::time_point{
-        std::chrono::seconds(static_cast<std::int64_t>(issuedSeconds))};
+        std::chrono::seconds(static_cast<std::int64_t>(parsed.issuedSeconds))};
     const auto now = std::chrono::system_clock::now();
     if (issued > now + clockSkew_ || issued + clockSkew_ < now) return false;
 
@@ -244,33 +267,33 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     KeyWiper credentialKey{credential.key.data(), credential.key.size()};
     {
         std::scoped_lock lock(mutex_);
-        if (!FindUsableKeyLocked(peer, keyId, now, credential)) return false;
+        if (!FindUsableKeyLocked(peer, parsed.keyId, now, credential)) return false;
     }
-    const auto input = ProofMacInput(peer, proof.first(prefixLength));
+    const auto input = ProofMacInput(peer, parsed.prefix);
     std::array<unsigned char, MacBytes> expected{};
-    if (!HmacSha256(credential.key, input, expected)) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); return false; }
-    const bool valid = CRYPTO_memcmp(expected.data(), proof.data() + prefixLength, MacBytes) == 0;
+    if (!HmacSha256(credential.key, input, expected)) {
+        OPENSSL_cleanse(expected.data(), expected.size());
+        return false;
+    }
+    const bool valid = CRYPTO_memcmp(expected.data(), parsed.mac.data(), MacBytes) == 0;
     OPENSSL_cleanse(expected.data(), expected.size());
-    if (!valid) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); return false; }
+    if (!valid) return false;
 
     std::string replayKey;
-    replayKey.reserve(2 + peer.size() + 1 + keyId.size() + ProofNonceBytes);
+    replayKey.reserve(2 + peer.size() + 1 + parsed.keyId.size() + ProofNonceBytes);
     replayKey.push_back(static_cast<char>((peer.size() >> 8) & 0xffu));
     replayKey.push_back(static_cast<char>(peer.size() & 0xffu));
     replayKey.append(peer);
-    replayKey.push_back(static_cast<char>(keyId.size()));
-    replayKey.append(keyId);
-    replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
+    replayKey.push_back(static_cast<char>(parsed.keyId.size()));
+    replayKey.append(parsed.keyId);
+    const auto nonce = parsed.prefix.last(ProofNonceBytes);
+    replayKey.append(reinterpret_cast<const char*>(nonce.data()), nonce.size());
     std::scoped_lock lock(mutex_);
     PeerKey stillValid;
     KeyWiper stillValidKey{stillValid.key.data(), stillValid.key.size()};
-    if (!FindUsableKeyLocked(peer, keyId, now, stillValid)) {
-        OPENSSL_cleanse(credential.key.data(), credential.key.size());
-        return false;
-    }
-    const bool unchanged = CRYPTO_memcmp(stillValid.key.data(), credential.key.data(), credential.key.size()) == 0;
-    OPENSSL_cleanse(stillValid.key.data(), stillValid.key.size());
-    OPENSSL_cleanse(credential.key.data(), credential.key.size());
+    if (!FindUsableKeyLocked(peer, parsed.keyId, now, stillValid)) return false;
+    const bool unchanged = CRYPTO_memcmp(
+        stillValid.key.data(), credential.key.data(), credential.key.size()) == 0;
     if (!unchanged) return false;
     for (auto it = usedProofs_.begin(); it != usedProofs_.end();) {
         if (it->second + clockSkew_ < now) it = usedProofs_.erase(it);
@@ -291,16 +314,18 @@ bool OpenSslSecurityProvider::Authorize(std::string_view peer, std::string_view 
 }
 
 std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
-    std::string_view peer, std::string_view topic,
-    std::span<const std::byte> header) {
+    std::string_view sourceIdentity, std::string_view destinationIdentity,
+    std::string_view topic, std::span<const std::byte> header) {
     std::vector<std::byte> aad;
-    aad.reserve(peer.size() + topic.size() + header.size() + 8);
+    aad.reserve(sourceIdentity.size() + destinationIdentity.size() + topic.size() + header.size() + 12);
     const auto appendLength = [&aad](std::size_t length) {
         for (unsigned i = 0; i < 4; ++i)
             aad.push_back(static_cast<std::byte>((length >> (i * 8)) & 0xffu));
     };
-    appendLength(peer.size());
-    for (unsigned char c : peer) aad.push_back(static_cast<std::byte>(c));
+    appendLength(sourceIdentity.size());
+    for (unsigned char c : sourceIdentity) aad.push_back(static_cast<std::byte>(c));
+    appendLength(destinationIdentity.size());
+    for (unsigned char c : destinationIdentity) aad.push_back(static_cast<std::byte>(c));
     appendLength(topic.size());
     for (unsigned char c : topic) aad.push_back(static_cast<std::byte>(c));
     aad.insert(aad.end(), header.begin(), header.end());
