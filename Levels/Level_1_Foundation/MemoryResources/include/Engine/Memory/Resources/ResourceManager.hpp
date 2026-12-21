@@ -102,6 +102,18 @@ public:
         }
     }
 
+    ~ResourceManager() {
+        // Destroy user resources before mutex_ and the PMR owner begin member
+        // teardown. Resource destructors may re-enter read-only registry APIs.
+        std::pmr::vector<Slot> retired(memory_resource_owner_.get());
+        {
+            std::lock_guard lock(mutex_);
+            retired.swap(slots_);
+            live_count_ = 0;
+            free_head_ = InvalidIndex;
+        }
+    }
+
     std::uint64_t registry_id() const noexcept { return registry_id_; }
     ResourceManager(const ResourceManager&) = delete;
     ResourceManager& operator=(const ResourceManager&) = delete;
