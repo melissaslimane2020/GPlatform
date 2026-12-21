@@ -140,9 +140,12 @@ public final class GPlatformAdMobBridge {
 
     /** UMP is refreshed on every process launch; no format can request before this gate opens. */
     public static void initialize(Activity activity) {
-        if (activity == null || !BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
+        if (activity == null) return;
+        // Rebind the current Activity even when process-wide UMP bootstrap already ran.
+        // This keeps the privacy entry point attached after configuration changes.
         activityRef = new WeakReference<>(activity);
         MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
+        if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
         consentInformation = UserMessagingPlatform.getConsentInformation(activity);
         ConsentRequestParameters parameters = new ConsentRequestParameters.Builder().build();
         consentInformation.requestConsentInfoUpdate(activity, parameters,
