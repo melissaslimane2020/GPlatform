@@ -35,7 +35,13 @@ public:
   }
   handle_=handle;
 #else
-  fd_=::open(lockPath.c_str(),O_CREAT|O_RDWR,0600);
+  int openFlags=O_CREAT|O_RDWR;
+#ifdef O_CLOEXEC
+  // Do not leak the parent's lock descriptor into fork/exec test helpers or
+  // child processes; the lock must be owned only by this process instance.
+  openFlags|=O_CLOEXEC;
+#endif
+  fd_=::open(lockPath.c_str(),openFlags,0600);
   if(fd_<0) throw std::runtime_error("Cannot open event journal process-lock file: "+std::string(std::strerror(errno)));
   if(::flock(fd_,LOCK_EX|LOCK_NB)!=0) {
    const auto reason=std::string(std::strerror(errno));
