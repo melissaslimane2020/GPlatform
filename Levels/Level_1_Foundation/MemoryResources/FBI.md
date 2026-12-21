@@ -339,3 +339,12 @@
 - **`Tests/Unit/MemoryFailureRecoveryTests.cpp`**  
   **الحالة:** أضيفت اختبارات reentrant quarantine paths، ولم تُشغّل بعد.  
   **المشكلة المعالجة:** إعادة دخول upstream إلى `GuardedAllocator::stats()` أثناء تحرير quarantine.
+
+- **`include/Engine/Memory/Resources/ResourceManager.hpp`**  
+  **الحالة:** تم إصلاح ترتيب teardown.  
+  **المشكلة المعالجة:** Resource destructor قد يعيد الدخول إلى ResourceManager بعد تدمير mutex بسبب ترتيب تدمير الأعضاء.  
+  **التغيير:** destructor ينقل slots إلى PMR vector محلية تستخدم المورد نفسه، ويغلق create قبل نقلها، ثم تُدمّر الكائنات خارج القفل وقبل بدء تدمير mutex وPMR owner.
+
+- **`Tests/Unit/MemoryModuleTests.cpp`**  
+  **الحالة:** أضيف اختبار reentrant teardown، ولم يُشغّل بعد.  
+  **المشكلة المعالجة:** تدمير ResourceManager مع كائن حي يستعلم من live_count داخل destructor.
