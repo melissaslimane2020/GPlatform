@@ -69,3 +69,17 @@ Every callback carries the stable unit key and request ID. Level 6 ignores callb
 ## Verification boundary
 
 Host-side C++ contract tests can run on a non-Android C++20 toolchain. A generated Android Gradle build, SDK API compilation, UMP consent-device flow, and device lifecycle/ad-format tests still require an Android SDK/NDK environment and real test ad inventory. The generated Java adapter now renders an accessible `Privacy options` button in the game Activity only while the latest UMP consent update reports `PrivacyOptionsRequirementStatus.REQUIRED`. The button is hidden when the requirement is not active or the Activity is backgrounded, invokes `showPrivacyOptionsForm()` on the main thread, refreshes the requirement after dismissal, and immediately destroys loaded/in-flight ad inventory when consent no longer permits requests. The button is owned by the Level 2 generated Android adapter because UMP and the Activity view hierarchy are Android SDK concerns; Level 6 controls its foreground visibility through the existing lifecycle bridge. Do not interpret host contract tests as proof of successful ad serving, consent-policy approval, or device-level accessibility verification.
+
+
+## Game Settings and Privacy Options
+
+The game can place its own Privacy entry inside its Settings / Privacy menu instead of relying on a generated overlay control. Level 6 exposes `AndroidAdsRuntime::ShowPrivacyOptionsForm()`; it delegates through `IAndroidAdsBackend::RequestPrivacyOptions()` to the optional tail callback `GpAndroidAdsApiV1.request_privacy_options`. The generated JNI adapter invokes `GPlatformAdMobBridge.requestPrivacyOptionsForm()`, which validates the current UMP requirement and marshals presentation to the Activity main thread.
+
+The result returns through the existing `GpAndroidAdEventV1` queue:
+- `GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED` (14): the UMP form was dismissed without an SDK error.
+- `GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED` (15): presentation failed or the Activity/requirement became unavailable after dispatch.
+- Both use `unit_key="__gplatform_privacy__"`; failure detail is in `message`. Level 6 forwards the result through `IAndroidAdsEvents::OnPrivacyOptionsResult(bool, message)`.
+
+The Java floating entry point is independently configurable by the Level 2 `ads.privacyOptions` export contract. `entryPoint` supports `floating_button`, `game_menu`, and `both`; menu-only projects call the Level 6 method. Position, visual style, dp margin, colors, localized labels, and localized accessibility descriptions are exporter-validated. The generated Activity explicitly releases the control on destruction and refreshes it on configuration changes; a root-layout listener recalculates safe-area placement after window resize. The button exposes a localized accessible name, focus/click semantics, and a minimum 48 dp target.
+
+Android exporter generation also emits an instrumentation test Activity and `PrivacyOptionsAccessibilityTest`. The test exercises the real Android Button accessibility node and activation, touch-target size, resize handling, old-window detachment, and reattachment after Activity recreation. These are device/emulator instrumentation tests, not host-side C++ simulations; run the generated project's `connectedDebugAndroidTest` task on an Android test device to execute them. No workflow is run by repository automation as part of this change.
