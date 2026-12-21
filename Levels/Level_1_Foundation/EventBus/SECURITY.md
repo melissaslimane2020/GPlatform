@@ -19,8 +19,10 @@ properties are required.
 
 ## Provisioning and key lifecycle
 
-- Generate an independent random 256-bit key for every peer identity with `OpenSslSecurityProvider::GenerateKey`. Generate each per-attempt proof with `CreateAuthenticationProof`, which creates its own cryptographic nonce. Do not
-  derive production keys from passwords or commit keys to source control.
+- Generate an independent random 256-bit key for every peer identity with
+  `OpenSslSecurityProvider::GenerateKey`. Generate each per-attempt proof with
+  `CreateAuthenticationProof`, which creates its own cryptographic nonce. Do
+  not derive production keys from passwords or commit keys to source control.
 - Give each key a unique short key ID and explicit UTC `notBefore`/`notAfter`
   values. The active key encrypts outbound frames; older unexpired keys remain
   available for inbound decryption during rotation.
@@ -34,22 +36,27 @@ properties are required.
   filesystem secret store or write private keys to the repository.
 - Configure an explicit allowlist of topic names for every peer. Authorization
   is checked on both frame protection and unprotection.
-- Generate a fresh 16-byte cryptographically random nonce and a new
-  authentication proof for each authenticated operation. Proofs are rejected
-  outside the configured clock-skew window and after first use. Keep hosts
-  synchronized with a trusted time source.
+- Generate a new authentication proof for every send attempt, including
+  Outbox retries. The proof API generates a fresh 16-byte nonce internally.
+  Proofs are rejected outside the configured clock-skew window and after first
+  use. Keep hosts synchronized with a trusted time source.
 
 ## Wire format and failure behavior
 
 Authentication proofs contain a version, key ID, Unix timestamp, 128-bit
 nonce, and HMAC-SHA-256. The MAC binds the proof to the peer identity. The
-provider maintains a bounded replay cache; when the cache is full it rejects
-new proofs rather than evicting still-live replay entries.
+proof is carried inside the protected envelope, so the receiving Node verifies
+the actual sender proof without requiring a separate, unauthenticated proof
+channel. Proofs are rejected outside the configured clock-skew window and
+after first use. The provider maintains a bounded process-local replay cache;
+when the cache is full it rejects new proofs rather than evicting still-live
+replay entries. Generate a new proof for every send attempt.
 
-Protected frames use AES-256-GCM. The envelope carries a version, key ID,
-96-bit random nonce, ciphertext, and 128-bit authentication tag. The peer ID,
-topic, and envelope header are authenticated as associated data, preventing
-cross-peer and cross-topic substitution. Decryption returns plaintext only
+Protected frames use AES-256-GCM. The envelope carries a version, encryption
+key ID, embedded authentication proof, 96-bit random nonce, ciphertext, and
+128-bit authentication tag. The peer ID, topic, and complete envelope header
+are authenticated as associated data, preventing cross-peer and cross-topic
+substitution. Decryption returns plaintext only
 after GCM tag verification. Tampered, truncated, expired-key, revoked-key,
 unknown-key, and unauthorized-destination frames fail closed.
 
