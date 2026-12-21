@@ -122,10 +122,12 @@ int main() {
         access.denyReplay = false;
 
         access.denyDelete = true;
-        assert(!reopened.PurgeExpired(principal, access,
+        assert(!reopened.PurgeExpired(globalPrincipal, access,
             std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
         access.denyDelete = false;
-        assert(reopened.PurgeExpired(principal, access,
+        assert(!reopened.PurgeExpired(principal, access,
+            std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
+        assert(reopened.PurgeExpired(globalPrincipal, access,
             std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
         assert(reopened.Size() == 0);
         assert(reopened.LastCursor() == 4);

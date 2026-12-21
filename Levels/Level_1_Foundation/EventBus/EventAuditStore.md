@@ -27,7 +27,7 @@ Retention is applied at startup and after appends. Compaction rewrites only reta
 
 Queries support filters for operation, event type, subject, tenant, workspace, and channel, plus `afterCursor` pagination. The store rebuilds in-memory indexes from the durable journal at startup and updates them on append and compaction. The indexes cover event type, subject, tenant, workspace, channel, operation, and cursor.
 
-Every query authenticates the supplied principal and authorizes replay against each matching record through `EventAccessController`. If the authenticated principal carries tenant or workspace scope, the query is automatically constrained to that scope; an explicit conflicting filter is rejected. Explicit retention deletion requires `EventOperation::Delete` authorization.
+Every query authenticates the supplied principal and authorizes replay against each matching record through `EventAccessController`. If the authenticated principal carries tenant or workspace scope, the query is automatically constrained to that scope; an explicit conflicting filter is rejected. Explicit retention deletion requires `EventOperation::Delete` authorization and an authenticated administrator principal without tenant or workspace scope, because compaction is global.
 
 ## Privacy and operational security
 

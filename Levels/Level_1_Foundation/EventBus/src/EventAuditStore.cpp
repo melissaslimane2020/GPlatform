@@ -427,8 +427,22 @@ bool EventAuditStore::PurgeExpired(EventPrincipal principal,
                                    const EventAccessController& accessController,
                                    std::chrono::system_clock::time_point now,
                                    std::string& error) {
-    if (!Authorize(principal, accessController, EventOperation::Delete, nullptr, error))
+    EventPrincipal authenticated = principal;
+    if (!accessController.Authenticate(authenticated, error)) {
+        if (error.empty()) error = "Audit principal authentication failed";
         return false;
+    }
+    if (!authenticated.tenantId.empty() || !authenticated.workspaceId.empty()) {
+        error = "Global audit retention deletion requires an unscoped administrator principal";
+        return false;
+    }
+    EventAuthorizationRequest request;
+    request.operation = EventOperation::Delete;
+    request.principal = std::move(authenticated);
+    if (!accessController.Authorize(request, error)) {
+        if (error.empty()) error = "Audit retention deletion is not authorized";
+        return false;
+    }
     std::scoped_lock lock(mutex_);
     return ApplyRetentionLocked(now, error);
 }
