@@ -10,6 +10,7 @@
 #include <iterator>
 #include <string>
 #include <stdexcept>
+#include <span>
 #include <vector>
 
 using namespace GPlatform::Events;
