@@ -11,6 +11,20 @@ namespace GPlatform::Events {
 using EventNext = std::function<EventResult()>;
 using EventMiddleware = std::function<EventResult(const EventContext&, const EventNext&)>;
 
+struct EventMiddlewareExecutionContext {
+    std::chrono::steady_clock::time_point deadline{};
+    bool DeadlineExceeded() const noexcept {
+        return std::chrono::steady_clock::now() >= deadline;
+    }
+    std::chrono::milliseconds Remaining() const noexcept {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return std::chrono::milliseconds::zero();
+        return std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+    }
+};
+using EventMiddlewareHandler = std::function<EventResult(
+    const EventContext&, const EventNext&, const EventMiddlewareExecutionContext&)>;
+
 enum class EventMiddlewarePhase : std::uint8_t {
     BeforeStorage = 0,
     AfterStorage = 1,
