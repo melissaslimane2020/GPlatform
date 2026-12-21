@@ -92,13 +92,24 @@ Repository-root CMake may set toolchain policy, options, include owner subdirect
 
 The existing domain-public-interface and test-ownership guards remain separate, narrower checks. The domain guard was corrected so it validates the Level 10 process entry point and Windows host instead of a deleted root source path.
 
-## 6. Verification record and limits
+## 6. Compatibility and archive classification
+
+A path-name scan found historical/compatibility-labelled artifacts inside their owning Levels. They are not root-level product systems, and the label alone is not sufficient evidence that a file is an expired runtime shim:
+
+- Configuration's `Tests/Legacy/Archive/` sources are explicitly documented as uncompiled historical regression evidence for the removed `GPlatform::Core` facade; the owner README maps each archived test to active Level 1 coverage.
+- EngineRuntime's `Tests/Legacy/Archive/` sources are likewise documented as uncompiled historical evidence with replacement coverage mapped to current Level 6/subsystem tests.
+- `Configuration/Documentation/LEGACY_COMPATIBILITY.md` defines supported historical file-format reading, not a second runtime API. `ConfigurationMigration.hpp` is an active data migration contract.
+- `EventBusFacadeCompatibilityTests.cpp` and `EngineRuntime/StandaloneEngine/tests/Core/ApiCompatibilityTests.cpp` exercise the current public API/facade contracts; they are tests, not compatibility implementation copies.
+
+These artifacts were retained because their current documentation describes explicit historical-evidence or data-format compatibility roles. No deletion was made solely on filename heuristics. A time-bounded compatibility facade with an expired removal date must be removed at its owning system after checking active references and replacement tests. This static filename/content sample does not claim a complete semantic audit of every compatibility-related symbol in the repository.
+
+## 7. Verification record and limits
 
 The GitHub tree audit proves the exact tracked-path inventory at the audited commit and that the response was not truncated. The source changes in this commit add a configure-time guard, but **the guard has not yet been executed by a local CMake configure in this environment**. Consequently, this report does not claim a successful configure, build, CTest, install or package-export run.
 
 No GitHub Actions or other workflow was triggered. The workflow files were only counted as repository metadata.
 
-## 7. Acceptance status
+## 8. Acceptance status
 
 - **Tracked root-path inventory:** passes the exact allowlist by static tree inspection.
 - **Retired root trees:** absent by static tree inspection.

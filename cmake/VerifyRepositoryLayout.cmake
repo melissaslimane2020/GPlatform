@@ -69,6 +69,35 @@ if(_unexpected_files)
         "Files outside Levels/ violate the repository-root allowlist:\n  - ${_unexpected_report}")
 endif()
 
+# A system is the immediate child directory of one Level. Reject a
+# repeated system directory name under another Level so a new parallel owner
+# cannot be introduced by copying a system tree across levels.
+file(GLOB _level_roots LIST_DIRECTORIES TRUE "${_root}/Levels/Level_*")
+set(_owned_system_names)
+set(_owned_system_paths)
+foreach(_level_root IN LISTS _level_roots)
+    if(NOT IS_DIRECTORY "${_level_root}")
+        continue()
+    endif()
+    file(GLOB _level_children LIST_DIRECTORIES TRUE "${_level_root}/*")
+    foreach(_system_dir IN LISTS _level_children)
+        if(NOT IS_DIRECTORY "${_system_dir}")
+            continue()
+        endif()
+        get_filename_component(_system_name "${_system_dir}" NAME)
+        list(FIND _owned_system_names "${_system_name}" _existing_owner)
+        if(NOT _existing_owner EQUAL -1)
+            list(GET _owned_system_paths ${_existing_owner} _first_owner)
+            file(RELATIVE_PATH _first_relative "${_root}" "${_first_owner}")
+            file(RELATIVE_PATH _second_relative "${_root}" "${_system_dir}")
+            message(FATAL_ERROR
+                "System directory '${_system_name}' has multiple Level owners: ${_first_relative} and ${_second_relative}")
+        endif()
+        list(APPEND _owned_system_names "${_system_name}")
+        list(APPEND _owned_system_paths "${_system_dir}")
+    endforeach()
+endforeach()
+
 # Explicitly forbid resurrection of retired product/source trees.
 foreach(_retired_directory IN ITEMS "src" "include" "tests/Core" "Config")
     if(EXISTS "${_root}/${_retired_directory}")

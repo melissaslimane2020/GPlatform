@@ -37,6 +37,6 @@ Adding a root file or directory requires updating this document and the executab
 4. Build metadata cannot refer to retired source, include, test or configuration paths.
 5. Public API declarations remain inside their owning system's `Public/` or `include/` directory. Stable namespaces do not justify duplicate publication trees.
 6. Repository-root CMake is orchestration and policy only. Product sources are declared by their owning system CMake files.
-7. `.github/workflows/` files are inventoried as allowed automation metadata only. The guard never invokes them.
+7. System directories are immediate children of a numbered Level; duplicate system directory names across Levels are rejected by the guard. Semantic domain ownership remains governed by `Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md` and each system's contract.\n8. `.github/workflows/` files are inventoried as allowed automation metadata only. The guard never invokes them.
 
 The machine-enforced contract is `cmake/VerifyRepositoryLayout.cmake`, executed during every normal CMake configure before product targets are added.
