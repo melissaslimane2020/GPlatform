@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace GPlatform::Events;
@@ -60,6 +61,16 @@ int main(int argc, char** argv) {
         return samples[index];
     };
 
+    const auto retained = std::min<std::size_t>(count, history.Capacity());
+    const auto firstRetainedSequence = count - retained;
+    std::size_t retainedTargetCount = 0;
+    for (std::size_t i = firstRetainedSequence; i < count; ++i) {
+        if (i % 8 == 0) {
+            ++retainedTargetCount;
+        }
+    }
+    const auto expectedMatchesPerQuery = std::min<std::size_t>(filter.limit, retainedTargetCount);
+
     std::cout << "records_appended=" << count
               << " retained=" << history.Size()
               << " append_events_per_second=" << static_cast<std::uint64_t>(count / appendSeconds)
@@ -68,5 +79,5 @@ int main(int argc, char** argv) {
               << " query_p50_ns=" << percentile(querySamples, 0.50)
               << " query_p95_ns=" << percentile(querySamples, 0.95)
               << " query_matches_total=" << matches << '\n';
-    return history.Size() == 4096 && matches == queryIterations * 64 ? 0 : 3;
+    return history.Size() == retained && matches == queryIterations * expectedMatchesPerQuery ? 0 : 3;
 }
