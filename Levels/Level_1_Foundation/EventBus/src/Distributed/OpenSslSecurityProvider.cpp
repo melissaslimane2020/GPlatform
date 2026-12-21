@@ -372,6 +372,19 @@ bool OpenSslSecurityProvider::ProtectFrame(
     output = std::move(header);
     output.insert(output.end(), ciphertext.begin(), ciphertext.end());
     for (auto value : tag) output.push_back(static_cast<std::byte>(value));
+    PeerKey currentKey;
+    KeyWiper currentKeyWiper{currentKey.key.data(), currentKey.key.size()};
+    {
+        std::scoped_lock lock(mutex_);
+        auto currentPeer = peers_.find(peer);
+        if (currentPeer == peers_.end() || currentPeer->second.revoked ||
+            std::find(currentPeer->second.allowedTopics.begin(), currentPeer->second.allowedTopics.end(), topic) == currentPeer->second.allowedTopics.end() ||
+            !FindUsableKeyLocked(peer, keyId, std::chrono::system_clock::now(), currentKey)) {
+            output.clear();
+            error = "Peer key or destination authorization changed during frame protection";
+            return false;
+        }
+    }
     error.clear();
     return true;
 }
@@ -455,15 +468,23 @@ bool OpenSslSecurityProvider::UnprotectFrame(
         return false;
     }
     plaintext.resize(static_cast<std::size_t>(written + finalWritten));
-    if (!Authorize(peer, topic)) {
-        OPENSSL_cleanse(plaintext.data(), plaintext.size());
-        error = "Peer authorization changed during frame verification";
-        return false;
+    PeerKey currentKey;
+    KeyWiper currentKeyWiper{currentKey.key.data(), currentKey.key.size()};
+    {
+        std::scoped_lock lock(mutex_);
+        auto currentPeer = peers_.find(peer);
+        if (currentPeer == peers_.end() || currentPeer->second.revoked ||
+            std::find(currentPeer->second.allowedTopics.begin(), currentPeer->second.allowedTopics.end(), topic) == currentPeer->second.allowedTopics.end() ||
+            !FindUsableKeyLocked(peer, keyId, std::chrono::system_clock::now(), currentKey)) {
+            OPENSSL_cleanse(plaintext.data(), plaintext.size());
+            error = "Peer key or destination authorization changed during frame verification";
+            return false;
+        }
     }
     const auto embeddedProof = input.subspan(proofOffset, proofLength);
-    if (!Authenticate(peer, embeddedProof)) {
+    if (!Authenticate(peer, embeddedProof) || !Authorize(peer, topic)) {
         OPENSSL_cleanse(plaintext.data(), plaintext.size());
-        error = "Embedded peer authentication failed or proof was replayed";
+        error = "Embedded peer authentication failed, was replayed, or is no longer authorized";
         return false;
     }
     frame = std::move(plaintext);
