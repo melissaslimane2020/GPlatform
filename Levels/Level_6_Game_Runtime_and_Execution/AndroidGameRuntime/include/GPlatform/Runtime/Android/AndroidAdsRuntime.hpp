@@ -5,6 +5,7 @@
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -51,6 +52,9 @@ struct AndroidAdUnit final {
     std::string placement;
     std::string trigger;
     bool enabled{true};
+    std::uint32_t maxInterstitialPresentationsPerSession{8};
+    std::uint64_t interstitialMinimumIntervalMs{120000};
+    bool autoReloadInterstitial{true};
 };
 
 struct AndroidAdEvent final {
@@ -172,22 +176,13 @@ public:
             entry->state == AndroidAdState::Loading ||
             entry->state == AndroidAdState::Loaded ||
             entry->state == AndroidAdState::Showing) return false;
-        if (nextRequestId_ >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
-        const auto requestId = ++nextRequestId_;
-        entry->requestId = requestId;
-        entry->rewardDelivered = false;
-        entry->state = AndroidAdState::Loading;
-        if (!backend_.Load(key, entry->unit.format, requestId)) {
-            entry->state = AndroidAdState::Failed;
-            Emit(*entry, AndroidAdEventType::LoadFailed, -1, "Android ad backend rejected load.");
-            return false;
-        }
-        return true;
+        return LoadEntry(*entry);
     }
 
     [[nodiscard]] bool Show(std::string_view key) noexcept {
         RefreshHostGate();
         Entry* entry = Find(key);
+        if (entry && entry->unit.format == AndroidAdFormat::Interstitial) return false;
         if (!entry || !CanRequestAds() || !foreground_ ||
             entry->state != AndroidAdState::Loaded) return false;
         if (!backend_.Show(key, entry->unit.format, entry->requestId)) {
@@ -203,6 +198,35 @@ public:
         return true;
     }
 
+    /** Dispatch a configured interstitial only at a recognized safe game transition. */
+    [[nodiscard]] bool DispatchGameTrigger(std::string_view trigger, std::uint64_t nowMs) noexcept {
+        RefreshHostGate();
+        if (stopped_ || !foreground_ || !CanRequestAds() || !IsSafeInterstitialTransition(trigger)) return false;
+        lastObservedTimeMs_ = std::max(lastObservedTimeMs_, nowMs);
+        bool matched = false;
+        for (auto& pair : units_) {
+            auto& entry = pair.second;
+            if (entry.unit.format != AndroidAdFormat::Interstitial || entry.unit.trigger != trigger) continue;
+            matched = true;
+            if (!CanPresentInterstitial(entry, nowMs)) continue;
+            if (entry.state == AndroidAdState::Loaded) (void)ShowInterstitialEntry(entry, nowMs);
+            else if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) {
+                entry.pendingSafeShow = true;
+                entry.pendingSafeShowDeadlineMs = nowMs + kTransitionGraceMs;
+                (void)LoadEntry(entry);
+            }
+        }
+        return matched;
+    }
+
+    void TickInterstitialPolicy(std::uint64_t nowMs) noexcept {
+        lastObservedTimeMs_ = std::max(lastObservedTimeMs_, nowMs);
+        for (auto& pair : units_) {
+            auto& entry = pair.second;
+            if (entry.unit.format == AndroidAdFormat::Interstitial && entry.pendingSafeShow &&
+                nowMs > entry.pendingSafeShowDeadlineMs) entry.pendingSafeShow = false;
+        }
+    }
     void OnLifecycleResume() noexcept {
         if (stopped_) return;
         foreground_ = true;
@@ -252,8 +276,13 @@ public:
         case AndroidAdEventType::Loaded:
             if (entry->state != AndroidAdState::Loading || !CanRequestAds()) return;
             entry->state = AndroidAdState::Loaded;
-            if (IsPersistent(entry->unit.format))
-                backend_.SetPersistentAdVisible(event.key, foreground_);
+            if (IsPersistent(entry->unit.format)) backend_.SetPersistentAdVisible(event.key, foreground_);
+            else if (entry->unit.format == AndroidAdFormat::Interstitial && entry->pendingSafeShow &&
+                     foreground_ && lastObservedTimeMs_ <= entry->pendingSafeShowDeadlineMs &&
+                     CanPresentInterstitial(*entry, lastObservedTimeMs_)) {
+                entry->pendingSafeShow = false;
+                (void)ShowInterstitialEntry(*entry, lastObservedTimeMs_);
+            }
             break;
         case AndroidAdEventType::LoadFailed:
             if (entry->state != AndroidAdState::Loading) return;
@@ -261,6 +290,10 @@ public:
             break;
         case AndroidAdEventType::Shown:
             if (entry->state != AndroidAdState::Showing) return;
+            if (entry->unit.format == AndroidAdFormat::Interstitial) {
+                ++entry->interstitialPresentationsThisSession;
+                lastInterstitialPresentationMs_ = lastObservedTimeMs_;
+            }
             break;
         case AndroidAdEventType::Impression:
         case AndroidAdEventType::Clicked:
@@ -276,6 +309,11 @@ public:
             } else {
                 entry->state = AndroidAdState::Idle;
                 backend_.Destroy(event.key);
+                entry->pendingSafeShow = false;
+                if (entry->unit.format == AndroidAdFormat::Interstitial &&
+                    event.type == AndroidAdEventType::Dismissed && entry->unit.autoReloadInterstitial &&
+                    CanRequestAds() && foreground_ && entry->interstitialPresentationsThisSession <
+                        entry->unit.maxInterstitialPresentationsPerSession) (void)LoadEntry(*entry);
             }
             break;
         case AndroidAdEventType::RewardEarned:
@@ -414,6 +452,41 @@ private:
     }
 
     static constexpr std::size_t kMaxDiagnosticHistory = 128;
+    static constexpr std::uint64_t kTransitionGraceMs = 10000;
+    static constexpr std::uint64_t kDefaultInterstitialMinimumIntervalMs = 120000;
+    static bool IsSafeInterstitialTransition(std::string_view trigger) noexcept {
+        return trigger == "level-complete" || trigger == "checkpoint-reached" ||
+               trigger == "chapter-complete" || trigger == "return-to-menu";
+    }
+    [[nodiscard]] bool CanPresentInterstitial(const Entry& entry, std::uint64_t nowMs) const noexcept {
+        if (entry.unit.format != AndroidAdFormat::Interstitial ||
+            entry.interstitialPresentationsThisSession >= entry.unit.maxInterstitialPresentationsPerSession) return false;
+        const auto interval = std::max(kDefaultInterstitialMinimumIntervalMs, entry.unit.interstitialMinimumIntervalMs);
+        return lastInterstitialPresentationMs_ == 0 ||
+               (nowMs >= lastInterstitialPresentationMs_ && nowMs - lastInterstitialPresentationMs_ >= interval);
+    }
+    [[nodiscard]] bool LoadEntry(Entry& entry) noexcept {
+        if (!CanRequestAds() || !foreground_ || entry.state == AndroidAdState::Loading ||
+            entry.state == AndroidAdState::Loaded || entry.state == AndroidAdState::Showing ||
+            nextRequestId_ >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+        const auto requestId = ++nextRequestId_;
+        entry.requestId = requestId; entry.rewardDelivered = false; entry.state = AndroidAdState::Loading;
+        if (!backend_.Load(entry.unit.key, entry.unit.format, requestId)) {
+            entry.state = AndroidAdState::Failed; entry.pendingSafeShow = false;
+            Emit(entry, AndroidAdEventType::LoadFailed, -1, "Android ad backend rejected load."); return false;
+        }
+        return true;
+    }
+    [[nodiscard]] bool ShowInterstitialEntry(Entry& entry, std::uint64_t nowMs) noexcept {
+        if (!CanRequestAds() || !foreground_ || entry.state != AndroidAdState::Loaded ||
+            !CanPresentInterstitial(entry, nowMs)) return false;
+        if (!backend_.Show(entry.unit.key, entry.unit.format, entry.requestId)) {
+            entry.state = AndroidAdState::Failed;
+            Emit(entry, AndroidAdEventType::ShowFailed, -1, "Interstitial presentation was rejected by the backend.");
+            return false;
+        }
+        entry.state = AndroidAdState::Showing; return true;
+    }
     void RefreshHostGate() noexcept {
         if (!backend_.IsReady() && (consentAllowed_ || sdkInitialized_))
             SetConsentAndSdkReady(false, false);
@@ -424,6 +497,9 @@ private:
         AndroidAdState state{AndroidAdState::Idle};
         std::uint64_t requestId{};
         bool rewardDelivered{};
+        bool pendingSafeShow{};
+        std::uint64_t pendingSafeShowDeadlineMs{};
+        std::uint32_t interstitialPresentationsThisSession{};
     };
 
     [[nodiscard]] Entry* Find(std::string_view key) noexcept {
@@ -449,6 +525,8 @@ private:
     std::vector<AndroidAdsDiagnostic> diagnostics_;
     AndroidAdsInitializationState sdkInitializationState_{AndroidAdsInitializationState::Unknown};
     std::uint64_t nextRequestId_{};
+    std::uint64_t lastObservedTimeMs_{};
+    std::uint64_t lastInterstitialPresentationMs_{};
     bool consentAllowed_{};
     bool sdkInitialized_{};
     bool foreground_{true};
