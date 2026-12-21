@@ -245,8 +245,57 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
 bool OpenSslSecurityProvider::AuthenticateOutbound(
     std::string_view destination, std::span<const std::byte> proof) {
     ParsedProof parsed;
-    return !destination.empty() && destination.size() <= 255 &&
-        ParseProof(proof, parsed) && parsed.identity == localIdentity_;
+    if (destination.empty() || destination.size() > 255 ||
+        !ParseProof(proof, parsed) || parsed.identity != localIdentity_) return false;
+    const auto maximumSeconds = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::time_point::max().time_since_epoch()).count();
+    if (maximumSeconds <= clockSkew_.count() ||
+        parsed.issuedSeconds > static_cast<std::uint64_t>(maximumSeconds - clockSkew_.count())) return false;
+    const auto issued = std::chrono::system_clock::time_point{
+        std::chrono::seconds(static_cast<std::int64_t>(parsed.issuedSeconds))};
+    const auto now = std::chrono::system_clock::now();
+    if (issued > now + clockSkew_ || issued + clockSkew_ < now) return false;
+
+    PeerKey credential;
+    KeyWiper credentialKey{credential.key.data(), credential.key.size()};
+    {
+        std::scoped_lock lock(mutex_);
+        if (!FindUsableKeyLocked(destination, parsed.keyId, now, credential)) return false;
+    }
+    const auto input = ProofMacInput(localIdentity_, parsed.prefix);
+    std::array<unsigned char, MacBytes> expected{};
+    if (!HmacSha256(credential.key, input, expected)) {
+        OPENSSL_cleanse(expected.data(), expected.size());
+        return false;
+    }
+    const bool valid = CRYPTO_memcmp(expected.data(), parsed.mac.data(), MacBytes) == 0;
+    OPENSSL_cleanse(expected.data(), expected.size());
+    if (!valid) return false;
+
+    std::string replayKey;
+    replayKey.reserve(2 + localIdentity_.size() + 1 + parsed.keyId.size() + ProofNonceBytes);
+    replayKey.push_back(static_cast<char>((localIdentity_.size() >> 8) & 0xffu));
+    replayKey.push_back(static_cast<char>(localIdentity_.size() & 0xffu));
+    replayKey.append(localIdentity_);
+    replayKey.push_back(static_cast<char>(parsed.keyId.size()));
+    replayKey.append(parsed.keyId);
+    const auto nonce = parsed.prefix.last(ProofNonceBytes);
+    replayKey.append(reinterpret_cast<const char*>(nonce.data()), nonce.size());
+
+    std::scoped_lock lock(mutex_);
+    PeerKey stillValid;
+    KeyWiper stillValidKey{stillValid.key.data(), stillValid.key.size()};
+    if (!FindUsableKeyLocked(destination, parsed.keyId, now, stillValid)) return false;
+    const bool unchanged = CRYPTO_memcmp(
+        stillValid.key.data(), credential.key.data(), credential.key.size()) == 0;
+    if (!unchanged) return false;
+    for (auto it = usedProofs_.begin(); it != usedProofs_.end();) {
+        if (it->second + clockSkew_ < now) it = usedProofs_.erase(it);
+        else ++it;
+    }
+    if (usedProofs_.contains(replayKey) || usedProofs_.size() >= MaxRememberedProofs) return false;
+    usedProofs_.emplace(std::move(replayKey), issued);
+    return true;
 }
 
 bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
