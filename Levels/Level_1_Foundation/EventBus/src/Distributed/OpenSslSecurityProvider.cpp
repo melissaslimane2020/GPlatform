@@ -42,9 +42,10 @@ bool IsValidKeyId(std::string_view value) {
 }
 std::vector<std::byte> ProofMacInput(std::string_view peer, std::span<const std::byte> prefix) {
     std::vector<std::byte> input;
-    input.reserve(peer.size() + 1 + prefix.size());
+    input.reserve(2 + peer.size() + prefix.size());
+    input.push_back(static_cast<std::byte>((peer.size() >> 8) & 0xffu));
+    input.push_back(static_cast<std::byte>(peer.size() & 0xffu));
     for (unsigned char c : peer) input.push_back(static_cast<std::byte>(c));
-    input.push_back(std::byte{0});
     input.insert(input.end(), prefix.begin(), prefix.end());
     return input;
 }
@@ -89,6 +90,8 @@ bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
     record.revoked = false;
     record.allowedTopics = key.allowedTopics;
     const auto keyId = key.keyId;
+    if (auto existing = record.keys.find(keyId); existing != record.keys.end())
+        OPENSSL_cleanse(existing->second.credential.key.data(), existing->second.credential.key.size());
     record.keys.insert_or_assign(keyId, KeyRecord{std::move(key), false});
     if (makeActive) record.activeKeyId = keyId;
     error.clear();
@@ -165,8 +168,10 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     if (keyLength == 0 || keyLength > 64 || proof.size() != prefixLength + MacBytes) return false;
     const std::string keyId(reinterpret_cast<const char*>(proof.data() + 2), keyLength);
     if (!IsValidKeyId(keyId)) return false;
+    const auto issuedSeconds = ReadU64(proof, 2 + keyLength);
+    if (issuedSeconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
     const auto issued = std::chrono::system_clock::time_point{
-        std::chrono::seconds(ReadU64(proof, 2 + keyLength))};
+        std::chrono::seconds(static_cast<std::int64_t>(issuedSeconds))};
     const auto now = std::chrono::system_clock::now();
     if (issued > now + clockSkew_ || issued + clockSkew_ < now) return false;
 
@@ -183,10 +188,13 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     OPENSSL_cleanse(credential.key.data(), credential.key.size());
     if (!valid) return false;
 
-    std::string replayKey(peer);
-    replayKey.push_back(':');
+    std::string replayKey;
+    replayKey.reserve(2 + peer.size() + 1 + keyId.size() + ProofNonceBytes);
+    replayKey.push_back(static_cast<char>((peer.size() >> 8) & 0xffu));
+    replayKey.push_back(static_cast<char>(peer.size() & 0xffu));
+    replayKey.append(peer);
+    replayKey.push_back(static_cast<char>(keyId.size()));
     replayKey.append(keyId);
-    replayKey.push_back(':');
     replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
     std::scoped_lock lock(mutex_);
     PeerKey stillValid;
@@ -213,11 +221,15 @@ std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
     std::string_view peer, std::string_view topic,
     std::span<const std::byte> header) {
     std::vector<std::byte> aad;
-    aad.reserve(peer.size() + topic.size() + header.size() + 2);
+    aad.reserve(peer.size() + topic.size() + header.size() + 8);
+    const auto appendLength = [&aad](std::size_t length) {
+        for (unsigned i = 0; i < 4; ++i)
+            aad.push_back(static_cast<std::byte>((length >> (i * 8)) & 0xffu));
+    };
+    appendLength(peer.size());
     for (unsigned char c : peer) aad.push_back(static_cast<std::byte>(c));
-    aad.push_back(std::byte{0});
+    appendLength(topic.size());
     for (unsigned char c : topic) aad.push_back(static_cast<std::byte>(c));
-    aad.push_back(std::byte{0});
     aad.insert(aad.end(), header.begin(), header.end());
     return aad;
 }
