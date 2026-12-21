@@ -422,5 +422,65 @@ int main() {
     assert(gameAds.RequestPrivacyOptions());
     assert(gameBackend.privacyRequests == 1);
 
+
+    // Inventory preloading is priority ordered and bounded per tick.
+    FakeBackend inventoryBackend; FakeEvents inventoryEvents;
+    AndroidAdsRuntime inventoryRuntime(inventoryBackend, inventoryEvents);
+    auto lowPriority = unit("inventory-low", AndroidAdFormat::Rewarded);
+    lowPriority.preloadPriority = 1;
+    auto highPriority = unit("inventory-high", AndroidAdFormat::Rewarded);
+    highPriority.preloadPriority = 9;
+    highPriority.loadedAdTtlMs = 5000;
+    highPriority.maxLoadRequestsPerSession = 3;
+    assert(inventoryRuntime.Configure({lowPriority, highPriority}));
+    inventoryRuntime.SetConsentAndSdkReady(true, true);
+    inventoryRuntime.TickInventory(100, 1);
+    assert(inventoryBackend.loads.size() == 1);
+    assert(std::get<0>(inventoryBackend.loads.back()) == "inventory-high");
+    const auto highId = inventoryRuntime.RequestId("inventory-high");
+    inventoryRuntime.OnBackendEvent({"inventory-high", highId, AndroidAdEventType::Loaded});
+    inventoryRuntime.TickInventory(200, 2);
+    assert(inventoryBackend.loads.size() == 2);
+    assert(std::get<0>(inventoryBackend.loads.back()) == "inventory-low");
+    inventoryRuntime.OnBackendEvent({"inventory-low", inventoryRuntime.RequestId("inventory-low"),
+                                     AndroidAdEventType::Loaded});
+    inventoryRuntime.TickInventory(5099, 2);
+    assert(inventoryBackend.loads.size() == 2);
+    inventoryRuntime.TickInventory(5100, 2);
+    assert(inventoryBackend.loads.size() == 3);
+    assert(std::get<0>(inventoryBackend.loads.back()) == "inventory-high");
+    assert(inventoryRuntime.RequestId("inventory-high") > highId);
+
+    // No-fill/load failures use capped exponential backoff and a hard request budget.
+    FakeBackend retryBackend; FakeEvents retryEvents;
+    AndroidAdsRuntime retryRuntime(retryBackend, retryEvents);
+    auto retryUnit = unit("retry-unit", AndroidAdFormat::Rewarded);
+    retryUnit.retryBaseDelayMs = 100;
+    retryUnit.retryMaxDelayMs = 250;
+    retryUnit.maxLoadAttempts = 3;
+    retryUnit.maxLoadRequestsPerSession = 3;
+    assert(retryRuntime.Configure({retryUnit}));
+    retryRuntime.SetConsentAndSdkReady(true, true);
+    retryRuntime.TickInventory(1000, 1);
+    auto retryId = retryRuntime.RequestId("retry-unit");
+    retryRuntime.OnBackendEvent({"retry-unit", retryId, AndroidAdEventType::LoadFailed, 3,
+                                 "No fill"});
+    retryRuntime.TickInventory(1099, 1);
+    assert(retryBackend.loads.size() == 1);
+    retryRuntime.TickInventory(1100, 1);
+    assert(retryBackend.loads.size() == 2);
+    retryId = retryRuntime.RequestId("retry-unit");
+    retryRuntime.OnBackendEvent({"retry-unit", retryId, AndroidAdEventType::LoadFailed, 3,
+                                 "No fill"});
+    retryRuntime.TickInventory(1299, 1);
+    assert(retryBackend.loads.size() == 2);
+    retryRuntime.TickInventory(1300, 1);
+    assert(retryBackend.loads.size() == 3);
+    retryId = retryRuntime.RequestId("retry-unit");
+    retryRuntime.OnBackendEvent({"retry-unit", retryId, AndroidAdEventType::LoadFailed, 3,
+                                 "No fill"});
+    retryRuntime.TickInventory(10000, 1);
+    assert(retryBackend.loads.size() == 3); // Attempt and per-session budgets stop the loop.
+
     return 0;
 }
