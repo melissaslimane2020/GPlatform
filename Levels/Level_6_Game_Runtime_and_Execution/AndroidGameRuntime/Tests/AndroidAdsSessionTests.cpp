@@ -114,6 +114,12 @@ int main() {
     assert(session.ConfigureFromRuntimeManifest(manifest, error));
     assert(error.empty());
     assert(session.Configured());
+    host.ready = false;
+    session.RefreshReadiness();
+    assert(!session.GameApi().CanRequestAds());
+    host.ready = true;
+    session.RefreshReadiness();
+    assert(session.GameApi().CanRequestAds());
     session.OnResume();
     assert(host.foreground);
     assert(session.GameApi().CanRequestAds());
