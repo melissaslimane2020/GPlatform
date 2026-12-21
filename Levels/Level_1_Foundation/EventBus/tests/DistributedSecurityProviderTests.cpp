@@ -44,8 +44,8 @@ OpenSslSecurityProvider::PeerKey MakeCredential(
 int main() {
     using Clock = std::chrono::system_clock;
     const auto now = Clock::now();
-    OpenSslSecurityProvider sender;
-    OpenSslSecurityProvider receiver;
+    OpenSslSecurityProvider sender("node-a");
+    OpenSslSecurityProvider receiver("node-b");
     OpenSslSecurityProvider::Key keyA{}, keyB{};
     assert(OpenSslSecurityProvider::GenerateKey(keyA));
     assert(OpenSslSecurityProvider::GenerateKey(keyB));
@@ -82,6 +82,10 @@ int main() {
     assert(decrypted == plaintext);
     assert(!receiver.UnprotectFrame("node-a", "events.admin", {}, encrypted, decrypted, error));
     assert(!receiver.UnprotectFrame("different-peer", "events.alpha", {}, encrypted, decrypted, error));
+
+    OpenSslSecurityProvider wrongDestination("node-c");
+    assert(wrongDestination.InstallPeerKey("node-a", credentialA, true, error));
+    assert(!wrongDestination.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
 
     // The same proof cannot authenticate a second delivery.
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
@@ -145,7 +149,7 @@ int main() {
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
 
     // Expired credentials and explicit revocation fail closed.
-    OpenSslSecurityProvider expiredProvider;
+    OpenSslSecurityProvider expiredProvider("expired-peer");
     auto expired = MakeCredential("expired", keyA, now);
     expired.notAfter = now - std::chrono::seconds(1);
     assert(expiredProvider.InstallPeerKey("expired-peer", expired, true, error));
