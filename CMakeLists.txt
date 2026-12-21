@@ -185,8 +185,9 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 
-# Make the shipped environment profiles available from the build/portable working directory.
-file(COPY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
+# The legacy key=value profiles are migration fixtures owned by Level 1.
+# They are consumed explicitly by migration/tests and are never copied into a
+# second Config/Profiles tree in either the source or binary working directory.
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformD3D11RenderCore GPlatformRenderingBackend GPlatformD3D12BackendTests GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
