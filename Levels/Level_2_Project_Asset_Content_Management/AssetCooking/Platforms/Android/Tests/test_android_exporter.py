@@ -1105,6 +1105,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("cancelPendingAppOpenOpportunity()", bridge)
         self.assertIn("screenAtSchedule.equals(currentGameScreen)", bridge)
         self.assertIn("PRIVACY_OPTIONS_FORM_SHOWING.get()", bridge)
+        self.assertIn("consentFlowInProgress", bridge)
         self.assertIn('normalized.contains("loading")', bridge)
         self.assertIn("if (state.requestId != requestId) return;", bridge)
         self.assertIn("APP_OPEN_TTL_MS", bridge)
