@@ -215,3 +215,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Deadline-aware dispatch:** أصبح Start Deadline جزءاً من بيانات الطابور، وتُقدّم المهمة ذات الموعد الأقرب بين المهام ذات الأولوية الفعالة نفسها، مع اختبار يثبت اختيار الموعد الأقرب حتى لو أُرسل لاحقاً. لا يزال هذا الترتيب محدوداً داخل الأولوية الفعالة، ولا توجد إزالة مبكرة للمهام المنتهية أو ضمان وقت إكمال.
+
+
+- **[تم الإصلاح] `Source/JobSystem.cpp` + `Public/GPlatform/Core/JobSystem.hpp` — worker shutdown deadlock:** أضيف `RequestShutdown()` غير الحاجب، وأصبح `Shutdown()` عند استدعائه من عامل يطلب الإغلاق ويعود دون انتظار lifecycle mutex. أضيف اختبار يبدأ Shutdown خارجياً ثم يجعل العامل يستدعي Shutdown قبل الخروج، ويتحقق من اكتمال join الخارجي. يظل تدمير JobSystem من داخل عامله ممنوعاً ويجب أن يتم بعد الإغلاق الخارجي.
