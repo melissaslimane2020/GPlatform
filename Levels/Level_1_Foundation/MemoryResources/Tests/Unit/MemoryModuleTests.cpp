@@ -247,6 +247,7 @@ int main(){
  void* checked_out = pool_shutdown_manager.allocate_from_pool("shutdown-pool",32);
  assert(checked_out);
  assert(pool_shutdown_manager.Shutdown());
+ assert(pool_shutdown_manager.pool("shutdown-pool")==nullptr);
  assert(pool_shutdown_manager.allocate_from_pool("shutdown-pool",32)==nullptr);
  pool_shutdown_manager.deallocate_to_pool("shutdown-pool",checked_out);
  const auto shutdown_pool_stats = pool_shutdown_manager.pool_snapshot("shutdown-pool");
