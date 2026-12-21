@@ -42,6 +42,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(GPLATFORM_AUDIO_ONLY_BUILD "Configure only the platform-independent GPlatform audio library" OFF)
 option(GPLATFORM_AUDIO_BUILD_TESTS "Build standalone, device-independent audio tests" OFF)
 option(GPLATFORM_BUILD_TESTS "Build GPlatform core and Level 1 foundation tests" OFF)
+option(ENGINE_BUILD_TESTS "Build Level 6 EngineRuntime tests" ${GPLATFORM_BUILD_TESTS})
+option(ENGINE_BUILD_EXAMPLES "Build standalone EngineRuntime examples" OFF)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "GPlatform requires a 64-bit (x64/arm64) toolchain.")
@@ -127,6 +129,11 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 # Foundation owns the diagnostics target before Runtime consumes it.
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 add_subdirectory(Levels/Level_1_Foundation)
+
+# Level 6 is the sole owner of EngineRuntime. Build its standalone support package
+# before CoreEngineRuntime, then expose the canonical engine lifecycle target.
+add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/StandaloneEngine)
+add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime)
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 endif()
