@@ -24,6 +24,9 @@ option(GPLATFORM_EVENTS_BUILD_FUZZERS
 option(GPLATFORM_EVENTS_BUILD_BENCHMARKS
     "Build EventBus performance benchmarks"
     OFF)
+option(GPLATFORM_EVENTS_BUILD_EXAMPLES
+    "Build GPlatform EventBus examples"
+    OFF)
 set(GPLATFORM_EVENTS_SANITIZER "NONE" CACHE STRING
     "EventBus sanitizer profile: NONE, ADDRESS, THREAD, or UNDEFINED")
 set_property(CACHE GPLATFORM_EVENTS_SANITIZER PROPERTY STRINGS
@@ -160,6 +163,10 @@ endif()
 
 if(GPLATFORM_EVENTS_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks)
+endif()
+
+if(GPLATFORM_EVENTS_BUILD_EXAMPLES)
+    add_subdirectory(examples)
 endif()
 
 configure_package_config_file(cmake/GPlatformEventsConfig.cmake.in
