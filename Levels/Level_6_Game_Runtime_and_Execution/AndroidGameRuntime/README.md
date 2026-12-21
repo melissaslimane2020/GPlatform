@@ -547,3 +547,35 @@ if (ads.CanRequestAds()) {
 يحتفظ Level 6 بآخر 128 تشخيصاً، ويرسل كل سجل إلى IAndroidAdsEvents فوراً. أخطاء UMP تصنف ضمن Consent، وفشل تهيئة GMA ضمن Sdk، وفشل mediation adapter ضمن Adapter، وNo Fill/تحميل الوحدة ضمن Network، وفشل العرض أو غياب callback مكافأة صالح قبل إغلاق إعلان مكافأة ضمن Presentation. أخطاء إعداد التصدير تصنف Runtime.
 
 الوقت ليس توقيتاً جدارياً من Java، بل آخر timestamp monotonic متاح لدى Runtime عند معالجة الحدث؛ لذلك قد يكون صفراً إذا وصل الحدث قبل أول tick زمني. لا يجوز استنتاج أن المكافأة مستحقة من سجل غياب callback، ولا يجوز منحها إلا من حدث RewardEarned الذي اجتاز تحقق العقد. يجب أن تعرض أدوات التشخيص domain وoperation وunitKey وrequestId مع message دون كشف بيانات المستخدم أو مفاتيح الإعلانات السرية.
+
+
+## 33. Level 6 Android Ads Test Scope and JNI Boundary
+
+`Tests/AndroidAdsRuntimeTests.cpp` is a native C++ state-machine and host-contract test. Its `FakeBackend` and `FakeEvents` isolate Level 6 policy from the Android SDK and the Android process. The suite verifies the seven configured ad formats, consent and SDK gates, request lifecycle, stale-request rejection, reward de-duplication, persistent-ad visibility, consent-revocation cleanup, and diagnostic/event mapping.
+
+### What these tests prove
+
+- The Level 6 state machine accepts and rejects transitions according to its policy.
+- Backend calls are issued through the `IAndroidAdsBackend` abstraction with the expected unit key, format, and request identity.
+- Events delivered to `IAndroidAdsEvents` contain the expected validated state and payload.
+- `AndroidAdsHostBackend` respects the versioned `GpAndroidAdsApiV1` function-table size and optional API tail.
+- `OnHostEvent(const GpAndroidAdEventV1&)` maps a supplied C ABI event structure into Level 6 ad events, privacy results, and diagnostics.
+
+### What these tests do not prove
+
+The tests that create `GpAndroidAdEventV1` on the C++ stack and call `OnHostEvent` directly do **not** execute the JNI bridge. They do not create or attach a `JNIEnv`, call Java methods, register native callbacks, cross a Java VM boundary, or verify Java-to-native event queue delivery. Describing these cases as JNI transport tests would overstate their coverage. They are C ABI payload validation and mapping tests.
+
+Likewise, `FakeBackend` does not load or display a Google ad, and `FakeEvents` does not prove delivery into a real game-session event queue. Passing this suite is not evidence of Google Mobile Ads SDK runtime success, UMP UI behavior, Android lifecycle integration, or a real reward callback from the SDK.
+
+### Required separate integration coverage
+
+End-to-end JNI verification must be a separate Android instrumentation/integration layer using the real generated Java bridge and native runtime library. It should exercise, at minimum:
+
+1. Java bridge configuration and native host/API registration against the exported application.
+2. Java-to-native callback delivery for loaded, failed, shown, dismissed, reward, consent, and SDK initialization events.
+3. Request IDs and unit keys preserved across the JNI boundary, including stale callback rejection after a newer request.
+4. Native callback registration/unregistration and Activity teardown without callbacks into destroyed runtime state.
+5. Thread handoff to the required Android main thread for SDK/UI work and to the owning Level 6 runtime thread for state mutation.
+6. Error propagation when the native library, method lookup, callback registration, or Java invocation fails.
+
+Until that instrumentation layer is implemented and run on an Android runtime, report the current Level 6 suite as **native state-machine + C ABI contract coverage**, not JNI integration coverage.
