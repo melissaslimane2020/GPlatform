@@ -76,9 +76,9 @@ The public API surface is physically located with its owner; the build graph exp
 | Game host, frame pipeline and fixed timestep | `Level_6.../RuntimeExecution/include/GPlatform/Runtime/` | `GPlatformRuntimeExecution` |
 | Input state and actions | `Level_6.../RuntimeExecution/include/GPlatform/Input/InputSystem.hpp` | `GPlatformRuntimeExecution` |
 | Play-session lifecycle | `Level_6.../GameSessionController/include/GPlatform/Runtime/GameSessionController.hpp` | Level 6 session contract, consumed by RuntimeExecution |
-| World/ECS | `Level_3.../ECSWorld/include/GPlatform/Scene/` | ECSWorld owner include root |
-| Scene orchestration | `Level_3.../SceneManager/include/GPlatform/Scene/` | SceneManager owner include root |
-| Asset identity | `Level_2.../AssetRegistry/include/GPlatform/Project/AssetReference.hpp` | AssetRegistry owner include root |
+| World/ECS | `Level_3.../ECSWorld/include/GPlatform/Scene/` | `GPlatformRuntimeExecution` exposes the ECSWorld owner include root; ECSWorld remains the domain owner |
+| Scene orchestration | `Level_3.../SceneManager/include/GPlatform/Scene/` | `GPlatformRuntimeExecution` exposes the SceneManager owner include root; SceneManager remains the domain owner |
+| Asset identity | `Level_2.../AssetRegistry/include/GPlatform/Project/AssetReference.hpp` | `GPlatformRuntimeExecution` exposes the AssetRegistry owner include root; AssetRegistry remains the domain owner |
 
 There is no repository-root `include/GPlatform` publication tree. RuntimeExecution's interface target exposes only the canonical owner include roots required by its consumers. Existing `GPlatform/...` include spellings are resolved through those owner roots, not through a shadow copy. Any new consumer must link the exporting owner target or explicitly consume that owner's public include root; it must not add the old repository-root include directory.
 
