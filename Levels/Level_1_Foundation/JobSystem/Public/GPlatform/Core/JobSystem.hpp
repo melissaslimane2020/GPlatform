@@ -32,7 +32,7 @@ public:
  template<class F,class...A>auto Submit(JobPriority p,F&&f,A&&...a){return Submit(JobAffinity::Any(),p,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,F&&f,A&&...a){return Submit(af,JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);}
  template<class F,class...A>auto Submit(JobAffinity af,JobPriority p,F&&f,A&&...a){
-  return SubmitImpl(af,p,0,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
+  return SubmitImpl(af,p,JobServiceClass::Production,0,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto SubmitWithStartDeadline(
      std::chrono::steady_clock::time_point deadline,F&&f,A&&...a){
@@ -47,21 +47,35 @@ public:
  template<class F,class...A>auto SubmitWithStartDeadline(
      JobAffinity af,JobPriority p,std::chrono::steady_clock::time_point deadline,
      F&&f,A&&...a){
-  return SubmitImpl(af,p,0,deadline,std::forward<F>(f),std::forward<A>(a)...);
+  return SubmitImpl(af,p,JobServiceClass::Production,0,deadline,std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto SubmitForTenant(std::uint64_t tenantId,F&&f,A&&...a){
-  return SubmitForTenant(tenantId,JobAffinity::Any(),JobPriority::Normal,
+  return SubmitForTenant(tenantId,JobServiceClass::Production,JobPriority::Normal,
       std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto SubmitForTenant(
      std::uint64_t tenantId,JobPriority p,F&&f,A&&...a){
-  return SubmitForTenant(tenantId,JobAffinity::Any(),p,
+  return SubmitForTenant(tenantId,JobServiceClass::Production,p,
       std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto SubmitForTenant(
-     std::uint64_t tenantId,JobAffinity af,JobPriority p,F&&f,A&&...a){
+     std::uint64_t tenantId,JobServiceClass serviceClass,F&&f,A&&...a){
+  return SubmitForTenant(tenantId,serviceClass,JobPriority::Normal,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitForTenant(
+     std::uint64_t tenantId,JobServiceClass serviceClass,JobPriority p,F&&f,A&&...a){
+  return SubmitForTenant(tenantId,JobAffinity::Any(),serviceClass,p,
+      std::forward<F>(f),std::forward<A>(a)...);
+ }
+ template<class F,class...A>auto SubmitForTenant(
+     std::uint64_t tenantId,JobAffinity af,JobServiceClass serviceClass,
+     JobPriority p,F&&f,A&&...a){
   if(tenantId==0)throw std::invalid_argument("tenant id zero is reserved for unscoped jobs");
-  return SubmitImpl(af,p,tenantId,std::nullopt,std::forward<F>(f),std::forward<A>(a)...);
+  if(static_cast<std::size_t>(serviceClass)>3)
+   throw std::invalid_argument("invalid job service class");
+  return SubmitImpl(af,p,serviceClass,tenantId,std::nullopt,
+      std::forward<F>(f),std::forward<A>(a)...);
  }
  template<class F,class...A>auto TrySubmit(F&&f,A&&...a)->std::optional<std::future<std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>>>{
   return TrySubmit(JobAffinity::Any(),JobPriority::Normal,std::forward<F>(f),std::forward<A>(a)...);
@@ -80,8 +94,8 @@ public:
  }
 private:
  template<class F,class...A>auto SubmitImpl(
-     JobAffinity affinity,JobPriority priority,std::uint64_t tenantId,
-     std::optional<std::chrono::steady_clock::time_point> startDeadline,
+     JobAffinity affinity,JobPriority priority,JobServiceClass serviceClass,
+     std::uint64_t tenantId,std::optional<std::chrono::steady_clock::time_point> startDeadline,
      F&&f,A&&...a){
   using R=std::invoke_result_t<std::decay_t<F>,std::decay_t<A>...>;
   const auto id=m_nextJobId.fetch_add(1,std::memory_order_relaxed);
@@ -96,10 +110,10 @@ private:
     }catch(...){ReportFailure(id,priority,std::current_exception());throw;}
    });
   auto future=task->get_future();
-  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority,tenantId});
+  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority,tenantId,serviceClass});
   return future;
  }
- struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::uint64_t tenantId{};std::chrono::steady_clock::time_point enqueuedAt{};};
+ struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::uint64_t tenantId{};JobServiceClass serviceClass{JobServiceClass::Production};std::chrono::steady_clock::time_point enqueuedAt{};};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
