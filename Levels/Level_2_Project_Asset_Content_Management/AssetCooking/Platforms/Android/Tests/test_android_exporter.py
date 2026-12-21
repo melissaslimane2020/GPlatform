@@ -548,6 +548,8 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("BannerAdRequest.Builder", bridge)
         self.assertIn("pollEvent()", bridge)
         self.assertIn("requestPrivacyOptionsForm()", bridge)
+        self.assertIn("PRIVACY_OPTIONS_FORM_SHOWING", bridge)
+        self.assertIn("PRIVACY_OPTIONS_FORM_GENERATION", bridge)
         self.assertIn("entryPoint", bridge)
         self.assertIn("localizedPrivacyText", bridge)
         self.assertIn("toLanguageTag()", bridge)
