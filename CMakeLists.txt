@@ -54,6 +54,14 @@ if(GPLATFORM_AUDIO_ONLY_BUILD)
     enable_testing()
 endif()
 
+if(GPLATFORM_BUILD_TESTS)
+    add_test(NAME GPlatform.ConfigurationProfileSourceOfTruth
+        COMMAND ${CMAKE_COMMAND}
+            -DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles
+            -DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}
+            -P ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake)
+endif()
+
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
@@ -162,7 +170,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 
 # Make the shipped environment profiles available from the build/portable working directory.
-file(COPY "${PROJECT_SOURCE_DIR}/Config/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
+file(COPY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles" DESTINATION "${PROJECT_BINARY_DIR}/Config")
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformD3D11RenderCore GPlatformRenderingBackend GPlatformD3D12BackendTests GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
