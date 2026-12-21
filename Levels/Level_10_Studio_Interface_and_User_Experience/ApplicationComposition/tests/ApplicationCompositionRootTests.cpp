@@ -1,5 +1,9 @@
 #include "GPlatform/Editor/ApplicationCompositionRoot.hpp"
 
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
 #include <cassert>
 #include <stdexcept>
 #include <string>
@@ -73,6 +77,28 @@ int main()
         assert(!root.Initialize());
         assert(root.GetLastError().find("injected failure") != std::string::npos);
         assert(root.GetInitializedStageCount() == 0);
+    }
+
+    {
+        ApplicationCompositionRoot root;
+        std::vector<std::string> trace;
+        assert(root.AddStage("first",
+            [&] { return true; },
+            [&] { trace.emplace_back("first-"); }));
+        assert(root.AddStage("throwing shutdown",
+            [&] { return true; },
+            [&] {
+                trace.emplace_back("throw-");
+                throw std::runtime_error("injected shutdown failure");
+            }));
+        assert(root.AddStage("last",
+            [&] { return true; },
+            [&] { trace.emplace_back("last-"); }));
+        assert(root.Initialize());
+        root.Shutdown();
+        const std::vector<std::string> expected{"last-", "throw-", "first-"};
+        assert(trace == expected);
+        assert(root.GetState() == ApplicationCompositionRoot::State::Stopped);
     }
 
     return 0;
