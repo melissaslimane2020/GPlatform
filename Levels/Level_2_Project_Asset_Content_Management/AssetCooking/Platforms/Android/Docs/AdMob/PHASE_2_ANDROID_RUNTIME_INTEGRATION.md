@@ -66,6 +66,7 @@ Example:
 
 ```json
 {
+  "testMode": true,
   "consent": {
     "required": true,
     "provider": "ump",
