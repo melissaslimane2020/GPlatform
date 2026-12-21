@@ -71,6 +71,35 @@ int main(){
   assert(!recovered.Explain(typeid(UnregisteredRouteEvent),durableContext,true).allowed);
  }
  std::filesystem::remove(policyPath);std::filesystem::remove(policyPath.string()+".lock");
+ // EventBus must finish durable policy bootstrap before creating dispatch workers.
+ const auto busPolicyPath=std::filesystem::temp_directory_path()/"gplatform-event-bus-route-policy-tests.journal";
+ std::filesystem::remove(busPolicyPath);std::filesystem::remove(busPolicyPath.string()+".lock");
+ {
+  EventRouter seed;std::string bootstrapError;assert(seed.EnablePersistence(busPolicyPath,bootstrapError));
+  EventRouteRule startupRule;startupRule.version=1;startupRule.channel="startup.events";startupRule.tenantId="tenant-a";
+  assert(seed.CommitPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",1,{startupRule},bootstrapError));
+ }
+ {
+  EventBusConfig secureConfig;secureConfig.requirePersistentRoutePolicies=true;
+  secureConfig.routePolicyBootstrap=[&](EventRouter&router,std::string&error){
+   return router.EnablePersistence(busPolicyPath,error)&&router.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",1,error);
+  };
+  EventBus secureBus(secureConfig);
+  EventContext startupContext;startupContext.channel="startup.events";startupContext.tenantId="tenant-a";startupContext.classification=DataClassification::Confidential;
+  auto startupDecision=secureBus.Router().Explain(typeid(RoutedContractEvent),startupContext,true);
+  assert(startupDecision.allowed&&startupDecision.ruleVersion==1);
+  secureBus.Shutdown(true);
+  EventBusConfig missingBootstrap;missingBootstrap.requirePersistentRoutePolicies=true;bool bootstrapRequired=false;
+  try{EventBus invalidBus(missingBootstrap);}catch(const std::invalid_argument&){bootstrapRequired=true;}
+  assert(bootstrapRequired);
+  EventBusConfig mismatchConfig;mismatchConfig.requirePersistentRoutePolicies=true;
+  mismatchConfig.routePolicyBootstrap=[&](EventRouter&router,std::string&error){
+   return router.EnablePersistence(busPolicyPath,error)&&router.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",2,error);
+  };
+  bool versionMismatchRejected=false;try{EventBus invalidVersion(mismatchConfig);}catch(const std::invalid_argument&){versionMismatchRejected=true;}
+  assert(versionMismatchRejected);
+ }
+ std::filesystem::remove(busPolicyPath);std::filesystem::remove(busPolicyPath.string()+".lock");
  EventRetryPolicy retry;retry.initialDelay=std::chrono::milliseconds{100};retry.maxDelay=std::chrono::milliseconds{500};retry.jitterRatio=0.25;assert(retry.Valid());
  auto jittered=retry.DelayForJittered(2,42);assert(jittered.count()>=0&&jittered<=retry.maxDelay);assert(retry.DelayForJittered(2,42)==jittered);
  bus.Shutdown(true);
