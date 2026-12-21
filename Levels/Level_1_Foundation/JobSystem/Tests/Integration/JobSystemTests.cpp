@@ -56,10 +56,14 @@ int main()
     Require(faultJobs.Start(1));
     std::atomic<int> handledFailures{0};
     std::atomic<bool> handlerContextValid{false};
+    std::atomic<bool> handlerTenantContextValid{false};
     faultJobs.SetFailureHandler([&](const GPlatform::Core::JobFailure& failure)
     {
         if (failure.jobId != 0 && failure.workerIndex == 0 && failure.exception)
             handlerContextValid.store(true, std::memory_order_release);
+        if (failure.tenantId == 0 &&
+            failure.serviceClass == GPlatform::Core::JobServiceClass::Production)
+            handlerTenantContextValid.store(true, std::memory_order_release);
         handledFailures.fetch_add(1, std::memory_order_relaxed);
     });
     auto isolatedFailure = faultJobs.Submit(GPlatform::Core::JobPriority::High, []
@@ -73,6 +77,7 @@ int main()
     Require(handledFailures.load(std::memory_order_relaxed) == 1);
     Require(faultJobs.FailureCount() == 1);
     Require(handlerContextValid.load(std::memory_order_acquire));
+    Require(handlerTenantContextValid.load(std::memory_order_acquire));
 
     // Even a throwing failure handler cannot terminate a worker.
     faultJobs.SetFailureHandler([](const GPlatform::Core::JobFailure&)
