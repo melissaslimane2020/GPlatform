@@ -183,7 +183,7 @@ class AndroidExporterTests(unittest.TestCase):
         output = self.root / "generated-consent-policy"
         exporter.generate(self.manifest_path, output)
         bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
-        for expected in ("ConsentDebugSettings.Builder", "DEBUG_GEOGRAPHY_EEA", "addTestDeviceHashedId", "resetStateBeforeRequest", "setTagForUnderAgeOfConsent", "AgeRestrictedTreatment.CHILD", "MAX_AD_CONTENT_RATING_G", "DEBUG_SETTINGS_ALLOWED = true", "consentStatusName"):
+        for expected in ("ConsentDebugSettings.Builder", "DEBUG_GEOGRAPHY_EEA", "addTestDeviceHashedId", "resetStateBeforeRequest", "setTagForUnderAgeOfConsent", "AgeRestrictedTreatment.CHILD", "MAX_AD_CONTENT_RATING_G", "DEBUG_SETTINGS_ALLOWED = true", "consentStatusName", "consentStatusNormallyAllowsAds"):
             self.assertIn(expected, bridge)
         generated_test = (output / "app/src/androidTest/java/com/example/samplegame/PrivacyOptionsAccessibilityTest.java").read_text(encoding="utf-8")
         self.assertIn("testConsentStatusClassificationCoversUnknownRequiredAndNotRequired", generated_test)
