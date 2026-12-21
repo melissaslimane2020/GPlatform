@@ -1,6 +1,12 @@
+include(GNUInstallDirs)
+
 add_library(GPlatformCommandScheduling INTERFACE)
 target_include_directories(GPlatformCommandScheduling INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+set_target_properties(GPlatformCommandScheduling PROPERTIES
+    EXPORT_NAME CommandScheduling
 )
 target_compile_features(GPlatformCommandScheduling INTERFACE cxx_std_20)
 
@@ -23,3 +29,8 @@ if(GPLATFORM_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.CommandScheduling COMMAND GPlatformCommandSchedulingTests)
 endif()
+
+# This header-only contract is part of the installed runtime dependency closure.
+install(DIRECTORY include/GPlatform/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform
+)
