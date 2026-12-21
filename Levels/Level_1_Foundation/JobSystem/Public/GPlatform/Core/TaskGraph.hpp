@@ -159,7 +159,7 @@ namespace GPlatform::Core
                         hasPredecessor = true;
                     }
                 }
-                distance[id] = best + m_nodes[id].estimate;
+                distance[id] = SaturatingAdd(best, m_nodes[id].estimate);
             }
 
             TaskGraphCriticalPath result;
@@ -252,6 +252,14 @@ namespace GPlatform::Core
         std::size_t Size() const noexcept { return m_nodes.size(); }
 
     private:
+        static std::chrono::nanoseconds SaturatingAdd(
+            const std::chrono::nanoseconds left,
+            const std::chrono::nanoseconds right) noexcept
+        {
+            const auto maximum = std::chrono::nanoseconds::max();
+            return right > maximum - left ? maximum : left + right;
+        }
+
         static std::uint64_t NextGraphId() noexcept
         {
             static std::atomic<std::uint64_t> next{1};
@@ -296,7 +304,7 @@ namespace GPlatform::Core
                 auto best = std::chrono::nanoseconds::zero();
                 for (const auto dependency : m_nodes[id].dependencies)
                     best = std::max(best, distance[dependency]);
-                distance[id] = best + m_nodes[id].estimate;
+                distance[id] = SaturatingAdd(best, m_nodes[id].estimate);
             }
             return distance.empty() ? std::chrono::nanoseconds::zero()
                 : *std::max_element(distance.begin(), distance.end());
