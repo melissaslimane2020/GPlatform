@@ -68,6 +68,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Level 2 generated SDK adapter. Level 6 owns request policy and consumes its event queue. */
 public final class GPlatformAdMobBridge {
@@ -122,16 +123,28 @@ public final class GPlatformAdMobBridge {
     private static View.OnLayoutChangeListener privacyOptionsLayoutListener;
     private static final AtomicBoolean PRIVACY_OPTIONS_FORM_SHOWING = new AtomicBoolean(false);
     private static final AtomicInteger PRIVACY_OPTIONS_FORM_GENERATION = new AtomicInteger(0);
+    private static final AtomicLong INTERNAL_BANNER_REQUEST_ID = new AtomicLong(1L);
+    private static volatile String currentGameScreen = "";
+    private static FrameLayout reservedBannerRoot;
+    private static int[] reservedBannerBasePadding;
+    private static UnitState reservedBannerState;
     private static PrivacyOptionsCallback activePrivacyOptionsCallback;
     private static volatile String lastError;
 
     private static final class Unit {
         final String key, format, adUnitId, rewardItem, placement, trigger;
         final int rewardAmount;
-        Unit(String key, String format, String adUnitId, String rewardItem, int rewardAmount, String placement, String trigger) {
+        final java.util.Set<String> visibleOnScreens;
+        final String bannerSize;
+        final boolean reserveContentSpace;
+        Unit(String key, String format, String adUnitId, String rewardItem, int rewardAmount,
+             String placement, String trigger, java.util.Set<String> visibleOnScreens,
+             String bannerSize, boolean reserveContentSpace) {
             this.key = key; this.format = format; this.adUnitId = adUnitId;
             this.rewardItem = rewardItem; this.rewardAmount = rewardAmount;
             this.placement = placement; this.trigger = trigger;
+            this.visibleOnScreens = visibleOnScreens; this.bannerSize = bannerSize;
+            this.reserveContentSpace = reserveContentSpace;
         }
     }
 
@@ -142,6 +155,10 @@ public final class GPlatformAdMobBridge {
         NativeAd nativeAd;
         View overlay;
         boolean rewardSent;
+        int bannerWidthDp = -1;
+        FrameLayout bannerRoot;
+        View.OnLayoutChangeListener bannerRootLayoutListener;
+        View.OnLayoutChangeListener bannerViewLayoutListener;
     }
 
     public interface PrivacyOptionsCallback { void onDismissed(String error); }
@@ -166,10 +183,24 @@ public final class GPlatformAdMobBridge {
                 String format = item.getString("format");
                 String id = item.getString(testMode ? "testUnitId" : "productionUnitId");
                 JSONObject reward = item.optJSONObject("reward");
+                JSONObject banner = item.optJSONObject("banner");
+                java.util.Set<String> visibleOnScreens = new java.util.HashSet<>();
+                String bannerSize = "adaptive_banner".equals(format) ? "adaptive" : "standard";
+                boolean reserveContentSpace = true;
+                if (banner != null) {
+                    JSONArray screens = banner.optJSONArray("visibleOnScreens");
+                    if (screens != null) for (int screenIndex = 0; screenIndex < screens.length(); ++screenIndex) {
+                        String screen = screens.optString(screenIndex, "").trim();
+                        if (!screen.isEmpty()) visibleOnScreens.add(screen);
+                    }
+                    bannerSize = banner.optString("size", bannerSize);
+                    reserveContentSpace = banner.optBoolean("reserveContentSpace", true);
+                }
                 Unit unit = new Unit(key, format, id,
                         reward == null ? "" : reward.optString("item", ""),
                         reward == null ? 0 : reward.optInt("amount", 0),
-                        item.optString("placement", "bottom"), item.optString("trigger", ""));
+                        banner == null ? item.optString("placement", "bottom") : banner.optString("position", item.optString("placement", "bottom")),
+                        item.optString("trigger", ""), visibleOnScreens, bannerSize, reserveContentSpace);
                 if (UNITS.put(key, unit) != null) throw new IllegalStateException("Duplicate ad unit key: " + key);
                 STATES.put(key, new UnitState());
             }
@@ -484,7 +515,15 @@ public final class GPlatformAdMobBridge {
     public static void onActivityConfigurationChanged(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         activityRef = new WeakReference<>(activity);
-        MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
+        MAIN.post(() -> {
+            updatePrivacyOptionsEntryPoint(activity);
+            for (Map.Entry<String, UnitState> entry : STATES.entrySet()) {
+                Unit unit = UNITS.get(entry.getKey());
+                if (isBanner(unit) && entry.getValue().bannerView != null)
+                    resizeBannerForCurrentWindow(activity, unit, entry.getValue());
+            }
+            updateBannerPresentation(activity);
+        });
     }
 
     /** Releases Activity-owned views before Android destroys/recreates the window. */
@@ -720,20 +759,133 @@ public final class GPlatformAdMobBridge {
         }
     }
 
+    private static boolean isBanner(Unit unit) {
+        return unit != null && ("banner".equals(unit.format) || "adaptive_banner".equals(unit.format));
+    }
+
+    private static boolean isBannerEligible(Unit unit) {
+        return unit.visibleOnScreens.isEmpty() || unit.visibleOnScreens.contains(currentGameScreen);
+    }
+
+    /** Game integration point: call whenever the active scene/screen changes. */
+    public static void setCurrentGameScreen(String screenId) {
+        final String normalized = screenId == null ? "" : screenId.trim();
+        MAIN.post(() -> {
+            currentGameScreen = normalized;
+            updateBannerPresentation(activityRef.get());
+        });
+    }
+
+    private static void updateBannerPresentation(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        Unit selected = null;
+        for (Unit unit : UNITS.values()) {
+            if (isBanner(unit) && isBannerEligible(unit)) { selected = unit; break; }
+        }
+        for (Map.Entry<String, UnitState> entry : STATES.entrySet()) {
+            Unit unit = UNITS.get(entry.getKey());
+            UnitState state = entry.getValue();
+            if (!isBanner(unit) || state.bannerView == null) continue;
+            boolean visible = unit == selected && runtimeResumed && isReady() && state.ad != null;
+            state.bannerView.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (visible) reserveBannerSpace(unit, state);
+            else if (reservedBannerState == state) restoreBannerReservation();
+        }
+        if (selected != null) {
+            UnitState state = STATES.get(selected.key);
+            if (state != null && state.bannerView == null && canRequestAds() && sdkInitialized) {
+                long requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
+                if (requestId <= 0) requestId = INTERNAL_BANNER_REQUEST_ID.incrementAndGet();
+                loadOnMain(activity, selected.key, requestId);
+            }
+        }
+    }
+
+    private static AdSize bannerSize(Activity activity, Unit unit, int widthDp) {
+        return "standard".equals(unit.bannerSize) && "banner".equals(unit.format)
+                ? AdSize.BANNER : AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, Math.max(1, widthDp));
+    }
+
+    private static void resizeBannerForCurrentWindow(Activity activity, Unit unit, UnitState state) {
+        if (state.bannerView == null || state.bannerRoot == null) return;
+        FrameLayout root = state.bannerRoot;
+        int availablePx = Math.max(1, root.getWidth() - root.getPaddingLeft() - root.getPaddingRight());
+        if (availablePx <= 1) {
+            DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+            availablePx = Math.max(1, metrics.widthPixels - root.getPaddingLeft() - root.getPaddingRight());
+        }
+        int widthDp = Math.max(1, Math.round(availablePx / activity.getResources().getDisplayMetrics().density));
+        if (widthDp == state.bannerWidthDp) return;
+        state.bannerWidthDp = widthDp;
+        state.bannerView.resize(bannerSize(activity, unit, widthDp));
+        state.bannerView.requestLayout();
+    }
+
+    private static void reserveBannerSpace(Unit unit, UnitState state) {
+        if (!unit.reserveContentSpace || state.bannerView == null || state.bannerRoot == null ||
+                state.bannerView.getHeight() <= 0) return;
+        FrameLayout root = state.bannerRoot;
+        if (reservedBannerRoot != root) {
+            restoreBannerReservation();
+            reservedBannerRoot = root;
+            reservedBannerBasePadding = new int[] {root.getPaddingLeft(), root.getPaddingTop(),
+                    root.getPaddingRight(), root.getPaddingBottom()};
+        }
+        int height = state.bannerView.getHeight();
+        int top = reservedBannerBasePadding[1] + (unit.placement.startsWith("top") ? height : 0);
+        int bottom = reservedBannerBasePadding[3] + (unit.placement.startsWith("bottom") ? height : 0);
+        root.setPadding(reservedBannerBasePadding[0], top, reservedBannerBasePadding[2], bottom);
+        ViewGroup.LayoutParams raw = state.bannerView.getLayoutParams();
+        if (raw instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) raw;
+            if (unit.placement.startsWith("top")) params.topMargin = -height;
+            else params.bottomMargin = -height;
+            state.bannerView.setLayoutParams(params);
+        }
+        reservedBannerState = state;
+    }
+
+    private static void restoreBannerReservation() {
+        if (reservedBannerRoot != null && reservedBannerBasePadding != null) {
+            reservedBannerRoot.setPadding(reservedBannerBasePadding[0], reservedBannerBasePadding[1],
+                    reservedBannerBasePadding[2], reservedBannerBasePadding[3]);
+        }
+        if (reservedBannerState != null && reservedBannerState.bannerView != null) {
+            ViewGroup.LayoutParams raw = reservedBannerState.bannerView.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams) {
+                FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) raw;
+                params.topMargin = 0;
+                params.bottomMargin = 0;
+                reservedBannerState.bannerView.setLayoutParams(params);
+            }
+        }
+        reservedBannerRoot = null;
+        reservedBannerBasePadding = null;
+        reservedBannerState = null;
+    }
+
     private static void loadBanner(Activity activity, Unit unit, UnitState state) {
         final long requestId = state.requestId;
         AdView view = new AdView(activity);
         state.bannerView = view;
-        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
-        int widthDp = Math.max(1, Math.round(metrics.widthPixels / metrics.density));
-        AdSize size = "adaptive_banner".equals(unit.format)
-                ? AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, widthDp) : AdSize.BANNER;
         FrameLayout root = activity.findViewById(android.R.id.content);
+        state.bannerRoot = root;
+        DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
+        int widthDp = Math.max(1, Math.round((root.getWidth() > 0 ? root.getWidth() : metrics.widthPixels) / metrics.density));
+        state.bannerWidthDp = widthDp;
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, placementGravity(unit.placement));
+        view.setVisibility(View.GONE);
         root.addView(view, params);
-        view.setVisibility(runtimeResumed ? View.VISIBLE : View.GONE);
-        view.loadAd(new BannerAdRequest.Builder(unit.adUnitId, size).build(),
+        state.bannerRootLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                resizeBannerForCurrentWindow(activity, unit, state);
+        root.addOnLayoutChangeListener(state.bannerRootLayoutListener);
+        state.bannerViewLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (state.requestId == requestId && state.bannerView == view && view.getVisibility() == View.VISIBLE)
+                reserveBannerSpace(unit, state);
+        };
+        view.addOnLayoutChangeListener(state.bannerViewLayoutListener);
+        view.loadAd(new BannerAdRequest.Builder(unit.adUnitId, bannerSize(activity, unit, widthDp)).build(),
                 new AdLoadCallback<BannerAd>() {
                     @Override public void onAdLoaded(BannerAd ad) {
                         if (state.requestId != requestId || state.bannerView != view) { ad.destroy(); return; }
@@ -743,6 +895,7 @@ public final class GPlatformAdMobBridge {
                             @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
                         });
                         emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                        updateBannerPresentation(activity);
                     }
                     @Override public void onAdFailedToLoad(LoadAdError error) {
                         if (state.requestId != requestId || state.bannerView != view) return;
@@ -855,8 +1008,11 @@ public final class GPlatformAdMobBridge {
         }
         switch (unit.format) {
             case "banner": case "adaptive_banner":
-                if (state.bannerView != null) state.bannerView.setVisibility(View.VISIBLE);
-                emit(key, requestId, SHOWN, 0, 0, "", "");
+                if (state.bannerView != null && isBannerEligible(unit)) {
+                    state.bannerView.setVisibility(View.VISIBLE);
+                    reserveBannerSpace(unit, state);
+                    emit(key, requestId, SHOWN, 0, 0, "", "");
+                } else emit(key, requestId, SHOW_FAILED, 5, 0, "", "Banner is not assigned to the active game screen.");
                 break;
             case "native": showNative(activity, unit, state); break;
             case "interstitial": showInterstitial(activity, unit, state); break;
@@ -1045,10 +1201,19 @@ public final class GPlatformAdMobBridge {
 
     private static void destroyState(UnitState state) {
         if (state.bannerView != null) {
+            if (state.bannerRoot != null && state.bannerRootLayoutListener != null)
+                state.bannerRoot.removeOnLayoutChangeListener(state.bannerRootLayoutListener);
+            if (state.bannerViewLayoutListener != null)
+                state.bannerView.removeOnLayoutChangeListener(state.bannerViewLayoutListener);
+            if (reservedBannerState == state) restoreBannerReservation();
             ViewGroup parent = (ViewGroup) state.bannerView.getParent();
             if (parent != null) parent.removeView(state.bannerView);
             state.bannerView.destroy();
             state.bannerView = null;
+            state.bannerRoot = null;
+            state.bannerRootLayoutListener = null;
+            state.bannerViewLayoutListener = null;
+            state.bannerWidthDp = -1;
         }
         if (state.overlay != null) {
             ViewGroup parent = (ViewGroup) state.overlay.getParent();
@@ -1093,6 +1258,7 @@ public final class GPlatformAdMobBridge {
                     state.overlay.setVisibility(show ? View.VISIBLE : View.GONE);
             }
             updatePrivacyOptionsEntryPoint(activityRef.get());
+            updateBannerPresentation(activityRef.get());
         });
     }
 
@@ -1105,6 +1271,8 @@ public final class GPlatformAdMobBridge {
             STATES.clear();
             EVENTS.clear();
             runtimeResumed = false;
+            currentGameScreen = "";
+            restoreBannerReservation();
             PRIVACY_OPTIONS_FORM_GENERATION.incrementAndGet();
             PRIVACY_OPTIONS_FORM_SHOWING.set(false);
             activePrivacyOptionsCallback = null;
