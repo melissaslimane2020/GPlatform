@@ -563,6 +563,7 @@ def generate(manifest_path, output):
         profile_signing = 'signingConfig = signingConfigs.getByName("debug")' if m["build"]["signingPolicy"] == "debug" else release_signing
         lock = load_lock()
         locked_activity = lock["gameActivity"]
+        test_runner = 'testInstrumentationRunner = "android.test.InstrumentationTestRunner"' if "ads" in m else ""
         dependency_lines = [f'implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}")']
         if "ads" in m:
             require(isinstance(lock.get("admob"), dict), "Android toolchain lock does not pin the AdMob SDK and UMP versions.")
@@ -647,6 +648,126 @@ public final class GPlatformGameActivity extends GameActivity {{
  {activity_on_create}
 }}
 ''')
+
+        if "ads" in m:
+            test_java_dir = app / "src/androidTest/java" / package.replace(".", "/")
+            test_java_dir.mkdir(parents=True, exist_ok=True)
+            write(app / "src/androidTest/AndroidManifest.xml", f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <application>
+  <activity android:name="{package}.PrivacyOptionsTestActivity" android:exported="false" />
+ </application>
+</manifest>
+''')
+            write(test_java_dir / "PrivacyOptionsTestActivity.java", """package __PACKAGE__;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.widget.FrameLayout;
+
+public final class PrivacyOptionsTestActivity extends Activity {
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        GPlatformAdMobBridge.configure();
+        setContentView(new FrameLayout(this));
+    }
+}
+""".replace("__PACKAGE__", package))
+            write(test_java_dir / "PrivacyOptionsAccessibilityTest.java", """package __PACKAGE__;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.test.InstrumentationTestCase;
+import java.lang.reflect.Field;
+
+public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCase {
+    private Activity launchTestActivity() {
+        Intent intent = new Intent();
+        intent.setClassName(getInstrumentation().getTargetContext(),
+                getInstrumentation().getTargetContext().getPackageName() + ".PrivacyOptionsTestActivity");
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return getInstrumentation().startActivitySync(intent);
+    }
+
+    private Button findPrivacyButton(View view) {
+        if (view instanceof Button && "gplatform.privacy.options".equals(view.getTag()))
+            return (Button) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); ++i) {
+                Button found = findPrivacyButton(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private Button attachPrivacyButton(Activity activity) throws Exception {
+        Field required = GPlatformAdMobBridge.class.getDeclaredField("privacyOptionsRequired");
+        required.setAccessible(true);
+        required.setBoolean(null, true);
+        getInstrumentation().runOnMainSync(() ->
+                GPlatformAdMobBridge.onActivityConfigurationChanged(activity));
+        getInstrumentation().waitForIdleSync();
+        return findPrivacyButton((View) activity.findViewById(android.R.id.content));
+    }
+
+    public void testPrivacyButtonExposesAccessibleNameAndActivation() throws Exception {
+        Activity activity = launchTestActivity();
+        try {
+            Button button = attachPrivacyButton(activity);
+            assertNotNull("privacy entry point is attached to the Activity window", button);
+            assertTrue("button is focusable", button.isFocusable());
+            assertTrue("button is clickable", button.isClickable());
+            assertTrue("button participates in accessibility", button.isImportantForAccessibility());
+            assertTrue("touch target is at least 48dp high",
+                    button.getMinimumHeight() >= Math.round(48 * activity.getResources()
+                            .getDisplayMetrics().density));
+            assertNotNull("accessible description is present", button.getContentDescription());
+            assertTrue(button.getContentDescription().toString().trim().length() > 0);
+            AccessibilityNodeInfo node = button.createAccessibilityNodeInfo();
+            assertNotNull(node.getContentDescription());
+            assertTrue("accessibility node exposes click action", node.isClickable());
+            assertTrue("accessibility activation reaches the click listener",
+                    button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+        } finally {
+            activity.finish();
+            getInstrumentation().waitForIdleSync();
+        }
+    }
+
+    public void testResizeAndActivityRecreationRebindPrivacyButton() throws Exception {
+        Activity first = launchTestActivity();
+        Button firstButton = attachPrivacyButton(first);
+        assertNotNull(firstButton);
+        FrameLayout firstRoot = first.findViewById(android.R.id.content);
+        getInstrumentation().runOnMainSync(() ->
+                firstRoot.layout(0, 0, Math.max(1, firstRoot.getWidth()) + 80,
+                        Math.max(1, firstRoot.getHeight()) + 60));
+        assertSame("window resize preserves the attached entry point", firstRoot, firstButton.getParent());
+
+        getInstrumentation().runOnMainSync(() -> GPlatformAdMobBridge.onActivityDestroyed(first));
+        getInstrumentation().waitForIdleSync();
+        assertNull("destroyed Activity releases its button", firstButton.getParent());
+        first.finish();
+        getInstrumentation().waitForIdleSync();
+
+        Activity recreated = launchTestActivity();
+        try {
+            Button recreatedButton = attachPrivacyButton(recreated);
+            assertNotNull("recreated Activity receives a new entry point", recreatedButton);
+            assertSame(recreated.findViewById(android.R.id.content), recreatedButton.getParent());
+        } finally {
+            recreated.finish();
+            getInstrumentation().waitForIdleSync();
+        }
+    }
+}
+""".replace("__PACKAGE__", package))
         host_template = template_root / "app/src/main/cpp/GameActivityHost.cpp"
         require(host_template.is_file(), "Level 2 GameActivity host template is missing.")
         shutil.copy2(host_template, cpp / "GameActivityHost.cpp")
