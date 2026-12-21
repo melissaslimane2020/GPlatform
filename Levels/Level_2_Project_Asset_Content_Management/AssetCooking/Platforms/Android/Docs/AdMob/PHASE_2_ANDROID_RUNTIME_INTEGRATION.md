@@ -2,7 +2,7 @@
 
 ## Scope
 
-Level 2 Android Exporter conditionally wires Google Mobile Ads Next-Gen and Google User Messaging Platform (UMP) into generated Android projects. This phase performs consent collection and SDK initialization only. It does not load, display, or claim support for any ad format. Level 10 Studio UI remains out of scope.
+Level 2 Android Exporter conditionally wires Google Mobile Ads Next-Gen and Google User Messaging Platform (UMP) into generated Android projects. The generated bridge performs consent collection and SDK initialization and now includes managed Banner and Adaptive Banner presentation. Other formats remain governed by the Level 6 runtime hand-off and their format-specific generated adapters. Level 10 Studio UI remains out of scope.
 
 ## Locked dependencies
 
