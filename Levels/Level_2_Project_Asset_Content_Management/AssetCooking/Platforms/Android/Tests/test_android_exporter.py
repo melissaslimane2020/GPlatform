@@ -250,8 +250,8 @@ class AndroidExporterTests(unittest.TestCase):
     def test_release_export_rejects_test_mode(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["build"]["variant"] = "release"
-        self.manifest["build"]["signingPolicy"] = "debug"
-        self.manifest["build"].pop("expectedSigningCertificateSha256", None)
+        self.manifest["build"]["signingPolicy"] = "external"
+        self.manifest["build"]["expectedSigningCertificateSha256"] = "b" * 64
         self.manifest["sourceRevision"] = "a" * 40
         with self.assertRaisesRegex(exporter.ExportError, "testMode must be false"):
             exporter.validate(self.manifest, self.manifest_path)
