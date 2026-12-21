@@ -3,7 +3,6 @@ add_library(GPlatformRenderingBackend STATIC
     src/D3D12Backend.cpp
 )
 target_include_directories(GPlatformRenderingBackend PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
 )
