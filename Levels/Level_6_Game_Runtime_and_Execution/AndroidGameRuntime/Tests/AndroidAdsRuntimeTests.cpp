@@ -37,7 +37,11 @@ public:
 class FakeEvents final : public IAndroidAdsEvents {
 public:
     void OnAdEvent(const AndroidAdEvent& event) noexcept override { received.push_back(event); }
+    void OnAdsDiagnostic(const AndroidAdsDiagnostic& diagnostic) noexcept override {
+        diagnostics.push_back(diagnostic);
+    }
     std::vector<AndroidAdEvent> received;
+    std::vector<AndroidAdsDiagnostic> diagnostics;
 };
 
 AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
@@ -149,5 +153,65 @@ int main() {
     std::strncpy(raw.unit_key, "jni-unit", sizeof(raw.unit_key) - 1);
     hostRuntime.OnHostEvent(raw);
     assert(hostRuntime.State("jni-unit") == AndroidAdState::Loaded);
+
+    // SDK initialization diagnostics cross the same JNI/C ABI event queue as ad events.
+    FakeBackend diagnosticBackend;
+    FakeEvents diagnosticEvents;
+    AndroidAdsRuntime diagnosticRuntime(diagnosticBackend, diagnosticEvents);
+    assert(diagnosticRuntime.Configure({
+        unit("diagnostic-unit", AndroidAdFormat::Interstitial)}));
+    auto sendSdkDiagnostic = [&](std::uint32_t type, std::uint64_t attempt,
+                                 std::int32_t error, std::int32_t latency,
+                                 const char* component, const char* message) {
+        GpAndroidAdEventV1 diagnostic{};
+        diagnostic.struct_size = sizeof(diagnostic);
+        diagnostic.event_type = type;
+        diagnostic.request_id = attempt;
+        diagnostic.error_code = error;
+        diagnostic.reward_amount = latency;
+        std::strncpy(diagnostic.unit_key, "__gplatform_sdk__", sizeof(diagnostic.unit_key) - 1);
+        std::strncpy(diagnostic.reward_item, component, sizeof(diagnostic.reward_item) - 1);
+        std::strncpy(diagnostic.message, message, sizeof(diagnostic.message) - 1);
+        diagnosticRuntime.OnHostEvent(diagnostic);
+    };
+    sendSdkDiagnostic(GP_ANDROID_ADS_SDK_INIT_STARTED, 1, 0, 0, "GMA",
+                      "Initialization attempt started.");
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::Initializing);
+    sendSdkDiagnostic(GP_ANDROID_ADS_SDK_RETRY_SCHEDULED, 1, -1, 0, "GMA",
+                      "retry_after_ms=1000; transient initialization exception");
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::RetryScheduled);
+    assert(diagnosticEvents.diagnostics.back().retryAfterMs == 1000);
+    sendSdkDiagnostic(GP_ANDROID_ADS_SDK_INIT_STARTED, 2, 0, 0, "GMA",
+                      "Second initialization attempt started.");
+    sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 2, 1, 84, "SampleMediationAdapter",
+                      "state=FAILED; adapter initialization rejected.");
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::ComponentFailed);
+    assert(diagnosticEvents.diagnostics.back().component == "SampleMediationAdapter");
+    assert(diagnosticEvents.diagnostics.back().latencyMs == 84);
+    sendSdkDiagnostic(GP_ANDROID_ADS_SDK_INIT_COMPLETED, 2, 0, 215, "GMA",
+                      "Initialization callback completed; total_latency_ms=215");
+    assert(diagnosticEvents.diagnostics.back().state == AndroidAdsInitializationState::Ready);
+    assert(diagnosticEvents.diagnostics.back().latencyMs == 215);
+    assert(diagnosticRuntime.InitializationDiagnostics().size() == 5);
+    assert(diagnosticEvents.diagnostics.size() == 5);
+
+    // Unit-specific load failures are retained as component diagnostics as well.
+    diagnosticRuntime.SetConsentAndSdkReady(true, true);
+    assert(diagnosticRuntime.Load("diagnostic-unit"));
+    GpAndroidAdEventV1 unitFailure{};
+    unitFailure.struct_size = sizeof(unitFailure);
+    unitFailure.event_type = GP_ANDROID_AD_LOAD_FAILED;
+    unitFailure.request_id = diagnosticRuntime.RequestId("diagnostic-unit");
+    unitFailure.error_code = 3;
+    std::strncpy(unitFailure.unit_key, "diagnostic-unit", sizeof(unitFailure.unit_key) - 1);
+    std::strncpy(unitFailure.message, "No fill from ad network.", sizeof(unitFailure.message) - 1);
+    diagnosticRuntime.OnHostEvent(unitFailure);
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::ComponentFailed);
+    assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
+    assert(diagnosticEvents.diagnostics.back().errorCode == 3);
     return 0;
 }
