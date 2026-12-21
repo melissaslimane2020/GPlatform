@@ -13,7 +13,7 @@ int main(){using namespace GPlatform::Events;EventBus bus(EventBusConfig{EventQu
  struct ChurnEvent{};
  EventBus asyncBus(EventBusConfig{EventQueuePolicy{4096,QueueOverflow::RejectNewest},4,true});
  asyncBus.Router().SetAllowUnregisteredLocal(true);
- std::atomic<std::uint64_t> completions{0},delivered{0},invalid{0};
+ std::atomic<std::uint64_t> completions{0},delivered{0},noSubscribers{0},invalid{0};
  EventSubscriptionOptions churnOptions;churnOptions.maxPendingDeliveries=2048;churnOptions.maxAsyncInFlight=4;
  auto subscription=asyncBus.Subscribe<ChurnEvent>([&](const ChurnEvent&){delivered.fetch_add(1,std::memory_order_relaxed);},churnOptions);
  std::thread churn([&]{
@@ -26,7 +26,8 @@ int main(){using namespace GPlatform::Events;EventBus bus(EventBusConfig{EventQu
  for(int producer=0;producer<4;++producer)asyncProducers.emplace_back([&]{
   for(int i=0;i<250;++i){
    const auto accepted=asyncBus.PublishAsync(ChurnEvent{},{},[&](const EventResult&result){
-    if(result.status!=EventStatus::Delivered&&result.status!=EventStatus::NoSubscribers)invalid.fetch_add(1,std::memory_order_relaxed);
+    if(result.status==EventStatus::NoSubscribers)noSubscribers.fetch_add(1,std::memory_order_relaxed);
+    else if(result.status!=EventStatus::Delivered)invalid.fetch_add(1,std::memory_order_relaxed);
     completions.fetch_add(1,std::memory_order_release);
    });
    assert(accepted.status==EventStatus::AcceptedQueued);
@@ -37,5 +38,5 @@ int main(){using namespace GPlatform::Events;EventBus bus(EventBusConfig{EventQu
  assert(asyncBus.ShutdownForStatus(std::chrono::seconds(5),true)==EventShutdownStatus::Stopped);
  assert(completions.load(std::memory_order_acquire)==1000);
  assert(invalid.load(std::memory_order_relaxed)==0);
- assert(delivered.load(std::memory_order_relaxed)<=1000);
+ assert(delivered.load(std::memory_order_relaxed)+noSubscribers.load(std::memory_order_relaxed)==1000);
 }
