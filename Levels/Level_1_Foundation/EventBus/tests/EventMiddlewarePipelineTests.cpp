@@ -119,6 +119,7 @@ int main() {
     assert(result.status == EventStatus::MiddlewareRejected);
     assert(result.message.find("exceeded its execution budget") != std::string::npos);
 
+    context.classification = DataClassification::Internal;
     EventMiddlewarePipeline duplicateContinuation;
     duplicateContinuation.Add(Descriptor("test.duplicate-next", EventMiddlewarePhase::BeforeDelivery),
         [](const EventContext&, const EventNext& next) {
