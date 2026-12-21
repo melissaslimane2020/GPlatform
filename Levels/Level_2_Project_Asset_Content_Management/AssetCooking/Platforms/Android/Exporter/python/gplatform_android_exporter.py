@@ -59,7 +59,7 @@ def validate_admob_configuration(ads, build_variant=None):
     debug_ids = consent.get("testDeviceHashedIds", [])
     require(isinstance(debug_ids, list) and
             all(isinstance(value, str) for value in debug_ids) and
-            len(debug_ids) == len(set(debug_ids)) and
+            len(debug_ids) == len({value.casefold() for value in debug_ids}) and
             all(re.fullmatch(r"[A-Fa-f0-9]{32}", value) for value in debug_ids),
             "ads.consent.testDeviceHashedIds must contain unique 32-character hexadecimal UMP device hashes")
     debug_geography = consent.get("debugGeography", "disabled")
