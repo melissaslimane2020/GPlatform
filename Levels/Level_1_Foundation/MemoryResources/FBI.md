@@ -427,3 +427,8 @@
   **اسم المشكلة:** Outstanding Pool Blocks at MemoryManager Destruction.  
   **التغيير الفعلي:** destructor يفحص in_use_blocks بعد اكتمال Shutdown/lease barrier وينهي العملية إذا بقيت blocks مستعارة. هذا يمنع إتلاف backing storage بصمت.  
   **الحالة:** التنفيذ موصول، لكن subprocess regression لهذا المسار لم يضف بعد.
+
+- **الملف:** `include/GPlatform/Scene/WorldResourceOwnership.hpp` و`Tests/Integration/WorldResourceOwnershipTests.cpp`  
+  **اسم المشكلة:** Failed Duplicate Registration Granting Borrower Capability.  
+  **التغيير الفعلي:** نقل فحص duplicate resource key قبل إدراج هوية العالم في سجل المستعيرين. فشل محاولة RegisterOwner على مفتاح موجود لا يسجل العالم تلقائياً. أضيف اختبار لعالم ثان يحاول المطالبة بالمفتاح نفسه ثم يتحقق من رفض Acquire له.
+  **الحالة:** التغيير والاختبار أضيفا ولم يُشغّلا بعد.
