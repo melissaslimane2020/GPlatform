@@ -131,9 +131,26 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
     def test_ump_failures_use_normalized_error_components(self):
         for operation in ("ConsentInfoUpdate", "ConsentForm"):
             self.assertIn(f'recordError("{operation}", error)', self.source)
-        self.assertIn("emitPrivacyOptionsResult(error == null ? 0 : error.getErrorCode()", self.source)
-        self.assertIn('emitPrivacyOptionsResult(-1, lastError)', self.source)
+        self.assertIn("emitPrivacyOptionsResult(boolean success, int errorCode, String message)", self.source)
+        self.assertIn("emitPrivacyOptionsResult(error == null, error == null ? 0 : error.getErrorCode()", self.source)
+        self.assertIn("emitPrivacyOptionsResult(false, -1, exception.getMessage())", self.source)
+        self.assertIn('lastError = "UMP/PrivacyOptions failed ("', self.source)
         self.assertIn('emitSdkDiagnostic(SDK_ADAPTER_STATUS', self.source)
+
+    def test_privacy_form_results_share_one_normalized_event_path(self):
+        self.assertIn('emit("__gplatform_privacy__", 0L,', self.source)
+        self.assertIn('success ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED', self.source)
+        self.assertIn('"UMP/PrivacyOptions"', self.source)
+        self.assertIn("PRIVACY_OPTIONS_FORM_SHOWING.compareAndSet(false, true)", self.source)
+        self.assertIn("privacyOptionsRequired", self.source)
+
+    def test_ump_debug_geography_mapping_is_test_only_and_complete(self):
+        self.assertIn("static int consentDebugGeography(String geography)", self.source)
+        for geography in ("EEA", "OTHER", "REGULATED_US_STATE", "REGULATED_OTHER"):
+            self.assertIn(f'"{geography}".equals(geography)', self.source)
+        self.assertIn("DEBUG_GEOGRAPHY_REGULATED_US_STATE", self.source)
+        self.assertIn("DEBUG_GEOGRAPHY_REGULATED_OTHER", self.source)
+        self.assertIn("DEBUG_SETTINGS_ALLOWED && isTestMode()", self.source)
 
 
 if __name__ == "__main__":

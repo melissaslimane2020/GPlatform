@@ -899,6 +899,28 @@ public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCa
                 ConsentInformation.ConsentStatus.OBTAINED));
     }
 
+    public void testUmpDebugGeographyMappingCoversCurrentTestRegions() {
+        assertEquals(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA,
+                GPlatformAdMobBridge.consentDebugGeography("EEA"));
+        assertEquals(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_OTHER,
+                GPlatformAdMobBridge.consentDebugGeography("OTHER"));
+        assertEquals(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_REGULATED_US_STATE,
+                GPlatformAdMobBridge.consentDebugGeography("REGULATED_US_STATE"));
+        assertEquals(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_REGULATED_OTHER,
+                GPlatformAdMobBridge.consentDebugGeography("REGULATED_OTHER"));
+        assertEquals(-1, GPlatformAdMobBridge.consentDebugGeography("disabled"));
+    }
+
+    public void testPrivacyOptionsAvailabilityTracksUmpRequirementState() throws Exception {
+        Field required = GPlatformAdMobBridge.class.getDeclaredField("privacyOptionsRequired");
+        required.setAccessible(true);
+        required.setBoolean(null, false);
+        assertFalse(GPlatformAdMobBridge.isPrivacyOptionsRequired());
+        required.setBoolean(null, true);
+        assertTrue(GPlatformAdMobBridge.isPrivacyOptionsRequired());
+        required.setBoolean(null, false);
+    }
+
     public void testGameMenuModeDoesNotCreateFloatingPrivacyControl() throws Exception {
         Activity activity = launchTestActivity();
         Field configField = GPlatformAdMobBridge.class.getDeclaredField("privacyOptionsConfig");
