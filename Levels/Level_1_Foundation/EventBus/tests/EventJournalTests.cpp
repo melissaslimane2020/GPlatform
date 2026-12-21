@@ -6,7 +6,34 @@
 #include <string>
 #include <stdexcept>
 using namespace GPlatform::Events;
-int main(){
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+static int RunLockProbe(const char* executable,const std::filesystem::path& journalPath,bool expectLocked) {
+#ifdef _WIN32
+ const auto result=_spawnl(_P_WAIT,executable,executable,"--journal-lock-probe",expectLocked?"locked":"free",journalPath.string().c_str(),static_cast<char*>(nullptr));
+ return result<0?-1:static_cast<int>(result);
+#else
+ const pid_t child=::fork();
+ if(child<0)return -1;
+ if(child==0) {
+  ::execl(executable,executable,"--journal-lock-probe",expectLocked?"locked":"free",journalPath.c_str(),static_cast<char*>(nullptr));
+  _exit(127);
+ }
+ int status=0;
+ if(::waitpid(child,&status,0)<0)return -1;
+ return WIFEXITED(status)?WEXITSTATUS(status):-1;
+#endif
+}
+int main(int argc,char** argv){
+ if(argc==4&&std::string(argv[1])=="--journal-lock-probe") {
+  const bool expectLocked=std::string(argv[2])=="locked";
+  try { EventJournal probe(argv[3]); return expectLocked?1:0; }
+  catch(const std::exception&) { return expectLocked?0:1; }
+ }
  const auto path=std::filesystem::temp_directory_path()/"gplatform-event-journal-test.bin";
  std::error_code ec;std::filesystem::remove(path,ec);
  {EventPersistenceStore store(path);const std::string text="payload";std::vector<std::byte> bytes;for(unsigned char c:text)bytes.push_back(static_cast<std::byte>(c));std::uint64_t seq=0;assert(store.Store("TestEvent",bytes,&seq)&&seq==1);assert(store.LastSequence()==1);}
@@ -72,5 +99,20 @@ int main(){
  {EventJournal journal(corruptPath);assert(journal.Append("CorruptMe",{}));}
  {std::fstream file(corruptPath,std::ios::binary|std::ios::in|std::ios::out);file.seekp(24);file.put('X');}
  bool corruptRejected=false;try{EventJournal rejected(corruptPath);}catch(const std::runtime_error&){corruptRejected=true;}assert(corruptRejected);std::filesystem::remove(corruptPath,ec);
+ 
+ // The OS lock is process-wide, acquired before recovery, and retained for
+ // the complete EventJournal lifetime. A second process must fail fast.
+ const auto processLockPath=std::filesystem::temp_directory_path()/"gplatform-event-journal-process-lock.bin";
+ std::filesystem::remove(processLockPath,ec);
+ std::filesystem::remove(processLockPath.string()+".lock",ec);
+ {
+  EventJournal owner(processLockPath);
+  assert(RunLockProbe(argv[0],processLockPath,true)==0);
+  assert(owner.Append("OwnerRecord",{}));
+ }
+ assert(RunLockProbe(argv[0],processLockPath,false)==0);
+ { EventJournal reopened(processLockPath);assert(reopened.LastSequence()==1); }
+ std::filesystem::remove(processLockPath,ec);
+ std::filesystem::remove(processLockPath.string()+".lock",ec);
 
 }

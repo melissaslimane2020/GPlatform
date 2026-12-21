@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -21,8 +22,10 @@ struct JournalRecoveryReport {
  std::string detail;
 };
 enum class JournalFaultPoint { BeforeWrite, AfterWriteBeforeFlush };
+class EventJournalProcessLock;
 class EventJournal final {
 public:
+ ~EventJournal();
  static constexpr std::uint64_t MaxFileBytes=8ull*1024*1024*1024;
  static constexpr std::uint32_t MaxRecordPayloadBytes=64u*1024*1024;
  using FaultInjector=std::function<bool(JournalFaultPoint)>;
@@ -43,6 +46,8 @@ public:
 private:
  JournalRecoveryReport RecoverIncompleteTail();
  std::filesystem::path file_;
+ // Holds an exclusive OS lock on "<journal>.lock" for this object's lifetime.
+ std::unique_ptr<EventJournalProcessLock> processLock_;
  mutable std::mutex mutex_;
  std::uint64_t lastSequence_=0;
  JournalAppendStatus lastAppendStatus_=JournalAppendStatus::Committed;

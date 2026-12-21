@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <memory>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -16,9 +17,49 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
+#include <cerrno>
 #endif
 namespace GPlatform::Events {
+class EventJournalProcessLock final {
+public:
+ explicit EventJournalProcessLock(const std::filesystem::path& journalPath) {
+  auto lockPath=journalPath;
+  lockPath += ".lock";
+#ifdef _WIN32
+  HANDLE handle=CreateFileW(lockPath.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(handle==INVALID_HANDLE_VALUE) {
+   const auto code=GetLastError();
+   throw std::runtime_error("Event journal is already owned by another process or its lock cannot be acquired (Windows error "+std::to_string(code)+")");
+  }
+  handle_=handle;
+#else
+  fd_=::open(lockPath.c_str(),O_CREAT|O_RDWR,0600);
+  if(fd_<0) throw std::runtime_error("Cannot open event journal process-lock file: "+std::string(std::strerror(errno)));
+  if(::flock(fd_,LOCK_EX|LOCK_NB)!=0) {
+   const auto reason=std::string(std::strerror(errno));
+   ::close(fd_);fd_=-1;
+   throw std::runtime_error("Event journal is already owned by another process: "+reason);
+  }
+#endif
+ }
+ ~EventJournalProcessLock() {
+#ifdef _WIN32
+  if(handle_&&handle_!=INVALID_HANDLE_VALUE) CloseHandle(static_cast<HANDLE>(handle_));
+#else
+  if(fd_>=0) { ::flock(fd_,LOCK_UN);::close(fd_); }
+#endif
+ }
+ EventJournalProcessLock(const EventJournalProcessLock&)=delete;
+ EventJournalProcessLock& operator=(const EventJournalProcessLock&)=delete;
+private:
+#ifdef _WIN32
+ HANDLE handle_=nullptr;
+#else
+ int fd_=-1;
+#endif
+};
 namespace {
 constexpr std::uint32_t Magic=0x4A455047;
 constexpr std::uint16_t Version=1;
@@ -64,11 +105,15 @@ ScanResult Scan(const std::filesystem::path& path,const std::function<bool(const
 }
 EventJournal::EventJournal(std::filesystem::path file,FaultInjector faultInjector):file_(std::move(file)),faultInjector_(std::move(faultInjector)){
  if(file_.empty())throw std::invalid_argument("Journal path cannot be empty");
+ // Acquire the OS-level lease before recovery, scanning, or any other file access.
+ // The sidecar inode remains stable across Rewrite/Restore atomic replacements.
+ processLock_=std::make_unique<EventJournalProcessLock>(file_);
  recoveryReport_=RecoverIncompleteTail();
  std::string error;
  auto scan=Scan(file_,[this](const JournalRecord& record){lastSequence_=record.sequence;return true;});
  if(!scan.valid||scan.incompleteTail)throw std::runtime_error("Cannot open/replay event journal: "+(scan.error.empty()?error:scan.error));
 }
+EventJournal::~EventJournal()=default;
 JournalRecoveryReport EventJournal::RecoverIncompleteTail(){
  JournalRecoveryReport report;
  if(!std::filesystem::exists(file_))return report;
