@@ -48,8 +48,9 @@ namespace GPlatform::Scene
 
         struct State
         {
+            using EntryMap = std::unordered_map<std::string, Entry>;
             mutable std::mutex mutex;
-            std::unordered_map<std::string, Entry> entries;
+            EntryMap entries;
         };
 
     public:
@@ -90,15 +91,19 @@ namespace GPlatform::Scene
                 if (!m_resource) return;
                 if (auto state = m_state.lock())
                 {
-                    std::scoped_lock lock(state->mutex);
-                    const auto found = state->entries.find(m_key);
-                    if (found != state->entries.end())
+                    typename State::EntryMap::node_type retired;
                     {
-                        auto& entry = found->second;
-                        if (entry.leases > 0) --entry.leases;
-                        if (!entry.ownerActive && entry.leases == 0)
-                            state->entries.erase(found);
+                        std::scoped_lock lock(state->mutex);
+                        const auto found = state->entries.find(m_key);
+                        if (found != state->entries.end())
+                        {
+                            auto& entry = found->second;
+                            if (entry.leases > 0) --entry.leases;
+                            if (!entry.ownerActive && entry.leases == 0)
+                                retired = state->entries.extract(found);
+                        }
                     }
+                    // The extracted node and its resource are destroyed outside the lock.
                 }
                 m_resource.reset();
                 m_key.clear();
@@ -151,15 +156,18 @@ namespace GPlatform::Scene
         [[nodiscard]] Lease<Resource> Acquire(World& borrower, const std::string& key)
         {
             if (!borrower.GetWorldId() || key.empty()) return {};
+            // Copy before changing the count: allocation failure cannot leak a lease.
+            std::string leaseKey(key);
             std::scoped_lock lock(m_state->mutex);
             const auto found = m_state->entries.find(key);
             if (found == m_state->entries.end()) return {};
             auto& entry = found->second;
             if (!entry.ownerActive || entry.type != std::type_index(typeid(Resource)))
                 return {};
+            auto resource = std::static_pointer_cast<Resource>(entry.resource);
+            Lease<Resource> lease(m_state, std::move(leaseKey), std::move(resource));
             ++entry.leases;
-            return Lease<Resource>(m_state, key,
-                std::static_pointer_cast<Resource>(entry.resource));
+            return lease;
         }
 
         // Manual release is idempotent and follows the same deferred-reclamation
@@ -214,18 +222,23 @@ namespace GPlatform::Scene
 
         static void ReleaseWorldState(State& state, std::uint64_t worldId) noexcept
         {
-            std::scoped_lock lock(state.mutex);
-            for (auto it = state.entries.begin(); it != state.entries.end();)
+            for (;;)
             {
-                auto& entry = it->second;
-                if (entry.ownerWorld != worldId || !entry.ownerActive)
+                typename State::EntryMap::node_type retired;
                 {
-                    ++it;
-                    continue;
+                    std::scoped_lock lock(state.mutex);
+                    auto found = state.entries.end();
+                    for (auto it = state.entries.begin(); it != state.entries.end(); ++it)
+                    {
+                        if (it->second.ownerWorld != worldId || !it->second.ownerActive)
+                            continue;
+                        it->second.ownerActive = false;
+                        if (it->second.leases == 0) found = it;
+                    }
+                    if (found == state.entries.end()) return;
+                    retired = state.entries.extract(found);
                 }
-                entry.ownerActive = false;
-                if (entry.leases == 0) it = state.entries.erase(it);
-                else ++it;
+                // The extracted node and its resource are destroyed outside the lock.
             }
         }
     };
