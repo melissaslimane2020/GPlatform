@@ -27,10 +27,6 @@
     target_compile_options(GPlatformECSMutationDuringUpdateTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformECSMutationDuringUpdateTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ECSMutationDuringUpdate COMMAND GPlatformECSMutationDuringUpdateTests)
-endif()
-
-if(GPLATFORM_BUILD_STRESS_TESTS)
-    enable_testing()
 
 if(GPLATFORM_BUILD_STRESS_TESTS)
     add_executable(GPlatformECSStressIntegrationTests
