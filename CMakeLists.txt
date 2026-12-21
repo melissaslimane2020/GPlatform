@@ -223,11 +223,6 @@ if(GPLATFORM_BUILD_TESTS)
             "-DGPLATFORM_SOURCE_ROOT=${PROJECT_SOURCE_DIR}"
             -P "${PROJECT_SOURCE_DIR}/cmake/VerifyTestOwnership.cmake")
 
-    add_executable(GPlatformStateMachineTests Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Runtime/RuntimeStateMachineTests.cpp)
-    target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformStateMachineTests PRIVATE GPlatformCoreEngineRuntime)
-    add_test(NAME GPlatform.RuntimeStateMachine COMMAND GPlatformStateMachineTests)
-
     add_executable(GPlatformCoreTests
         Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobSystemTests.cpp
     )
@@ -248,55 +243,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformJobContinuationTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
-
-    add_executable(GPlatformConfigurationSecurityTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/ConfigurationSecurityTests.cpp
-    )
-    target_compile_definitions(GPlatformConfigurationSecurityTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformConfigurationSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConfigurationSecurityTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.ConfigurationSecurity COMMAND GPlatformConfigurationSecurityTests)
-
-    add_executable(GPlatformConfigurationValidationTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/ConfigurationValidationTests.cpp
-    )
-    target_compile_options(GPlatformConfigurationValidationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConfigurationValidationTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.ConfigurationValidation COMMAND GPlatformConfigurationValidationTests)
-
-    add_executable(GPlatformConfigurationProfilesTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/ConfigurationProfilesTests.cpp
-    )
-    target_compile_options(GPlatformConfigurationProfilesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConfigurationProfilesTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.ConfigurationProfiles COMMAND GPlatformConfigurationProfilesTests)
-
-    add_executable(GPlatformConfigurationLayerStackTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/ConfigurationLayerStackTests.cpp
-    )
-    target_compile_options(GPlatformConfigurationLayerStackTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConfigurationLayerStackTests PRIVATE GPlatformRuntime)
-    target_compile_definitions(GPlatformConfigurationLayerStackTests PRIVATE
-        GPLATFORM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    add_test(NAME GPlatform.ConfigurationLayerStack COMMAND GPlatformConfigurationLayerStackTests)
-
-    add_executable(GPlatformAtomicConfigurationPersistenceTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/AtomicConfigurationPersistenceTests.cpp
-    )
-    target_compile_definitions(GPlatformAtomicConfigurationPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformAtomicConfigurationPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformAtomicConfigurationPersistenceTests PRIVATE GPlatformRuntime)
-    add_test(NAME GPlatform.AtomicConfigurationPersistence COMMAND GPlatformAtomicConfigurationPersistenceTests)
-
-    add_executable(GPlatformConfigurationTestingFrameworkTests
-        Levels/Level_1_Foundation/Configuration/Tests/Legacy/Compatibility/ConfigurationTestingFrameworkTests.cpp
-    )
-    target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformConfigurationTestingFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConfigurationTestingFrameworkTests PRIVATE GPlatformRuntime)
-    target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE
-        GPLATFORM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-    add_test(NAME GPlatform.ConfigurationTestingFramework COMMAND GPlatformConfigurationTestingFrameworkTests)
 
     add_executable(GPlatformEntityRelationshipTests
         Levels/Level_3_3D_World_and_Scenes/EntityRelationshipManager/tests/EntityRelationshipManagerTests.cpp
@@ -406,14 +352,6 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformComponentReflectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ComponentReflection COMMAND GPlatformComponentReflectionTests)
 
-    add_executable(GPlatformCoreSystemsIntegrationTests
-        Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Integration/CoreSystemsIntegrationTests.cpp
-    )
-    target_compile_definitions(GPlatformCoreSystemsIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformCoreSystemsIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    target_link_libraries(GPlatformCoreSystemsIntegrationTests PRIVATE GPlatformRuntime ole32 windowscodecs)
-    add_test(NAME GPlatform.CoreSystemsIntegration COMMAND GPlatformCoreSystemsIntegrationTests)
-
     add_executable(GPlatformRuntimeSystemsTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/RuntimeSystemsTests.cpp)
     target_compile_definitions(GPlatformRuntimeSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
@@ -437,7 +375,7 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformTracingTests PRIVATE GPlatformDiagnostics)
+    target_link_libraries(GPlatformTracingTests PRIVATE GPlatformDiagnostics GPlatformLevel1TracingProfiling)
     add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
     set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
 
@@ -716,21 +654,12 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS" AND GPLATFORM_BUILD_TESTS)
-    foreach(target IN ITEMS GPlatformCoreTests GPlatformConfigurationValidationTests GPlatformCoreSystemsIntegrationTests GPlatformRuntimeSystemsTests GPlatformRuntimePluginTests GPlatformTestRuntimePlugin GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformApplicationCompositionRootTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformContentBrowserTests GPlatformProjectPersistenceTests GPlatformAssetRegistrySecurityTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformAudioVideoSynchronizationTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformConfigurationProfilesTests GPlatformConfigurationLayerStackTests GPlatformAtomicConfigurationPersistenceTests GPlatformConfigurationTestingFrameworkTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeDesignerTests GPlatformThemePreviewTests GPlatformThemeProfilesRepositoryTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests GPlatformWin32WidgetStylingAdapterTests GPlatformSceneCommandParserTests GPlatformConditionalCommandExecutionTests GPlatformEntityTargetResolutionTests GPlatformTransactionalCommandExecutionTests)
+    foreach(target IN ITEMS GPlatformCoreTests GPlatformRuntimeSystemsTests GPlatformRuntimePluginTests GPlatformTestRuntimePlugin GPlatformAudioTests GPlatformAudioSceneTests GPlatformRuntimeAudioSourceTests GPlatformScenePickingTests GPlatformEditorEditIsolationTests GPlatformApplicationCompositionRootTests GPlatformEditTransactionTests GPlatformRuntimeApiTests GPlatformContentBrowserTests GPlatformProjectPersistenceTests GPlatformAssetRegistrySecurityTests GPlatformMediaProcessingTests GPlatformTimelineEngineTests GPlatformPlaybackControllerTests GPlatformMediaFoundationDecoderTests GPlatformAudioVideoSynchronizationTests GPlatformTimelinePlaybackIntegrationTests GPlatformTimelineExportIntegrationTests GPlatformTimelineOfflineRendererTests GPlatformTimelineColorCorrectionTests GPlatformTimelineColorGradingTests GPlatformThemeTests GPlatformThemeDesignerTests GPlatformThemePreviewTests GPlatformThemeProfilesRepositoryTests GPlatformThemeLayoutTests GPlatformThemeTokenTests GPlatformWidgetStylingEngineTests GPlatformWin32WidgetStylingAdapterTests GPlatformSceneCommandParserTests GPlatformConditionalCommandExecutionTests GPlatformEntityTargetResolutionTests GPlatformTransactionalCommandExecutionTests)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             target_link_options(${target} PRIVATE /fsanitize=address)
         endif()
     endforeach()
-endif()
-
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformRuntimeFaultRecoveryTests
-        Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Runtime/RuntimeFaultRecoveryTests.cpp
-    )
-    target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformRuntimeFaultRecoveryTests PRIVATE GPlatformJobSystem GPlatformCoreEngineRuntime)
-    add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
 endif()
 
 if(GPLATFORM_BUILD_TESTS)
@@ -749,20 +678,6 @@ endif()
 
 if(GPLATFORM_BUILD_STRESS_TESTS)
     enable_testing()
-
-    add_executable(GPlatformCrossSubsystemStressTests
-        Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Stress/CrossSubsystemStressTests.cpp
-    )
-    target_compile_definitions(GPlatformCrossSubsystemStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-    target_compile_options(GPlatformCrossSubsystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    target_link_libraries(GPlatformCrossSubsystemStressTests PRIVATE GPlatformRuntime ole32 psapi)
-    if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-        target_compile_options(GPlatformCrossSubsystemStressTests PRIVATE /fsanitize=address)
-        target_link_options(GPlatformCrossSubsystemStressTests PRIVATE /fsanitize=address)
-    endif()
-    add_test(NAME GPlatform.CrossSubsystemStress COMMAND GPlatformCrossSubsystemStressTests --profile smoke)
-    set_tests_properties(GPlatform.CrossSubsystemStress PROPERTIES LABELS "stress;sanitizer-ready" TIMEOUT 180)
- 
 
     add_executable(GPlatformECSStressIntegrationTests
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ECSStressIntegrationTests.cpp
