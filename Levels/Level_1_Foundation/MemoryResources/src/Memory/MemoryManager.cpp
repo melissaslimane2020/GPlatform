@@ -87,6 +87,10 @@ bool MemoryManager::set_category_limit(std::string category,std::size_t bytes){
  OperationGuard operation(*this);
  return operation&&governor_.set_category_limit(std::move(category),bytes);
 }
+bool MemoryManager::set_category_reserved_quota(std::string category,std::size_t bytes){
+ OperationGuard operation(*this);
+ return operation&&governor_.set_category_reserved_quota(std::move(category),bytes);
+}
 MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
  OperationGuard operation(*this);
  if(!operation)return MemoryResult::failure(MemoryErrorCode::ShuttingDown,"MemoryManager is not accepting new resources",name);
