@@ -95,6 +95,14 @@ int main(){
 
  Engine::StackArena arena(256); auto first=arena.allocate(24,16); assert(first);
  auto mark=arena.mark(); assert(arena.allocate(32)); assert(arena.rewind(mark)); assert(arena.used()==mark.offset);
+ Engine::StackArena foreign_arena(256);
+ const auto foreign_mark = foreign_arena.mark();
+ assert(!arena.rewind(foreign_mark));
+ const auto stale_mark = arena.mark();
+ arena.reset();
+ assert(!arena.rewind(stale_mark));
+ assert(arena.used() == 0);
+
  { Engine::ArenaScope scope(arena); assert(arena.allocate(16)); } assert(arena.used()==mark.offset);
 
  Engine::FrameArena frame(256);
