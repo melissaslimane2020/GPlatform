@@ -272,7 +272,7 @@ std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
 }
 
 bool OpenSslSecurityProvider::ProtectFrame(
-    std::string_view peer, std::string_view topic, std::span<const std::byte>,
+    std::string_view peer, std::string_view topic, std::span<const std::byte> proof,
     std::span<const std::byte> frame, std::vector<std::byte>& output, std::string& error) {
     if (!Authorize(peer, topic) || proof.empty() || proof.size() > MaxProofBytes ||
         frame.empty() || frame.size() > 16u * 1024u * 1024u) {
