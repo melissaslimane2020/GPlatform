@@ -1,10 +1,10 @@
 #pragma once
 #include "../EventBusTypes.hpp"
-#include "detail/SubscriptionRegistry.hpp"
-#include "detail/DispatchEngine.hpp"
-#include "detail/DurableDelivery.hpp"
-#include "detail/DistributedGateway.hpp"
-#include "detail/LifecycleCoordinator.hpp"
+#include "SubscriptionRegistry.hpp"
+#include "DispatchEngine.hpp"
+#include "DurableDelivery.hpp"
+#include "DistributedGateway.hpp"
+#include "LifecycleCoordinator.hpp"
 #include "../EventBusConfig.hpp"
 #include "../EventContext.hpp"
 #include "../EventHistory.hpp"
@@ -51,9 +51,7 @@ namespace GPlatform::Events::Detail {
 class EventBusCore {
  using ConsumerBudget = SubscriptionRegistry::ConsumerBudget;
  using Slot = SubscriptionRegistry::Slot;
- struct ConsumerBudget{std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::size_t inFlight=0,asyncInFlight=0,asyncQueued=0,maxInFlight=16,maxAsyncInFlight=1,maxPendingDeliveries=128;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::atomic<std::uint64_t>delivered{0},failed{0},admissionRejected{0},slowCallbacks{0};};
  struct AsyncReservationLease{std::vector<std::shared_ptr<ConsumerBudget>>budgets;~AsyncReservationLease(){for(auto&budget:budgets){std::scoped_lock lock(*budget->gate);if(budget->asyncQueued)--budget->asyncQueued;budget->idle.notify_all();}}};
- struct Slot{std::shared_ptr<std::atomic_bool> active=std::make_shared<std::atomic_bool>(true);std::shared_ptr<ConsumerBudget> budget;std::shared_ptr<std::recursive_mutex> gate=std::make_shared<std::recursive_mutex>();std::condition_variable_any idle;std::atomic_bool paused{false};std::size_t inFlight=0;std::uint64_t nextAdmissionTicket=0;std::deque<std::uint64_t>waiting;std::function<void(const void*,const EventContext&)> callback;std::function<bool(const void*)> filter;EventSubscriptionOptions options;};
  struct State{
   EventBusConfig config;
   SubscriptionRegistry subscriptionRegistry;
