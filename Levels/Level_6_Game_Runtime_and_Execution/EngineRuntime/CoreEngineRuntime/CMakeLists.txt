@@ -12,10 +12,9 @@ target_compile_features(GPlatformCoreEngineRuntime PUBLIC cxx_std_20)
 target_include_directories(GPlatformCoreEngineRuntime
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Public>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Engine/include>
         $<INSTALL_INTERFACE:include>
 )
-target_link_libraries(GPlatformCoreEngineRuntime PUBLIC EngineMemory::EngineMemory Threads::Threads)
+target_link_libraries(GPlatformCoreEngineRuntime PUBLIC Engine::Engine Threads::Threads)
 if(MSVC)
     target_compile_options(GPlatformCoreEngineRuntime PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
 else()
