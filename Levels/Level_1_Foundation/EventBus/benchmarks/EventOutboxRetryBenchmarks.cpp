@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     std::vector<std::uint64_t> deliveryLatency;
     deliveryLatency.reserve(count);
     DistributedOutboxRetryWorker::Sender sender =
-        [&](const OutboxEvent& event, std::string& error, std::stop_token,
+        [&, outbox](const OutboxEvent& event, std::string& error, std::stop_token,
             Clock::time_point) {
             const auto index = static_cast<std::size_t>(event.id.value - 1);
             calls.fetch_add(1, std::memory_order_relaxed);
@@ -57,6 +57,10 @@ int main(int argc, char** argv) {
             }
             const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 Clock::now() - enqueuedAt[index]).count();
+            if (!outbox->Acknowledge(event.id)) {
+                error = "benchmark acknowledgement could not be committed";
+                return false;
+            }
             {
                 std::scoped_lock lock(latencyMutex);
                 deliveryLatency.push_back(static_cast<std::uint64_t>(elapsed));
