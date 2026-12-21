@@ -1,6 +1,7 @@
 #include "Engine/Memory/Memory.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstddef>
@@ -65,6 +66,31 @@ int main(int argc, char** argv) {
         if (!block) std::abort();
         manager.deallocate(block);
     });
+    const auto workerCount = std::min<std::size_t>(8,
+        std::max<std::size_t>(2, std::thread::hardware_concurrency()));
+    const auto perWorker = iterations / workerCount + 1;
+    std::atomic<bool> concurrentFailure{false};
+    const auto concurrentStart = Clock::now();
+    std::vector<std::thread> workers;
+    workers.reserve(workerCount);
+    for (std::size_t worker = 0; worker < workerCount; ++worker) {
+        workers.emplace_back([&] {
+            for (std::size_t i = 0; i < perWorker; ++i) {
+                void* block = manager.allocate(64, alignof(std::max_align_t));
+                if (!block) { concurrentFailure.store(true, std::memory_order_relaxed); continue; }
+                manager.deallocate(block);
+            }
+        });
+    }
+    for (auto& worker : workers) worker.join();
+    const auto concurrentElapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        Clock::now() - concurrentStart).count();
+    if (concurrentFailure.load(std::memory_order_relaxed)) return EXIT_FAILURE;
+    const auto concurrentTotal = static_cast<std::uint64_t>(concurrentElapsed < 0 ? 0 : concurrentElapsed);
+    std::cout << "memory_manager_concurrent_allocate_deallocate_64,"
+        << perWorker * workerCount << ',' << concurrentTotal << ','
+        << concurrentTotal / (perWorker * workerCount) << '\\n';
+
     const auto diagnostics = manager.diagnostics_snapshot();
     std::cout << "manager_allocation_latency_p50_ns," << diagnostics.allocation_latency.p50_nanoseconds << '\n';
     std::cout << "manager_allocation_latency_p95_ns," << diagnostics.allocation_latency.p95_nanoseconds << '\n';
