@@ -2,6 +2,7 @@
 #include "GPlatform/Scene/WorldRuntimeIsolation.hpp"
 
 #include <cstdlib>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
@@ -104,6 +105,50 @@ namespace
         Require(otherDestroyed == 1 && ownership.ResourceCount() == 0,
             "Final world shutdown did not release its owned resources.");
     }
+
+    struct ReentrantResource
+    {
+        explicit ReentrantResource(std::function<void()> callback)
+            : onDestroy(std::move(callback)) {}
+        ~ReentrantResource() { if (onDestroy) onDestroy(); }
+        std::function<void()> onDestroy;
+    };
+
+    void TestResourceDestructorsRunOutsideOwnershipLock()
+    {
+        World owner;
+        World borrower;
+        WorldResourceOwnership ownership;
+        int destructorCalls = 0;
+
+        auto immediate = std::make_shared<ReentrantResource>([&]
+        {
+            ++destructorCalls;
+            (void)ownership.ResourceCount();
+        });
+        auto deferred = std::make_shared<ReentrantResource>([&]
+        {
+            ++destructorCalls;
+            (void)ownership.ResourceCount();
+        });
+
+        Require(ownership.RegisterOwner(owner, "reentrant/immediate", immediate),
+            "Immediate reentrant resource registration failed.");
+        Require(ownership.RegisterOwner(owner, "reentrant/deferred", deferred),
+            "Deferred reentrant resource registration failed.");
+        auto lease = ownership.Acquire<ReentrantResource>(borrower, "reentrant/deferred");
+        Require(static_cast<bool>(lease), "Could not acquire reentrant resource lease.");
+        immediate.reset();
+        deferred.reset();
+
+        ownership.ReleaseWorld(owner.GetWorldId());
+        Require(destructorCalls == 1 && ownership.ResourceCount() == 1,
+            "World release did not reclaim unleased resources outside the ownership lock.");
+        lease.Reset();
+        Require(destructorCalls == 2 && ownership.ResourceCount() == 0,
+            "Final lease release did not reclaim deferred resources outside the ownership lock.");
+    }
+
     void TestRuntimeTickIsBoundToItsWorldPartition()
     {
         WorldLifecycleManager first;
