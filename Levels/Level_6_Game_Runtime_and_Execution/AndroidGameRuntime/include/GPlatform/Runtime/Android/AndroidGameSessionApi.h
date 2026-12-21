@@ -40,12 +40,20 @@ typedef enum GpAndroidAdEventTypeV1 {
     GP_ANDROID_ADS_ADAPTER_STATUS = 13
 } GpAndroidAdEventTypeV1;
 
+/*
+ * Event types 9-12 use unit_key="__gplatform_sdk__"; type 13 uses unit_key
+ * for the adapter/component identifier. For all diagnostic types request_id
+ * is the initialization attempt, reward_amount is latency in milliseconds,
+ * reward_item is the lifecycle component (types 9-12), and message carries
+ * the SDK-provided detail / retry_after_ms prefix.
+ */
+
 typedef struct GpAndroidAdEventV1 {
     uint32_t struct_size;
     uint32_t event_type;
-    uint64_t request_id;
+    uint64_t request_id; /* Ad request generation, or SDK initialization attempt for diagnostic types. */
     int32_t error_code;
-    int32_t reward_amount;
+    int32_t reward_amount; /* Reward amount for ad events; latency in ms for diagnostic events. */
     char unit_key[97];
     char reward_item[65];
     char message[256];
