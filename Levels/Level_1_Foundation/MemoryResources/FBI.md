@@ -412,3 +412,18 @@
 - تم إجراء مراجعة ساكنة للمصادر والتأكد من وجود الملفات والتغييرات عبر إعادة جلبها، كما تم فحص نمط C++ nested lease/histogram في ترجمة C++20 مصغرة مستقلة. هذا لا يعادل ترجمة المشروع أو اختبار التكامل.
 - محاولة الوصول من بيئة التنفيذ المحلية إلى GitHub عبر git فشلت بسبب تعذر حل اسم github.com؛ لذلك لا يمكن ادعاء نجاح build محلي في هذه الجولة.
 - لا تزال متطلبات التحقق الفعلي على Windows/MSVC وLinux/GCC أو Clang، ومصفوفة fuzz/sanitizer والـbenchmark baselines، مفتوحة. لا تعتبر MemoryResources مكتملة أو Verified حتى تنفيذها وتسجيل نتائجها.
+
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp` و`src/Memory/MemoryManager.cpp` و`Tests/Unit/MemoryModuleTests.cpp`  
+  **اسم المشكلة:** Shutdown Admission Race and Lease Lookup Teardown Race.  
+  **التغيير الفعلي:** استبدال قبول العمليات العادي بفحص closed-bit ذري داخل عداد active operations؛ يغلق Shutdown القبول قبل الانتظار، وتظل عمليات cleanup أثناء Stopping مسجلة تحت lifecycle mutex حتى Stopped. كما تم تعديل lease_arena/lease_pool لإسقاط mutex البحث قبل إنقاص العداد في حالة عدم العثور على المورد، كي لا يستطيع Shutdown إيقاظ destructor بينما لا يزال lookup ممسكاً بقفل المدير. أضيف اختبار failed lookup يتبعه Shutdown.
+  **الحالة:** إصلاح ساكن واختبار regression مضافان؛ لم يُشغّل الاختبار بعد.
+
+- **الملف:** `Tests/Integration/WorldResourceOwnershipTests.cpp`  
+  **اسم المشكلة:** Duplicate Borrower Unregistration Assertion.  
+  **التغيير الفعلي:** إزالة تكرار كتلة اختبار إلغاء تسجيل المستعير، والإبقاء على تحقق واحد بأن UnregisterWorld يسحب صلاحية Acquire اللاحقة.
+
+- **الملف:** `src/Memory/MemoryManager.cpp` و`README.md`  
+  **اسم المشكلة:** Outstanding Pool Blocks at MemoryManager Destruction.  
+  **التغيير الفعلي:** destructor يفحص in_use_blocks بعد اكتمال Shutdown/lease barrier وينهي العملية إذا بقيت blocks مستعارة. هذا يمنع إتلاف backing storage بصمت.  
+  **الحالة:** التنفيذ موصول، لكن subprocess regression لهذا المسار لم يضف بعد.
