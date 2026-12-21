@@ -8,6 +8,7 @@
 #include <string>
 
 #if defined(_WIN32)
+#include <winsock2.h>
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
