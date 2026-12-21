@@ -37,7 +37,6 @@ if(GPLATFORM_ANDROID_NATIVE_BUILD)
 endif()
 
 # CommandHistoryStore is owned exclusively by its Level 11 module.
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore/include")
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -80,15 +79,6 @@ if(NOT WIN32)
 endif()
 
 # Level 5 publishes a shared backend contract plus API-specific D3D11 and D3D12 implementations.
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include")
-include_directories("${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorGrading/include")
-
 # Keep every engine, tool, and test target on the same CRT as static vcpkg libraries.
 if(MSVC)
     set(GPLATFORM_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -168,7 +158,7 @@ add_subdirectory(Levels/Level_9_Screen_Recording_and_Content_Creation)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
 # The common backend contract and D3D12 implementation consume the established D3D11 adapter.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
-add_subdirectory(src)
+add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeBuild)
 # Canonical public runtime and world contracts are provided by their owning levels.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
@@ -176,6 +166,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Viewport3D)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
 # Compile the real domain adapters only after Runtime and PlayerHost targets exist.
 add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
@@ -190,6 +181,9 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
+
+# Level 10 owns the Windows editor host and its executable composition.
+add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost)
 
 # The legacy key=value profiles are migration fixtures owned by Level 1.
 # They remain in their Level 1 owner directory and are never copied into a

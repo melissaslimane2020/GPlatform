@@ -17,7 +17,6 @@ target_include_directories(GPlatformRuntime PUBLIC
 add_executable(GPlatformCooker tools/CookerMain.cpp)
 target_include_directories(GPlatformCooker PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/include"
 )
 target_compile_definitions(GPlatformCooker PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformCooker PRIVATE GPlatformRuntime ole32 windowscodecs)

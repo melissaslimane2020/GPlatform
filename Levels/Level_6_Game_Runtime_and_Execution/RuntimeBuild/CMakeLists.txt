@@ -2,13 +2,8 @@
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 add_library(GPlatformRuntime STATIC
-    Core/AtomicConfigurationStore.cpp
-    Core/Configuration.cpp
-    Core/ConfigurationSecurity.cpp
-    Core/ConfigurationProfiles.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/src/Scene/World.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp
-    Scene/SceneManager.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManifest.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManager.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectDocument.cpp
@@ -130,6 +125,14 @@ target_include_directories(GPlatformRuntime
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ContentBrowser/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorGrading/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
@@ -261,78 +264,5 @@ install(FILES
 )
 
 
-# System 92 owns the independent World Editor Window implementation.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WorldEditorWindow
-    ${CMAKE_CURRENT_BINARY_DIR}/WorldEditorWindow)
 
-# System 93 owns the shared theme foundation; System 94 owns the designer and preview workflow; System 95 owns profile persistence and repository management.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeSystem
-    ${CMAKE_CURRENT_BINARY_DIR}/ThemeSystem)
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeDesigner
-    ${CMAKE_CURRENT_BINARY_DIR}/ThemeDesigner)
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ThemeProfilesRepository
-    ${CMAKE_CURRENT_BINARY_DIR}/ThemeProfilesRepository)
-
-# Level 5's renderer and player targets are defined only after Runtime exists.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering
-    ${CMAKE_CURRENT_BINARY_DIR}/ModelRendering)
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D
-    ${CMAKE_CURRENT_BINARY_DIR}/Viewport3D)
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer
-    ${CMAKE_CURRENT_BINARY_DIR}/RuntimeRenderer)
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations
-    ${CMAKE_CURRENT_BINARY_DIR}/SubsystemAdapters)
-target_link_libraries(GPlatformPlayer PRIVATE GPlatformLevel1Foundation GPlatformSubsystemAdapters)
-if(TARGET GPlatformPlayerHostLifecycleTests)
-    target_link_libraries(GPlatformPlayerHostLifecycleTests PRIVATE GPlatformSubsystemAdapters)
-endif()
-
-# System 86 owns the complete Editor UI implementation in one Level 10 module.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI
-    ${CMAKE_CURRENT_BINARY_DIR}/EditorUI)
-
-# Level 10 owns application composition and coordinates lifecycle across domain owners.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/ApplicationComposition
-    ${CMAKE_CURRENT_BINARY_DIR}/ApplicationComposition)
-
-# System 90 splits ownership: Level 7 owns preview controls; Level 10 owns the editor window presentation.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/AudioEditorWindow
-    ${CMAKE_CURRENT_BINARY_DIR}/AudioEditorWindow)
-
-# The editor consumes the runtime library; runtime implementation sources are
-# intentionally not compiled a second time into the editor executable.
-add_executable(GPlatform WIN32
-    Scene/SceneCommandProcessor.cpp
-    ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
-    Platform/Windows/WinMain.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/src/WindowsEditorHost.cpp
-)
-
-target_include_directories(GPlatform PRIVATE
-    "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/include"
-)
-
-target_compile_definitions(GPlatform PRIVATE
-    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
-    GPLATFORM_VERSION=L"${PROJECT_VERSION}"
-)
-
-if(MSVC)
-    set_property(TARGET GPlatform PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
-endif()
-
-target_link_libraries(GPlatform PRIVATE
-    GPlatformRuntime GPlatformEditorApplicationComposition GPlatformEditorUI GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder GPlatformViewport3D GPlatformD3D11RenderCore GPlatformModelRendering shell32 user32 gdi32 comctl32 comdlg32 ole32
-    d3d11 dxgi d3dcompiler windowscodecs mfplat mfreadwrite mfuuid ole32 uuid propsys
-)
-
-if(MSVC)
-    target_compile_options(GPlatform PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatform PRIVATE /WX)
-    endif()
-else()
-    message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
-endif()
-
+# Executable composition is owned by Level 10 WindowsEditorHost.

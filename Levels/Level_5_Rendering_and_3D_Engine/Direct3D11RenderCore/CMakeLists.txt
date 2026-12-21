@@ -3,7 +3,6 @@ add_library(GPlatformD3D11RenderCore STATIC
     src/Renderer/D3D11GpuLifetime.cpp
 )
 target_include_directories(GPlatformD3D11RenderCore PUBLIC
-    "${PROJECT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
