@@ -6,6 +6,8 @@ Android exporter tests intentionally separate export contracts from native compi
 
 `test_android_exporter.py` verifies manifest validation, generated Gradle dependencies, Manifest metadata, generated Java/JSON content, and exporter safety rules. These are fast Python tests. They do **not** compile Java, resolve the Google SDK, or execute Android code.
 
+`test_android_admob_bridge_contract.py` adds SDK-independent static checks for the generated GMA Next-Gen Java bridge: format-specific load callback types, the four-argument reward callback and both call sites, request-generation guards on SDK events, teardown invalidation order, and stale Activity presentation rejection. These checks catch source-contract regressions but do not replace the Gradle Java compiler test below.
+
 Run the Level 2 Android Python tests with:
 
 ```powershell
