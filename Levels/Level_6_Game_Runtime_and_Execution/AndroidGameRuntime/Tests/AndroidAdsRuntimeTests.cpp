@@ -542,9 +542,9 @@ int main() {
     assert(frequencyRuntime.Show("frequency-reward"));
     frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Shown});
     frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Dismissed});
-    assert(frequencyRuntime.State("frequency-reward") == AndroidAdState::Idle);
-    assert(frequencyRuntime.Load("frequency-reward"));
+    // Rewarded inventory is replenished automatically after dismissal.
     frequencyId = frequencyRuntime.RequestId("frequency-reward");
+    assert(frequencyRuntime.State("frequency-reward") == AndroidAdState::Loading);
     frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Loaded});
     assert(!frequencyRuntime.Show("frequency-reward"));
     assert(frequencyBackend.shows.size() == 1);
@@ -563,9 +563,10 @@ int main() {
     assert(intervalRuntime.Show("spaced-reward"));
     intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Shown});
     intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Dismissed});
-    intervalRuntime.TickInventory(30500, 1);
     spacedId = intervalRuntime.RequestId("spaced-reward");
+    assert(intervalRuntime.State("spaced-reward") == AndroidAdState::Loading);
     intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Loaded});
+    intervalRuntime.TickInventory(30500, 0);
     assert(intervalRuntime.Show("spaced-reward"));
     assert(intervalBackend.shows.size() == 2);
 
