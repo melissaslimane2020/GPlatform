@@ -107,6 +107,26 @@ int main() {
         [](const EventContext&, const EventNext& next) { return next(); });
     assert(authorizedConfidential.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal).status == EventStatus::Delivered);
 
+    EventMiddlewarePipeline classificationCeiling;
+    classificationCeiling.Add(Descriptor("test.classification-ceiling", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext | EventMiddlewareCapability::ReadConfidentialMetadata,
+        DataClassification::Internal),
+        [](const EventContext&, const EventNext& next) { return next(); });
+    context.classification = DataClassification::Confidential;
+    result = classificationCeiling.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(result.status == EventStatus::Unauthorized);
+
+    EventMiddlewarePipeline downstreamBudget;
+    downstreamBudget.Add(Descriptor("test.downstream-not-counted", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext, DataClassification::Internal, std::chrono::milliseconds(1)),
+        [](const EventContext&, const EventNext& next) { return next(); });
+    context.classification = DataClassification::Internal;
+    result = downstreamBudget.Execute(EventMiddlewarePhase::BeforeDelivery, context, [] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return EventResult{EventStatus::Delivered, 1, "slow terminal", 1};
+    });
+    assert(result.status == EventStatus::Delivered);
+
     EventMiddlewarePipeline timeout;
     timeout.Add(Descriptor("test.timeout", EventMiddlewarePhase::BeforeDelivery,
         EventMiddlewareCapability::ReadContext, DataClassification::Internal, std::chrono::milliseconds(1)),
