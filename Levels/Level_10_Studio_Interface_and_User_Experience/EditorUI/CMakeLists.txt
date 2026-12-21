@@ -19,7 +19,7 @@ target_include_directories(GPlatformEditorUI
 target_compile_definitions(GPlatformEditorUI PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 target_link_libraries(GPlatformEditorUI
-    PUBLIC GPlatformRuntime GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration GPlatform::Subsystems
+    PUBLIC GPlatformRuntime GPlatform::LocalizationEditor GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration GPlatform::Subsystems
     PRIVATE comctl32 comdlg32 user32 gdi32 ole32 shell32
 )
 

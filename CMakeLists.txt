@@ -171,6 +171,11 @@ add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeBuild)
 # Canonical public runtime and world contracts are provided by their owning levels.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
+# Localization runtime is shared by games, Studio, and engine tools.
+add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/LocalizationRuntime)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformLocalizationRuntime)
+# Studio owns authoring and human review for optional machine translations.
+add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/LocalizationEditor)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
