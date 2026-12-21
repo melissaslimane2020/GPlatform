@@ -54,6 +54,7 @@ import java.lang.ref.WeakReference;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -75,11 +76,18 @@ public final class GPlatformAdMobBridge {
     private static final int LOADED = 1, LOAD_FAILED = 2, SHOWN = 3, IMPRESSION = 4;
     private static final int CLICKED = 5, DISMISSED = 6, SHOW_FAILED = 7, REWARD_EARNED = 8;
 
-    private static final ScheduledExecutorService SDK_INITIALIZER = Executors.newSingleThreadScheduledExecutor(r -> {
+    private static final ExecutorService SDK_INITIALIZER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "GPlatform-AdMob-Init");
         thread.setDaemon(true);
         return thread;
     });
+    // Keep timeout/retry scheduling independent from a potentially blocked SDK call.
+    private static final ScheduledExecutorService SDK_RETRY_SCHEDULER =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "GPlatform-AdMob-Retry");
+                thread.setDaemon(true);
+                return thread;
+            });
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean BOOTSTRAP_STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean SDK_INITIALIZATION_STARTED = new AtomicBoolean(false);
@@ -191,7 +199,8 @@ public final class GPlatformAdMobBridge {
      * healthy adapters; one broken mediation component must not poison the whole SDK.
      */
     private static void scheduleSdkInitialization(Activity activity, int attempt, long delayMs) {
-        SDK_INITIALIZER.schedule(() -> initializeAdsAttempt(activity, attempt),
+        SDK_RETRY_SCHEDULER.schedule(
+                () -> SDK_INITIALIZER.execute(() -> initializeAdsAttempt(activity, attempt)),
                 Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
     }
 
@@ -208,7 +217,7 @@ public final class GPlatformAdMobBridge {
         emitSdkDiagnostic(SDK_INIT_STARTED, attempt, 0, 0, "GMA", "Initialization attempt started.");
         AtomicBoolean completed = new AtomicBoolean(false);
 
-        SDK_INITIALIZER.schedule(() -> {
+        SDK_RETRY_SCHEDULER.schedule(() -> {
             if (completed.compareAndSet(false, true)) {
                 handleSdkInitializationFailure(activity, attempt, -2,
                         "Initialization callback timed out after " + INITIALIZATION_TIMEOUT_MS + " ms.");
