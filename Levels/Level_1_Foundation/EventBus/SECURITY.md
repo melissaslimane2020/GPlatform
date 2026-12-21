@@ -32,9 +32,11 @@ properties are required.
   destination identity; `Node::Receive`'s peer argument is the source identity.
   The active destination key encrypts outbound frames; older unexpired keys
   remain available for inbound decryption during rotation.
-- Install the replacement key on both endpoints before switching the sender's
-  active key. Retire old key material only after the maximum message/retry
-  retention window has elapsed.
+- Install the replacement pairwise key on both endpoints before switching
+  the sender's active key. Retire old key material only after the maximum
+  message/retry retention window has elapsed, using
+  `RetirePeerKey(peer, oldKeyId)`. The active key cannot be retired; activate
+  its replacement first.
 - Call `RevokePeer` immediately when a credential is suspected compromised.
   Revocation cleanses in-memory key bytes and rejects authentication and frame
   decryption for that peer. Persist revocation and key material in the host's
