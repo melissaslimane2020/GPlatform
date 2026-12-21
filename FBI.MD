@@ -97,7 +97,7 @@
 
 - `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Input/InputSystem.hpp`
 - `Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp`
-- `include/GPlatform/Runtime/FixedTimestepLoop.hpp`
+- `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FixedTimestepLoop.hpp`
 - `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp`
 - `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp`
 - `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp`
@@ -160,8 +160,8 @@
 **التقييم:** تضارب ملكية عالي الخطورة. لا يمكن ترك `GameRuntime` الخارجي باعتباره مالكاً مستقلاً لدورة التشغيل بالتوازي مع EngineRuntime وGameSessionController. يجب تحديد العقد النهائي: هل هذه الواجهات واجهات توافق/SDK فقط، أم تنفيذ قديم، أم جزء فعلي من Runtime؟ الشجرة الحالية لا تقدم فصلاً واضحاً يثبت ذلك.
 
 روابط الإثبات:
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp
 - https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/README.md
 - https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/README.md
 
@@ -193,11 +193,11 @@
 **التقييم:** تداخل وظيفي مرتفع مع نطاق Level 3. هذا دليل على وجود طبقة World/Scene مستقلة خارج مستويات الملكية، لكنه لا يكفي وحده للقول إن كل صنف له نسخة مطابقة داخل Level 3. المطلوب فحص عقد-بعقد وتحديد ما إذا كان التنفيذ الخارجي هو التنفيذ الفعلي أم نموذجاً قديماً. وجود خمس واجهات مترابطة في مسار عام خارج المالك الرسمي غير مقبول دون قرار معماري موثق.
 
 روابط الإثبات:
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldLifecycleManager.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldPartitioningSystem.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldRuntimeIsolation.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldTimeManagement.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldLifecycleManager.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldPartitioningSystem.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldRuntimeIsolation.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/main/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldTimeManagement.hpp
 
 ### الدليل C — Input وAssetReference خارج الملكية الرسمية
 
@@ -367,7 +367,7 @@
 |---|---|
 | `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp` | ترحيل/Facade توافق مؤقتة ثم إزالة التنفيذ الموازي |
 | `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp` | توحيد عقد التنفيذ مع Level 6 |
-| `include/GPlatform/Runtime/FixedTimestepLoop.hpp` | تحديد مالكه وربطه بعقد زمن Runtime الرسمي |
+| `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FixedTimestepLoop.hpp` | تحديد مالكه وربطه بعقد زمن Runtime الرسمي |
 | `include/GPlatform/Scene/*.hpp` | مراجعة كل صنف مقابل Level 3 وتحديد مالك واحد |
 | `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Input/InputSystem.hpp` | إعلان مالك رسمي ونقل/توحيد العقد |
 | `Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp` | ربط ملكية AssetReference بـ Level 2 أو Foundation وفق قرار موثق |
@@ -418,3 +418,17 @@
 - نُقلت وحدة تنفيذ `Engine::RuntimeObservability` من شجرة RuntimeDiagnostics إلى `EngineRuntime/CoreEngineRuntime/Observability/` حيث يملكها عقد EngineRuntime ويُبنى مصدرها ضمن هدفه.
 
 لا تُستخدم الأقسام التاريخية أعلاه لإعادة إنشاء واجهات جذرية أو نسخ موازية. عند أي تعارض، يُقدّم عقد الملكية الجديد وREADME النظام المالك.
+
+### تحديث تنفيذ نقل الواجهات — الحالة الحالية على main
+
+تمت مطابقة الشجرة الحالية بعد قرارات الملكية، والنتيجة أن عقود Runtime وWorld/Scene وAssetReference وInputSystem موجودة بالفعل في مسارات المالكين المعتمدين، لذلك لم تُنشأ نسخ جديدة ولم يُجرَ نقل صوري لملفات موجودة في مواقعها الصحيحة:
+
+- Level 6: `RuntimeExecution` يملك `GameRuntime` و`FrameExecutionPipeline` و`FixedTimestepLoop` و`InputSystem`؛ و`GameSessionController` و`EngineRuntime/CoreEngineRuntime` يملكان عقودهما المنفصلة.
+- Level 3: `ECSWorld` يملك `World.hpp`، و`SceneManager` يملك `Scene.hpp`، وتعيش إدارة العوالم في `WorldRuntimeManagement`.
+- Level 2: `AssetRegistry` يملك `AssetReference.hpp`، ويستهلكه `AssetReferenceResolution` دون إعادة تعريفه.
+- لا توجد ملفات ترويسة C/C++ متتبعة خارج `Levels/` في شجرة Git الحالية، ولا توجد شجرة جذرية `include/`.
+- أزيلت 67 إحالة CMake في الجذر إلى `${PROJECT_SOURCE_DIR}/include`، وأزيلت إحالات مماثلة من `Level_5.../RuntimeRenderer/CMakeLists.txt` بما فيها هدف `GPlatformPlayer`. تستمد الأهداف الآن واجهاتها من مسارات المالكين أو من أهداف تعتمد عليها.
+- أضيف `cmake/VerifyDomainPublicInterfaceOwnership.cmake` وربط باختبار CTest `GPlatform.DomainPublicInterfaceOwnership` للتحقق من وجود العقود في مواضعها، وعدم وجود ترويسات خارج Levels، وعدم استهلاك مسار الجذر القديم من ملفات البناء.
+
+هذا التحديث لا يغيّر حقيقة أن الأقسام السابقة توثق لقطة تاريخية عند الالتزام المذكور في صدر التقرير؛ بل يثبت ما تغيّر بعد تلك اللقطة. لم يُشغّل CMake Configure/Build/CTest في بيئة المستودع خلال هذا التحديث، ولم يتم تشغيل أي GitHub Actions أو Workflow.
+
