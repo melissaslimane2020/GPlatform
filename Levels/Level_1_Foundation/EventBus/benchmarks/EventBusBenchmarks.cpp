@@ -128,10 +128,14 @@ bool RunSync(std::size_t count, std::size_t producers, std::size_t consumers,
     std::atomic<std::uint64_t> delivered{0};
     std::vector<EventSubscription> subscriptions;
     subscriptions.reserve(consumers);
+    EventSubscriptionOptions subscriptionOptions;
+    subscriptionOptions.maxPendingDeliveries = count;
+    subscriptionOptions.maxInFlight = 64;
+    subscriptionOptions.maxAsyncInFlight = 64;
     for (std::size_t i = 0; i < consumers; ++i)
         subscriptions.push_back(bus.Subscribe<BenchEvent>([&](const BenchEvent&) {
             delivered.fetch_add(1, std::memory_order_relaxed);
-        }));
+        }, subscriptionOptions));
 
     std::vector<std::vector<std::uint64_t>> localLatencies(producers);
     std::atomic<std::size_t> accepted{0};
@@ -170,6 +174,41 @@ bool RunSync(std::size_t count, std::size_t producers, std::size_t consumers,
         + "_bytes" + std::to_string(payloadBytes),
         count, acceptedCount, count - acceptedCount, std::move(latencies), elapsed, before, after);
     return acceptedCount == count && delivered.load(std::memory_order_relaxed) == count * consumers;
+}
+
+bool RunRetry(std::size_t count, std::size_t payloadBytes) {
+    EventBus bus;
+    std::atomic<std::uint64_t> delivered{0};
+    auto attempts = std::make_unique<std::atomic<std::uint32_t>[]>(count);
+    EventSubscriptionOptions options;
+    options.consumerId = "benchmark.retry.consumer";
+    options.retryPolicy = EventRetryPolicy{2, std::chrono::milliseconds{0},
+        std::chrono::milliseconds{0}, 1.0, 0.0};
+    auto subscription = bus.Subscribe<BenchEvent>([&](const BenchEvent& event) {
+        if (attempts[event.sequence].fetch_add(1, std::memory_order_relaxed) == 0)
+            throw std::runtime_error("intentional first-attempt failure");
+        delivered.fetch_add(1, std::memory_order_relaxed);
+    }, options);
+    const auto before = SampleProcess();
+    const auto started = Clock::now();
+    std::vector<std::uint64_t> latencies;
+    latencies.reserve(count);
+    std::size_t accepted = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        BenchEvent event;
+        event.sequence = static_cast<std::uint64_t>(i);
+        event.payload.resize(payloadBytes, std::byte{0x5a});
+        const auto begin = Clock::now();
+        const auto result = bus.Publish(event);
+        latencies.push_back(static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count()));
+        if (result.status == EventStatus::Delivered) ++accepted;
+    }
+    const auto elapsed = Clock::now() - started;
+    const auto after = SampleProcess();
+    PrintResult("sync_retry_once_bytes" + std::to_string(payloadBytes), count,
+        accepted, count - accepted, std::move(latencies), elapsed, before, after);
+    return accepted == count && delivered.load(std::memory_order_relaxed) == count;
 }
 
 bool RunAsync(std::size_t count, std::size_t producers, std::size_t consumers,
@@ -248,6 +287,7 @@ int main(int argc, char** argv) {
               << " hardware_threads=" << std::thread::hardware_concurrency()
               << " latency_scope=publish_to_delivery_completion\n";
     bool success = true;
+    success = RunRetry(count, 1024) && success;
     constexpr std::size_t payloads[] = {64, 1024, 16384};
     constexpr std::size_t producerCounts[] = {1, 4};
     constexpr std::size_t consumerCounts[] = {1, 4};
