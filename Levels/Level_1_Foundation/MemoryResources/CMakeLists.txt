@@ -3,6 +3,34 @@ include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
+option(GPLATFORM_BUILD_FUZZERS "Build libFuzzer targets for MemoryResources" OFF)
+option(GPLATFORM_BUILD_BENCHMARKS "Build MemoryResources microbenchmarks" OFF)
+set(GPLATFORM_MEMORY_SANITIZER "NONE" CACHE STRING
+    "MemoryResources sanitizer: NONE, ADDRESS, UNDEFINED, THREAD, or ADDRESS_UNDEFINED")
+set_property(CACHE GPLATFORM_MEMORY_SANITIZER PROPERTY STRINGS
+    NONE ADDRESS UNDEFINED THREAD ADDRESS_UNDEFINED)
+
+if(NOT GPLATFORM_MEMORY_SANITIZER STREQUAL "NONE")
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+        message(FATAL_ERROR "GPLATFORM_MEMORY_SANITIZER requires Clang or GCC")
+    endif()
+    if(GPLATFORM_MEMORY_SANITIZER STREQUAL "ADDRESS")
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address)
+    elseif(GPLATFORM_MEMORY_SANITIZER STREQUAL "UNDEFINED")
+        add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all)
+        add_link_options(-fsanitize=undefined)
+    elseif(GPLATFORM_MEMORY_SANITIZER STREQUAL "THREAD")
+        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=thread)
+    elseif(GPLATFORM_MEMORY_SANITIZER STREQUAL "ADDRESS_UNDEFINED")
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address,undefined)
+    else()
+        message(FATAL_ERROR "Unknown GPLATFORM_MEMORY_SANITIZER value: ${GPLATFORM_MEMORY_SANITIZER}")
+    endif()
+endif()
+
 # Sole owning implementation target for Level 1 memory and resource management.
 add_library(GPlatformLevel1MemoryResources STATIC
     src/Memory/LinearArena.cpp
@@ -169,4 +197,33 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.FixedMemoryPool COMMAND GPlatformFixedMemoryPoolTests)
     set_tests_properties(GPlatform.FixedMemoryPool PROPERTIES
         LABELS "memory;pool;unit;concurrency")
+endif()
+
+if(GPLATFORM_BUILD_FUZZERS)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "GPLATFORM_BUILD_FUZZERS requires Clang with libFuzzer support")
+    endif()
+    if(GPLATFORM_MEMORY_SANITIZER STREQUAL "THREAD")
+        message(FATAL_ERROR "libFuzzer target cannot be combined with the ThreadSanitizer configuration")
+    endif()
+    add_executable(GPlatformMemoryResourcesFuzz Tests/Fuzz/MemoryResourcesFuzz.cpp)
+    target_link_libraries(GPlatformMemoryResourcesFuzz PRIVATE GPlatformLevel1MemoryResources)
+    target_compile_features(GPlatformMemoryResourcesFuzz PRIVATE cxx_std_20)
+    target_compile_options(GPlatformMemoryResourcesFuzz PRIVATE
+        -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(GPlatformMemoryResourcesFuzz PRIVATE
+        -fsanitize=fuzzer,address,undefined)
+endif()
+
+if(GPLATFORM_BUILD_BENCHMARKS)
+    add_executable(GPlatformMemoryResourcesBenchmarks
+        Tests/Benchmarks/MemoryResourcesBenchmarks.cpp)
+    target_link_libraries(GPlatformMemoryResourcesBenchmarks PRIVATE
+        GPlatformLevel1MemoryResources Threads::Threads)
+    target_compile_features(GPlatformMemoryResourcesBenchmarks PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformMemoryResourcesBenchmarks PRIVATE /W4 /permissive- /Zc:__cplusplus)
+    else()
+        target_compile_options(GPlatformMemoryResourcesBenchmarks PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
 endif()
