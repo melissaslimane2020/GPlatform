@@ -57,6 +57,7 @@ int main()
     std::atomic<int> handledFailures{0};
     std::atomic<bool> handlerContextValid{false};
     std::atomic<bool> handlerTenantContextValid{false};
+    std::atomic<bool> namedTenantFailureContextValid{false};
     faultJobs.SetFailureHandler([&](const GPlatform::Core::JobFailure& failure)
     {
         if (failure.jobId != 0 && failure.workerIndex == 0 && failure.exception)
@@ -64,6 +65,9 @@ int main()
         if (failure.tenantId == 0 &&
             failure.serviceClass == GPlatform::Core::JobServiceClass::Production)
             handlerTenantContextValid.store(true, std::memory_order_release);
+        if (failure.tenantId == 909 &&
+            failure.serviceClass == GPlatform::Core::JobServiceClass::Background)
+            namedTenantFailureContextValid.store(true, std::memory_order_release);
         handledFailures.fetch_add(1, std::memory_order_relaxed);
     });
     auto isolatedFailure = faultJobs.Submit(GPlatform::Core::JobPriority::High, []
@@ -78,6 +82,14 @@ int main()
     Require(faultJobs.FailureCount() == 1);
     Require(handlerContextValid.load(std::memory_order_acquire));
     Require(handlerTenantContextValid.load(std::memory_order_acquire));
+    auto tenantFailure = faultJobs.SubmitForTenant(
+        909, GPlatform::Core::JobServiceClass::Background, []
+        { throw std::runtime_error("tenant-scoped task failure"); });
+    bool tenantFailurePropagated = false;
+    try { tenantFailure.get(); }
+    catch (const std::runtime_error&) { tenantFailurePropagated = true; }
+    Require(tenantFailurePropagated);
+    Require(namedTenantFailureContextValid.load(std::memory_order_acquire));
 
     // Even a throwing failure handler cannot terminate a worker.
     faultJobs.SetFailureHandler([](const GPlatform::Core::JobFailure&)
@@ -88,7 +100,7 @@ int main()
     catch (const std::logic_error&) { secondTaskFailurePreserved = true; }
     Require(secondTaskFailurePreserved);
     Require(faultJobs.Submit([] { return 91; }).get() == 91);
-    Require(faultJobs.FailureCount() == 2);
+    Require(faultJobs.FailureCount() == 3);
     Require(faultJobs.Shutdown().completed);
 
     // Queue tasks behind a gate to verify real dequeue order deterministically.
