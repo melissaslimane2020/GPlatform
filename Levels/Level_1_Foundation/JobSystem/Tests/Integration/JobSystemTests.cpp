@@ -747,6 +747,18 @@ int main()
     catch (const std::logic_error&) { partialGraphConsumed = true; }
     Require(partialGraphConsumed);
 
+    // Critical-path duration accumulation saturates instead of overflowing.
+    GPlatform::Core::TaskGraph saturatedEstimateGraph;
+    auto saturatedRoot = saturatedEstimateGraph.AddTask(
+        "saturated-root", [] {}, std::chrono::nanoseconds::max());
+    auto saturatedLeaf = saturatedEstimateGraph.AddTask(
+        "saturated-leaf", [] {}, std::chrono::nanoseconds(1));
+    saturatedEstimateGraph.AddDependency(saturatedRoot, saturatedLeaf);
+    const auto saturatedPath = saturatedEstimateGraph.CriticalPath();
+    Require(saturatedPath.estimatedDuration == std::chrono::nanoseconds::max());
+    Require(saturatedPath.taskNames ==
+        std::vector<std::string>({"saturated-root", "saturated-leaf"}));
+
     GPlatform::Core::TaskGraph cyclicTypedGraph;
     auto cycleA = cyclicTypedGraph.AddTask("cycle-a", [] {});
     auto cycleB = cyclicTypedGraph.AddTask("cycle-b", [] {});
