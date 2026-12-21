@@ -451,6 +451,21 @@ int main() {
     assert(gameBackend.privacyRequests == 1);
 
 
+    // A rewarded presentation closed without a validated reward is diagnosable.
+    FakeBackend missingRewardBackend; FakeEvents missingRewardEvents;
+    AndroidAdsRuntime missingRewardRuntime(missingRewardBackend, missingRewardEvents);
+    assert(missingRewardRuntime.Configure({unit("missing-reward", AndroidAdFormat::Rewarded)}));
+    missingRewardRuntime.SetConsentAndSdkReady(true, true);
+    assert(missingRewardRuntime.Load("missing-reward"));
+    const auto missingRewardId = missingRewardRuntime.RequestId("missing-reward");
+    missingRewardRuntime.OnBackendEvent({"missing-reward", missingRewardId, AndroidAdEventType::Loaded});
+    assert(missingRewardRuntime.Show("missing-reward"));
+    missingRewardRuntime.OnBackendEvent({"missing-reward", missingRewardId, AndroidAdEventType::Dismissed});
+    assert(!missingRewardEvents.diagnostics.empty());
+    assert(missingRewardEvents.diagnostics.back().component == "RewardCallback");
+    assert(missingRewardEvents.diagnostics.back().requestId == missingRewardId);
+    assert(!missingRewardEvents.diagnostics.back().retryable);
+
     // Inventory preloading is priority ordered and bounded per tick.
     FakeBackend inventoryBackend; FakeEvents inventoryEvents;
     AndroidAdsRuntime inventoryRuntime(inventoryBackend, inventoryEvents);
