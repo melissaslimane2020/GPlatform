@@ -1,4 +1,5 @@
 #include <GPlatform/Events/EventJournal.hpp>
+#include "BenchmarkProcessMetrics.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -19,6 +20,7 @@ int main(int argc, char** argv) {
         std::cerr << "record count must be in [1,250000]\n";
         return 2;
     }
+    const auto processBefore = Benchmarks::CaptureProcessMetrics();
     const auto path = std::filesystem::temp_directory_path()
         / ("gplatform-event-journal-benchmark-" + std::to_string(
             Clock::now().time_since_epoch().count()) + ".journal");
@@ -78,6 +80,10 @@ int main(int argc, char** argv) {
                   << " journal_bytes=" << journalBytes
                   << " replayed=" << replayed
                   << " last_sequence=" << replayLastSequence << '\n';
+        const auto processAfter = Benchmarks::CaptureProcessMetrics();
+        const auto totalSeconds = std::chrono::duration<double>(Clock::now() - appendStart).count();
+        Benchmarks::PrintProcessMetricDelta(processBefore, processAfter, totalSeconds);
+        std::cout << '\n';
         if (!replayOk) std::cerr << "journal replay failed: " << error << '\n';
         if (!replayOk || replayed != count || replayLastSequence != lastSequence) {
             std::filesystem::remove(path);
