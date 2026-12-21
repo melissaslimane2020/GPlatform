@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
 add_library(GPlatformLevel1EventBus STATIC
     src/EventBus.cpp
@@ -22,6 +23,7 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventCheckpointStore.cpp
     src/Distributed/DistributedEventProtocol.cpp
     src/Distributed/PeerStateStore.cpp
+    src/Distributed/OpenSslSecurityProvider.cpp)
 )
 add_library(GPlatform::Level1::EventBus ALIAS GPlatformLevel1EventBus)
 add_library(GPlatformEvents ALIAS GPlatformLevel1EventBus)
@@ -31,7 +33,7 @@ set_target_properties(GPlatformLevel1EventBus PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
 target_compile_features(GPlatformLevel1EventBus PUBLIC cxx_std_20)
-target_link_libraries(GPlatformLevel1EventBus PUBLIC Threads::Threads)
+target_link_libraries(GPlatformLevel1EventBus PUBLIC Threads::Threads OpenSSL::Crypto)
 if(WIN32)
     target_link_libraries(GPlatformLevel1EventBus PUBLIC ws2_32)
 endif()
