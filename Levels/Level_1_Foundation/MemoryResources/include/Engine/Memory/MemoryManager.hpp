@@ -88,6 +88,8 @@ private:
  mutable std::mutex categorized_mutex_;
  std::unordered_map<void*,CategorizedAllocation> categorized_live_;
  std::size_t default_arena_size_{4u*1024u*1024u};
+ static constexpr std::uint64_t OperationClosedBit = std::uint64_t{1} << 63;
+ static constexpr std::uint64_t OperationCountMask = OperationClosedBit - 1;
  std::atomic<State> state_{State::Running};
  std::atomic<std::uint64_t> active_operations_{0};
  mutable std::mutex lifecycle_mutex_;
