@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <mutex>
 #include <new>
@@ -281,6 +282,11 @@ private:
         m_operationGate.fetch_or(ClosedBit, std::memory_order_acq_rel);
         while ((m_operationGate.load(std::memory_order_acquire) & ActiveMask) != 0)
             std::this_thread::yield();
+        // Destroying a pool with checked-out blocks would invalidate client
+        // pointers. Reset() reports this condition; destruction fails fast
+        // instead of silently freeing memory still owned by a client.
+        if (m_used.load(std::memory_order_acquire) != 0)
+            std::terminate();
         ReleaseStorage();
         m_stride = m_blockSize = m_alignment = m_capacity = 0;
         m_used.store(0, std::memory_order_relaxed);
