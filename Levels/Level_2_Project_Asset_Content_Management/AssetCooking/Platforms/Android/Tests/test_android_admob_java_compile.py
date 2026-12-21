@@ -97,6 +97,12 @@ class AndroidAdMobJavaCompilationTests(unittest.TestCase):
                 "merged manifest lost the launcher intent",
             )
 
+            bridge = (
+                output
+                / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java"
+            )
+            self.assertTrue(bridge.is_file(), "generated AdMob bridge source is missing")
+
             apk_root = output / "app/build/outputs/apk/debug"
             apks = list(apk_root.glob("*.apk")) if apk_root.is_dir() else []
             self.assertTrue(apks, "assembleDebug completed without producing a debug APK")
