@@ -176,8 +176,6 @@ std::optional<std::string> MaterialCooker::Serialize(
                 {"baseColor", artifact.baseColor},
                 {"metallic", artifact.metallic},
                 {"roughness", artifact.roughness},
-                {"normalTexture", nullptr},
-                {"occlusionTexture", nullptr},
                 {"emissive", artifact.emissive},
                 {"opacity", artifact.opacity},
                 {"alphaMode", ToString(artifact.alphaMode)},
