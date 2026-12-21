@@ -1,6 +1,7 @@
 #include "GPlatform/Core/Logger.hpp"
 #include "GPlatform/Core/EngineRuntime.hpp"
 #include "GPlatform/Editor/EditorPanels.hpp"
+#include "GPlatform/Editor/ApplicationCompositionRoot.hpp"
 #include "GPlatform/Editor/AudioEditorWindow.hpp"
 #include "GPlatform/Editor/CreatorStudioWindow.hpp"
 #include "GPlatform/Editor/AndroidExportProcessBridge.hpp"
@@ -121,6 +122,7 @@ namespace
         CommandOpenAndroidPerformanceAnalyzer = 1049
     };
 
+    GPlatform::Editor::ApplicationCompositionRoot g_application;
     GPlatform::Core::EngineRuntime g_runtime;
     GPlatform::Project::ProjectManager g_project;
     GPlatform::Project::AssetRegistry g_assets;
@@ -2210,6 +2212,60 @@ namespace
         });
     }
 
+    bool RegisterApplicationCompositionStages()
+    {
+        using Root = GPlatform::Editor::ApplicationCompositionRoot;
+        if (!g_application.AddStage("Level 6 Core Engine Runtime",
+            [] {
+                if (g_runtime.Initialize(GetEngineConfigPath())) return true;
+                g_runtime.Shutdown();
+                return false;
+            },
+            [] { g_runtime.Shutdown(); })) return false;
+
+        if (!g_application.AddStage("Level 6 Game Runtime",
+            [] {
+                if (g_gameRuntime.Initialize()) return true;
+                g_gameRuntime.Shutdown();
+                return false;
+            },
+            [] { g_gameRuntime.Shutdown(); })) return false;
+
+        if (!g_application.AddStage("Level 3 Scene Services",
+            [] {
+                try
+                {
+                    g_scenes.SetEventBus(&g_runtime.Events());
+                    g_asyncSceneLoader =
+                        std::make_unique<GPlatform::Scene::AsyncSceneLoader>(g_runtime.Jobs());
+                    ConnectEngineEvents();
+                    (void)g_scenes.NewScene();
+                    return true;
+                }
+                catch (...)
+                {
+                    CancelPendingSceneLoad();
+                    g_asyncSceneLoader.reset();
+                    g_scenes.Close();
+                    return false;
+                }
+            },
+            [] {
+                CancelPendingSceneLoad();
+                g_asyncSceneLoader.reset();
+                g_scenes.Close();
+            })) return false;
+
+        return g_application.AddStage("Level 10 Editor Document Services",
+            [] { return true; },
+            [] {
+                DestroyTimelineSession();
+                ResetAssetPipeline();
+                g_assets.Clear();
+                g_project.Close();
+            });
+    }
+
     void UpdateWindowTitle(HWND window)
     {
         const auto* manifest = g_project.GetManifest();
@@ -3561,43 +3617,32 @@ namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand)
 {
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    if (!g_runtime.Initialize(GetEngineConfigPath()))
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(comResult))
+        return EXIT_FAILURE;
+
+    if (!RegisterApplicationCompositionStages() || !g_application.Initialize())
     {
-        MessageBoxW(nullptr, L"Core engine services could not be initialized.", WindowTitle, MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, L"GPlatform application services could not be composed or initialized.",
+            WindowTitle, MB_OK | MB_ICONERROR);
+        g_application.Shutdown();
         CoUninitialize();
         return EXIT_FAILURE;
     }
-    if (!g_gameRuntime.Initialize())
-    {
-        MessageBoxW(nullptr, L"Game Runtime could not be initialized.", WindowTitle, MB_OK | MB_ICONERROR);
-        g_runtime.Shutdown();
-        CoUninitialize();
-        return EXIT_FAILURE;
-    }
-    g_scenes.SetEventBus(&g_runtime.Events());
-    g_asyncSceneLoader = std::make_unique<GPlatform::Scene::AsyncSceneLoader>(g_runtime.Jobs());
-    ConnectEngineEvents();
-    (void)g_scenes.NewScene();
-    GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"GPlatform startup. Version " GPLATFORM_VERSION);
+
+    GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info,
+        L"GPlatform startup. Version " GPLATFORM_VERSION);
 
     int result = EXIT_FAILURE;
     try { result = RunEditor(instance, showCommand); }
     catch (...)
     {
-        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error, L"Unhandled exception in editor startup.");
+        GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Error,
+            L"Unhandled exception in editor startup.");
         MessageBoxW(nullptr, L"An unexpected error occurred.", WindowTitle, MB_OK | MB_ICONERROR);
     }
 
-    DestroyTimelineSession();
-    CancelPendingSceneLoad();
-    g_asyncSceneLoader.reset();
-    g_scenes.Close();
-    ResetAssetPipeline();
-    g_assets.Clear();
-    g_project.Close();
-    g_gameRuntime.Shutdown();
-    g_runtime.Shutdown();
+    g_application.Shutdown();
     CoUninitialize();
     return result;
 }
