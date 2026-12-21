@@ -586,3 +586,22 @@ Until that instrumentation layer is implemented and run on an Android runtime, r
 `AndroidHostCoordinator` accepts an optional `AndroidAdsSession*` and integrates its lifecycle with Resume/Pause/Stop/Destroy. Its existing frame callback drains Java events and ticks inventory/interstitial policy using a monotonic clock and bounded per-frame load budget. Gameplay obtains the facade with `coordinator.Ads()->GameApi()` and sends committed safe transitions with `coordinator.Ads()->DispatchGameTrigger(...)`.
 
 `GPlatformAndroidAdsSessionTests` verifies manifest-to-unit mapping, disabled-unit exclusion, host asset-provider loading, event delivery, reward validation, trigger dispatch, malformed manifest rejection, and no-ads exports. See `Docs/ANDROID_ADS_RUNTIME.md` for the host construction sequence and readiness contract.
+
+## Android Ads Phase D: Reward service
+
+The Level 6 reward contract and grant service live in
+`include/GPlatform/Runtime/Android/AndroidRewardService.hpp`.
+Pass an `AndroidRewardService` instance as the `IAndroidAdsEvents` sink
+when constructing `AndroidAdsSession`. The service checks each validated
+`RewardEarned` event against one configured reward contract, then commits
+the grant and its idempotency key through the game's durable
+`IAndroidRewardStore` before notifying gameplay.
+
+The store adapter must atomically persist the inventory/currency mutation and
+receipt. Client callback keys are scoped to session + ad unit + request ID.
+For account-wide protection, configure `ServerSideVerified` and provide an
+`IAndroidServerRewardVerifier` backed by the trusted game backend. The
+current Android host ABI does not yet carry Google SSV receipts; generated
+Java SSV configuration and the trusted backend notification endpoint remain
+required before production SSV can be enabled. See
+`Docs/ANDROID_ADS_RUNTIME.md` for the exact integration boundary and test scope.
