@@ -36,11 +36,14 @@ namespace GPlatform::Core
         {
             std::scoped_lock queueLock(m_queues[index]->mutex);
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
-            m_tenantServiceCount.try_emplace(job.tenantId, 0);
             auto [tenantPending, inserted] = m_tenantPendingCount.try_emplace(job.tenantId, 0);
-            (void)inserted;
             if (tenantPending->second >= m_maxPendingPerTenant)
+            {
+                if (inserted)
+                    m_tenantPendingCount.erase(tenantPending);
                 throw std::runtime_error("JobSystem tenant pending-job quota exceeded");
+            }
+            m_tenantServiceCount.try_emplace(job.tenantId, 0);
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
             ++tenantPending->second;
         }
@@ -74,14 +77,15 @@ namespace GPlatform::Core
         {
             std::scoped_lock queueLock(m_queues[index]->mutex);
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
-            m_tenantServiceCount.try_emplace(job.tenantId, 0);
             auto [tenantPending, inserted] = m_tenantPendingCount.try_emplace(job.tenantId, 0);
-            (void)inserted;
             if (tenantPending->second >= m_maxPendingPerTenant)
             {
+                if (inserted)
+                    m_tenantPendingCount.erase(tenantPending);
                 m_rejectedSubmissions.fetch_add(1, std::memory_order_relaxed);
                 return false;
             }
+            m_tenantServiceCount.try_emplace(job.tenantId, 0);
             m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
             ++tenantPending->second;
         }
@@ -455,7 +459,14 @@ namespace GPlatform::Core
                 ++tenant->second;
             auto tenantPending = m_tenantPendingCount.find(selectedTenant);
             if (tenantPending != m_tenantPendingCount.end() && tenantPending->second > 0)
+            {
                 --tenantPending->second;
+                if (tenantPending->second == 0)
+                {
+                    m_tenantPendingCount.erase(tenantPending);
+                    m_tenantServiceCount.erase(selectedTenant);
+                }
+            }
             const auto pending = m_pendingJobs.fetch_sub(1, std::memory_order_acq_rel) - 1;
             UpdateBackpressureState(pending);
             m_spaceCondition.notify_one();
