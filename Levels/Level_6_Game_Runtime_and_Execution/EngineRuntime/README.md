@@ -389,3 +389,9 @@
 يجب أن يشعر المطور أن المحرك بنية إنتاجية يمكن بناء أعمال حقيقية عليها، وأن يشعر المستخدم النهائي أن المنتج سريع ومستقر ومتسق، وأن تتمكن المؤسسة من تقييم المحرك ودمجه وصيانته وتوزيعه وفق معايير هندسية وتجارية واضحة.
 
 **المعيار الأعلى:** لا تُقاس قيمة المحرك بعدد الأنظمة التي يعلن امتلاكها، بل بمدى تكاملها وصحتها واستقرارها وقابليتها للاستخدام في منتجات حقيقية مدفوعة.
+
+## Canonical ownership contract
+
+This system is the sole Level 6 owner of EngineRuntime. The canonical engine-wide lifecycle API is `Engine::EngineRuntime` in `CoreEngineRuntime/Public/Engine/Runtime/Engine.hpp`; it owns subsystem registration/dependency ordering and initialize/start/tick/stop/shutdown, engine state, fault isolation and snapshots. It does not own project loading, authored World/Scene data, play-session state or the per-frame GPlatform game pipeline.
+
+`GameRuntime` is the host-facing GPlatform game facade in RuntimeExecution, not another EngineRuntime. `GameSessionController` owns an individual disposable play session. `FrameExecutionPipeline` owns the GPlatform game-frame order. The standalone `Engine` support package in this directory supplies reusable platform/threading/configuration/serialization facilities and is not a second game-session controller or frame pipeline. These boundaries are normative; do not add duplicate lifecycle state machines.
