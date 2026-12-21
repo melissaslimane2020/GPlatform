@@ -20,6 +20,3 @@
     add_test(NAME GPlatform.SceneRecovery COMMAND GPlatformSceneRecoveryTests)
     set_tests_properties(GPlatform.SceneRecovery PROPERTIES LABELS "scene;recovery;backup;validation;integration" TIMEOUT 60)
 endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
