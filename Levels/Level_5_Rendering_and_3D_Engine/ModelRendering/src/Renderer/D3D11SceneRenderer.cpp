@@ -19,8 +19,8 @@ namespace GPlatform::Renderer
  {
   using Microsoft::WRL::ComPtr;
   using namespace DirectX;
-  struct Vertex { XMFLOAT3 position; XMFLOAT3 color; XMFLOAT2 texcoord; };
-  struct MatrixConstants { XMMATRIX worldViewProjection; };
+  struct Vertex { XMFLOAT3 position; XMFLOAT3 color; XMFLOAT3 normal; XMFLOAT4 tangent; XMFLOAT2 texcoord; };
+  struct MatrixConstants { XMMATRIX world; XMMATRIX worldViewProjection; XMMATRIX normalMatrix; XMFLOAT4 cameraPosition; };
   struct MaterialConstants { XMFLOAT4 diffuseColor{1,1,1,1}; UINT hasTexture=0; float padding[3]{}; };
   bool CompileShader(const char* source,const char* entry,const char* target,ComPtr<ID3DBlob>& bytecode) noexcept
   { ComPtr<ID3DBlob> errors; return SUCCEEDED(D3DCompile(source,std::char_traits<char>::length(source),nullptr,nullptr,nullptr,entry,target,D3DCOMPILE_ENABLE_STRICTNESS,0,&bytecode,&errors)); }
@@ -43,24 +43,66 @@ bool D3D11SceneRenderer::Initialize() noexcept
         std::lock_guard lock(m_resourceMutex);
         if (m_initialized) return true;
         constexpr char shaderSource[] = R"(
-            cbuffer SceneConstants : register(b0) { matrix WorldViewProjection; };
+            cbuffer SceneConstants : register(b0)
+            {
+                matrix World;
+                matrix WorldViewProjection;
+                matrix NormalMatrix;
+                float4 CameraPosition;
+            };
             cbuffer MaterialConstants : register(b1) { float4 DiffuseColor; uint HasTexture; float3 MaterialPadding; };
             Texture2D DiffuseTexture : register(t0);
             SamplerState MaterialSampler : register(s0);
-            struct VSInput { float3 position : POSITION; float3 color : COLOR; float2 uv : TEXCOORD0; };
-            struct VSOutput { float4 position : SV_POSITION; float3 color : COLOR; float2 uv : TEXCOORD0; };
+            struct VSInput
+            {
+                float3 position : POSITION;
+                float3 color : COLOR;
+                float3 normal : NORMAL;
+                float4 tangent : TANGENT;
+                float2 uv : TEXCOORD0;
+            };
+            struct VSOutput
+            {
+                float4 position : SV_POSITION;
+                float3 worldPosition : POSITION0;
+                float3 color : COLOR;
+                float3 normal : NORMAL;
+                float4 tangent : TANGENT;
+                float2 uv : TEXCOORD0;
+            };
             VSOutput VSMain(VSInput input)
             {
                 VSOutput output;
+                float4 worldPosition = mul(float4(input.position, 1.0f), World);
                 output.position = mul(float4(input.position, 1.0f), WorldViewProjection);
+                output.worldPosition = worldPosition.xyz;
                 output.color = input.color;
+                output.normal = normalize(mul(input.normal, (float3x3)NormalMatrix));
+                float3 worldTangent = mul(input.tangent.xyz, (float3x3)World);
+                worldTangent = normalize(worldTangent - output.normal * dot(worldTangent, output.normal));
+                output.tangent = float4(worldTangent, input.tangent.w);
                 output.uv = input.uv;
                 return output;
             }
             float4 PSMain(VSOutput input) : SV_TARGET
             {
                 float4 texel = HasTexture != 0 ? DiffuseTexture.Sample(MaterialSampler, input.uv) : float4(1, 1, 1, 1);
-                return float4(input.color, 1.0f) * DiffuseColor * texel;
+                float3 normal = normalize(input.normal);
+                float3 tangent = normalize(input.tangent.xyz - normal * dot(input.tangent.xyz, normal));
+                float3 bitangent = normalize(cross(normal, tangent)) * input.tangent.w;
+                float3 lightDirection = normalize(float3(-0.45f, 0.80f, -0.35f));
+                float3 viewDirection = normalize(CameraPosition.xyz - input.worldPosition);
+                float3 halfVector = normalize(lightDirection + viewDirection);
+                float diffuse = saturate(dot(normal, lightDirection));
+                float tangentAlignment = dot(halfVector, tangent);
+                float bitangentAlignment = dot(halfVector, bitangent);
+                float anisotropicLobe = pow(saturate(1.0f - tangentAlignment * tangentAlignment), 8.0f)
+                    * pow(saturate(1.0f - bitangentAlignment * bitangentAlignment), 2.0f);
+                float specular = pow(saturate(dot(normal, halfVector)), 24.0f)
+                    * (0.65f + 0.35f * anisotropicLobe);
+                float3 baseColor = input.color * DiffuseColor.rgb * texel.rgb;
+                float3 litColor = baseColor * (0.22f + 0.78f * diffuse) + specular * 0.18f;
+                return float4(litColor, DiffuseColor.a * texel.a);
             }
         )";
 
@@ -78,6 +120,8 @@ bool D3D11SceneRenderer::Initialize() noexcept
         constexpr D3D11_INPUT_ELEMENT_DESC layout[]{
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, tangent), D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, texcoord), D3D11_INPUT_PER_VERTEX_DATA, 0}
         };
         if (FAILED(m_core.Device()->CreateInputLayout(layout, static_cast<UINT>(std::size(layout)),
@@ -109,10 +153,10 @@ bool D3D11SceneRenderer::Initialize() noexcept
             const float offset = static_cast<float>(line);
             const XMFLOAT3 xColor = line == 0 ? XMFLOAT3{0.85f, 0.25f, 0.22f} : XMFLOAT3{0.24f, 0.29f, 0.36f};
             const XMFLOAT3 zColor = line == 0 ? XMFLOAT3{0.20f, 0.48f, 0.90f} : XMFLOAT3{0.24f, 0.29f, 0.36f};
-            gridVertices[gridIndex++] = {{-10.0f, -1.05f, offset}, xColor};
-            gridVertices[gridIndex++] = {{ 10.0f, -1.05f, offset}, xColor};
-            gridVertices[gridIndex++] = {{offset, -1.05f, -10.0f}, zColor};
-            gridVertices[gridIndex++] = {{offset, -1.05f,  10.0f}, zColor};
+            gridVertices[gridIndex++] = {{-10.0f, -1.05f, offset}, xColor, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}};
+            gridVertices[gridIndex++] = {{ 10.0f, -1.05f, offset}, xColor, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}};
+            gridVertices[gridIndex++] = {{offset, -1.05f, -10.0f}, zColor, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}};
+            gridVertices[gridIndex++] = {{offset, -1.05f,  10.0f}, zColor, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}};
         }
         D3D11_BUFFER_DESC gridDescription{};
         gridDescription.ByteWidth = sizeof(gridVertices);
@@ -420,19 +464,81 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
             // asset data, not preview-camera input. Keep the imported local-space
             // positions intact and let entity transforms / preview cameras decide
             // how large the model appears on screen.
+            for (const auto index : mesh.indices)
+                if (index >= mesh.vertices.size()) return false;
+
+            // Tangents are derived from the indexed position/UV triangles because
+            // the import contract currently stores positions, normals and UVs only.
+            // Accumulating both tangent directions preserves mirrored-UV handedness.
+            std::vector<XMFLOAT3> tangentSums(mesh.vertices.size(), XMFLOAT3{});
+            std::vector<XMFLOAT3> bitangentSums(mesh.vertices.size(), XMFLOAT3{});
+            const auto addVector = [](XMFLOAT3& target, FXMVECTOR value)
+            {
+                XMVECTOR sum = XMVectorAdd(XMLoadFloat3(&target), value);
+                XMStoreFloat3(&target, sum);
+            };
+            for (std::size_t triangle = 0; triangle + 2 < mesh.indices.size(); triangle += 3)
+            {
+                const auto i0 = mesh.indices[triangle];
+                const auto i1 = mesh.indices[triangle + 1];
+                const auto i2 = mesh.indices[triangle + 2];
+                const auto& v0 = mesh.vertices[i0];
+                const auto& v1 = mesh.vertices[i1];
+                const auto& v2 = mesh.vertices[i2];
+                const XMVECTOR edge1 = XMVectorSubtract(XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v1.position)),
+                    XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v0.position)));
+                const XMVECTOR edge2 = XMVectorSubtract(XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v2.position)),
+                    XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v0.position)));
+                const float du1 = v1.texcoord[0] - v0.texcoord[0];
+                const float dv1 = v1.texcoord[1] - v0.texcoord[1];
+                const float du2 = v2.texcoord[0] - v0.texcoord[0];
+                const float dv2 = v2.texcoord[1] - v0.texcoord[1];
+                const float determinant = du1 * dv2 - du2 * dv1;
+                if (std::abs(determinant) <= 1.0e-8f) continue;
+                const float reciprocal = 1.0f / determinant;
+                const XMVECTOR tangent = XMVectorScale(
+                    XMVectorSubtract(XMVectorScale(edge1, dv2), XMVectorScale(edge2, dv1)), reciprocal);
+                const XMVECTOR bitangent = XMVectorScale(
+                    XMVectorSubtract(XMVectorScale(edge2, du1), XMVectorScale(edge1, du2)), reciprocal);
+                addVector(tangentSums[i0], tangent); addVector(tangentSums[i1], tangent); addVector(tangentSums[i2], tangent);
+                addVector(bitangentSums[i0], bitangent); addVector(bitangentSums[i1], bitangent); addVector(bitangentSums[i2], bitangent);
+            }
+
             std::vector<Vertex> vertices;
             vertices.reserve(mesh.vertices.size());
-            for (const auto& source : mesh.vertices)
+            for (std::size_t index = 0; index < mesh.vertices.size(); ++index)
             {
-                const auto shade = [](const float normal) { return 0.35f + 0.65f * std::abs(normal); };
+                const auto& source = mesh.vertices[index];
+                XMVECTOR normal = XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(source.normal));
+                if (XMVectorGetX(XMVector3LengthSq(normal)) <= 1.0e-12f)
+                    normal = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+                else normal = XMVector3Normalize(normal);
+
+                XMVECTOR tangent = XMLoadFloat3(&tangentSums[index]);
+                tangent = XMVectorSubtract(tangent, XMVectorScale(normal, XMVectorGetX(XMVector3Dot(normal, tangent))));
+                if (XMVectorGetX(XMVector3LengthSq(tangent)) <= 1.0e-12f)
+                {
+                    const XMVECTOR referenceAxis = std::abs(XMVectorGetY(normal)) < 0.9f
+                        ? XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f)
+                        : XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f);
+                    tangent = XMVector3Cross(referenceAxis, normal);
+                }
+                tangent = XMVector3Normalize(tangent);
+                const XMVECTOR bitangent = XMVector3Cross(normal, tangent);
+                const float handedness = XMVectorGetX(XMVector3Dot(bitangent, XMLoadFloat3(&bitangentSums[index]))) < 0.0f
+                    ? -1.0f : 1.0f;
+                XMFLOAT3 normalizedNormal{};
+                XMFLOAT3 normalizedTangent{};
+                XMStoreFloat3(&normalizedNormal, normal);
+                XMStoreFloat3(&normalizedTangent, tangent);
                 vertices.push_back({
                     {source.position[0], source.position[1], source.position[2]},
-                    {shade(source.normal[0]), shade(source.normal[1]), shade(source.normal[2])},
+                    {1.0f, 1.0f, 1.0f},
+                    normalizedNormal,
+                    {normalizedTangent.x, normalizedTangent.y, normalizedTangent.z, handedness},
                     {source.texcoord[0], source.texcoord[1]}
                 });
             }
-            for (const auto index : mesh.indices)
-                if (index >= vertices.size()) return false;
 
             D3D11_BUFFER_DESC vertexDescription{};
             vertexDescription.ByteWidth = static_cast<UINT>(vertexBytes);
@@ -549,8 +655,27 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         m_core.Context()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
         m_core.Context()->IASetVertexBuffers(0, 1, &gridBuffer, &stride, &offset);
         m_core.Context()->IASetIndexBuffer(nullptr, DXGI_FORMAT_R16_UINT, 0);
-        const MatrixConstants gridConstants{XMMatrixTranspose(view * projection)};
+        const XMVECTOR cameraPositionVector = XMVector3TransformCoord(
+            XMVectorZero(), XMMatrixInverse(nullptr, view));
+        XMFLOAT4 cameraPosition{};
+        XMStoreFloat4(&cameraPosition, cameraPositionVector);
+        const MatrixConstants gridConstants{
+            XMMatrixTranspose(XMMatrixIdentity()),
+            XMMatrixTranspose(view * projection),
+            XMMatrixIdentity(),
+            cameraPosition
+        };
         m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &gridConstants, 0, 0);
+        MaterialConstants gridMaterial{};
+        gridMaterial.diffuseColor = XMFLOAT4(1.0f, 1.0f, 1.0f, 1.0f);
+        gridMaterial.hasTexture = 0;
+        m_core.Context()->UpdateSubresource(m_materialBuffer.Get(), 0, nullptr, &gridMaterial, 0, 0);
+        ID3D11Buffer* gridMaterialBuffer = m_materialBuffer.Get();
+        m_core.Context()->PSSetConstantBuffers(1, 1, &gridMaterialBuffer);
+        ID3D11ShaderResourceView* noGridTexture = nullptr;
+        m_core.Context()->PSSetShaderResources(0, 1, &noGridTexture);
+        ID3D11SamplerState* gridSampler = m_materialSampler.Get();
+        m_core.Context()->PSSetSamplers(0, 1, &gridSampler);
         m_core.Context()->Draw(m_gridVertexCount, 0);
 
         if (editorModelingActive && m_previewMesh && !m_previewVertexBuffer)
@@ -575,7 +700,18 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
                 const XMMATRIX translation = XMMatrixTranslation(transform.position[0], transform.position[1], transform.position[2]);
                 world = scale * rotation * translation;
             }
-            const MatrixConstants constants{XMMatrixTranspose(world * view * projection)};
+            const XMVECTOR determinant = XMMatrixDeterminant(world);
+            const float determinantValue = XMVectorGetX(determinant);
+            const XMMATRIX normalMatrix = std::isfinite(determinantValue) &&
+                std::abs(determinantValue) > 1.0e-8f
+                ? XMMatrixInverse(nullptr, world)
+                : XMMatrixIdentity();
+            const MatrixConstants constants{
+                XMMatrixTranspose(world),
+                XMMatrixTranspose(world * view * projection),
+                normalMatrix,
+                cameraPosition
+            };
             m_core.Context()->IASetVertexBuffers(0, 1, &entityVertexBuffer, &stride, &offset);
             m_core.Context()->IASetIndexBuffer(entityIndexBuffer, indexFormat, 0);
             m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &constants, 0, 0);
