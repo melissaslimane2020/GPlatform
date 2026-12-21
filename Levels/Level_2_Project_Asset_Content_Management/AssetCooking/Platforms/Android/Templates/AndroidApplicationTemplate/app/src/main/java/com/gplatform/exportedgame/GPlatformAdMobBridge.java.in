@@ -124,7 +124,13 @@ public final class GPlatformAdMobBridge {
     private static final AtomicBoolean PRIVACY_OPTIONS_FORM_SHOWING = new AtomicBoolean(false);
     private static final AtomicInteger PRIVACY_OPTIONS_FORM_GENERATION = new AtomicInteger(0);
     private static final AtomicLong INTERNAL_BANNER_REQUEST_ID = new AtomicLong(Long.MIN_VALUE);
+    private static final AtomicLong INTERNAL_APP_OPEN_REQUEST_ID = new AtomicLong(Long.MIN_VALUE / 2L);
+    private static final long APP_OPEN_STABILITY_DELAY_MS = 1200L;
     private static volatile String currentGameScreen = "";
+    private static volatile boolean hasEnteredBackground;
+    private static volatile boolean coldStartOpportunityConsumed;
+    private static volatile long appOpenOpportunityGeneration;
+    private static Runnable pendingAppOpenOpportunity;
     private static FrameLayout reservedBannerRoot;
     private static int[] reservedBannerBasePadding;
     private static UnitState reservedBannerState;
@@ -158,6 +164,7 @@ public final class GPlatformAdMobBridge {
         View overlay;
         boolean rewardSent;
         boolean manuallyHidden;
+        boolean automaticAppOpen;
         int bannerWidthDp = -1;
         int pendingBannerWidthDp = -1;
         Runnable bannerResizeRunnable;
@@ -381,7 +388,10 @@ public final class GPlatformAdMobBridge {
                         if (!completed.compareAndSet(false, true) ||
                                 SDK_INITIALIZATION_ATTEMPT.get() != attempt) return;
                         sdkInitialized = true;
-                        MAIN.post(() -> updateBannerPresentation(activityRef.get()));
+                        MAIN.post(() -> {
+                            updateBannerPresentation(activityRef.get());
+                            scheduleAppOpenForCurrentForeground();
+                        });
                         int totalLatency = status == null ? 0 : Math.max(0, status.getTotalLatency());
                         if (status != null) {
                             try {
@@ -791,7 +801,10 @@ public final class GPlatformAdMobBridge {
         MAIN.post(() -> {
             if (normalized.equals(currentGameScreen)) return;
             currentGameScreen = normalized;
+            cancelPendingAppOpenOpportunity();
             updateBannerPresentation(activityRef.get());
+            scheduleAppOpenForCurrentForeground();
+            scheduleAppOpenForCurrentForeground();
         });
     }
 
@@ -1007,9 +1020,22 @@ public final class GPlatformAdMobBridge {
                         if (state.requestId != requestId) { ad.destroy(); return; }
                         state.ad = ad; state.loadedAt = System.currentTimeMillis();
                         emit(unit.key, requestId, LOADED, 0, 0, "", "");
+                        if (state.automaticAppOpen) {
+                            final long generation = appOpenOpportunityGeneration;
+                            MAIN.post(() -> {
+                                if (generation != appOpenOpportunityGeneration ||
+                                        state.requestId != requestId || !state.automaticAppOpen ||
+                                        !isGameContentReady() || !runtimeResumed || !isReady() ||
+                                        PRIVACY_OPTIONS_FORM_SHOWING.get()) return;
+                                Activity current = activityRef.get();
+                                if (current != null && !current.isFinishing())
+                                    showOnMain(current, unit.key, requestId);
+                            });
+                        }
                     }
                     @Override public void onAdFailedToLoad(LoadAdError error) {
                         if (state.requestId != requestId) return;
+                        state.automaticAppOpen = false;
                         emit(unit.key, requestId, LOAD_FAILED, error.getCode(), 0, "", error.getMessage());
                     }
                 });
@@ -1042,7 +1068,8 @@ public final class GPlatformAdMobBridge {
         Unit unit = UNITS.get(key);
         UnitState state = STATES.get(key);
         if (unit == null || state == null || state.requestId != requestId ||
-                state.ad == null || !canRequestAds() || !sdkInitialized || !runtimeResumed) {
+                state.ad == null || !canRequestAds() || !sdkInitialized || !runtimeResumed ||
+                ("app_open".equals(unit.format) && !isGameContentReady())) {
             emit(key, requestId, SHOW_FAILED, 3, 0, "", "Ad is not ready or runtime is not foregrounded.");
             return;
         }
@@ -1160,6 +1187,7 @@ public final class GPlatformAdMobBridge {
 
     private static void showAppOpen(Activity activity, Unit unit, UnitState state) {
         final long requestId = state.requestId;
+        state.automaticAppOpen = false;
         AppOpenAd ad = (AppOpenAd) state.ad;
         ad.setAdEventCallback(new AppOpenAdEventCallback() {
             @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
@@ -1386,8 +1414,20 @@ public final class GPlatformAdMobBridge {
     }
 
     public static void setRuntimeResumed(boolean resumed) {
+        final boolean wasResumed = runtimeResumed;
         runtimeResumed = resumed;
         MAIN.post(() -> {
+            if (!resumed) {
+                hasEnteredBackground = true;
+                cancelPendingAppOpenOpportunity();
+            } else if (!wasResumed) {
+                if (hasEnteredBackground) {
+                    hasEnteredBackground = false;
+                    scheduleAppOpenForForegroundReturn();
+                } else {
+                    scheduleAppOpenForColdStart();
+                }
+            }
             boolean show = resumed && isReady();
             for (UnitState state : STATES.values()) {
                 if (state.bannerView != null)
@@ -1397,7 +1437,82 @@ public final class GPlatformAdMobBridge {
             }
             updatePrivacyOptionsEntryPoint(activityRef.get());
             updateBannerPresentation(activityRef.get());
+            if (resumed) scheduleAppOpenForCurrentForeground();
         });
+    }
+
+    private static boolean isGameContentReady() {
+        String screen = currentGameScreen == null ? "" : currentGameScreen.trim();
+        if (screen.isEmpty() || !runtimeResumed || !isReady() ||
+                PRIVACY_OPTIONS_FORM_SHOWING.get()) return false;
+        String normalized = screen.toLowerCase(java.util.Locale.US);
+        return !normalized.contains("loading") && !normalized.contains("splash") &&
+                !normalized.contains("boot") && !normalized.contains("consent") &&
+                !normalized.contains("privacy");
+    }
+
+    private static Unit appOpenUnitForTrigger(String trigger) {
+        for (Unit unit : UNITS.values()) {
+            if (!"app_open".equals(unit.format)) continue;
+            if (trigger.equals(unit.trigger) || "both".equals(unit.trigger)) return unit;
+        }
+        return null;
+    }
+
+    private static void cancelPendingAppOpenOpportunity() {
+        appOpenOpportunityGeneration++;
+        if (pendingAppOpenOpportunity != null) MAIN.removeCallbacks(pendingAppOpenOpportunity);
+        pendingAppOpenOpportunity = null;
+    }
+
+    private static void scheduleAppOpenForColdStart() {
+        if (coldStartOpportunityConsumed) return;
+        Unit unit = appOpenUnitForTrigger("cold-start");
+        if (unit == null) return;
+        scheduleAppOpenOpportunity(unit);
+    }
+
+    private static void scheduleAppOpenForForegroundReturn() {
+        Unit unit = appOpenUnitForTrigger("foreground-resume");
+        if (unit == null) return;
+        scheduleAppOpenOpportunity(unit);
+    }
+
+    private static void scheduleAppOpenForCurrentForeground() {
+        if (!runtimeResumed || !isGameContentReady()) return;
+        if (!coldStartOpportunityConsumed) scheduleAppOpenForColdStart();
+    }
+
+    private static void scheduleAppOpenOpportunity(Unit unit) {
+        if (unit == null || !runtimeResumed || !isGameContentReady() ||
+                !canRequestAds() || !sdkInitialized || PRIVACY_OPTIONS_FORM_SHOWING.get()) return;
+        cancelPendingAppOpenOpportunity();
+        final long generation = appOpenOpportunityGeneration;
+        final String screenAtSchedule = currentGameScreen;
+        pendingAppOpenOpportunity = () -> {
+            pendingAppOpenOpportunity = null;
+            if (generation != appOpenOpportunityGeneration ||
+                    !screenAtSchedule.equals(currentGameScreen) ||
+                    !isGameContentReady() || !runtimeResumed || !isReady() ||
+                    PRIVACY_OPTIONS_FORM_SHOWING.get()) return;
+            if ("cold-start".equals(unit.trigger) || "both".equals(unit.trigger))
+                coldStartOpportunityConsumed = true;
+            UnitState state = STATES.get(unit.key);
+            if (state == null) return;
+            if (state.ad != null && state.loadedAt > 0 &&
+                    System.currentTimeMillis() - state.loadedAt <= APP_OPEN_TTL_MS) {
+                showOnMain(activityRef.get(), unit.key, state.requestId);
+                return;
+            }
+            if (state.ad != null) destroyState(state);
+            long requestId = INTERNAL_APP_OPEN_REQUEST_ID.getAndIncrement();
+            if (requestId == 0) requestId = INTERNAL_APP_OPEN_REQUEST_ID.getAndIncrement();
+            state.requestId = requestId;
+            state.automaticAppOpen = true;
+            state.rewardSent = false;
+            loadAppOpen(unit, state);
+        };
+        MAIN.postDelayed(pendingAppOpenOpportunity, APP_OPEN_STABILITY_DELAY_MS);
     }
 
     /** Native poll contract: [key, requestId, eventType, errorCode, rewardAmount, rewardItem, message]. */
@@ -1410,6 +1525,9 @@ public final class GPlatformAdMobBridge {
             EVENTS.clear();
             runtimeResumed = false;
             currentGameScreen = "";
+            hasEnteredBackground = false;
+            coldStartOpportunityConsumed = false;
+            cancelPendingAppOpenOpportunity();
             restoreBannerReservation();
             PRIVACY_OPTIONS_FORM_GENERATION.incrementAndGet();
             PRIVACY_OPTIONS_FORM_SHOWING.set(false);
