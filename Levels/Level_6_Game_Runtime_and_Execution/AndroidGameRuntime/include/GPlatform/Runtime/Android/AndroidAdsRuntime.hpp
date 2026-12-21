@@ -267,8 +267,8 @@ public:
         return matched;
     }
 
-    void TickInterstitialPolicy(std::uint64_t nowMs) noexcept {
-        TickInventory(nowMs);
+    void TickInterstitialPolicy(std::uint64_t nowMs, std::size_t maxNewRequests = 2) noexcept {
+        TickInventory(nowMs, maxNewRequests);
         for (auto& pair : units_) {
             auto& entry = pair.second;
             if (entry.unit.format == AndroidAdFormat::Interstitial && entry.pendingSafeShow &&
