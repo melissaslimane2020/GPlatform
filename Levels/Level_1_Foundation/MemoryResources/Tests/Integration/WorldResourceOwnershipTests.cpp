@@ -67,10 +67,6 @@ namespace
         Require(!ownership.IsRegisteredWorld(borrower) &&
             !ownership.Acquire<TextureResource>(borrower, "textures/hero/albedo"),
             "An unregistered borrower identity remained authorized.");
-        ownership.UnregisterWorld(borrower);
-        Require(!ownership.IsRegisteredWorld(borrower) &&
-            !ownership.Acquire<TextureResource>(borrower, "textures/hero/albedo"),
-            "An unregistered borrower identity remained authorized.");
     }
 
     void TestLifecycleBoundReleaseAndWorldIsolation()
