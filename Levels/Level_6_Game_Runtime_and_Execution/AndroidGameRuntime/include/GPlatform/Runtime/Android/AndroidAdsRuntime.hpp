@@ -433,7 +433,7 @@ public:
                 diagnostic.message = "Rewarded ad dismissed without a validated reward callback.";
                 RecordDiagnostic(std::move(diagnostic));
             }
-            if (IsPersistent(entry->unit.format)) {
+            if (IsPersistent(entry->unit.format) && event.type == AndroidAdEventType::Dismissed) {
                 entry->state = AndroidAdState::Loaded;
                 backend_.SetPersistentAdVisible(event.key, foreground_);
             } else {
@@ -441,12 +441,15 @@ public:
                 backend_.Destroy(event.key);
                 entry->loadedAtMs = 0;
                 entry->pendingSafeShow = false;
-                const bool mayReload = event.type == AndroidAdEventType::Dismissed &&
+                if (event.type == AndroidAdEventType::ShowFailed)
+                    ScheduleRetry(*entry, lastInventoryTickMs_);
+                const bool mayReload =
+                    (event.type == AndroidAdEventType::Dismissed || event.type == AndroidAdEventType::ShowFailed) &&
                     (entry->unit.format != AndroidAdFormat::Interstitial || entry->unit.autoReloadInterstitial) &&
                     CanRequestAds() && foreground_ &&
                     (entry->unit.format != AndroidAdFormat::Interstitial ||
                      entry->interstitialPresentationsThisSession < entry->unit.maxInterstitialPresentationsPerSession);
-                if (mayReload) {
+                if (mayReload && event.type == AndroidAdEventType::Dismissed) {
                     entry->nextRetryAtMs = lastInventoryTickMs_;
                     (void)LoadEntry(*entry, lastInventoryTickMs_);
                 }
