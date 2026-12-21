@@ -220,18 +220,26 @@ MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
 
 MemoryManager::ArenaLease MemoryManager::lease_arena(std::string_view name) noexcept {
  if(!begin_operation())return {};
- std::lock_guard lock(mutex_);
- const auto it=arenas_.find(name);
- if(it==arenas_.end()){end_operation();return {};}
- return ArenaLease(this,it->second.get());
+ LinearArena* resource=nullptr;
+ {
+  std::lock_guard lock(mutex_);
+  const auto it=arenas_.find(name);
+  if(it!=arenas_.end())resource=it->second.get();
+ }
+ if(!resource){end_operation();return {};}
+ return ArenaLease(this,resource);
 }
 
 MemoryManager::PoolLease MemoryManager::lease_pool(std::string_view name) noexcept {
  if(!begin_operation())return {};
- std::lock_guard lock(mutex_);
- const auto it=pools_.find(name);
- if(it==pools_.end()){end_operation();return {};}
- return PoolLease(this,it->second.allocator.get());
+ PoolAllocator* resource=nullptr;
+ {
+  std::lock_guard lock(mutex_);
+  const auto it=pools_.find(name);
+  if(it!=pools_.end())resource=it->second.allocator.get();
+ }
+ if(!resource){end_operation();return {};}
+ return PoolLease(this,resource);
 }
 
 LinearArena* MemoryManager::arena(std::string_view name) noexcept {
