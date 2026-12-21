@@ -10,6 +10,8 @@ public:
     // Compatibility adapter: legacy callbacks are untrusted, Internal-only,
     // BeforeDelivery middleware and cannot short-circuit or rewrite results.
     void Add(EventMiddleware middleware);
+    // Atomically replace an installed implementation with a strictly newer version.
+    void Replace(EventMiddlewareDescriptor descriptor, EventMiddleware middleware);
     void Clear();
     EventResult Execute(EventMiddlewarePhase phase, const EventContext& context, const EventNext& terminal) const;
     EventResult Execute(const EventContext& context, const EventNext& terminal) const {
