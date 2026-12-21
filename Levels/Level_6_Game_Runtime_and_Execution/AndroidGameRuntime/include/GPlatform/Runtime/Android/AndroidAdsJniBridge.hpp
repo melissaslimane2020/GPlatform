@@ -32,6 +32,7 @@ public:
         api_.poll_event = &PollThunk;
         api_.shutdown = &ShutdownThunk;
         api_.request_privacy_options = &PrivacyOptionsThunk;
+        api_.set_game_screen = &GameScreenThunk;
     }
 
     AndroidAdsJniBridge(const AndroidAdsJniBridge&) = delete;
@@ -90,6 +91,7 @@ public:
             pollMethod_ = env->GetStaticMethodID(bridgeClass_, "pollEvent", "()[Ljava/lang/String;");
             shutdownMethod_ = env->GetStaticMethodID(bridgeClass_, "shutdown", "()V");
             privacyOptionsMethod_ = env->GetStaticMethodID(bridgeClass_, "requestPrivacyOptionsForm", "()Z");
+            gameScreenMethod_ = env->GetStaticMethodID(bridgeClass_, "setCurrentGameScreen", "(Ljava/lang/String;)V");
             ok = bridgeClass_ && readyMethod_ && loadMethod_ && showMethod_ && destroyMethod_ &&
                  visibleMethod_ && foregroundMethod_ && pollMethod_ && shutdownMethod_ &&
                  privacyOptionsMethod_ && !env->ExceptionCheck();
@@ -212,6 +214,10 @@ private:
         self->ClearException(env); self->ReleaseEnv(attached);
         return ok ? 1 : 0;
     }
+    static int32_t GameScreenThunk(void* user, const char* screenId) noexcept {
+        auto* self = Self(user);
+        return self ? self->InvokeKey(self->gameScreenMethod_, screenId ? screenId : "") : 0;
+    }
     static void ShutdownThunk(void* user) noexcept {
         auto* self = Self(user);
         if (self) self->Release();
@@ -311,6 +317,7 @@ private:
     jmethodID pollMethod_{};
     jmethodID shutdownMethod_{};
     jmethodID privacyOptionsMethod_{};
+    jmethodID gameScreenMethod_{};
     GpAndroidAdsApiV1 api_{};
 };
 
