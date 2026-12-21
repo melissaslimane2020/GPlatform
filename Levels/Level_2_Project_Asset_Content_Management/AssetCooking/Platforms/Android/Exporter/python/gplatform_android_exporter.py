@@ -153,7 +153,7 @@ def validate_admob_configuration(ads, build_variant=None):
             screens = banner.get("visibleOnScreens", [])
             require(isinstance(screens, list) and len(screens) <= 128 and
                     all(isinstance(screen, str) and screen.strip() and len(screen) <= 128 for screen in screens) and
-                    len({screen.casefold() for screen in screens}) == len(screens),
+                    len({screen.strip().casefold() for screen in screens}) == len(screens),
                     f"{label}.banner.visibleOnScreens must contain unique non-empty screen IDs")
             require(banner.get("size", "adaptive" if fmt == "adaptive_banner" else "standard") in
                     ("standard", "adaptive"), f"{label}.banner.size must be standard or adaptive")
