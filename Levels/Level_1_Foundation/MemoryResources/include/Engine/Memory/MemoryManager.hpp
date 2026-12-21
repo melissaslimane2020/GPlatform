@@ -106,6 +106,7 @@ public:
  void deallocate(void* p)noexcept;
  bool set_global_limit(std::size_t bytes)noexcept;
  bool set_category_limit(std::string category,std::size_t bytes);
+ bool set_category_reserved_quota(std::string category,std::size_t bytes);
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
  MemoryResult create_pool(std::string name,std::size_t block_size,std::size_t blocks);
  MemoryResult create_arena(std::string name,std::size_t bytes=0);
