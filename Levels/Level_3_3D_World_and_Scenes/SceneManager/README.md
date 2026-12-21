@@ -386,3 +386,7 @@ SceneManager هو منسق العالم وليس مالك تفاصيل ECS. يج
 وعليه، يجب أن يكون SceneManager المرجع الوحيد لتنسيق دورة حياة المشاهد، مع احترام ملكية الأنظمة المتخصصة، وضمان الاتساق قبل إعلان النجاح، وحماية العمل عند الفشل، وتقديم سلوك يمكن اختباره وقياسه والتوسع فيه.
 
 هذه هي المواصفة المستهدفة للنظام الإنتاجي النهائي ضمن GPlatform.
+
+## Canonical Scene ownership
+
+SceneManager is the Level 3 owner of Scene orchestration and scene identity/composition workflows. It consumes ECSWorld's canonical World contract and WorldPersistence's serialization services; it does not define a second World model or replace persistence. Level 6 GameSessionController may own a disposable runtime Scene instance, but Scene/World domain contracts remain owned by Level 3. Scene references are distinct from Level 2 AssetReference and must not redefine asset identity.
