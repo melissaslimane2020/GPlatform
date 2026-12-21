@@ -45,9 +45,6 @@ if(GPLATFORM_ANDROID_NATIVE_BUILD)
     return()
 endif()
 
-# CommandHistoryStore is owned exclusively by its Level 11 module.
-add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore)
-
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -112,6 +109,10 @@ if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     set(GPLATFORM_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
     set(CMAKE_MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
 endif()
+
+# Create CommandHistoryStore only after the final CRT policy has been selected.
+# Its tests (when enabled) must inherit the same MSVC runtime as every later target.
+add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore)
 
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
