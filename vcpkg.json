@@ -5,6 +5,7 @@
     "assimp",
     "miniaudio",
     "stb",
-    "nlohmann-json"
+    "nlohmann-json",
+    "openssl"
   ]
 }
