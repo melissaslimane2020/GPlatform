@@ -2,6 +2,7 @@
 
 #include "Engine/Memory/Allocator.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
