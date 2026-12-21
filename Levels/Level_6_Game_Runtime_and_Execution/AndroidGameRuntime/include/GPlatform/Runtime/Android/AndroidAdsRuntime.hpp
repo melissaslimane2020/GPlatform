@@ -104,6 +104,7 @@ public:
     virtual void Destroy(std::string_view key) noexcept = 0;
     virtual void DestroyAll() noexcept = 0;
     [[nodiscard]] virtual bool RequestPrivacyOptions() noexcept { return false; }
+    [[nodiscard]] virtual bool PrivacyOptionsAvailable() const noexcept { return false; }
     [[nodiscard]] virtual bool SetCurrentGameScreen(std::string_view) noexcept { return false; }
 };
 
@@ -191,6 +192,11 @@ public:
     [[nodiscard]] bool ShowPrivacyOptionsForm() noexcept {
         if (stopped_ || !foreground_) return false;
         return backend_.RequestPrivacyOptions();
+    }
+
+    /** True only when the current UMP update requires a publisher privacy-options entry point. */
+    [[nodiscard]] bool PrivacyOptionsAvailable() const noexcept {
+        return !stopped_ && foreground_ && backend_.PrivacyOptionsAvailable();
     }
 
     [[nodiscard]] bool CanRequestAds() const noexcept {
@@ -522,10 +528,16 @@ public:
                 : (exporterComponent ? AndroidAdsErrorDomain::Runtime
                                      : (adapterEvent ? AndroidAdsErrorDomain::Adapter
                                                      : AndroidAdsErrorDomain::Sdk));
+            const bool privacyOptionsComponent =
+                diagnostic.component == "UMP/PrivacyOptions" ||
+                diagnostic.component.rfind("UMP/PrivacyOptions/", 0) == 0;
+            const bool consentUpdateComponent =
+                diagnostic.component == "UMP/ConsentInfoUpdate";
             diagnostic.operation = exporterComponent ? AndroidAdsOperation::Runtime
                 : (umpComponent
-                    ? (diagnostic.component.find("privacy") != std::string::npos
-                        ? AndroidAdsOperation::PrivacyOptions : AndroidAdsOperation::ConsentForm)
+                    ? (privacyOptionsComponent ? AndroidAdsOperation::PrivacyOptions
+                        : (consentUpdateComponent ? AndroidAdsOperation::ConsentUpdate
+                                                  : AndroidAdsOperation::ConsentForm))
                     : (adapterEvent ? AndroidAdsOperation::AdapterInitialization
                                     : AndroidAdsOperation::SdkInitialization));
             diagnostic.retryable = raw.event_type == GP_ANDROID_ADS_SDK_INIT_FAILED ||
@@ -840,6 +852,14 @@ public:
                                       sizeof(((GpAndroidAdsApiV1*)nullptr)->request_privacy_options);
         return HasBaseApi() && api_->struct_size >= requiredSize && api_->request_privacy_options &&
                api_->request_privacy_options(api_->user_data) != 0;
+    }
+
+    [[nodiscard]] bool PrivacyOptionsAvailable() const noexcept override {
+        constexpr auto requiredSize = offsetof(GpAndroidAdsApiV1, privacy_options_available) +
+                                      sizeof(((GpAndroidAdsApiV1*)nullptr)->privacy_options_available);
+        return HasBaseApi() && api_->struct_size >= requiredSize &&
+               api_->privacy_options_available &&
+               api_->privacy_options_available(api_->user_data) != 0;
     }
 
 

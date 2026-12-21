@@ -33,6 +33,7 @@ public:
         api_.shutdown = &ShutdownThunk;
         api_.request_privacy_options = &PrivacyOptionsThunk;
         api_.set_game_screen = &GameScreenThunk;
+        api_.privacy_options_available = &PrivacyOptionsAvailableThunk;
     }
 
     AndroidAdsJniBridge(const AndroidAdsJniBridge&) = delete;
@@ -91,6 +92,12 @@ public:
             pollMethod_ = env->GetStaticMethodID(bridgeClass_, "pollEvent", "()[Ljava/lang/String;");
             shutdownMethod_ = env->GetStaticMethodID(bridgeClass_, "shutdown", "()V");
             privacyOptionsMethod_ = env->GetStaticMethodID(bridgeClass_, "requestPrivacyOptionsForm", "()Z");
+            privacyOptionsAvailableMethod_ = env->GetStaticMethodID(
+                bridgeClass_, "isPrivacyOptionsRequired", "()Z");
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                privacyOptionsAvailableMethod_ = nullptr;
+            }
             gameScreenMethod_ = env->GetStaticMethodID(bridgeClass_, "setCurrentGameScreen", "(Ljava/lang/String;)V");
             if (env->ExceptionCheck()) { env->ExceptionClear(); gameScreenMethod_ = nullptr; }
             ok = bridgeClass_ && readyMethod_ && loadMethod_ && showMethod_ && destroyMethod_ &&
@@ -215,6 +222,17 @@ private:
         self->ClearException(env); self->ReleaseEnv(attached);
         return ok ? 1 : 0;
     }
+    static int32_t PrivacyOptionsAvailableThunk(void* user) noexcept {
+        auto* self = Self(user);
+        if (!self || !self->bridgeClass_ || !self->privacyOptionsAvailableMethod_) return 0;
+        JNIEnv* env = nullptr; bool attached = false;
+        if (!self->AcquireEnv(&env, &attached)) return 0;
+        const jboolean available = env->CallStaticBooleanMethod(
+            self->bridgeClass_, self->privacyOptionsAvailableMethod_);
+        const bool ok = !env->ExceptionCheck() && available == JNI_TRUE;
+        self->ClearException(env); self->ReleaseEnv(attached);
+        return ok ? 1 : 0;
+    }
     static int32_t GameScreenThunk(void* user, const char* screenId) noexcept {
         auto* self = Self(user);
         return self ? self->InvokeScreen(self->gameScreenMethod_, screenId ? screenId : "") : 0;
@@ -330,6 +348,7 @@ private:
     jmethodID pollMethod_{};
     jmethodID shutdownMethod_{};
     jmethodID privacyOptionsMethod_{};
+    jmethodID privacyOptionsAvailableMethod_{};
     jmethodID gameScreenMethod_{};
     GpAndroidAdsApiV1 api_{};
 };

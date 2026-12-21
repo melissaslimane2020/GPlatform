@@ -63,8 +63,8 @@ def validate_admob_configuration(ads, build_variant=None):
             all(re.fullmatch(r"[A-Fa-f0-9]{32}", value) for value in debug_ids),
             "ads.consent.testDeviceHashedIds must contain unique 32-character hexadecimal UMP device hashes")
     debug_geography = consent.get("debugGeography", "disabled")
-    require(debug_geography in ("disabled", "EEA", "NOT_EEA"),
-            "ads.consent.debugGeography must be disabled, EEA, or NOT_EEA")
+    require(debug_geography in ("disabled", "EEA", "OTHER", "REGULATED_US_STATE", "REGULATED_OTHER", "NOT_EEA"),
+            "ads.consent.debugGeography must be disabled, EEA, OTHER, REGULATED_US_STATE, or REGULATED_OTHER (NOT_EEA is a deprecated alias for OTHER)")
     reset_consent = consent.get("resetStateBeforeRequest", False)
     require("tagForUnderAgeOfConsent" in consent and
             type(consent["tagForUnderAgeOfConsent"]) is bool,

@@ -1083,6 +1083,9 @@
               "enum": [
                 "disabled",
                 "EEA",
+                "OTHER",
+                "REGULATED_US_STATE",
+                "REGULATED_OTHER",
                 "NOT_EEA"
               ]
             },

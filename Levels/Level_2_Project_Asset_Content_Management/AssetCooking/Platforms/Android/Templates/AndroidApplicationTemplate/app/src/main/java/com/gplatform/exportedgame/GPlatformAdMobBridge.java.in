@@ -238,29 +238,41 @@ public final class GPlatformAdMobBridge {
         MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
         if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
         consentFlowInProgress = true;
-        consentInformation = UserMessagingPlatform.getConsentInformation(activity);
-        ConsentRequestParameters parameters = buildConsentRequestParameters(activity);
-        if (DEBUG_SETTINGS_ALLOWED && isTestMode() && consentConfig.optBoolean("resetStateBeforeRequest", false)) {
-            consentInformation.reset();
-        }
-        consentInformation.requestConsentInfoUpdate(activity, parameters,
-                () -> {
-                    logConsentStatus("consent info updated");
-                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+        try {
+            consentInformation = UserMessagingPlatform.getConsentInformation(activity);
+            ConsentRequestParameters parameters = buildConsentRequestParameters(activity);
+            if (DEBUG_SETTINGS_ALLOWED && isTestMode() &&
+                    consentConfig.optBoolean("resetStateBeforeRequest", false)) {
+                consentInformation.reset();
+            }
+            consentInformation.requestConsentInfoUpdate(activity, parameters,
+                    () -> {
+                        logConsentStatus("consent info updated");
+                        UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+                            consentFlowInProgress = false;
+                            recordError("ConsentForm", error);
+                            logConsentStatus("consent form completed");
+                            refreshPrivacyOptionsRequirement();
+                            maybeInitializeAds(activity);
+                        });
+                    },
+                    error -> {
                         consentFlowInProgress = false;
-                        recordError("UMP consent form", error);
-                        logConsentStatus("consent form completed");
+                        recordError("ConsentInfoUpdate", error);
+                        logConsentStatus("consent info update failed");
                         refreshPrivacyOptionsRequirement();
                         maybeInitializeAds(activity);
                     });
-                },
-                error -> {
-                    consentFlowInProgress = false;
-                    recordError("UMP consent information update", error);
-                    logConsentStatus("consent info update failed");
-                    refreshPrivacyOptionsRequirement();
-                    maybeInitializeAds(activity);
-                });
+        } catch (RuntimeException exception) {
+            consentFlowInProgress = false;
+            adsAllowed = false;
+            sdkInitialized = false;
+            BOOTSTRAP_STARTED.set(false);
+            recordRuntimeError("UMP/ConsentInfoUpdate", -1,
+                    exception.getClass().getSimpleName() + ": " + exception.getMessage());
+            disableAdsAndDestroyInventory();
+            refreshPrivacyOptionsRequirement();
+        }
     }
 
     private static boolean isTestMode() {
@@ -279,11 +291,8 @@ public final class GPlatformAdMobBridge {
             return parameters.build();
 
         ConsentDebugSettings.Builder debug = new ConsentDebugSettings.Builder(activity);
-        if ("EEA".equals(geography)) {
-            debug.setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA);
-        } else if ("NOT_EEA".equals(geography)) {
-            debug.setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_NOT_EEA);
-        }
+        int debugGeography = consentDebugGeography(geography);
+        if (debugGeography >= 0) debug.setDebugGeography(debugGeography);
         if (ids != null) {
             for (int i = 0; i < ids.length(); ++i) {
                 String id = ids.optString(i, "");
@@ -292,6 +301,19 @@ public final class GPlatformAdMobBridge {
         }
         parameters.setConsentDebugSettings(debug.build());
         return parameters.build();
+    }
+
+    /** Maps the exporter test setting to the current UMP 4.x debug-geography contract. */
+    static int consentDebugGeography(String geography) {
+        if ("EEA".equals(geography))
+            return ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA;
+        if ("OTHER".equals(geography) || "NOT_EEA".equals(geography))
+            return ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_OTHER;
+        if ("REGULATED_US_STATE".equals(geography))
+            return ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_REGULATED_US_STATE;
+        if ("REGULATED_OTHER".equals(geography))
+            return ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_REGULATED_OTHER;
+        return -1;
     }
 
     private static void applyAudiencePolicy(JSONObject audience, JSONObject consent, boolean testMode) {
@@ -504,7 +526,7 @@ public final class GPlatformAdMobBridge {
                     if (PRIVACY_OPTIONS_FORM_GENERATION.get() != generation) return;
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    recordError("UMP privacy options form", error);
+                    recordError("PrivacyOptions", error);
                     refreshPrivacyOptionsRequirement();
                     ConsentInformation info = consentInformation;
                     adsAllowed = info != null && info.canRequestAds();
@@ -517,7 +539,7 @@ public final class GPlatformAdMobBridge {
                 if (PRIVACY_OPTIONS_FORM_GENERATION.get() == generation) {
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    lastError = "UMP privacy options form failed: " + exception.getMessage();
+                    recordRuntimeError("UMP/PrivacyOptions", -1, exception.getMessage());
                     if (callback != null) callback.onDismissed(lastError);
                 }
             }
@@ -752,14 +774,18 @@ public final class GPlatformAdMobBridge {
     }
 
     private static void recordError(String operation, FormError error) {
-        if (error != null) {
-            lastError = operation + " failed (" + error.getErrorCode() + "): " + error.getMessage();
-            Log.w(TAG, lastError);
-            emitSdkDiagnostic(SDK_ADAPTER_STATUS,
-                    Math.max(1, SDK_INITIALIZATION_ATTEMPT.get()),
-                    Math.max(1, error.getErrorCode()), 0, "UMP/" + operation,
-                    "state=FAILED; " + error.getMessage());
-        }
+        if (error != null)
+            recordRuntimeError("UMP/" + operation, error.getErrorCode(), error.getMessage());
+    }
+
+    /** One structured path for UMP/GMA/exporter failures before they cross JNI. */
+    private static void recordRuntimeError(String component, int errorCode, String message) {
+        String detail = message == null ? "Unspecified SDK failure." : message;
+        lastError = component + " failed (" + errorCode + "): " + detail;
+        Log.w(TAG, lastError);
+        emitSdkDiagnostic(SDK_ADAPTER_STATUS,
+                Math.max(1, SDK_INITIALIZATION_ATTEMPT.get()),
+                Math.max(1, errorCode), 0, component, "state=FAILED; " + detail);
     }
 
     /** Called from the Level 6 native host. Every SDK/view operation is marshalled to main. */
