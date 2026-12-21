@@ -579,3 +579,10 @@ End-to-end JNI verification must be a separate Android instrumentation/integrati
 6. Error propagation when the native library, method lookup, callback registration, or Java invocation fails.
 
 Until that instrumentation layer is implemented and run on an Android runtime, report the current Level 6 suite as **native state-machine + C ABI contract coverage**, not JNI integration coverage.
+## 34. Android Ads runtime consumer (implementation)
+
+`include/GPlatform/Runtime/Android/AndroidAdsSession.hpp` is the Level 6 session owner for Android ads. It reads the packaged runtime manifest through `GpAndroidRuntimeHostV1.asset_api`, converts enabled `ads.adUnits` into Level 6 `AndroidAdUnit` entries, and owns the `AndroidAdsHostBackend`, `AndroidAdsRuntime`, and game-facing `AndroidGameAds` facade.
+
+`AndroidHostCoordinator` accepts an optional `AndroidAdsSession*` and integrates its lifecycle with Resume/Pause/Stop/Destroy. Its existing frame callback drains Java events and ticks inventory/interstitial policy using a monotonic clock and bounded per-frame load budget. Gameplay obtains the facade with `coordinator.Ads()->GameApi()` and sends committed safe transitions with `coordinator.Ads()->DispatchGameTrigger(...)`.
+
+`GPlatformAndroidAdsSessionTests` verifies manifest-to-unit mapping, disabled-unit exclusion, host asset-provider loading, event delivery, reward validation, trigger dispatch, malformed manifest rejection, and no-ads exports. See `Docs/ANDROID_ADS_RUNTIME.md` for the host construction sequence and readiness contract.
