@@ -278,11 +278,17 @@ public final class GPlatformAdMobBridge {
         }
     }
 
+    static boolean consentStatusNormallyAllowsAds(int status) {
+        return status == ConsentInformation.ConsentStatus.NOT_REQUIRED ||
+                status == ConsentInformation.ConsentStatus.OBTAINED;
+    }
+
     private static void logConsentStatus(String source) {
         ConsentInformation info = consentInformation;
         if (info == null) return;
         int status = info.getConsentStatus();
         Log.i(TAG, source + ": consentStatus=" + consentStatusName(status) +
+                ", statusNormallyAllowsAds=" + consentStatusNormallyAllowsAds(status) +
                 ", canRequestAds=" + info.canRequestAds());
     }
 
