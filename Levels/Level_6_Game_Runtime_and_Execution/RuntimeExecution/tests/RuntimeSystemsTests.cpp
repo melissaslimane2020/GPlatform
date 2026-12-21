@@ -3,7 +3,7 @@
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 

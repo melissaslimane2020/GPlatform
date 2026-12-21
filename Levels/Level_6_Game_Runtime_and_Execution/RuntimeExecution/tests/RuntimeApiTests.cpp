@@ -1,4 +1,4 @@
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 
 #include <Windows.h>

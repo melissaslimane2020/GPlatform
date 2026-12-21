@@ -6,7 +6,7 @@ foreach(_required IN ITEMS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/GameRuntime.hpp")
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/Internal/GameRuntime.hpp")
     if(NOT EXISTS "${_required}")
         message(FATAL_ERROR "Level 6 runtime contract is missing: ${_required}")
     endif()
@@ -16,7 +16,7 @@ foreach(_legacy IN ITEMS
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/GameRuntime.hpp")
+    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/Internal/GameRuntime.hpp")
     if(EXISTS "${_legacy}")
         message(FATAL_ERROR "Duplicate runtime contract found outside Levels: ${_legacy}")
     endif()
@@ -30,6 +30,7 @@ target_include_directories(GPlatformRuntimeExecution INTERFACE
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include>"
@@ -46,4 +47,5 @@ target_include_directories(GPlatformRuntimeExecution INTERFACE
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
 install(TARGETS GPlatformRuntimeExecution EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
+    PATTERN "Internal" EXCLUDE)

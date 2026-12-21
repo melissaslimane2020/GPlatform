@@ -199,6 +199,25 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Executi
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+# Install the public dependencies required by the moved runtime/world contracts.
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/GPlatform/Scene/WorldResourceOwnership.hpp"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Scene")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )

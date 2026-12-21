@@ -22,7 +22,7 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/AsyncSceneLoader.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 #include "GPlatform/Timeline/TimelineEngine.hpp"
 #include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
 #include "GPlatform/Timeline/TimelineSerializer.hpp"
