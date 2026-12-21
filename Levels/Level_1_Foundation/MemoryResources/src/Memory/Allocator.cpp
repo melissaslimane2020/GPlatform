@@ -112,13 +112,159 @@ GuardedAllocator::~GuardedAllocator(){
 bool GuardedAllocator::guards_intact(const Block& b)const noexcept{for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard||b.user[b.bytes+i]!=kRightGuard)return false;return true;}
 bool GuardedAllocator::freed_pattern_intact(const Block& b)const noexcept{for(std::size_t i=0;i<b.bytes;++i)if(b.user[i]!=kFreedPattern)return false;return true;}
 void GuardedAllocator::record_violation(MemoryViolation v)noexcept{stats_.last_violation=v;switch(v){case MemoryViolation::BufferUnderflow:++stats_.buffer_underflows;break;case MemoryViolation::BufferOverflow:++stats_.buffer_overflows;break;case MemoryViolation::UseAfterFree:++stats_.use_after_free;break;case MemoryViolation::DoubleFree:++stats_.double_frees;break;case MemoryViolation::InvalidFree:++stats_.invalid_frees;break;default:break;}}
-void GuardedAllocator::release_oldest()noexcept{if(quarantine_.empty())return;Block b=quarantine_.front();quarantine_.pop_front();quarantine_bytes_-=b.total;freed_.erase(b.user);if(!freed_pattern_intact(b))record_violation(MemoryViolation::UseAfterFree);upstream_.deallocate(b.raw,b.total,b.alignment);}
-void* GuardedAllocator::allocate(std::size_t n,std::size_t alignment){if(!n||!power2(alignment))return nullptr;const auto a=std::max(alignment,alignof(std::max_align_t));if(n>std::numeric_limits<std::size_t>::max()-2*GuardSize-(a-1))return nullptr;const auto total=n+2*GuardSize+(a-1);void* raw=upstream_.allocate(total,a);if(!raw)return nullptr;const auto start=reinterpret_cast<std::uintptr_t>(raw)+GuardSize;if(start>std::numeric_limits<std::uintptr_t>::max()-(a-1)){upstream_.deallocate(raw,total,a);return nullptr;}const auto aligned=(start+a-1)&~(static_cast<std::uintptr_t>(a)-1);auto* user=reinterpret_cast<std::byte*>(aligned);Block b{raw,user,n,total,a};std::fill(user-GuardSize,user,kLeftGuard);std::fill(user+n,user+n+GuardSize,kRightGuard);try{std::lock_guard l(mutex_);while(!quarantine_.empty()&&(quarantine_bytes_>quarantine_limit_||total>quarantine_limit_-std::min(quarantine_limit_,quarantine_bytes_)))release_oldest();auto [_,ok]=live_.emplace(user,b);if(!ok){upstream_.deallocate(raw,total,a);return nullptr;}live_bytes_+=n;stats_.live_allocations=live_.size();stats_.live_bytes=live_bytes_;}catch(...){upstream_.deallocate(raw,total,a);return nullptr;}return user;}
-void GuardedAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;std::lock_guard l(mutex_);auto it=live_.find(p);if(it==live_.end()){record_violation(freed_.contains(p)?MemoryViolation::DoubleFree:MemoryViolation::InvalidFree);return;}Block b=it->second;if(!guards_intact(b)){bool left=true;for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard){left=false;break;}record_violation(left?MemoryViolation::BufferOverflow:MemoryViolation::BufferUnderflow);}std::fill(b.user,b.user+b.bytes,kFreedPattern);live_.erase(it);live_bytes_-=b.bytes;try{freed_[p]=b;quarantine_.push_back(b);quarantine_bytes_+=b.total;}catch(...){freed_.erase(p);upstream_.deallocate(b.raw,b.total,b.alignment);}while(!quarantine_.empty()&&quarantine_bytes_>quarantine_limit_)release_oldest();stats_.live_allocations=live_.size();stats_.live_bytes=live_bytes_;stats_.quarantined_allocations=quarantine_.size();stats_.quarantined_bytes=quarantine_bytes_;}
+GuardedAllocator::Block GuardedAllocator::take_oldest()noexcept{
+ if(quarantine_.empty())return {};
+ Block block=quarantine_.front();
+ quarantine_.pop_front();
+ quarantine_bytes_-=block.total;
+ freed_.erase(block.user);
+ if(!freed_pattern_intact(block))record_violation(MemoryViolation::UseAfterFree);
+ return block;
+}
+void* GuardedAllocator::allocate(std::size_t n,std::size_t alignment){
+ if(!n||!power2(alignment))return nullptr;
+ const auto a=std::max(alignment,alignof(std::max_align_t));
+ if(n>std::numeric_limits<std::size_t>::max()-2*GuardSize-(a-1))return nullptr;
+ const auto total=n+2*GuardSize+(a-1);
+ void* raw=upstream_.allocate(total,a);
+ if(!raw)return nullptr;
+ const auto start=reinterpret_cast<std::uintptr_t>(raw)+GuardSize;
+ if(start>std::numeric_limits<std::uintptr_t>::max()-(a-1)){
+  upstream_.deallocate(raw,total,a);
+  return nullptr;
+ }
+ const auto aligned=(start+a-1)&~(static_cast<std::uintptr_t>(a)-1);
+ auto* user=reinterpret_cast<std::byte*>(aligned);
+ Block block{raw,user,n,total,a};
+ std::fill(user-GuardSize,user,kLeftGuard);
+ std::fill(user+n,user+n+GuardSize,kRightGuard);
+ for(;;){
+  Block retired{};
+  bool evicted=false;
+  bool inserted=false;
+  try{
+   std::lock_guard lock(mutex_);
+   const bool needsEviction=!quarantine_.empty()&&
+    (quarantine_bytes_>quarantine_limit_||
+     total>quarantine_limit_-std::min(quarantine_limit_,quarantine_bytes_));
+   if(needsEviction){
+    retired=take_oldest();
+    evicted=true;
+   }else{
+    auto result=live_.emplace(user,block);
+    inserted=result.second;
+    if(inserted){
+     live_bytes_+=n;
+     stats_.live_allocations=live_.size();
+     stats_.live_bytes=live_bytes_;
+    }
+   }
+  }catch(...){
+   upstream_.deallocate(raw,total,a);
+   return nullptr;
+  }
+  if(evicted){
+   upstream_.deallocate(retired.raw,retired.total,retired.alignment);
+   continue;
+  }
+  if(!inserted){
+   upstream_.deallocate(raw,total,a);
+   return nullptr;
+  }
+  return user;
+ }
+}
+void GuardedAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{
+ if(!p)return;
+ Block block{};
+ bool releaseImmediately=false;
+ {
+  std::lock_guard lock(mutex_);
+  auto it=live_.find(p);
+  if(it==live_.end()){
+   record_violation(freed_.contains(p)?MemoryViolation::DoubleFree:MemoryViolation::InvalidFree);
+   return;
+  }
+  block=it->second;
+  if(!guards_intact(block)){
+   bool left=true;
+   for(std::size_t i=0;i<GuardSize;++i)
+    if(block.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard){left=false;break;}
+   record_violation(left?MemoryViolation::BufferOverflow:MemoryViolation::BufferUnderflow);
+  }
+  std::fill(block.user,block.user+block.bytes,kFreedPattern);
+  live_.erase(it);
+  live_bytes_-=block.bytes;
+  try{
+   auto inserted=freed_.emplace(p,block);
+   if(!inserted.second)releaseImmediately=true;
+   else{
+    try{
+     quarantine_.push_back(block);
+     quarantine_bytes_+=block.total;
+    }catch(...){
+     freed_.erase(inserted.first);
+     releaseImmediately=true;
+    }
+   }
+  }catch(...){releaseImmediately=true;}
+  stats_.live_allocations=live_.size();
+  stats_.live_bytes=live_bytes_;
+  stats_.quarantined_allocations=quarantine_.size();
+  stats_.quarantined_bytes=quarantine_bytes_;
+ }
+ if(releaseImmediately){
+  upstream_.deallocate(block.raw,block.total,block.alignment);
+  return;
+ }
+ for(;;){
+  Block retired{};
+  {
+   std::lock_guard lock(mutex_);
+   if(quarantine_.empty()||quarantine_bytes_<=quarantine_limit_)break;
+   retired=take_oldest();
+   stats_.quarantined_allocations=quarantine_.size();
+   stats_.quarantined_bytes=quarantine_bytes_;
+  }
+  upstream_.deallocate(retired.raw,retired.total,retired.alignment);
+ }
+}
 bool GuardedAllocator::validate()noexcept{std::lock_guard l(mutex_);bool ok=true;for(const auto& [_,b]:live_)if(!guards_intact(b)){ok=false;bool left=true;for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard){left=false;break;}record_violation(left?MemoryViolation::BufferOverflow:MemoryViolation::BufferUnderflow);}for(const auto& b:quarantine_)if(!freed_pattern_intact(b)){ok=false;record_violation(MemoryViolation::UseAfterFree);}return ok;}
 MemorySafetyStats GuardedAllocator::stats()const noexcept{std::lock_guard l(mutex_);auto s=stats_;s.live_allocations=live_.size();s.live_bytes=live_bytes_;s.quarantined_allocations=quarantine_.size();s.quarantined_bytes=quarantine_bytes_;return s;}
-void GuardedAllocator::set_quarantine_limit(std::size_t n)noexcept{std::lock_guard l(mutex_);quarantine_limit_=n;while(!quarantine_.empty()&&quarantine_bytes_>quarantine_limit_)release_oldest();stats_.quarantined_allocations=quarantine_.size();stats_.quarantined_bytes=quarantine_bytes_;}
-void GuardedAllocator::drain_quarantine()noexcept{std::lock_guard l(mutex_);while(!quarantine_.empty())release_oldest();stats_.quarantined_allocations=0;stats_.quarantined_bytes=0;}
+void GuardedAllocator::set_quarantine_limit(std::size_t n)noexcept{
+ {
+  std::lock_guard lock(mutex_);
+  quarantine_limit_=n;
+ }
+ for(;;){
+  Block retired{};
+  {
+   std::lock_guard lock(mutex_);
+   if(quarantine_.empty()||quarantine_bytes_<=quarantine_limit_)break;
+   retired=take_oldest();
+   stats_.quarantined_allocations=quarantine_.size();
+   stats_.quarantined_bytes=quarantine_bytes_;
+  }
+  upstream_.deallocate(retired.raw,retired.total,retired.alignment);
+ }
+}
+void GuardedAllocator::drain_quarantine()noexcept{
+ for(;;){
+  Block retired{};
+  {
+   std::lock_guard lock(mutex_);
+   if(quarantine_.empty()){
+    stats_.quarantined_allocations=0;
+    stats_.quarantined_bytes=0;
+    break;
+   }
+   retired=take_oldest();
+   stats_.quarantined_allocations=quarantine_.size();
+   stats_.quarantined_bytes=quarantine_bytes_;
+  }
+  upstream_.deallocate(retired.raw,retired.total,retired.alignment);
+ }
+}
 
 PoolAllocator::PoolAllocator(std::size_t block_size, std::size_t blocks)
     : upstream_(&owned_allocator_) {
