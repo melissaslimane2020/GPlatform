@@ -275,6 +275,8 @@ public final class GPlatformAdMobBridge {
         sdkInitialized = false;
         lastError = "GMA initialization attempt " + attempt + " failed: " + message;
         Log.e(TAG, lastError);
+        emitSdkDiagnostic(SDK_INIT_FAILED, attempt, errorCode, 0, "GMA",
+                "Initialization attempt failed: " + message);
         if (attempt < MAX_INITIALIZATION_ATTEMPTS && canRequestAds()) {
             long retryDelay = Math.min(30000L, INITIAL_RETRY_DELAY_MS << (attempt - 1));
             emitSdkDiagnostic(SDK_RETRY_SCHEDULED, attempt, errorCode, 0, "GMA",
@@ -282,8 +284,8 @@ public final class GPlatformAdMobBridge {
             scheduleSdkInitialization(activity, attempt + 1, retryDelay);
             return;
         }
-        emitSdkDiagnostic(SDK_INIT_FAILED, attempt, errorCode, 0, "GMA",
-                "Retry budget exhausted; " + message);
+        lastError = "GMA initialization retry budget exhausted after " + attempt + " attempts: " + message;
+        Log.e(TAG, lastError);
         SDK_INITIALIZATION_STARTED.set(false);
     }
 
