@@ -46,7 +46,7 @@ public:
             const auto* unitsValue = shader_manifest_detail::Member(*ads, "adUnits");
             const auto* units = unitsValue
                 ? std::get_if<shader_manifest_detail::JsonValue::Array>(&unitsValue->value) : nullptr;
-            if (!provider || *provider != "admob" || !sdkLine || *sdkLine != "next-gen" || !units) {
+            if (!provider || *provider != "admob" || !sdkLine || *sdkLine != "next-gen" || !units || units->empty()) {
                 error = "Runtime manifest ads must contain AdMob Next-Gen adUnits.";
                 return false;
             }
@@ -125,7 +125,9 @@ public:
                                          std::string& error) noexcept {
         if (host.struct_size < offsetof(GpAndroidRuntimeHostV1, ads_api) +
                                sizeof(host.ads_api) ||
+            host.abi_version != GPLATFORM_ANDROID_RUNTIME_ABI_V1 ||
             !host.asset_api || !host.runtime_manifest_asset_path ||
+            std::string_view(host.runtime_manifest_asset_path) != AndroidRuntimeShaderManifest::kAssetPath ||
             host.asset_api->abi_version != GPLATFORM_ANDROID_ASSET_API_V1 ||
             host.asset_api->struct_size < sizeof(GpAndroidAssetApiV1) ||
             !host.asset_api->open || !host.asset_api->size || !host.asset_api->read ||
