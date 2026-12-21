@@ -533,6 +533,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("GP_ANDROID_ADS_SDK_RETRY_SCHEDULED", level6_runtime)
         self.assertIn("OnAdsDiagnostic", level6_runtime)
         self.assertIn("InitializationDiagnostics()", level6_runtime)
+        self.assertIn("SdkInitializationState()", level6_runtime)
         level6_tests = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
                         "AndroidGameRuntime" / "Tests" / "AndroidAdsRuntimeTests.cpp").read_text(encoding="utf-8")
         self.assertIn("GP_ANDROID_ADS_SDK_INIT_FAILED", level6_tests)
