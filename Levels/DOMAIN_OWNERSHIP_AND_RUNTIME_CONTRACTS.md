@@ -82,6 +82,23 @@ The public API surface is physically located with its owner; the build graph exp
 
 There is no repository-root `include/GPlatform` publication tree. RuntimeExecution's interface target exposes only the canonical owner include roots required by its consumers. Existing `GPlatform/...` include spellings are resolved through those owner roots, not through a shadow copy. Any new consumer must link the exporting owner target or explicitly consume that owner's public include root; it must not add the old repository-root include directory.
 
+## Level 10 — Application composition boundary
+
+`ApplicationComposition` is the sole owner of application-wide startup ordering,
+partial-initialization rollback, reverse-order shutdown, and session restart.
+It composes Level 6 engine/runtime services, Level 3 scene services, Level 2
+project/asset services, and Level 10 editor document/UI services through their
+existing public interfaces. It does not move domain implementation into Level 10.
+The Windows process entry point owns only COM process setup, invokes the
+Composition Root, runs the platform message loop, and pairs COM teardown.
+
+The application startup dependency order is Level 6 Core Engine Runtime, Level 6
+Game Runtime, Level 3 Scene Services, then Level 10 editor document services.
+Shutdown runs in reverse order. Each stage must clean up its own partial work if
+its initialization callback fails; completed earlier stages are rolled back by
+the Composition Root. The lifecycle contract is covered by
+`GPlatform.ApplicationCompositionRoot`.
+
 ## 3. Level 3 — World and Scene
 
 **Level 3 is the sole owner of World and Scene domain data and lifecycle.**
