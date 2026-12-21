@@ -41,7 +41,7 @@ def file_at(root, record, label):
     if "sizeBytes" in record: require(record["sizeBytes"] == p.stat().st_size, f"sizeBytes mismatch: {label}")
     return p
 
-def validate_admob_configuration(ads):
+def validate_admob_configuration(ads, build_variant=None):
     """Validate the export-time AdMob contract without adding an SDK dependency."""
     require(isinstance(ads, dict), "ads must be an object")
     require(ads.get("provider") == "admob", "ads.provider must be admob")
@@ -53,6 +53,31 @@ def validate_admob_configuration(ads):
     consent = ads.get("consent")
     require(isinstance(consent, dict) and consent.get("required") is True and consent.get("provider") == "ump",
             "AdMob exports require UMP consent before SDK initialization")
+    debug_ids = consent.get("testDeviceHashedIds", [])
+    require(isinstance(debug_ids, list) and len(debug_ids) == len(set(debug_ids)) and
+            all(isinstance(value, str) and re.fullmatch(r"[A-Fa-f0-9]{32}", value)
+                for value in debug_ids),
+            "ads.consent.testDeviceHashedIds must contain unique 32-character hexadecimal UMP device hashes")
+    debug_geography = consent.get("debugGeography", "disabled")
+    require(debug_geography in ("disabled", "EEA", "NOT_EEA"),
+            "ads.consent.debugGeography must be disabled, EEA, or NOT_EEA")
+    reset_consent = consent.get("resetStateBeforeRequest", False)
+    under_age = consent.get("tagForUnderAgeOfConsent", False)
+    require(type(reset_consent) is bool and type(under_age) is bool,
+            "ads.consent resetStateBeforeRequest and tagForUnderAgeOfConsent must be boolean")
+    has_test_consent_settings = bool(debug_ids) or debug_geography != "disabled" or reset_consent
+    require(not has_test_consent_settings or ads.get("testMode") is True,
+            "UMP debug settings require ads.testMode=true")
+    require(not has_test_consent_settings or build_variant != "release",
+            "UMP debug settings and consent reset are forbidden in release exports")
+    audience = ads.get("audience")
+    require(isinstance(audience, dict), "ads.audience is required and must be an object")
+    require(audience.get("ageTreatment") in ("unspecified", "child", "teen"),
+            "ads.audience.ageTreatment must be unspecified, child, or teen")
+    require(audience.get("maxAdContentRating") in ("G", "PG", "T", "MA"),
+            "ads.audience.maxAdContentRating must be G, PG, T, or MA")
+    require(not (build_variant == "release" and ads.get("testMode") is True),
+            "ads.testMode must be false for release exports")
     privacy = ads.get("privacyOptions", {})
     require(isinstance(privacy, dict), "ads.privacyOptions must be an object")
     allowed_privacy_keys = {"entryPoint", "position", "style", "marginDp",
@@ -133,7 +158,7 @@ def validate(m, path):
     require(renderer in ("vulkan", "opengles"), "renderer.backend must be vulkan or opengles")
     android = m["android"]
     if "ads" in m:
-        validate_admob_configuration(m["ads"])
+        validate_admob_configuration(m["ads"], m.get("build", {}).get("variant"))
     require(PACKAGE.fullmatch(str(android.get("applicationId", ""))) is not None, "android.applicationId is invalid")
     abis = android.get("abis")
     require(isinstance(abis, list) and abis and all(isinstance(x, str) for x in abis) and len(abis) == len(set(abis)) and set(abis) <= ABIS, "android.abis is invalid")
