@@ -283,8 +283,8 @@ bool RunAsync(std::size_t count, std::size_t producers, std::size_t consumers,
 int main(int argc, char** argv) {
     const std::size_t count = argc > 1
         ? static_cast<std::size_t>(std::strtoull(argv[1], nullptr, 10)) : 10000;
-    if (count == 0 || count > 1000000) {
-        std::cerr << "event count must be in [1,1000000]\n";
+    if (count == 0 || count > 65536) {
+        std::cerr << "event count must be in [1,65536]\n";
         return 2;
     }
 
