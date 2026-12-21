@@ -26,6 +26,12 @@ constexpr std::size_t ProofNonceBytes = 16;
 constexpr std::size_t MaxProofBytes = 512;
 constexpr std::size_t MaxRememberedProofs = 8192;
 
+struct KeyWiper {
+    std::byte* data;
+    std::size_t size;
+    ~KeyWiper() { OPENSSL_cleanse(data, size); }
+};
+
 void AppendU64(std::vector<std::byte>& out, std::uint64_t value) {
     for (unsigned i = 0; i < 8; ++i)
         out.push_back(static_cast<std::byte>((value >> (i * 8)) & 0xffu));
@@ -96,6 +102,7 @@ OpenSslSecurityProvider::~OpenSslSecurityProvider() {
 
 bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
                                               bool makeActive, std::string& error) {
+    KeyWiper inputKey{key.key.data(), key.key.size()};
     if (peer.empty() || peer.size() > 255 || !IsValidKeyId(key.keyId) ||
         key.notAfter <= key.notBefore || key.allowedTopics.empty() ||
         std::any_of(key.allowedTopics.begin(), key.allowedTopics.end(),
@@ -207,6 +214,7 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     if (issued > now + clockSkew_ || issued + clockSkew_ < now) return false;
 
     PeerKey credential;
+    KeyWiper credentialKey{credential.key.data(), credential.key.size()};
     {
         std::scoped_lock lock(mutex_);
         if (!FindUsableKeyLocked(peer, keyId, now, credential)) return false;
@@ -228,6 +236,7 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
     std::scoped_lock lock(mutex_);
     PeerKey stillValid;
+    KeyWiper stillValidKey{stillValid.key.data(), stillValid.key.size()};
     if (!FindUsableKeyLocked(peer, keyId, now, stillValid)) {
         OPENSSL_cleanse(credential.key.data(), credential.key.size());
         return false;
@@ -280,6 +289,7 @@ bool OpenSslSecurityProvider::ProtectFrame(
         return false;
     }
     PeerKey credential;
+    KeyWiper credentialKey{credential.key.data(), credential.key.size()};
     std::string keyId;
     {
         std::scoped_lock lock(mutex_);
@@ -374,6 +384,7 @@ bool OpenSslSecurityProvider::UnprotectFrame(
         return false;
     }
     PeerKey credential;
+    KeyWiper credentialKey{credential.key.data(), credential.key.size()};
     {
         std::scoped_lock lock(mutex_);
         auto peerRecord = peers_.find(peer);
