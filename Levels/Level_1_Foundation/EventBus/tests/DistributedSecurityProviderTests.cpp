@@ -3,6 +3,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <memory>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -128,6 +129,9 @@ int main() {
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "expired-peer", "expired", keyA, now, expiredProof));
     assert(!expiredProvider.Authenticate("expired-peer", expiredProof));
+    std::vector<std::byte> expiredCiphertext;
+    assert(!expiredProvider.ProtectFrame("expired-peer", "events.alpha", expiredProof,
+                                         plaintext, expiredCiphertext, error));
 
     assert(sender.RevokePeer("node-a"));
     assert(receiver.RevokePeer("node-a"));
