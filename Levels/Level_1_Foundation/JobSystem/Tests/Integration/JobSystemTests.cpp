@@ -221,6 +221,12 @@ int main()
     quotaBlockerStartedFuture.wait();
     auto quotaTaskA = tenantQuotaJobs.SubmitForTenant(303, [] {});
     auto quotaTaskB = tenantQuotaJobs.SubmitForTenant(303, [] {});
+    const auto tenantSnapshots = tenantQuotaJobs.TenantSnapshots();
+    bool tenantQuotaSnapshotFound = false;
+    for (const auto& snapshot : tenantSnapshots)
+        if (snapshot.tenantId == 303 && snapshot.pendingJobs == 2)
+            tenantQuotaSnapshotFound = true;
+    Require(tenantQuotaSnapshotFound);
     bool tenantQuotaRejected = false;
     try { (void)tenantQuotaJobs.SubmitForTenant(303, [] {}); }
     catch (const std::runtime_error&) { tenantQuotaRejected = true; }
