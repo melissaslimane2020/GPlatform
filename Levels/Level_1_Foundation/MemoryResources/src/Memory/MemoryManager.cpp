@@ -4,7 +4,54 @@
 #include <limits>
 #include <stdexcept>
 #include <new>
+#include <bit>
+#include <chrono>
 namespace Engine {
+void MemoryManager::LatencyHistogram::observe(std::uint64_t nanoseconds) noexcept {
+ const auto raw_bucket = nanoseconds == 0 ? 0u : std::bit_width(nanoseconds);
+ const auto bucket = static_cast<std::size_t>(raw_bucket >= 64 ? 63 : raw_bucket);
+ auto increment = [](std::atomic<std::uint64_t>& value) noexcept {
+  auto current = value.load(std::memory_order_relaxed);
+  while(current != std::numeric_limits<std::uint64_t>::max() &&
+        !value.compare_exchange_weak(current,current+1,
+         std::memory_order_relaxed,std::memory_order_relaxed)) {}
+ };
+ increment(buckets[bucket]);
+ increment(samples);
+ auto current = total_nanoseconds.load(std::memory_order_relaxed);
+ while(nanoseconds <= std::numeric_limits<std::uint64_t>::max()-current &&
+       !total_nanoseconds.compare_exchange_weak(current,current+nanoseconds,
+        std::memory_order_relaxed,std::memory_order_relaxed)) {}
+ if(nanoseconds > std::numeric_limits<std::uint64_t>::max()-current)
+  total_nanoseconds.store(std::numeric_limits<std::uint64_t>::max(),std::memory_order_relaxed);
+}
+
+MemoryManager::LatencyPercentiles
+MemoryManager::LatencyHistogram::snapshot() const noexcept {
+ LatencyPercentiles result;
+ result.samples = samples.load(std::memory_order_relaxed);
+ result.total_nanoseconds = total_nanoseconds.load(std::memory_order_relaxed);
+ auto percentile = [this,result](std::uint64_t percent) noexcept {
+  if(result.samples == 0) return std::uint64_t{0};
+  const auto target = (result.samples / 100) * percent +
+      ((result.samples % 100) * percent + 99) / 100;
+  std::uint64_t accumulated = 0;
+  for(std::size_t i=0;i<buckets.size();++i) {
+   const auto count = buckets[i].load(std::memory_order_relaxed);
+   if(count > std::numeric_limits<std::uint64_t>::max()-accumulated)
+    accumulated = std::numeric_limits<std::uint64_t>::max();
+   else accumulated += count;
+   if(accumulated >= target)
+    return i >= 63 ? std::numeric_limits<std::uint64_t>::max()
+                   : (std::uint64_t{1} << i);
+  }
+  return std::numeric_limits<std::uint64_t>::max();
+ };
+ result.p50_nanoseconds = percentile(50);
+ result.p95_nanoseconds = percentile(95);
+ result.p99_nanoseconds = percentile(99);
+ return result;
+}
 MemoryManager::MemoryManager(std::size_t limit)
  :MemoryManager(MemoryConfig{limit}){}
 
@@ -75,8 +122,13 @@ MemoryManager::~MemoryManager(){
  for(const auto& [p,a]:retired)heap_.deallocate(p,a.record.bytes,a.record.alignment);
 }
 void* MemoryManager::allocate(std::size_t bytes,std::size_t alignment){
+ const bool measure=diagnostics_enabled();
+ const auto started=measure?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
  OperationGuard operation(*this);
- return operation?tracked_.allocate(bytes,alignment):nullptr;
+ void* result=operation?tracked_.allocate(bytes,alignment):nullptr;
+ if(!result){auto current=allocation_failures_.load(std::memory_order_relaxed);while(current!=std::numeric_limits<std::uint64_t>::max()&&!allocation_failures_.compare_exchange_weak(current,current+1,std::memory_order_relaxed)){} }
+ if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
+ return result;
 }
 bool MemoryManager::set_global_limit(std::size_t bytes)noexcept{
  OperationGuard operation(*this);
@@ -187,9 +239,13 @@ LinearArena* MemoryManager::arena(std::string_view name) noexcept {
 }
 
 void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
+ const bool measure=diagnostics_enabled();
+ const auto started=measure?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
  OperationGuard operation(*this);
- if(!operation)return nullptr;
- if(category.empty()||category=="general"||!bytes)return nullptr;
+ if(!operation||category.empty()||category=="general"||!bytes){
+  if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
+  return nullptr;
+ }
  auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
  void* p=heap_.allocate(bytes,alignment);if(!p)return nullptr;
  bool inserted=false;
@@ -198,17 +254,26 @@ void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::s
   auto result=categorized_live_.emplace(p,CategorizedAllocation{AllocationRecord{bytes,alignment},std::move(reservation)});
   inserted=result.second;
  }catch(...){heap_.deallocate(p,bytes,alignment);return nullptr;}
- if(!inserted){heap_.deallocate(p,bytes,alignment);return nullptr;}
+ if(!inserted){heap_.deallocate(p,bytes,alignment);if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}return nullptr;}
+ if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();allocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
  return p;
 }
 void MemoryManager::deallocate(void* p)noexcept{
  if(!p)return;
+ const bool measure=diagnostics_enabled();
+ const auto started=measure?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
  const bool guarded=begin_cleanup_operation();
  CategorizedAllocation allocation;
  {std::lock_guard l(categorized_mutex_);auto i=categorized_live_.find(p);if(i!=categorized_live_.end()){allocation=std::move(i->second);categorized_live_.erase(i);}}
  if(allocation.reservation){heap_.deallocate(p,allocation.record.bytes,allocation.record.alignment);allocation.reservation.reset();}
  else tracked_.deallocate(p);
  if(guarded)end_operation();
+ if(measure){const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-started).count();deallocation_latency_.observe(elapsed<0?0:static_cast<std::uint64_t>(elapsed));}
+}
+MemoryManager::DiagnosticsSnapshot MemoryManager::diagnostics_snapshot() const {
+ return {allocation_latency_.snapshot(),deallocation_latency_.snapshot(),
+  allocation_failures_.load(std::memory_order_relaxed),live_allocations(),live_bytes(),
+  peak_bytes(),governor_.snapshot()};
 }
 std::size_t MemoryManager::live_allocations()const{
  const auto tracked_count=tracked_.live_allocations();std::lock_guard l(categorized_mutex_);return tracked_count+categorized_live_.size();
