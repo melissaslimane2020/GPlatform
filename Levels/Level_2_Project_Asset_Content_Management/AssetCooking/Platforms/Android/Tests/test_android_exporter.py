@@ -602,6 +602,13 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("OnPrivacyOptionsResult", level6_runtime)
         self.assertIn("GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED", level6_runtime)
         self.assertIn("request_privacy_options", level6_runtime)
+        level6_jni = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
+                       "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
+                       "Android" / "AndroidAdsJniBridge.hpp").read_text(encoding="utf-8")
+        self.assertIn("requestPrivacyOptionsForm", level6_jni)
+        self.assertIn("PrivacyOptionsThunk", level6_jni)
+        self.assertIn("GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED", level6_tests)
+        self.assertIn("OnPrivacyOptionsResult", level6_tests)
         level6_tests = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
                         "AndroidGameRuntime" / "Tests" / "AndroidAdsRuntimeTests.cpp").read_text(encoding="utf-8")
         self.assertIn("GP_ANDROID_ADS_SDK_INIT_FAILED", level6_tests)
