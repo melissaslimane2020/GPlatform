@@ -711,6 +711,7 @@ import android.widget.FrameLayout;
 import android.test.InstrumentationTestCase;
 import java.lang.reflect.Field;
 import org.json.JSONObject;
+import com.google.android.ump.ConsentInformation;
 
 public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCase {
     private Activity launchTestActivity() {
@@ -795,6 +796,17 @@ public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCa
             recreated.finish();
             getInstrumentation().waitForIdleSync();
         }
+    }
+
+    public void testConsentStatusClassificationCoversUnknownRequiredAndNotRequired() {
+        assertEquals("UNKNOWN", GPlatformAdMobBridge.consentStatusName(
+                ConsentInformation.ConsentStatus.UNKNOWN));
+        assertEquals("REQUIRED", GPlatformAdMobBridge.consentStatusName(
+                ConsentInformation.ConsentStatus.REQUIRED));
+        assertEquals("NOT_REQUIRED", GPlatformAdMobBridge.consentStatusName(
+                ConsentInformation.ConsentStatus.NOT_REQUIRED));
+        assertEquals("OBTAINED", GPlatformAdMobBridge.consentStatusName(
+                ConsentInformation.ConsentStatus.OBTAINED));
     }
 
     public void testGameMenuModeDoesNotCreateFloatingPrivacyControl() throws Exception {
