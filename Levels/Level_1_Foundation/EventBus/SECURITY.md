@@ -19,13 +19,19 @@ properties are required.
 
 ## Provisioning and key lifecycle
 
-- Generate an independent random 256-bit key for every peer identity with
-  `OpenSslSecurityProvider::GenerateKey`. Generate each per-attempt proof with
-  `CreateAuthenticationProof`, which creates its own cryptographic nonce. Do
-  not derive production keys from passwords or commit keys to source control.
-- Give each key a unique short key ID and explicit UTC `notBefore`/`notAfter`
-  values. The active key encrypts outbound frames; older unexpired keys remain
-  available for inbound decryption during rotation.
+- Generate an independent random 256-bit pairwise key with
+  `OpenSslSecurityProvider::GenerateKey`. On the sender, install that key under
+  the destination peer ID for frame encryption. On the receiver, install the
+  same key under the sender's peer ID for frame decryption and proof validation.
+  Generate the proof using the sender's own identity as the identity argument
+  to `CreateAuthenticationProof`; the proof API creates its own cryptographic
+  nonce. Do not derive production keys from passwords or commit keys to source
+  control.
+- Give each key a unique, never-reused short key ID and explicit UTC
+  `notBefore`/`notAfter` values. `Node::Send`'s peer argument is the
+  destination identity; `Node::Receive`'s peer argument is the source identity.
+  The active destination key encrypts outbound frames; older unexpired keys
+  remain available for inbound decryption during rotation.
 - Install the replacement key on both endpoints before switching the sender's
   active key. Retire old key material only after the maximum message/retry
   retention window has elapsed.
@@ -72,6 +78,10 @@ frame but does not replace durable sequence tracking.
 - Monitor authentication failures, expired credentials, replay rejection,
   authorization denials, and key-rotation completion without logging keys,
   proofs, plaintext payloads, or authentication tags.
+- `AuthenticateOutbound` performs outbound proof-envelope validation; the
+  remote receiver performs the cryptographic HMAC verification against the
+  sender identity. The host must create the proof using the correct local
+  identity and pairwise secret.
 - The proof replay cache is process-local and bounded. A multi-process or
   multi-host deployment that shares one peer identity must coordinate proof
   nonces externally or issue separate identities per process.
@@ -79,5 +89,7 @@ frame but does not replace durable sequence tracking.
   certificate expiry. Those are TLS/PKI responsibilities. If certificate
   lifecycle and network peer identity are required, use mTLS 1.3 in addition
   to this provider.
+- Keep `Config::requireAuthentication` enabled in production. Disabling it
+  is only suitable for isolated tests or deliberately unsecured deployments.
 - OpenSSL is a required build dependency for the EventBus security target.
   Use a currently supported OpenSSL 3.x release and keep it patched.
