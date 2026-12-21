@@ -46,11 +46,11 @@ int main(int argc, char** argv) {
     std::uint64_t replayed = 0;
     std::uint64_t replayLastSequence = 0;
     const auto recoveryStart = Clock::now();
-    const auto replayStart = Clock::now();
     std::uint64_t journalBytes = 0;
     {
         EventJournal recovered(path);
         const auto recoveryElapsed = Clock::now() - recoveryStart;
+        const auto replayStart = Clock::now();
         std::string error;
         const auto replayOk = recovered.Replay([&](const JournalRecord& record) {
             ++replayed;
