@@ -202,6 +202,61 @@ int main() {
     assert(triggerBackend.shows.size() == 2);
     assert(!triggerRuntime.Show("chapter-ad"));
 
+    // Trigger routing also covers persistent Banner/Native inventory and App Open.
+    FakeBackend mixedTriggerBackend; FakeEvents mixedTriggerEvents;
+    AndroidAdsRuntime mixedTriggerRuntime(mixedTriggerBackend, mixedTriggerEvents);
+    auto triggeredBanner = unit("trigger-banner", AndroidAdFormat::Banner);
+    triggeredBanner.trigger = "return-to-menu";
+    auto triggeredNative = unit("trigger-native", AndroidAdFormat::Native);
+    triggeredNative.trigger = "return-to-menu";
+    auto triggeredAppOpen = unit("trigger-app-open", AndroidAdFormat::AppOpen);
+    triggeredAppOpen.trigger = "return-to-menu";
+    assert(mixedTriggerRuntime.Configure({triggeredBanner, triggeredNative, triggeredAppOpen}));
+    mixedTriggerRuntime.SetConsentAndSdkReady(true, true);
+    assert(mixedTriggerRuntime.DispatchGameTrigger("return-to-menu", 5000));
+    assert(mixedTriggerBackend.loads.size() == 3);
+    const auto appOpenId = mixedTriggerRuntime.RequestId("trigger-app-open");
+    mixedTriggerRuntime.OnBackendEvent({"trigger-app-open", appOpenId, AndroidAdEventType::Loaded});
+    assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Showing);
+    assert(mixedTriggerBackend.shows.size() == 1);
+    const auto bannerId = mixedTriggerRuntime.RequestId("trigger-banner");
+    mixedTriggerRuntime.OnBackendEvent({"trigger-banner", bannerId, AndroidAdEventType::Loaded});
+    assert(mixedTriggerRuntime.State("trigger-banner") == AndroidAdState::Loaded);
+    assert(!mixedTriggerBackend.visibility.empty() &&
+           mixedTriggerBackend.visibility.back().first == "trigger-banner" &&
+           mixedTriggerBackend.visibility.back().second);
+    const auto nativeId = mixedTriggerRuntime.RequestId("trigger-native");
+    mixedTriggerRuntime.OnBackendEvent({"trigger-native", nativeId, AndroidAdEventType::Loaded});
+    assert(mixedTriggerRuntime.State("trigger-native") == AndroidAdState::Loaded);
+    mixedTriggerRuntime.OnBackendEvent({"trigger-app-open", appOpenId, AndroidAdEventType::Shown});
+    mixedTriggerRuntime.OnBackendEvent({"trigger-app-open", appOpenId, AndroidAdEventType::ShowFailed,
+                                        9, "App Open failed to present"});
+    assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Idle);
+    mixedTriggerRuntime.TickInventory(6000, 1);
+    assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Idle);
+    mixedTriggerRuntime.TickInventory(7000, 1);
+    assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Loading);
+
+    // Persistent presentation failures destroy the failed view and enter retry backoff.
+    FakeBackend persistentFailureBackend; FakeEvents persistentFailureEvents;
+    AndroidAdsRuntime persistentFailureRuntime(persistentFailureBackend, persistentFailureEvents);
+    auto failedNative = unit("failed-native", AndroidAdFormat::Native);
+    failedNative.retryBaseDelayMs = 100;
+    assert(persistentFailureRuntime.Configure({failedNative}));
+    persistentFailureRuntime.SetConsentAndSdkReady(true, true);
+    persistentFailureRuntime.TickInventory(1000, 1);
+    const auto failedNativeId = persistentFailureRuntime.RequestId("failed-native");
+    persistentFailureRuntime.OnBackendEvent({"failed-native", failedNativeId, AndroidAdEventType::Loaded});
+    assert(persistentFailureRuntime.Show("failed-native"));
+    persistentFailureRuntime.OnBackendEvent({"failed-native", failedNativeId, AndroidAdEventType::ShowFailed,
+                                               10, "Native view presentation failed"});
+    assert(persistentFailureRuntime.State("failed-native") == AndroidAdState::Idle);
+    persistentFailureRuntime.TickInventory(1099, 1);
+    assert(persistentFailureBackend.loads.size() == 1);
+    persistentFailureRuntime.TickInventory(1100, 1);
+    assert(persistentFailureRuntime.State("failed-native") == AndroidAdState::Loading);
+    assert(persistentFailureBackend.loads.size() == 2);
+
     // Invalid or unsafe interstitial triggers fail configuration rather than silently becoming inert.
     FakeBackend invalidTriggerBackend; FakeEvents invalidTriggerEvents;
     AndroidAdsRuntime invalidTriggerRuntime(invalidTriggerBackend, invalidTriggerEvents);
