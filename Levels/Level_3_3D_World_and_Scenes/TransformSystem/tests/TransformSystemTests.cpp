@@ -163,6 +163,12 @@ int main()
     Require(!transforms.GetWorld(doomedRoot, worldTransform));
     Require(!transforms.GetWorld(doomedChild, worldTransform));
     Require(!transforms.GetWorld(doomedGrandchild, worldTransform));
+    // A subsequent live query replays the destruction journal and reclaims all
+    // three cached entries, even though reads of dead IDs return before syncing.
+    const auto invalidationsBeforeDestroySync = transforms.GetCacheStatistics().invalidatedEntries;
+    Require(transforms.GetWorld(root, worldTransform));
+    Require(transforms.GetCacheStatistics().invalidatedEntries
+        >= invalidationsBeforeDestroySync + 3);
 
     const EntityId missing = world.CreateEntity("NoTransform");
     Require(transforms.Ensure(missing));
