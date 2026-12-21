@@ -1,0 +1,343 @@
+#include "GPlatform/Events/Distributed/OpenSslSecurityProvider.hpp"
+
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+#include <openssl/hmac.h>
+#include <openssl/rand.h>
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <utility>
+
+namespace GPlatform::Events::Distributed {
+namespace {
+constexpr std::byte EnvelopeMagic[]{std::byte{'G'}, std::byte{'P'}, std::byte{'E'}, std::byte{'1'}};
+constexpr std::size_t NonceBytes = 12;
+constexpr std::size_t TagBytes = 16;
+constexpr std::size_t MacBytes = 32;
+constexpr std::size_t ProofNonceBytes = 16;
+constexpr std::size_t MaxRememberedProofs = 8192;
+
+void AppendU64(std::vector<std::byte>& out, std::uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i)
+        out.push_back(static_cast<std::byte>((value >> (i * 8)) & 0xffu));
+}
+std::uint64_t ReadU64(std::span<const std::byte> bytes, std::size_t offset) {
+    std::uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value |= static_cast<std::uint64_t>(std::to_integer<unsigned char>(bytes[offset + i])) << (i * 8);
+    return value;
+}
+bool IsValidKeyId(std::string_view value) {
+    return !value.empty() && value.size() <= 64 &&
+        std::all_of(value.begin(), value.end(), [](unsigned char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                   (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.';
+        });
+}
+std::vector<std::byte> ProofMacInput(std::string_view peer, std::span<const std::byte> prefix) {
+    std::vector<std::byte> input;
+    input.reserve(peer.size() + 1 + prefix.size());
+    for (unsigned char c : peer) input.push_back(static_cast<std::byte>(c));
+    input.push_back(std::byte{0});
+    input.insert(input.end(), prefix.begin(), prefix.end());
+    return input;
+}
+bool HmacSha256(const OpenSslSecurityProvider::Key& key,
+                std::span<const std::byte> input,
+                std::array<unsigned char, MacBytes>& output) {
+    unsigned int length = 0;
+    return HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
+                reinterpret_cast<const unsigned char*>(input.data()), input.size(),
+                output.data(), &length) != nullptr && length == output.size();
+}
+} // namespace
+
+OpenSslSecurityProvider::OpenSslSecurityProvider(std::chrono::seconds skew)
+    : clockSkew_(skew) {
+    if (skew < std::chrono::seconds::zero() || skew > std::chrono::minutes(5))
+        throw std::invalid_argument("Authentication clock skew must be between 0 and 5 minutes");
+}
+
+bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
+                                              bool makeActive, std::string& error) {
+    if (peer.empty() || peer.size() > 255 || !IsValidKeyId(key.keyId) ||
+        key.notAfter <= key.notBefore || key.allowedTopics.empty() ||
+        std::any_of(key.allowedTopics.begin(), key.allowedTopics.end(),
+                    [](const auto& topic) { return topic.empty() || topic.size() > 256; })) {
+        error = "Invalid peer credential, validity interval, or topic policy";
+        return false;
+    }
+    std::scoped_lock lock(mutex_);
+    auto& record = peers_[std::move(peer)];
+    record.revoked = false;
+    record.allowedTopics = key.allowedTopics;
+    const auto keyId = key.keyId;
+    record.keys.insert_or_assign(keyId, KeyRecord{std::move(key), false});
+    if (makeActive) record.activeKeyId = keyId;
+    error.clear();
+    return true;
+}
+
+bool OpenSslSecurityProvider::RevokePeer(std::string_view peer) {
+    std::scoped_lock lock(mutex_);
+    auto found = peers_.find(peer);
+    if (found == peers_.end()) return false;
+    found->second.revoked = true;
+    for (auto& [id, key] : found->second.keys) {
+        (void)id;
+        key.revoked = true;
+        OPENSSL_cleanse(key.credential.key.data(), key.credential.key.size());
+    }
+    found->second.activeKeyId.clear();
+    return true;
+}
+
+bool OpenSslSecurityProvider::SetPeerAuthorization(
+    std::string_view peer, std::vector<std::string> topics) {
+    if (topics.empty() || std::any_of(topics.begin(), topics.end(),
+        [](const auto& topic) { return topic.empty() || topic.size() > 256; })) return false;
+    std::scoped_lock lock(mutex_);
+    auto found = peers_.find(peer);
+    if (found == peers_.end() || found->second.revoked) return false;
+    found->second.allowedTopics = std::move(topics);
+    return true;
+}
+
+bool OpenSslSecurityProvider::FindUsableKeyLocked(
+    std::string_view peer, std::string_view keyId,
+    std::chrono::system_clock::time_point now, PeerKey& result) const {
+    auto p = peers_.find(peer);
+    if (p == peers_.end() || p->second.revoked) return false;
+    auto k = p->second.keys.find(keyId);
+    if (k == p->second.keys.end() || k->second.revoked ||
+        now < k->second.credential.notBefore || now >= k->second.credential.notAfter) return false;
+    result = k->second.credential;
+    return true;
+}
+
+bool OpenSslSecurityProvider::CreateAuthenticationProof(
+    std::string_view peer, std::string_view keyId, const Key& key,
+    std::chrono::system_clock::time_point issuedAt,
+    std::span<const std::byte, 16> nonce, std::vector<std::byte>& proof) {
+    if (peer.empty() || peer.size() > 255 || !IsValidKeyId(keyId)) return false;
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+        issuedAt.time_since_epoch()).count();
+    if (seconds < 0) return false;
+    std::vector<std::byte> prefix;
+    prefix.reserve(2 + keyId.size() + 8 + nonce.size());
+    prefix.push_back(std::byte{1});
+    prefix.push_back(static_cast<std::byte>(keyId.size()));
+    for (unsigned char c : keyId) prefix.push_back(static_cast<std::byte>(c));
+    AppendU64(prefix, static_cast<std::uint64_t>(seconds));
+    prefix.insert(prefix.end(), nonce.begin(), nonce.end());
+    const auto input = ProofMacInput(peer, prefix);
+    std::array<unsigned char, MacBytes> mac{};
+    if (!HmacSha256(key, input, mac)) return false;
+    proof = std::move(prefix);
+    for (auto value : mac) proof.push_back(static_cast<std::byte>(value));
+    OPENSSL_cleanse(mac.data(), mac.size());
+    return true;
+}
+
+bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
+                                            std::span<const std::byte> proof) {
+    if (peer.empty() || proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
+        proof[0] != std::byte{1}) return false;
+    const auto keyLength = std::to_integer<unsigned char>(proof[1]);
+    const auto prefixLength = 2u + keyLength + 8u + ProofNonceBytes;
+    if (keyLength == 0 || keyLength > 64 || proof.size() != prefixLength + MacBytes) return false;
+    const std::string keyId(reinterpret_cast<const char*>(proof.data() + 2), keyLength);
+    if (!IsValidKeyId(keyId)) return false;
+    const auto issued = std::chrono::system_clock::time_point{
+        std::chrono::seconds(ReadU64(proof, 2 + keyLength))};
+    const auto now = std::chrono::system_clock::now();
+    if (issued > now + clockSkew_ || issued + clockSkew_ < now) return false;
+
+    PeerKey credential;
+    {
+        std::scoped_lock lock(mutex_);
+        if (!FindUsableKeyLocked(peer, keyId, now, credential)) return false;
+    }
+    const auto input = ProofMacInput(peer, proof.first(prefixLength));
+    std::array<unsigned char, MacBytes> expected{};
+    if (!HmacSha256(credential.key, input, expected)) return false;
+    const bool valid = CRYPTO_memcmp(expected.data(), proof.data() + prefixLength, MacBytes) == 0;
+    OPENSSL_cleanse(expected.data(), expected.size());
+    OPENSSL_cleanse(credential.key.data(), credential.key.size());
+    if (!valid) return false;
+
+    std::string replayKey(peer);
+    replayKey.push_back(':');
+    replayKey.append(keyId);
+    replayKey.push_back(':');
+    replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
+    std::scoped_lock lock(mutex_);
+    for (auto it = usedProofs_.begin(); it != usedProofs_.end();) {
+        if (it->second + clockSkew_ < now) it = usedProofs_.erase(it);
+        else ++it;
+    }
+    if (usedProofs_.contains(replayKey) || usedProofs_.size() >= MaxRememberedProofs) return false;
+    usedProofs_.emplace(std::move(replayKey), issued);
+    return true;
+}
+
+bool OpenSslSecurityProvider::Authorize(std::string_view peer, std::string_view topic) {
+    std::scoped_lock lock(mutex_);
+    auto found = peers_.find(peer);
+    if (found == peers_.end() || found->second.revoked) return false;
+    return std::find(found->second.allowedTopics.begin(),
+                     found->second.allowedTopics.end(), topic) != found->second.allowedTopics.end();
+}
+
+std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
+    std::string_view peer, std::string_view topic,
+    std::span<const std::byte> header) {
+    std::vector<std::byte> aad;
+    aad.reserve(peer.size() + topic.size() + header.size() + 2);
+    for (unsigned char c : peer) aad.push_back(static_cast<std::byte>(c));
+    aad.push_back(std::byte{0});
+    for (unsigned char c : topic) aad.push_back(static_cast<std::byte>(c));
+    aad.push_back(std::byte{0});
+    aad.insert(aad.end(), header.begin(), header.end());
+    return aad;
+}
+
+bool OpenSslSecurityProvider::ProtectFrame(
+    std::string_view peer, std::string_view topic, std::span<const std::byte>,
+    std::span<const std::byte> frame, std::vector<std::byte>& output, std::string& error) {
+    if (!Authorize(peer, topic) || frame.empty() || frame.size() > 16u * 1024u * 1024u) {
+        error = "Frame destination is unauthorized or frame size is invalid";
+        return false;
+    }
+    PeerKey credential;
+    std::string keyId;
+    {
+        std::scoped_lock lock(mutex_);
+        auto p = peers_.find(peer);
+        if (p == peers_.end() || p->second.revoked || p->second.activeKeyId.empty() ||
+            !FindUsableKeyLocked(peer, p->second.activeKeyId, std::chrono::system_clock::now(), credential)) {
+            error = "No active, valid encryption key for peer";
+            return false;
+        }
+        keyId = p->second.activeKeyId;
+    }
+    if (keyId.size() > 64) { error = "Invalid active key identifier"; return false; }
+
+    std::vector<std::byte> header;
+    header.insert(header.end(), std::begin(EnvelopeMagic), std::end(EnvelopeMagic));
+    header.push_back(std::byte{1});
+    header.push_back(static_cast<std::byte>(keyId.size()));
+    for (unsigned char c : keyId) header.push_back(static_cast<std::byte>(c));
+    std::array<unsigned char, NonceBytes> nonce{};
+    if (RAND_bytes(nonce.data(), static_cast<int>(nonce.size())) != 1) {
+        OPENSSL_cleanse(credential.key.data(), credential.key.size());
+        error = "OpenSSL could not generate a frame nonce";
+        return false;
+    }
+    for (auto value : nonce) header.push_back(static_cast<std::byte>(value));
+    const auto aad = FrameAssociatedData(peer, topic, header);
+    EVP_CIPHER_CTX* raw = EVP_CIPHER_CTX_new();
+    if (!raw) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); error = "OpenSSL cipher context allocation failed"; return false; }
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> ctx(raw, EVP_CIPHER_CTX_free);
+    std::vector<std::byte> ciphertext(frame.size() + 16);
+    int written = 0, finalWritten = 0;
+    std::array<unsigned char, TagBytes> tag{};
+    const bool ok =
+        EVP_EncryptInit_ex(ctx.get(), EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(nonce.size()), nullptr) == 1 &&
+        EVP_EncryptInit_ex(ctx.get(), nullptr, nullptr,
+            reinterpret_cast<const unsigned char*>(credential.key.data()), nonce.data()) == 1 &&
+        EVP_EncryptUpdate(ctx.get(), nullptr, &written,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_EncryptUpdate(ctx.get(), reinterpret_cast<unsigned char*>(ciphertext.data()), &written,
+            reinterpret_cast<const unsigned char*>(frame.data()), static_cast<int>(frame.size())) == 1 &&
+        EVP_EncryptFinal_ex(ctx.get(), reinterpret_cast<unsigned char*>(ciphertext.data()) + written, &finalWritten) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_GET_TAG, static_cast<int>(tag.size()), tag.data()) == 1;
+    OPENSSL_cleanse(credential.key.data(), credential.key.size());
+    if (!ok) { error = "AES-256-GCM frame encryption failed"; return false; }
+    ciphertext.resize(static_cast<std::size_t>(written + finalWritten));
+    output = std::move(header);
+    output.insert(output.end(), ciphertext.begin(), ciphertext.end());
+    for (auto value : tag) output.push_back(static_cast<std::byte>(value));
+    error.clear();
+    return true;
+}
+
+bool OpenSslSecurityProvider::UnprotectFrame(
+    std::string_view peer, std::string_view topic, std::span<const std::byte>,
+    std::span<const std::byte> input, std::vector<std::byte>& frame, std::string& error) {
+    constexpr std::size_t fixedHeader = 4 + 1 + 1 + NonceBytes;
+    if (input.size() < fixedHeader + TagBytes ||
+        !std::equal(std::begin(EnvelopeMagic), std::end(EnvelopeMagic), input.begin()) ||
+        input[4] != std::byte{1}) {
+        error = "Invalid encrypted frame envelope";
+        return false;
+    }
+    const auto keyLength = std::to_integer<unsigned char>(input[5]);
+    const auto headerLength = fixedHeader + keyLength;
+    if (keyLength == 0 || keyLength > 64 || input.size() <= headerLength + TagBytes) {
+        error = "Encrypted frame envelope length is invalid";
+        return false;
+    }
+    const std::string keyId(reinterpret_cast<const char*>(input.data() + 6), keyLength);
+    if (!IsValidKeyId(keyId) || !Authorize(peer, topic)) {
+        error = "Encrypted frame peer or destination is unauthorized";
+        return false;
+    }
+    PeerKey credential;
+    {
+        std::scoped_lock lock(mutex_);
+        if (!FindUsableKeyLocked(peer, keyId, std::chrono::system_clock::now(), credential)) {
+            error = "Frame key is expired, revoked, or unknown";
+            return false;
+        }
+    }
+    const auto nonceOffset = 6 + keyLength;
+    const auto ciphertextOffset = headerLength;
+    const auto ciphertextSize = input.size() - headerLength - TagBytes;
+    const auto aad = FrameAssociatedData(peer, topic, input.first(headerLength));
+    EVP_CIPHER_CTX* raw = EVP_CIPHER_CTX_new();
+    if (!raw) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); error = "OpenSSL cipher context allocation failed"; return false; }
+    std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> ctx(raw, EVP_CIPHER_CTX_free);
+    std::vector<std::byte> plaintext(ciphertextSize);
+    int written = 0, finalWritten = 0;
+    const auto* nonce = reinterpret_cast<const unsigned char*>(input.data() + nonceOffset);
+    const auto* tag = reinterpret_cast<const unsigned char*>(input.data() + input.size() - TagBytes);
+    const bool initialized =
+        EVP_DecryptInit_ex(ctx.get(), EVP_aes_256_gcm(), nullptr, nullptr, nullptr) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(NonceBytes), nullptr) == 1 &&
+        EVP_DecryptInit_ex(ctx.get(), nullptr, nullptr,
+            reinterpret_cast<const unsigned char*>(credential.key.data()), nonce) == 1 &&
+        EVP_DecryptUpdate(ctx.get(), nullptr, &written,
+            reinterpret_cast<const unsigned char*>(aad.data()), static_cast<int>(aad.size())) == 1 &&
+        EVP_DecryptUpdate(ctx.get(), reinterpret_cast<unsigned char*>(plaintext.data()), &written,
+            reinterpret_cast<const unsigned char*>(input.data() + ciphertextOffset),
+            static_cast<int>(ciphertextSize)) == 1 &&
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_SET_TAG, static_cast<int>(TagBytes),
+            const_cast<unsigned char*>(tag)) == 1;
+    const bool authenticated = initialized &&
+        EVP_DecryptFinal_ex(ctx.get(), reinterpret_cast<unsigned char*>(plaintext.data()) + written, &finalWritten) == 1;
+    OPENSSL_cleanse(credential.key.data(), credential.key.size());
+    if (!authenticated) {
+        OPENSSL_cleanse(plaintext.data(), plaintext.size());
+        error = "Encrypted frame authentication failed";
+        return false;
+    }
+    plaintext.resize(static_cast<std::size_t>(written + finalWritten));
+    frame = std::move(plaintext);
+    error.clear();
+    return true;
+}
+
+bool OpenSslSecurityProvider::VerifyFrame(
+    std::string_view peer, std::string_view topic, std::span<const std::byte> proof,
+    std::span<const std::byte> frame, std::string& error) {
+    std::vector<std::byte> plaintext;
+    return UnprotectFrame(peer, topic, proof, frame, plaintext, error);
+}
+
+} // namespace GPlatform::Events::Distributed
