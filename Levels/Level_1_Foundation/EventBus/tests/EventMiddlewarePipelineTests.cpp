@@ -119,6 +119,20 @@ int main() {
     assert(result.status == EventStatus::MiddlewareRejected);
     assert(result.message.find("exceeded its execution budget") != std::string::npos);
 
+    EventMiddlewarePipeline upgrades;
+    upgrades.Add(Descriptor("test.upgrade", EventMiddlewarePhase::BeforeDelivery),
+        [](const EventContext&, const EventNext& next) { return next(); });
+    auto upgraded = Descriptor("test.upgrade", EventMiddlewarePhase::BeforeDelivery);
+    upgraded.versionMinor = 3;
+    upgrades.Replace(upgraded, [](const EventContext&, const EventNext& next) { return next(); });
+    assert(upgrades.Descriptors().front().versionMinor == 3);
+    rejected = false;
+    try {
+        auto stale = Descriptor("test.upgrade", EventMiddlewarePhase::BeforeDelivery);
+        upgrades.Replace(stale, [](const EventContext&, const EventNext& next) { return next(); });
+    } catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected);
+
     EventMiddlewarePipeline invalidDescriptor;
     rejected = false;
     try {
