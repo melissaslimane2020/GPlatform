@@ -341,6 +341,28 @@ namespace GPlatform::Core
         return snapshot;
     }
 
+    std::vector<TenantQueueSnapshot> JobSystem::TenantSnapshots() const
+    {
+        std::vector<TenantQueueSnapshot> snapshots;
+        std::scoped_lock lock(m_tenantFairnessMutex);
+        snapshots.reserve(m_tenantPendingCount.size());
+        for (const auto& [tenantId, pending] : m_tenantPendingCount)
+        {
+            const auto service = m_tenantServiceCount.find(tenantId);
+            snapshots.push_back(TenantQueueSnapshot{
+                tenantId,
+                pending,
+                service == m_tenantServiceCount.end() ? 0 : service->second
+            });
+        }
+        std::sort(snapshots.begin(), snapshots.end(),
+            [](const TenantQueueSnapshot& left, const TenantQueueSnapshot& right)
+            {
+                return left.tenantId < right.tenantId;
+            });
+        return snapshots;
+    }
+
     void JobSystem::UpdateBackpressureState(const std::size_t pending) noexcept
     {
         const auto capacity = m_maxPendingJobs;
