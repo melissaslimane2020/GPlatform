@@ -276,7 +276,8 @@ int main() {
     assert(runtime.State("banner") == AndroidAdState::Destroyed);
     assert(!runtime.Load("banner"));
 
-    // The JNI host transports typed events through the versioned C ABI.
+    // C ABI contract test only: construct the host event payload directly and
+    // verify Level 6 conversion. This does not invoke JNI, Java, or a JavaVM.
     FakeBackend hostBackend;
     FakeEvents hostEvents;
     AndroidAdsRuntime hostRuntime(hostBackend, hostEvents);
@@ -291,7 +292,8 @@ int main() {
     hostRuntime.OnHostEvent(raw);
     assert(hostRuntime.State("jni-unit") == AndroidAdState::Loaded);
 
-    // SDK initialization diagnostics cross the same JNI/C ABI event queue as ad events.
+    // C ABI diagnostic mapping test only. The raw payload is constructed here;
+    // the Java-to-native JNI transport and callback registration are not exercised.
     FakeBackend diagnosticBackend;
     FakeEvents diagnosticEvents;
     AndroidAdsRuntime diagnosticRuntime(diagnosticBackend, diagnosticEvents);
