@@ -46,6 +46,12 @@ int main(){
  assert(bus.Router().Remove(typeid(RoutedContractEvent),"workspace.events"));assert(bus.Router().RemoveRule(typeid(RoutedContractEvent),1));assert(!bus.Router().HasRoutes(typeid(RoutedContractEvent)));bus.Router().SetAllowUnregisteredLocal(false);assert(bus.Publish(RoutedContractEvent{1},context,publisher).status==EventStatus::Rejected);
  // Durable route-policy bootstrap, monotonic versions, explicit rollback and restart recovery.
  const auto policyPath=std::filesystem::temp_directory_path()/"gplatform-event-route-policy-tests.journal";
+ {
+  EventRouter recoveredAfterRollback;std::string policyError;assert(recoveredAfterRollback.EnablePersistence(policyPath,policyError));
+  assert(recoveredAfterRollback.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,policyError));
+  auto restoredV4=recoveredAfterRollback.Explain(typeid(RoutedContractEvent),durableContext,true,{"value"},true);
+  assert(restoredV4.allowed&&restoredV4.ruleVersion==4);
+ }
  std::filesystem::remove(policyPath);std::filesystem::remove(policyPath.string()+".lock");
  EventContext durableContext;durableContext.channel="durable.events";durableContext.tenantId="tenant-a";durableContext.classification=DataClassification::Confidential;
  {
@@ -58,16 +64,20 @@ int main(){
   assert(!durable.AddRule(typeid(RoutedContractEvent),durableV4));
   assert(!durable.CommitPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,{durableV4},policyError));
   assert(durable.RollbackPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,5,policyError));
-  assert(durable.PolicyAudit().size()==3);
+  assert(durable.PolicyAudit().size()==2);
  }
  {
   EventRouter recovered;std::string policyError;assert(recovered.EnablePersistence(policyPath,policyError));
-  assert(!recovered.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",5,policyError));
-  assert(recovered.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,policyError));
-  auto restored=recovered.Explain(typeid(RoutedContractEvent),durableContext,true,{"value"},true);
-  assert(restored.allowed&&restored.ruleVersion==4);
-  EventContext wrongTenant=durableContext;wrongTenant.tenantId="tenant-b";
-  assert(!recovered.Explain(typeid(RoutedContractEvent),wrongTenant,true,{"value"},true).allowed);
+  assert(!recovered.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,policyError));
+  assert(recovered.BindPersistentPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",5,policyError));
+  EventContext tenantB=durableContext;tenantB.tenantId="tenant-b";
+  auto restored=recovered.Explain(typeid(RoutedContractEvent),tenantB,true,{"value"},true);
+  assert(restored.allowed&&restored.ruleVersion==5);
+  assert(!recovered.Explain(typeid(RoutedContractEvent),durableContext,true,{"value"},true).allowed);
+  assert(recovered.RollbackPolicy(typeid(RoutedContractEvent),"foundation.routed-contract",4,5,policyError));
+  assert(recovered.PolicyAudit().size()==3);
+  assert(recovered.PolicyAudit()[1].previousVersion==4&&recovered.PolicyAudit()[1].activeVersion==5);
+  assert(recovered.PolicyAudit()[2].previousVersion==5&&recovered.PolicyAudit()[2].activeVersion==4);
   assert(!recovered.Explain(typeid(UnregisteredRouteEvent),durableContext,true).allowed);
  }
  std::filesystem::remove(policyPath);std::filesystem::remove(policyPath.string()+".lock");
