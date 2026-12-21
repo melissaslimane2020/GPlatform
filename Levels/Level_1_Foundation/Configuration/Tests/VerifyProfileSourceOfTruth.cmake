@@ -67,6 +67,9 @@ file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/*.yml"
     "${_repository_root}/*.yaml"
     "${_repository_root}/*.txt"
+    "${_repository_root}/*.in"
+    "${_repository_root}/*.gradle"
+    "${_repository_root}/*.kts"
     "${_repository_root}/CMakeLists.txt")
 foreach(_source_file IN LISTS _source_files)
     if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE)
@@ -78,7 +81,7 @@ foreach(_source_file IN LISTS _source_files)
         continue()
     endif()
     file(STRINGS "${_source_file}" _legacy_path_references
-        REGEX "Config[/\\\\]")
+        REGEX "Config[/\\\\]|[\\\"']Config[\\\"']")
     if(_legacy_path_references)
         message(FATAL_ERROR
             "A source consumer still references a Config directory path in ${_source_file}: ${_legacy_path_references}")
