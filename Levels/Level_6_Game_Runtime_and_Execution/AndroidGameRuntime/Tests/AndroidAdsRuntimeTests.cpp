@@ -201,6 +201,32 @@ int main() {
     assert(triggerBackend.shows.size() == 2);
     assert(!triggerRuntime.Show("chapter-ad"));
 
+    // Invalid or unsafe interstitial triggers fail configuration rather than silently becoming inert.
+    FakeBackend invalidTriggerBackend; FakeEvents invalidTriggerEvents;
+    AndroidAdsRuntime invalidTriggerRuntime(invalidTriggerBackend, invalidTriggerEvents);
+    auto unsafeTriggerUnit = unit("unsafe-trigger", AndroidAdFormat::Interstitial);
+    unsafeTriggerUnit.trigger = "combat-start";
+    assert(!invalidTriggerRuntime.Configure({unsafeTriggerUnit}));
+    auto zeroCapUnit = unit("zero-cap", AndroidAdFormat::Interstitial);
+    zeroCapUnit.maxInterstitialPresentationsPerSession = 0;
+    assert(!invalidTriggerRuntime.Configure({zeroCapUnit}));
+
+    // Per-unit session cap blocks further presentation after the configured maximum.
+    FakeBackend cappedBackend; FakeEvents cappedEvents;
+    AndroidAdsRuntime cappedRuntime(cappedBackend, cappedEvents);
+    auto cappedUnit = unit("capped-ad", AndroidAdFormat::Interstitial);
+    cappedUnit.maxInterstitialPresentationsPerSession = 1;
+    assert(cappedRuntime.Configure({cappedUnit}));
+    cappedRuntime.SetConsentAndSdkReady(true, true);
+    assert(cappedRuntime.DispatchGameTrigger("level-complete", 1000));
+    const auto cappedRequest = cappedRuntime.RequestId("capped-ad");
+    cappedRuntime.OnBackendEvent({"capped-ad", cappedRequest, AndroidAdEventType::Loaded});
+    cappedRuntime.OnBackendEvent({"capped-ad", cappedRequest, AndroidAdEventType::Shown});
+    cappedRuntime.OnBackendEvent({"capped-ad", cappedRequest, AndroidAdEventType::Dismissed});
+    assert(cappedRuntime.State("capped-ad") == AndroidAdState::Idle);
+    assert(!cappedRuntime.DispatchGameTrigger("level-complete", 130000));
+    assert(cappedBackend.shows.size() == 1);
+
     // Stale callbacks cannot mutate a newer request.
     assert(runtime.Load("interstitial"));
     const auto oldId = runtime.RequestId("interstitial");
