@@ -24,6 +24,15 @@ if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
         "GPlatform requires an out-of-source build; generated files must never create a repository-root Config directory.")
 endif()
 
+# Enforce the repository layout before any product target is configured.
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+        -P "${PROJECT_SOURCE_DIR}/cmake/VerifyRepositoryLayout.cmake"
+    RESULT_VARIABLE _gplatform_layout_result)
+if(NOT _gplatform_layout_result EQUAL 0)
+    message(FATAL_ERROR "GPlatform repository layout/ownership verification failed.")
+endif()
+
 # Android builds compile only the native game-side modules. The Windows editor/player
 # remains a separate product and must never be pulled into the Android NDK build graph.
 if(GPLATFORM_ANDROID_NATIVE_BUILD)
