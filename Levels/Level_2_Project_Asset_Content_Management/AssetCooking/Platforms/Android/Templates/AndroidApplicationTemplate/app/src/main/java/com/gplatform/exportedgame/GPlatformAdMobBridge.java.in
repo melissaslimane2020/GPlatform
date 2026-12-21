@@ -189,7 +189,7 @@ public final class GPlatformAdMobBridge {
         if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
         consentInformation = UserMessagingPlatform.getConsentInformation(activity);
         ConsentRequestParameters parameters = buildConsentRequestParameters(activity);
-        if (DEBUG_SETTINGS_ALLOWED && CONFIG_TEST_MODE && consentConfig.optBoolean("resetStateBeforeRequest", false)) {
+        if (DEBUG_SETTINGS_ALLOWED && isTestMode() && consentConfig.optBoolean("resetStateBeforeRequest", false)) {
             consentInformation.reset();
         }
         consentInformation.requestConsentInfoUpdate(activity, parameters,
@@ -203,6 +203,82 @@ public final class GPlatformAdMobBridge {
                     refreshPrivacyOptionsRequirement();
                     maybeInitializeAds(activity);
                 });
+    }
+
+    private static boolean isTestMode() {
+        try { return new JSONObject(CONFIG_JSON).optBoolean("testMode", false); }
+        catch (Exception ignored) { return false; }
+    }
+
+    private static ConsentRequestParameters buildConsentRequestParameters(Activity activity) {
+        ConsentRequestParameters.Builder parameters = new ConsentRequestParameters.Builder()
+                .setTagForUnderAgeOfConsent(consentConfig.optBoolean("tagForUnderAgeOfConsent", false));
+        if (!DEBUG_SETTINGS_ALLOWED || !isTestMode()) return parameters.build();
+
+        JSONArray ids = consentConfig.optJSONArray("testDeviceHashedIds");
+        String geography = consentConfig.optString("debugGeography", "disabled");
+        if ((ids == null || ids.length() == 0) && "disabled".equals(geography))
+            return parameters.build();
+
+        ConsentDebugSettings.Builder debug = new ConsentDebugSettings.Builder(activity);
+        if ("EEA".equals(geography)) {
+            debug.setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA);
+        } else if ("NOT_EEA".equals(geography)) {
+            debug.setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_NOT_EEA);
+        }
+        if (ids != null) {
+            for (int i = 0; i < ids.length(); ++i) {
+                String id = ids.optString(i, "");
+                if (!id.isEmpty()) debug.addTestDeviceHashedId(id);
+            }
+        }
+        parameters.setConsentDebugSettings(debug.build());
+        return parameters.build();
+    }
+
+    private static void applyAudiencePolicy(JSONObject audience, JSONObject consent, boolean testMode) {
+        RequestConfiguration.Builder request = new RequestConfiguration.Builder();
+        String age = audience.optString("ageTreatment", "unspecified");
+        if ("child".equals(age)) request.setAgeRestrictedTreatment(AgeRestrictedTreatment.CHILD);
+        else if ("teen".equals(age)) request.setAgeRestrictedTreatment(AgeRestrictedTreatment.TEEN);
+        else request.setAgeRestrictedTreatment(AgeRestrictedTreatment.UNSPECIFIED);
+
+        String rating = audience.optString("maxAdContentRating", "G");
+        switch (rating) {
+            case "G": request.setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_G); break;
+            case "PG": request.setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_PG); break;
+            case "T": request.setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_T); break;
+            case "MA": request.setMaxAdContentRating(RequestConfiguration.MaxAdContentRating.MAX_AD_CONTENT_RATING_MA); break;
+            default: throw new IllegalArgumentException("Unsupported maximum ad content rating: " + rating);
+        }
+        JSONArray ids = consent.optJSONArray("testDeviceHashedIds");
+        if (testMode && ids != null) {
+            java.util.ArrayList<String> testIds = new java.util.ArrayList<>();
+            for (int i = 0; i < ids.length(); ++i) {
+                String id = ids.optString(i, "");
+                if (!id.isEmpty()) testIds.add(id);
+            }
+            request.setTestDeviceIds(testIds);
+        }
+        MobileAds.setRequestConfiguration(request.build());
+    }
+
+    static String consentStatusName(int status) {
+        switch (status) {
+            case ConsentInformation.ConsentStatus.UNKNOWN: return "UNKNOWN";
+            case ConsentInformation.ConsentStatus.REQUIRED: return "REQUIRED";
+            case ConsentInformation.ConsentStatus.NOT_REQUIRED: return "NOT_REQUIRED";
+            case ConsentInformation.ConsentStatus.OBTAINED: return "OBTAINED";
+            default: return "UNRECOGNIZED";
+        }
+    }
+
+    private static void logConsentStatus(String source) {
+        ConsentInformation info = consentInformation;
+        if (info == null) return;
+        int status = info.getConsentStatus();
+        Log.i(TAG, source + ": consentStatus=" + consentStatusName(status) +
+                ", canRequestAds=" + info.canRequestAds());
     }
 
     private static void maybeInitializeAds(Activity activity) {
