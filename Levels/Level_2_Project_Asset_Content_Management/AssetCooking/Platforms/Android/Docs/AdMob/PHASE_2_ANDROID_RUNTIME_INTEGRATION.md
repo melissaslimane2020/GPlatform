@@ -104,3 +104,36 @@ Exporter tests cover conditional dependencies, Manifest metadata, bridge generat
 The generated runtime manifest now carries the validated `ads` configuration when enabled. Level 6 consumes unit keys and reward contracts through its versioned Android ads API; the GameActivity host bridges that API to the generated Java GMA adapter and forwards asynchronous events back to the runtime. Format-specific loading and presentation lifecycle are documented in `Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime/Docs/ANDROID_ADS_RUNTIME.md`.
 
 The native host contract and Level 6 state machine are implemented with host-side tests. Android Gradle compilation and real-device consent/ad lifecycle verification remain required before treating the integration as production-ready.
+
+
+## Banner presentation policy and safe layout
+
+Banner units may include an optional per-unit `banner` policy:
+
+```json
+{
+  "id": "banner-main",
+  "format": "adaptive_banner",
+  "enabled": true,
+  "placement": "bottom",
+  "banner": {
+    "visibleOnScreens": ["MainMenu", "Gameplay"],
+    "size": "adaptive",
+    "position": "bottom",
+    "reserveContentSpace": true
+  }
+}
+```
+
+- `visibleOnScreens` is an allow-list of stable game screen/scene IDs. An empty or omitted list means all screens. The game reports transitions through `GPlatformAdMobBridge.setCurrentGameScreen(screenId)`. The bridge selects the first enabled matching banner, hides non-matching banners, and loads the selected banner only after consent and SDK initialization gates open.
+- `size` selects `standard` or `adaptive`. Adaptive sizing uses the actual Activity content width, not the physical display width, and is recalculated after root layout and Activity configuration changes.
+- `position` selects `top` or `bottom`; legacy `placement` remains the fallback.
+- `reserveContentSpace` defaults to true. After the banner is measured, the bridge reserves its height in the Activity content root and offsets the ad into the reserved edge slot. The original root padding is restored when the banner is hidden, replaced, destroyed, or the Activity is destroyed.
+
+The manager displays a banner only when its screen policy matches, the runtime is resumed, UMP permits requests, and GMA initialization completed. Re-entering a screen reuses an already loaded banner rather than issuing a duplicate request. Activity recreation detaches and destroys Activity-bound banner views; the next Activity gets a fresh view and recalculated size.
+
+### Refresh and retry policy
+
+Refresh cadence is controlled by the AdMob ad-unit settings. The Next-Gen SDK performs configured automatic refresh while the banner is visible. The bridge does not run a competing timer, does not issue a second request after a refresh failure, and does not retry failed banner requests in a tight loop. If automatic refresh is not configured, subsequent requests remain under the game's normal runtime lifecycle. See Google's [Next-Gen banner refresh guidance](https://developers.google.com/admob/android/next-gen/banner) and [AdView lifecycle API](https://developers.google.com/admob/android/next-gen/reference/com/google/android/libraries/ads/mobile/sdk/banner/AdView).
+
+Exporter validation rejects malformed screen allow-lists, unsupported sizes/positions, non-boolean reservation settings, and banner policy on non-banner formats. Generated bridge tests assert screen selection, adaptive resize hooks, and reservation restoration. Device verification is still required for actual GameActivity surface insets and orientation behavior across Android versions.
