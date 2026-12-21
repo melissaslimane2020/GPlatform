@@ -14,7 +14,8 @@ enum class MemoryErrorCode {
     AlreadyExists,
     BudgetExceeded,
     OutOfMemory,
-    Internal
+    Internal,
+    ShuttingDown
 };
 
 // A Level-1-owned result contract. MemoryResources does not depend on the
