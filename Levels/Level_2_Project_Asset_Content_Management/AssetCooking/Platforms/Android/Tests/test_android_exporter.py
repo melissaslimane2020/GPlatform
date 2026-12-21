@@ -1132,7 +1132,7 @@ class AndroidExporterTests(unittest.TestCase):
         parameter_count = len([part for part in signature.group(1).split(",") if part.strip()])
         invocations = re.findall(r"\\bemitReward\\s*\\(([^)]*)\\)", bridge)
         self.assertEqual(len(invocations), 3, "both rewarded formats must emit rewards, plus the declaration")
-        call_arguments = invocations[1:]
+        call_arguments = invocations[:-1]
         self.assertEqual(len(call_arguments), 2, "Rewarded and Rewarded Interstitial must both emit rewards")
         for arguments in call_arguments:
             argument_count = len([part for part in arguments.split(",") if part.strip()])
