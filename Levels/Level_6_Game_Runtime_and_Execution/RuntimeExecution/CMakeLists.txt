@@ -1,7 +1,3 @@
-if(NOT TARGET GPlatformRuntime)
-    message(FATAL_ERROR "RuntimeExecution requires the GPlatformRuntime target from Level 6.")
-endif()
-
 foreach(_required IN ITEMS
     "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
@@ -47,7 +43,8 @@ target_include_directories(GPlatformRuntimeExecution INTERFACE
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
+# RuntimeExecution publishes contracts only. The Level 6 runtime consumer links
+# this interface target from the root build after both targets are declared.
 install(TARGETS GPlatformRuntimeExecution EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
