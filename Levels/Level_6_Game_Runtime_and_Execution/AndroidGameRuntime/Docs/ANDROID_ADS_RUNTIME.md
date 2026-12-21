@@ -155,3 +155,14 @@ AndroidHostCoordinator coordinator(gameSession, renderer, audio, &adsSession);
 ```
 
 `GPlatformAndroidAdsSessionTests` covers runtime-manifest parsing, enabled/disabled unit registration, reward mapping and event delivery, interstitial trigger dispatch, malformed-manifest rejection, no-ads exports, and loading the manifest through the versioned host asset API. Host tests do not replace an Android device test of the generated Java/JNI bridge.
+
+## Phase C: complete ad lifecycle and trigger routing
+
+- `DispatchGameTrigger` now routes recognized safe transitions across configured formats: Banner/Adaptive Banner and Native placements are loaded into their persistent host views; Interstitial uses the global cooldown and per-unit caps; App Open is presented only inside the transition grace window.
+- Rewarded and Rewarded Interstitial inventory is never auto-presented by a gameplay trigger. They remain explicitly requested by gameplay through the game-facing API.
+- App Open load completion is tied to the pending trigger and its deadline. A late load is retained as inventory but is not unexpectedly shown after the transition has passed.
+- Dismissal replenishes eligible non-persistent inventory. Presentation failures invalidate and destroy the failed host object, enter exponential retry backoff, and are replenished by the bounded inventory tick. Persistent view failures are no longer treated as successful loaded views.
+- Loaded inventory TTL applies to all formats. Retry and request budgets remain bounded per unit and per inventory tick.
+- The host coordinator pumps ads events and inventory policy independently of whether the gameplay session accepts its current frame advance. This prevents a temporary gameplay-frame stall from freezing SDK callbacks, expiry, or retry processing.
+- Pause hides persistent views and closes the host foreground gate; resume restores the gate and eligible views; stop destroys host ad objects and allows inventory to be rebuilt on resume; destroy permanently closes the session.
+- These contracts are covered by runtime tests for Banner/Native/App Open trigger routing and show-failure recovery. Device/JNI behavior still requires Android instrumentation on a configured toolchain.
