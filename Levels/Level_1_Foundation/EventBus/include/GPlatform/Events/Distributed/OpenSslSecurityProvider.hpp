@@ -46,6 +46,7 @@ public:
     bool SetPeerAuthorization(std::string_view peer, std::vector<std::string> allowedTopics);
 
     bool Authenticate(std::string_view peer, std::span<const std::byte> proof) override;
+    bool AuthenticateOutbound(std::string_view destination, std::span<const std::byte> proof) override;
     bool Authorize(std::string_view peer, std::string_view topic) override;
     bool ProvidesEmbeddedAuthentication() const noexcept override { return true; }
     bool ProtectFrame(std::string_view peer, std::string_view topic,
