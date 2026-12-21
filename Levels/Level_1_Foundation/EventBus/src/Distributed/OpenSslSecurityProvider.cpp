@@ -2,7 +2,8 @@
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
-#include <openssl/hmac.h>
+#include <openssl/core_names.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 #include <algorithm>
@@ -52,10 +53,25 @@ std::vector<std::byte> ProofMacInput(std::string_view peer, std::span<const std:
 bool HmacSha256(const OpenSslSecurityProvider::Key& key,
                 std::span<const std::byte> input,
                 std::array<unsigned char, MacBytes>& output) {
-    unsigned int length = 0;
-    return HMAC(EVP_sha256(), key.data(), static_cast<int>(key.size()),
-                reinterpret_cast<const unsigned char*>(input.data()), input.size(),
-                output.data(), &length) != nullptr && length == output.size();
+    EVP_MAC* rawMac = EVP_MAC_fetch(nullptr, "HMAC", nullptr);
+    if (!rawMac) return false;
+    std::unique_ptr<EVP_MAC, decltype(&EVP_MAC_free)> mac(rawMac, EVP_MAC_free);
+    EVP_MAC_CTX* rawContext = EVP_MAC_CTX_new(mac.get());
+    if (!rawContext) return false;
+    std::unique_ptr<EVP_MAC_CTX, decltype(&EVP_MAC_CTX_free)> context(rawContext, EVP_MAC_CTX_free);
+    char digestName[] = "SHA256";
+    OSSL_PARAM parameters[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_MAC_PARAM_DIGEST, digestName, 0),
+        OSSL_PARAM_construct_end()
+    };
+    std::size_t outputLength = 0;
+    return EVP_MAC_init(context.get(),
+                        reinterpret_cast<const unsigned char*>(key.data()), key.size(),
+                        parameters) == 1 &&
+           EVP_MAC_update(context.get(),
+                          reinterpret_cast<const unsigned char*>(input.data()), input.size()) == 1 &&
+           EVP_MAC_final(context.get(), output.data(), &outputLength, output.size()) == 1 &&
+           outputLength == output.size();
 }
 } // namespace
 
@@ -90,9 +106,11 @@ bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
     record.revoked = false;
     record.allowedTopics = key.allowedTopics;
     const auto keyId = key.keyId;
-    if (auto existing = record.keys.find(keyId); existing != record.keys.end())
-        OPENSSL_cleanse(existing->second.credential.key.data(), existing->second.credential.key.size());
-    record.keys.insert_or_assign(keyId, KeyRecord{std::move(key), false});
+    if (record.keys.contains(keyId)) {
+        error = "Key IDs are immutable; install a rotated key with a new unique ID";
+        return false;
+    }
+    record.keys.emplace(keyId, KeyRecord{std::move(key), false});
     if (makeActive) record.activeKeyId = keyId;
     error.clear();
     return true;
@@ -133,6 +151,20 @@ bool OpenSslSecurityProvider::FindUsableKeyLocked(
         now < k->second.credential.notBefore || now >= k->second.credential.notAfter) return false;
     result = k->second.credential;
     return true;
+}
+
+bool OpenSslSecurityProvider::GenerateKey(Key& key) noexcept {
+    return RAND_bytes(reinterpret_cast<unsigned char*>(key.data()),
+                      static_cast<int>(key.size())) == 1;
+}
+
+bool OpenSslSecurityProvider::CreateAuthenticationProof(
+    std::string_view peer, std::string_view keyId, const Key& key,
+    std::chrono::system_clock::time_point issuedAt, std::vector<std::byte>& proof) {
+    std::array<std::byte, ProofNonceBytes> nonce{};
+    if (RAND_bytes(reinterpret_cast<unsigned char*>(nonce.data()),
+                   static_cast<int>(nonce.size())) != 1) return false;
+    return CreateAuthenticationProof(peer, keyId, key, issuedAt, nonce, proof);
 }
 
 bool OpenSslSecurityProvider::CreateAuthenticationProof(
@@ -185,8 +217,7 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     if (!HmacSha256(credential.key, input, expected)) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); return false; }
     const bool valid = CRYPTO_memcmp(expected.data(), proof.data() + prefixLength, MacBytes) == 0;
     OPENSSL_cleanse(expected.data(), expected.size());
-    OPENSSL_cleanse(credential.key.data(), credential.key.size());
-    if (!valid) return false;
+    if (!valid) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); return false; }
 
     std::string replayKey;
     replayKey.reserve(2 + peer.size() + 1 + keyId.size() + ProofNonceBytes);
@@ -198,8 +229,14 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
     std::scoped_lock lock(mutex_);
     PeerKey stillValid;
-    if (!FindUsableKeyLocked(peer, keyId, now, stillValid)) return false;
+    if (!FindUsableKeyLocked(peer, keyId, now, stillValid)) {
+        OPENSSL_cleanse(credential.key.data(), credential.key.size());
+        return false;
+    }
+    const bool unchanged = CRYPTO_memcmp(stillValid.key.data(), credential.key.data(), credential.key.size()) == 0;
     OPENSSL_cleanse(stillValid.key.data(), stillValid.key.size());
+    OPENSSL_cleanse(credential.key.data(), credential.key.size());
+    if (!unchanged) return false;
     for (auto it = usedProofs_.begin(); it != usedProofs_.end();) {
         if (it->second + clockSkew_ < now) it = usedProofs_.erase(it);
         else ++it;
