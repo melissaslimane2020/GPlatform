@@ -128,7 +128,12 @@ void* GuardedAllocator::allocate(std::size_t n,std::size_t alignment){
  const auto total=n+2*GuardSize+(a-1);
  void* raw=upstream_.allocate(total,a);
  if(!raw)return nullptr;
- const auto start=reinterpret_cast<std::uintptr_t>(raw)+GuardSize;
+ const auto rawAddress=reinterpret_cast<std::uintptr_t>(raw);
+ if(rawAddress>std::numeric_limits<std::uintptr_t>::max()-GuardSize){
+  upstream_.deallocate(raw,total,a);
+  return nullptr;
+ }
+ const auto start=rawAddress+GuardSize;
  if(start>std::numeric_limits<std::uintptr_t>::max()-(a-1)){
   upstream_.deallocate(raw,total,a);
   return nullptr;
@@ -198,7 +203,10 @@ void GuardedAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{
   try{
    auto inserted=freed_.emplace(p,block);
    if(!inserted.second)releaseImmediately=true;
-   else{
+   else if(block.total>std::numeric_limits<std::size_t>::max()-quarantine_bytes_){
+    freed_.erase(inserted.first);
+    releaseImmediately=true;
+   }else{
     try{
      quarantine_.push_back(block);
      quarantine_bytes_+=block.total;
