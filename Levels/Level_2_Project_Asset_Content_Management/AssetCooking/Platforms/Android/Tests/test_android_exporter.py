@@ -114,6 +114,16 @@ class AndroidExporterTests(unittest.TestCase):
             "appId": "ca-app-pub-1234567890123456~1234567890",
             "testMode": True,
             "consent": {"required": True, "provider": "ump"},
+            "privacyOptions": {
+                "entryPoint": "both",
+                "position": "bottom_start",
+                "style": "outlined",
+                "marginDp": 12,
+                "backgroundColor": "#263238",
+                "textColor": "#FFFFFF",
+                "labels": {"en": "Privacy options", "ar": "خيارات الخصوصية", "fr": "Options de confidentialité"},
+                "contentDescriptions": {"en": "Open privacy and consent options", "ar": "فتح خيارات الخصوصية والموافقة"},
+            },
             "adUnits": [{
                 "id": "rewarded-main",
                 "format": "rewarded",
@@ -165,6 +175,24 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["appId"] = "not-an-admob-app-id"
         with self.assertRaisesRegex(exporter.ExportError, "ads.appId"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_privacy_options_configuration_accepts_game_menu_localization_and_layout(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["privacyOptions"]["entryPoint"] = "game_menu"
+        self.manifest["ads"]["privacyOptions"]["labels"]["ar"] = "إعدادات الخصوصية"
+        exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_invalid_privacy_options_position(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["privacyOptions"]["position"] = "center"
+        with self.assertRaisesRegex(exporter.ExportError, "privacyOptions.position"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_invalid_privacy_options_locale(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["privacyOptions"]["labels"]["../../en"] = "Privacy"
+        with self.assertRaisesRegex(exporter.ExportError, "invalid locale"):
             exporter.validate(self.manifest, self.manifest_path)
 
     def test_rejects_admob_without_ump_consent_gate(self):
@@ -507,6 +535,18 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("InterstitialAd.load", bridge)
         self.assertIn("BannerAdRequest.Builder", bridge)
         self.assertIn("pollEvent()", bridge)
+        self.assertIn("requestPrivacyOptionsForm()", bridge)
+        self.assertIn("entryPoint", bridge)
+        self.assertIn("localizedPrivacyText", bridge)
+        self.assertIn("getWindowVisibleDisplayFrame", bridge)
+        self.assertIn("addOnLayoutChangeListener", bridge)
+        self.assertIn("IMPORTANT_FOR_ACCESSIBILITY_YES", bridge)
+        self.assertIn("setContentDescription", bridge)
+        self.assertIn("onActivityDestroyed", bridge)
+        self.assertIn("onActivityConfigurationChanged", bridge)
+        generated_activity = (package_dir / "GPlatformGameActivity.java").read_text(encoding="utf-8")
+        self.assertIn("onDestroy()", generated_activity)
+        self.assertIn("onConfigurationChanged", generated_activity)
         self.assertIn("isReady()", bridge)
         self.assertIn("MAX_INITIALIZATION_ATTEMPTS = 4", bridge)
         self.assertIn("INITIALIZATION_TIMEOUT_MS = 30000L", bridge)
@@ -534,6 +574,11 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("OnAdsDiagnostic", level6_runtime)
         self.assertIn("InitializationDiagnostics()", level6_runtime)
         self.assertIn("SdkInitializationState()", level6_runtime)
+        self.assertIn("ShowPrivacyOptionsForm()", level6_runtime)
+        self.assertIn("RequestPrivacyOptions()", level6_runtime)
+        self.assertIn("OnPrivacyOptionsResult", level6_runtime)
+        self.assertIn("GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED", level6_runtime)
+        self.assertIn("request_privacy_options", level6_runtime)
         level6_tests = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
                         "AndroidGameRuntime" / "Tests" / "AndroidAdsRuntimeTests.cpp").read_text(encoding="utf-8")
         self.assertIn("GP_ANDROID_ADS_SDK_INIT_FAILED", level6_tests)
