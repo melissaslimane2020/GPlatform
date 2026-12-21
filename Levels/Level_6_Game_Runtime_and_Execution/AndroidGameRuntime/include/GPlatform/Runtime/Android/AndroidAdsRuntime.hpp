@@ -287,13 +287,20 @@ public:
             diagnostic.message = raw.message;
             switch (raw.event_type) {
             case GP_ANDROID_ADS_SDK_INIT_STARTED:
-                diagnostic.state = AndroidAdsInitializationState::Initializing; break;
+                diagnostic.state = AndroidAdsInitializationState::Initializing;
+                sdkInitializationState_ = diagnostic.state;
+                break;
             case GP_ANDROID_ADS_SDK_INIT_COMPLETED:
-                diagnostic.state = AndroidAdsInitializationState::Ready; break;
+                diagnostic.state = AndroidAdsInitializationState::Ready;
+                sdkInitializationState_ = diagnostic.state;
+                break;
             case GP_ANDROID_ADS_SDK_INIT_FAILED:
-                diagnostic.state = AndroidAdsInitializationState::Failed; break;
+                diagnostic.state = AndroidAdsInitializationState::Failed;
+                sdkInitializationState_ = diagnostic.state;
+                break;
             case GP_ANDROID_ADS_SDK_RETRY_SCHEDULED:
                 diagnostic.state = AndroidAdsInitializationState::RetryScheduled;
+                sdkInitializationState_ = diagnostic.state;
                 if (std::sscanf(raw.message, "retry_after_ms=%d", &diagnostic.retryAfterMs) != 1)
                     diagnostic.retryAfterMs = 0;
                 break;
@@ -343,6 +350,10 @@ public:
         return diagnostics_;
     }
 
+    [[nodiscard]] AndroidAdsInitializationState SdkInitializationState() const noexcept {
+        return sdkInitializationState_;
+    }
+
     [[nodiscard]] AndroidAdState State(std::string_view key) const noexcept {
         const auto it = units_.find(std::string(key));
         return it == units_.end() ? AndroidAdState::Unconfigured : it->second.state;
@@ -388,6 +399,7 @@ private:
     IAndroidAdsEvents& events_;
     std::unordered_map<std::string, Entry> units_;
     std::vector<AndroidAdsDiagnostic> diagnostics_;
+    AndroidAdsInitializationState sdkInitializationState_{AndroidAdsInitializationState::Unknown};
     std::uint64_t nextRequestId_{};
     bool consentAllowed_{};
     bool sdkInitialized_{};
