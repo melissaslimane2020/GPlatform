@@ -383,6 +383,24 @@ public:
         case AndroidAdEventType::Dismissed:
         case AndroidAdEventType::ShowFailed:
             if (entry->state != AndroidAdState::Showing) return;
+            if (event.type == AndroidAdEventType::Dismissed &&
+                (entry->unit.format == AndroidAdFormat::Rewarded ||
+                 entry->unit.format == AndroidAdFormat::RewardedInterstitial) &&
+                !entry->rewardDelivered) {
+                AndroidAdsDiagnostic diagnostic;
+                diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
+                diagnostic.domain = AndroidAdsErrorDomain::Presentation;
+                diagnostic.operation = AndroidAdsOperation::Show;
+                diagnostic.unitKey = event.key;
+                diagnostic.requestId = event.requestId;
+                diagnostic.timestampMs = lastObservedTimeMs_;
+                diagnostic.retryable = false;
+                diagnostic.consentAllowed = consentAllowed_;
+                diagnostic.sdkInitialized = sdkInitialized_;
+                diagnostic.component = "RewardCallback";
+                diagnostic.message = "Rewarded ad dismissed without a validated reward callback.";
+                RecordDiagnostic(std::move(diagnostic));
+            }
             if (IsPersistent(entry->unit.format)) {
                 entry->state = AndroidAdState::Loaded;
                 backend_.SetPersistentAdVisible(event.key, foreground_);
