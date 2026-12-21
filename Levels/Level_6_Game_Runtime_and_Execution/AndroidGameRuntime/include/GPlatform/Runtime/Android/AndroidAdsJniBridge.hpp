@@ -31,6 +31,7 @@ public:
         api_.set_foreground = &ForegroundThunk;
         api_.poll_event = &PollThunk;
         api_.shutdown = &ShutdownThunk;
+        api_.request_privacy_options = &PrivacyOptionsThunk;
     }
 
     AndroidAdsJniBridge(const AndroidAdsJniBridge&) = delete;
@@ -88,8 +89,10 @@ public:
             foregroundMethod_ = env->GetStaticMethodID(bridgeClass_, "setRuntimeResumed", "(Z)V");
             pollMethod_ = env->GetStaticMethodID(bridgeClass_, "pollEvent", "()[Ljava/lang/String;");
             shutdownMethod_ = env->GetStaticMethodID(bridgeClass_, "shutdown", "()V");
+            privacyOptionsMethod_ = env->GetStaticMethodID(bridgeClass_, "requestPrivacyOptionsForm", "()Z");
             ok = bridgeClass_ && readyMethod_ && loadMethod_ && showMethod_ && destroyMethod_ &&
-                 visibleMethod_ && foregroundMethod_ && pollMethod_ && shutdownMethod_ && !env->ExceptionCheck();
+                 visibleMethod_ && foregroundMethod_ && pollMethod_ && shutdownMethod_ &&
+                 privacyOptionsMethod_ && !env->ExceptionCheck();
         }
         if (ok) {
             activity_ = env->NewGlobalRef(activity);
@@ -198,6 +201,17 @@ private:
         *out = event;
         return 1;
     }
+    static int32_t PrivacyOptionsThunk(void* user) noexcept {
+        auto* self = Self(user);
+        if (!self || !self->bridgeClass_ || !self->privacyOptionsMethod_) return 0;
+        JNIEnv* env = nullptr; bool attached = false;
+        if (!self->AcquireEnv(&env, &attached)) return 0;
+        const jboolean accepted = env->CallStaticBooleanMethod(
+            self->bridgeClass_, self->privacyOptionsMethod_);
+        const bool ok = !env->ExceptionCheck() && accepted == JNI_TRUE;
+        self->ClearException(env); self->ReleaseEnv(attached);
+        return ok ? 1 : 0;
+    }
     static void ShutdownThunk(void* user) noexcept {
         auto* self = Self(user);
         if (self) self->Release();
@@ -296,6 +310,7 @@ private:
     jmethodID foregroundMethod_{};
     jmethodID pollMethod_{};
     jmethodID shutdownMethod_{};
+    jmethodID privacyOptionsMethod_{};
     GpAndroidAdsApiV1 api_{};
 };
 
