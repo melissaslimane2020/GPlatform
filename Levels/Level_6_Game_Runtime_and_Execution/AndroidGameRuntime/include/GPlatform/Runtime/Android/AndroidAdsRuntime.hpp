@@ -303,7 +303,7 @@ public:
                 raw.request_id, std::numeric_limits<std::uint32_t>::max()));
             diagnostic.latencyMs = std::max<std::int32_t>(0, raw.reward_amount);
             diagnostic.errorCode = raw.error_code;
-            diagnostic.component = adapterEvent ? rawUnitKey :
+            diagnostic.component = adapterEvent ? std::string(rawUnitKey) :
                 std::string(BoundedText(raw.reward_item, sizeof(raw.reward_item)));
             const std::string diagnosticMessage(BoundedText(raw.message, sizeof(raw.message)));
             diagnostic.message = diagnosticMessage;
