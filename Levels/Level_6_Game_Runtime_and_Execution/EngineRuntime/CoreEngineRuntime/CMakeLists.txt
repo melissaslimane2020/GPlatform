@@ -22,10 +22,6 @@ else()
     target_compile_options(GPlatformCoreEngineRuntime PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_library(GPlatformLevel1CoreEngineRuntime INTERFACE)
-add_library(GPlatform::Level1::CoreEngineRuntime ALIAS GPlatformLevel1CoreEngineRuntime)
-target_link_libraries(GPlatformLevel1CoreEngineRuntime INTERFACE GPlatformCoreEngineRuntime)
-
 install(TARGETS GPlatformCoreEngineRuntime EXPORT GPlatformRuntimeTargets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
