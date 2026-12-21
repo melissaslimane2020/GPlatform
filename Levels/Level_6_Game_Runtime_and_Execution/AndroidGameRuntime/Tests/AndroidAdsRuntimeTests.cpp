@@ -224,7 +224,7 @@ int main() {
     cappedRuntime.OnBackendEvent({"capped-ad", cappedRequest, AndroidAdEventType::Shown});
     cappedRuntime.OnBackendEvent({"capped-ad", cappedRequest, AndroidAdEventType::Dismissed});
     assert(cappedRuntime.State("capped-ad") == AndroidAdState::Idle);
-    assert(!cappedRuntime.DispatchGameTrigger("level-complete", 130000));
+    assert(cappedRuntime.DispatchGameTrigger("level-complete", 130000)); // Recognized, but capped. 
     assert(cappedBackend.shows.size() == 1);
 
     // Stale callbacks cannot mutate a newer request.
