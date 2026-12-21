@@ -1,4 +1,4 @@
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"

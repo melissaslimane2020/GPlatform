@@ -1,7 +1,7 @@
 #pragma once
 
 #include "GPlatform/Audio/AudioEngine.hpp"
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 
 #include <array>
 #include <cstdint>
