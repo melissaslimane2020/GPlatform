@@ -6,10 +6,13 @@ if(NOT TARGET GPlatformRuntime)
     message(FATAL_ERROR "AssetCooking must be added after GPlatformRuntime is defined.")
 endif()
 
-target_sources(GPlatformRuntime PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/AssetCooker.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/ProjectExportService.cpp"
+add_library(GPlatformAssetCookingObjects OBJECT
+    src/AssetCooker.cpp
+    src/ProjectExportService.cpp
 )
+gplatform_configure_runtime_object(GPlatformAssetCookingObjects)
+target_include_directories(GPlatformAssetCookingObjects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_sources(GPlatformRuntime PRIVATE $<TARGET_OBJECTS:GPlatformAssetCookingObjects>)
 target_include_directories(GPlatformRuntime PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
 )

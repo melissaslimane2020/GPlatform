@@ -1,9 +1,12 @@
 # System 16: asynchronous media processing.
-target_sources(GPlatformRuntime PRIVATE
+add_library(GPlatformAsyncMediaProcessingObjects OBJECT
     src/MediaProcessingService.cpp
     src/MediaArtifactCache.cpp
     src/WindowsMediaProcessingBackend.cpp
 )
+gplatform_configure_runtime_object(GPlatformAsyncMediaProcessingObjects)
+target_include_directories(GPlatformAsyncMediaProcessingObjects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_sources(GPlatformRuntime PRIVATE $<TARGET_OBJECTS:GPlatformAsyncMediaProcessingObjects>)
 target_include_directories(GPlatformRuntime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
