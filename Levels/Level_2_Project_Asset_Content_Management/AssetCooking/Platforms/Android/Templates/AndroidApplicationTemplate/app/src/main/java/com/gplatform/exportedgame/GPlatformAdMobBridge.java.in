@@ -193,13 +193,18 @@ public final class GPlatformAdMobBridge {
             consentInformation.reset();
         }
         consentInformation.requestConsentInfoUpdate(activity, parameters,
-                () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
-                    recordError("UMP consent form", error);
-                    refreshPrivacyOptionsRequirement();
-                    maybeInitializeAds(activity);
-                }),
+                () -> {
+                    logConsentStatus("consent info updated");
+                    UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+                        recordError("UMP consent form", error);
+                        logConsentStatus("consent form completed");
+                        refreshPrivacyOptionsRequirement();
+                        maybeInitializeAds(activity);
+                    });
+                },
                 error -> {
                     recordError("UMP consent information update", error);
+                    logConsentStatus("consent info update failed");
                     refreshPrivacyOptionsRequirement();
                     maybeInitializeAds(activity);
                 });
