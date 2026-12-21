@@ -9,7 +9,7 @@
 
 ## 1. Current inventory
 
-The audited Git tree contains **2,178 entries**, including **1,387 tracked files**. Of these, **1,373 files are under `Levels/`** and **14 tracked files are outside `Levels/`**.
+The audited Git tree contains **2,180 entries**, including **1,389 tracked files**. Of these, **1,373 files are under `Levels/`** and **15 tracked files are outside `Levels/`**.
 
 The complete current outside-`Levels/` file list is:
 
@@ -22,6 +22,7 @@ ARCHITECTURE_BASELINE_2026-12-21.md
 CMakeLists.txt
 FBI.MD
 README.md
+REPOSITORY_ROOT_ALLOWLIST.md
 cmake/GPlatformRuntimeConfig.cmake.in
 cmake/VerifyDomainPublicInterfaceOwnership.cmake
 cmake/VerifyRepositoryLayout.cmake
@@ -46,7 +47,7 @@ The 14 files above are intentional exceptions, not product-system owners:
 | Category | Allowed paths | Reason |
 |---|---|---|
 | Git metadata | `.gitattributes`, `.gitignore` | Repository behavior and hygiene. |
-| Product documentation | `README.md`, `ARCHITECTURE_BASELINE_2026-12-21.md`, `real.md` | Project-level documentation/planning only. |
+| Product documentation | `README.md`, `ARCHITECTURE_BASELINE_2026-12-21.md`, `real.md`, `REPOSITORY_ROOT_ALLOWLIST.md` | Project-level documentation/planning and root exception rationale only. |
 | Forensic record | `FBI.MD` | This inventory and its evidence. |
 | Build coordinator | `CMakeLists.txt` | Top-level policy and owner orchestration, not product source ownership. |
 | Dependency manifests | `vcpkg.json`, `vcpkg-configuration.json` | Third-party dependency resolution. |

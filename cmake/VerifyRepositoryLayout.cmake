@@ -9,7 +9,7 @@ file(REAL_PATH "${REPOSITORY_ROOT}" _root)
 # .github is automation metadata; cmake contains repository-level build checks
 # and package-config templates; Levels is the sole product/system tree.
 set(_allowed_root_directories ".git" ".github" "cmake" "Levels")
-file(GLOB _root_children LIST_DIRECTORIES TRUE "${_root}/*")
+file(GLOB _root_children LIST_DIRECTORIES TRUE "${_root}/*" "${_root}/.*")
 foreach(_child IN LISTS _root_children)
     if(IS_DIRECTORY "${_child}")
         get_filename_component(_name "${_child}" NAME)
@@ -27,6 +27,7 @@ set(_allowed_root_files
     "ARCHITECTURE_BASELINE_2026-12-21.md"
     "CMakeLists.txt"
     "FBI.MD"
+    "REPOSITORY_ROOT_ALLOWLIST.md"
     "README.md"
     "real.md"
     "vcpkg-configuration.json"
@@ -39,7 +40,7 @@ set(_allowed_root_files
     "cmake/VerifyRepositoryLayout.cmake"
 )
 
-file(GLOB_RECURSE _repository_files LIST_DIRECTORIES FALSE "${_root}/*")
+file(GLOB_RECURSE _repository_files LIST_DIRECTORIES FALSE "${_root}/*" "${_root}/.*")
 set(_unexpected_files)
 foreach(_file IN LISTS _repository_files)
     file(RELATIVE_PATH _relative "${_root}" "${_file}")
@@ -87,8 +88,8 @@ foreach(_metadata IN LISTS _build_metadata)
     foreach(_forbidden IN ITEMS
         "add_subdirectory(src)"
         "src/CMakeLists.txt"
-        "\\${PROJECT_SOURCE_DIR}/include"
-        "\\${CMAKE_SOURCE_DIR}/include"
+        "\${PROJECT_SOURCE_DIR}/include"
+        "\${CMAKE_SOURCE_DIR}/include"
         "tests/Core/"
         "Config/Profiles/")
         string(FIND "${_metadata_text}" "${_forbidden}" _found)
