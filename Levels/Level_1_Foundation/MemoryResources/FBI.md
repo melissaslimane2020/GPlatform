@@ -275,3 +275,34 @@
 - **`CMakeLists.txt`**  
   **الحالة:** أضيف هدف WorldResourceOwnership integration test مع مسارات ترويسات WorldLifecycleManager وSystemScheduler وECSWorld وEventBus.  
   **التفصيل:** ما زال يلزم تشغيل configure/build/CTest للتأكد من dependency closure ومن أن جميع الرموز المطلوبة متاحة في target المحلي.
+
+
+- **`include/Engine/Memory/MemoryManager.hpp`، `src/Memory/MemoryManager.cpp`، `include/Engine/Memory/MemoryErrors.hpp`**  
+  **الحالة:** تم تنفيذ Lifecycle admission barrier.  
+  **المشكلة المعالجة:** غياب حالات إيقاف واضحة وقبول تخصيصات جديدة أثناء الإغلاق.  
+  **التغيير:** إضافة الحالات Running/Stopping/Stopped، وعداد عمليات مع OperationGuard، و`Shutdown()` idempotent ينتظر العمليات المقبولة قبل التحول إلى Stopped. بعد الإغلاق تُرفض التخصيصات وإنشاء pools/arenas وتغييرات الميزانية برمز ShuttingDown، بينما تبقى deallocation متاحة لتنظيف الموارد القائمة. يحتفظ Shutdown بالـarenas والـpools حتى destructor كي لا يبطل المؤشرات الخام قبل نهاية عمر المدير.
+
+- **`Tests/Unit/MemoryModuleTests.cpp`**  
+  **الحالة:** أضيف اختبار lifecycle، ولم يُشغّل بعد.  
+  **المشكلة المعالجة:** قبول تخصيصات أو موارد جديدة بعد إغلاق المدير.  
+  **التغيير:** اختبار idempotency، ورفض allocation/create_arena/create_pool وتغيير الميزانية بعد Shutdown، مع السماح بتحرير allocation سابق.
+
+- **`include/Engine/Memory/Resources/ResourceManager.hpp`**  
+  **الحالة:** تم إحكام Shared PMR allocator.  
+  **المشكلة المعالجة:** dereference لمورد PMR فارغ عند استدعاء allocator مباشرة.  
+  **التغيير:** constructor يرفض shared_ptr فارغاً برمز AllocationError.
+
+- **`Tests/Unit/MemoryModuleTests.cpp`**  
+  **الحالة:** أضيف اختبار null PMR rejection، ولم يُشغّل بعد.  
+  **المشكلة المعالجة:** SharedMemoryResourceAllocator بدون memory_resource صالح.
+
+- **`src/Memory/Allocator.cpp`**  
+  **الحالة:** تم نقل cleanup في destructors خارج mutex الداخلي.  
+  **المشكلة المعالجة:** allocator upstream يعيد الدخول إلى wrapper أثناء cleanup.  
+  **التغيير:** Tracking/Budget/Governed/Guarded destructors تنقل سجلاتها إلى حاويات محلية ثم تحرر upstream allocations بعد فك القفل.
+
+- **`Tests/Unit/MemoryFailureRecoveryTests.cpp`**  
+  **الحالة:** أضيفت اختبارات reentrancy، ولم تُشغّل بعد.  
+  **المشكلة المعالجة:** deadlock في destructors عند callback upstream يعيد استدعاء query على wrapper.
+
+- **قيد متبقٍ:** ما زال عقد `MemoryManager` يعتمد على quiescence من المستهلكين الذين يحتفظون بمؤشرات خام إلى arenas/pools قبل destructor. كما أن shutdown لا ينهي ملكية هذه المؤشرات عبر handles/leases بعد؛ لذلك لا أعتبر مشكلة raw-pointer lifetime محلولة بالكامل.
