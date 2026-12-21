@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -196,7 +197,8 @@ namespace GPlatform::Scene
             const auto found = m_state->entries.find(key);
             if (found == m_state->entries.end()) return {};
             auto& entry = found->second;
-            if (!entry.ownerActive || entry.type != std::type_index(typeid(Resource)))
+            if (!entry.ownerActive || entry.type != std::type_index(typeid(Resource)) ||
+                entry.leases == std::numeric_limits<std::size_t>::max())
                 return {};
             auto resource = std::static_pointer_cast<Resource>(entry.resource);
             Lease<Resource> lease(m_state, std::move(leaseKey), std::move(resource));
