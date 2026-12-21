@@ -76,6 +76,9 @@ struct AndroidAdUnit final {
     std::uint64_t retryMaxDelayMs{60000};
     std::uint64_t loadedAdTtlMs{3600000};
     std::uint64_t minimumRequestIntervalMs{0};
+    // Zero disables the optional per-unit presentation cap/spacing policy.
+    std::uint32_t maxPresentationsPerSession{0};
+    std::uint64_t minimumPresentationIntervalMs{0};
 };
 
 struct AndroidAdEvent final {
@@ -208,7 +211,8 @@ public:
         Entry* entry = Find(key);
         if (entry && entry->unit.format == AndroidAdFormat::Interstitial) return false;
         if (!entry || !CanRequestAds() || !foreground_ ||
-            entry->state != AndroidAdState::Loaded) return false;
+            entry->state != AndroidAdState::Loaded ||
+            !CanPresentWithinFrequencyCaps(*entry, lastObservedTimeMs_)) return false;
         if (!backend_.Show(key, entry->unit.format, entry->requestId)) {
             entry->state = AndroidAdState::Failed;
             Emit(*entry, AndroidAdEventType::ShowFailed, -1, "Android ad backend rejected show.");
@@ -370,6 +374,9 @@ public:
             break;
         case AndroidAdEventType::Shown:
             if (entry->state != AndroidAdState::Showing) return;
+            if (entry->presentationsThisSession < std::numeric_limits<std::uint32_t>::max())
+                ++entry->presentationsThisSession;
+            entry->lastPresentationAtMs = lastObservedTimeMs_;
             if (entry->unit.format == AndroidAdFormat::Interstitial) {
                 ++entry->interstitialPresentationsThisSession;
                 lastInterstitialPresentationMs_ = lastObservedTimeMs_;
@@ -607,9 +614,21 @@ private:
         return trigger == "level-complete" || trigger == "checkpoint-reached" ||
                trigger == "chapter-complete" || trigger == "return-to-menu";
     }
+    [[nodiscard]] bool CanPresentWithinFrequencyCaps(const Entry& entry,
+                                                       std::uint64_t nowMs) const noexcept {
+        if (entry.unit.maxPresentationsPerSession != 0 &&
+            entry.presentationsThisSession >= entry.unit.maxPresentationsPerSession) return false;
+        if (entry.unit.minimumPresentationIntervalMs != 0 &&
+            entry.presentationsThisSession != 0 &&
+            (nowMs < entry.lastPresentationAtMs ||
+             nowMs - entry.lastPresentationAtMs < entry.unit.minimumPresentationIntervalMs))
+            return false;
+        return true;
+    }
     [[nodiscard]] bool CanPresentInterstitial(const Entry& entry, std::uint64_t nowMs) const noexcept {
         if (entry.unit.format != AndroidAdFormat::Interstitial ||
-            entry.interstitialPresentationsThisSession >= entry.unit.maxInterstitialPresentationsPerSession) return false;
+            entry.interstitialPresentationsThisSession >= entry.unit.maxInterstitialPresentationsPerSession ||
+            !CanPresentWithinFrequencyCaps(entry, nowMs)) return false;
         const auto interval = std::max(kDefaultInterstitialMinimumIntervalMs, entry.unit.interstitialMinimumIntervalMs);
         return !hasInterstitialPresentation_ ||
                (nowMs >= lastInterstitialPresentationMs_ && nowMs - lastInterstitialPresentationMs_ >= interval);
@@ -674,6 +693,8 @@ private:
         bool pendingSafeShow{};
         std::uint64_t pendingSafeShowDeadlineMs{};
         std::uint32_t interstitialPresentationsThisSession{};
+        std::uint32_t presentationsThisSession{};
+        std::uint64_t lastPresentationAtMs{};
         std::uint32_t loadRequestsThisSession{};
         std::uint32_t consecutiveLoadFailures{};
         std::uint64_t nextRetryAtMs{};
