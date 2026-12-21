@@ -213,6 +213,7 @@ int main() {
     triggeredAppOpen.trigger = "return-to-menu";
     assert(mixedTriggerRuntime.Configure({triggeredBanner, triggeredNative, triggeredAppOpen}));
     mixedTriggerRuntime.SetConsentAndSdkReady(true, true);
+    mixedTriggerRuntime.TickInventory(5000, 0);
     assert(mixedTriggerRuntime.DispatchGameTrigger("return-to-menu", 5000));
     assert(mixedTriggerBackend.loads.size() == 3);
     const auto appOpenId = mixedTriggerRuntime.RequestId("trigger-app-open");
@@ -232,9 +233,9 @@ int main() {
     mixedTriggerRuntime.OnBackendEvent({"trigger-app-open", appOpenId, AndroidAdEventType::ShowFailed,
                                         9, "App Open failed to present"});
     assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Idle);
-    mixedTriggerRuntime.TickInventory(6000, 1);
+    mixedTriggerRuntime.TickInventory(5099, 1);
     assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Idle);
-    mixedTriggerRuntime.TickInventory(7000, 1);
+    mixedTriggerRuntime.TickInventory(5100, 1);
     assert(mixedTriggerRuntime.State("trigger-app-open") == AndroidAdState::Loading);
 
     // Persistent presentation failures destroy the failed view and enter retry backoff.
