@@ -33,6 +33,22 @@ void shutdown(void*) {}
 int32_t privacy(void*) { return 1; }
 int32_t screen(void*, const char*) { return 1; }
 
+void* openManifest(void* store, const char* path) {
+    return store && path && std::string_view(path) == "gplatform-runtime-manifest.json" ? store : nullptr;
+}
+int64_t manifestSize(void* asset) {
+    return asset ? static_cast<std::int64_t>(static_cast<std::string*>(asset)->size()) : -1;
+}
+int64_t readManifest(void* asset, void* destination, uint64_t bytes) {
+    if (!asset || !destination) return -1;
+    const auto& json = *static_cast<std::string*>(asset);
+    if (bytes > json.size()) return -1;
+    std::memcpy(destination, json.data(), static_cast<std::size_t>(bytes));
+    return static_cast<int64_t>(bytes);
+}
+int64_t seekManifest(void*, int64_t, int32_t) { return -1; }
+void closeManifest(void*) {}
+
 GpAndroidAdEventV1 event(std::string key, std::uint64_t id, std::uint32_t type) {
     GpAndroidAdEventV1 result{};
     result.struct_size = sizeof(result);
@@ -127,6 +143,28 @@ int main() {
     session.OnPause();
     session.OnStop();
     session.OnDestroy();
+
+    // The host path reads the packaged manifest through the versioned Level 2 asset API.
+    std::string packagedManifest(manifest);
+    GpAndroidAssetApiV1 assetApi{};
+    assetApi.struct_size = sizeof(assetApi);
+    assetApi.abi_version = GPLATFORM_ANDROID_ASSET_API_V1;
+    assetApi.open = &openManifest;
+    assetApi.size = &manifestSize;
+    assetApi.read = &readManifest;
+    assetApi.seek = &seekManifest;
+    assetApi.close = &closeManifest;
+    GpAndroidRuntimeHostV1 runtimeHost{};
+    runtimeHost.struct_size = sizeof(runtimeHost);
+    runtimeHost.abi_version = GPLATFORM_ANDROID_RUNTIME_ABI_V1;
+    runtimeHost.asset_store = &packagedManifest;
+    runtimeHost.asset_api = &assetApi;
+    runtimeHost.runtime_manifest_asset_path = "gplatform-runtime-manifest.json";
+    runtimeHost.ads_api = &api;
+    AndroidAdsSession fromHost(&api, events);
+    assert(fromHost.ConfigureFromHost(runtimeHost, error));
+    assert(fromHost.Configured());
+    assert(fromHost.Runtime().State("banner-main") == AndroidAdState::Idle);
 
     AndroidAdsSession invalid(&api, events);
     const std::string malformed = "{\"schema\":\"gplatform.android-runtime-manifest.v1\",\"ads\":{";
