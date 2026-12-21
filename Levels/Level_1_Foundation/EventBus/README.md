@@ -219,7 +219,42 @@ EventBus هو العمود الفقري للاتصال القائم على ال�
 - التحويل المتوافق مع مخطط الحدث.
 - التوقيع والتحقق من السلامة عند النقل عبر حدود الثقة.
 
-يجب أن تكون الوسائط قابلة للترتيب والإصدار والاختبار، مع تحديد ما إذا كانت تعمل قبل التخزين أو بعده أو قبل التسليم أو بعده. ولا يجوز لوسيط تعديل المعنى الدلالي للحدث بصمت.
+يجب أن تكون الوسائط قابلة للترتيب والإصدار والاختبار، مع تحديد مرحلة التنفيذ ضمن العقد: `BeforeStorage` أو `AfterStorage` أو `BeforeDelivery`. ولا يجوز لوسيط تعديل المعنى الدلالي للحدث بصمت.
+
+### عقد MiddlewareDescriptor الفعلي
+
+كل وسيط مسجل يملك `EventMiddlewareDescriptor` يتضمن:
+
+- `identity`: معرفاً ثابتاً وفريداً للوسيط، لا اسم callback مؤقتاً.
+- `versionMajor/versionMinor/versionPatch`: إصداراً صريحاً للعقد والتنفيذ.
+- `phase`: مرحلة واحدة من المراحل الثلاث، ويُرفض تسجيل مرحلة أسبق بعد تسجيل مرحلة لاحقة.
+- `capabilities`: صلاحيات معلنة؛ يجب إعلان `ReadContext`، ولا يسمح بتجاوز السلسلة أو تغيير نتيجة المرحلة إلا بصلاحية `ShortCircuit` أو `OverrideResult`.
+- `maximumClassification`: أعلى تصنيف بيانات يمكن للوسيط التعامل معه. يتطلب الوصول إلى بيانات Confidential/Restricted أيضاً `ReadConfidentialMetadata`، وإلا يرفض التنفيذ بـ `Unauthorized`.
+- `timeout`: ميزانية تنفيذ موجبة. يقيس التنفيذ المتزامن تجاوز الميزانية ويرفض النتيجة؛ لا يستطيع C++ إيقاف callback اعتباطي قسرياً بأمان، لذلك يجب أن تكون الأعمال الطويلة تعاونية ومحدودة ذاتياً.
+
+يمنع خط المعالجة تكرار الهوية، ويحتفظ بترتيب التسجيل داخل المرحلة، ويرفض ترتيب المراحل غير الصحيح. ويستدعي EventBus مرحلة ما قبل التخزين ثم ما بعد التخزين في النشر الدائم، ومرحلة ما قبل التسليم عند تنفيذ التسليم. إذا فشل وسيط ما بعد التخزين يبقى الحدث محفوظاً ويعود بنتيجة `Stored` بدلاً من الإيحاء بفقده. أما الوسائط القديمة المسجلة عبر `Add(callback)` فتُعامل كوسائط توافق غير موثوقة: BeforeDelivery فقط، Internal كحد أقصى، ولا تملك صلاحية تجاوز السلسلة أو تزوير النتيجة.
+
+مثال تسجيل صريح:
+
+```cpp
+EventMiddlewareDescriptor descriptor;
+descriptor.identity = "com.gplatform.audit.redaction";
+descriptor.versionMajor = 1;
+descriptor.versionMinor = 0;
+descriptor.versionPatch = 0;
+descriptor.phase = EventMiddlewarePhase::BeforeDelivery;
+descriptor.capabilities = EventMiddlewareCapability::ReadContext;
+descriptor.maximumClassification = DataClassification::Internal;
+descriptor.timeout = std::chrono::milliseconds(50);
+
+bus.Middleware().Add(std::move(descriptor),
+    [](const EventContext& context, const EventNext& next) {
+        // Read-only context; never mutate the published event.
+        return next();
+    });
+```
+
+تغطي اختبارات `EventMiddlewarePipelineTests` ترتيب المراحل، وتكرار الهوية، والإصدار، والمهلة، ومنع short-circuit وتغيير النتيجة دون صلاحية، وحدود التصنيف والوصول إلى البيانات السرية.
 
 ## 13. الفشل وإعادة المحاولة والرسائل المعزولة
 
