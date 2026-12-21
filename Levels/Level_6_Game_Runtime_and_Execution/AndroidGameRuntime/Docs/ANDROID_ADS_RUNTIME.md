@@ -102,3 +102,17 @@ Level 2 chooses the first enabled banner matching the active screen, automatical
 The generated instrumentation policy test verifies empty allow-list behavior and exact screen matching. Level 6 host tests verify the optional screen callback and backwards compatibility with older v1 API struct sizes. Refresh cadence remains configured in AdMob; the Java bridge does not compete with SDK refresh using its own timer or retry failed refreshes.
 
 Screen IDs in `visibleOnScreens` are stable ASCII identifiers (letters, digits, spaces, `_`, `.`, `:`, `/`, and `-`) so they can cross the JNI boundary without lossy encoding. Matching is exact and case-sensitive.
+
+## Interstitial trigger dispatch and presentation policy
+
+Level 6 owns the trigger dispatcher. A configured `adUnits[].trigger` is matched against a real game transition through `AndroidAdsRuntime::DispatchGameTrigger(trigger, monotonicTimeMs)`; storing the string in the manifest alone never causes a presentation. The game/runtime integration must call this method when the corresponding transition is committed, for example:
+
+```cpp
+adsRuntime.DispatchGameTrigger("level-complete", monotonicTimeMs);
+```
+
+Only `level-complete`, `checkpoint-reached`, `chapter-complete`, and `return-to-menu` are accepted as safe transitions. If matching inventory is not loaded, Level 6 starts a load and permits automatic presentation only if the ad becomes ready within a 10-second transition grace window. The game loop calls `TickInterstitialPolicy(monotonicTimeMs)` to expire pending opportunities; late inventory remains preloaded and is not shown at an unrelated time.
+
+The runtime enforces a session cap of eight presentations per unit and a global minimum interval of 120 seconds between interstitials. A direct `Show(unitKey)` call is rejected for Interstitial format, preventing callers from bypassing the safe-transition dispatcher. The cap increments on the SDK `Shown` event. After dismissal, the consumed SDK object is destroyed and a replacement is preloaded when consent, SDK readiness, foreground state, and the session cap permit. Load failures do not cause immediate retry loops; another matching game transition may initiate a new load. Show failures release the failed object and wait for the next safe trigger.
+
+The actual game/runtime transition must be delivered to `DispatchGameTrigger`; this is the missing execution link between export configuration and presentation. This policy remains in Level 6, while Level 2 remains the SDK adapter and executes the resulting load/show requests.
