@@ -104,7 +104,10 @@ GuardedAllocator::~GuardedAllocator(){
   quarantine_bytes_=0;
  }
  for(const auto& [_,b]:retired_live)upstream_.deallocate(b.raw,b.total,b.alignment);
- for(const auto& b:retired_quarantine)upstream_.deallocate(b.raw,b.total,b.alignment);
+ for(const auto& b:retired_quarantine){
+  if(!freed_pattern_intact(b))record_violation(MemoryViolation::UseAfterFree);
+  upstream_.deallocate(b.raw,b.total,b.alignment);
+ }
 }
 bool GuardedAllocator::guards_intact(const Block& b)const noexcept{for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard||b.user[b.bytes+i]!=kRightGuard)return false;return true;}
 bool GuardedAllocator::freed_pattern_intact(const Block& b)const noexcept{for(std::size_t i=0;i<b.bytes;++i)if(b.user[i]!=kFreedPattern)return false;return true;}
