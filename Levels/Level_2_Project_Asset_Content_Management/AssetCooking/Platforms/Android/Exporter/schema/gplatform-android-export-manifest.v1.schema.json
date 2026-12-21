@@ -822,6 +822,37 @@
               "maximum": 2147483647
             }
           }
+        },
+        "banner": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "visibleOnScreens": {
+              "type": "array",
+              "maxItems": 128,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "size": {
+              "enum": [
+                "standard",
+                "adaptive"
+              ]
+            },
+            "position": {
+              "enum": [
+                "top",
+                "bottom"
+              ]
+            },
+            "reserveContentSpace": {
+              "type": "boolean"
+            }
+          }
         }
       },
       "allOf": [
@@ -877,6 +908,29 @@
             "required": [
               "trigger"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "enum": [
+                  "banner",
+                  "adaptive_banner"
+                ]
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {},
+          "else": {
+            "not": {
+              "required": [
+                "banner"
+              ]
+            }
           }
         }
       ]
