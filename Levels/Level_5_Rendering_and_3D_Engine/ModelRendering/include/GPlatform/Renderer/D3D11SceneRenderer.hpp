@@ -54,7 +54,7 @@ namespace GPlatform::Renderer
   Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vertexShader;
   Microsoft::WRL::ComPtr<ID3D11PixelShader> m_pixelShader;
   Microsoft::WRL::ComPtr<ID3D11InputLayout> m_inputLayout;
-  Microsoft::WRL::ComPtr<ID3D11Buffer> m_gridVertexBuffer,m_vertexBuffer,m_indexBuffer,m_constantBuffer,m_materialBuffer;
+  Microsoft::WRL::ComPtr<ID3D11Buffer> m_gridVertexBuffer,m_constantBuffer,m_materialBuffer;
   Microsoft::WRL::ComPtr<ID3D11SamplerState> m_materialSampler;
   std::unordered_map<std::wstring,Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> m_gpuTextures;
   Microsoft::WRL::ComPtr<ID3D11Buffer> m_previewVertexBuffer,m_previewIndexBuffer;
