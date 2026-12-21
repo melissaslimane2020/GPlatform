@@ -763,6 +763,19 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("restoreBannerReservation", bridge)
         self.assertIn("resizeBannerForCurrentWindow", bridge)
         self.assertIn("getLargeAnchoredAdaptiveBannerAdSize", bridge)
+        level6_ads_api = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
+                          "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
+                          "Android" / "AndroidGameSessionApi.h").read_text(encoding="utf-8")
+        level6_jni = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
+                       "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
+                       "Android" / "AndroidAdsJniBridge.hpp").read_text(encoding="utf-8")
+        level6_runtime = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
+                          "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
+                          "Android" / "AndroidAdsRuntime.hpp").read_text(encoding="utf-8")
+        self.assertIn("set_game_screen", level6_ads_api)
+        self.assertIn("GameScreenThunk", level6_jni)
+        self.assertIn("setCurrentGameScreen", level6_jni)
+        self.assertIn("SetCurrentGameScreen", level6_runtime)
         self.assertIn("cancelRewardedInterstitial", bridge)
         self.assertIn("setAdVisible", bridge)
         self.assertLess(bridge.index("activityRef = new WeakReference<>(activity)"),
