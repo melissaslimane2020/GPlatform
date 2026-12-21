@@ -216,5 +216,24 @@ int main() {
            AndroidAdsInitializationState::ComponentFailed);
     assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
     assert(diagnosticEvents.diagnostics.back().errorCode == 3);
+
+    // Presentation failures are attributed to the current unit/request as well.
+    assert(diagnosticRuntime.Load("diagnostic-unit"));
+    const auto showFailureRequest = diagnosticRuntime.RequestId("diagnostic-unit");
+    diagnosticRuntime.OnBackendEvent({"diagnostic-unit", showFailureRequest,
+                                      AndroidAdEventType::Loaded});
+    assert(diagnosticRuntime.Show("diagnostic-unit"));
+    GpAndroidAdEventV1 showFailure{};
+    showFailure.struct_size = sizeof(showFailure);
+    showFailure.event_type = GP_ANDROID_AD_SHOW_FAILED;
+    showFailure.request_id = showFailureRequest;
+    showFailure.error_code = 7;
+    std::strncpy(showFailure.unit_key, "diagnostic-unit", sizeof(showFailure.unit_key) - 1);
+    std::strncpy(showFailure.message, "Ad presentation failed.", sizeof(showFailure.message) - 1);
+    diagnosticRuntime.OnHostEvent(showFailure);
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::ComponentFailed);
+    assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
+    assert(diagnosticEvents.diagnostics.back().errorCode == 7);
     return 0;
 }
