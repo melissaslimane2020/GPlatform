@@ -258,6 +258,26 @@ namespace GPlatform::Core
     JobSystemShutdownReport JobSystem::Shutdown(const std::chrono::milliseconds timeout) noexcept
     {
         JobSystemShutdownReport report;
+
+        // A worker must be able to request shutdown even while an external
+        // caller owns the lifecycle mutex and waits for that worker to exit.
+        // Waiting for m_lifecycleMutex here would deadlock the joiner.
+        if (g_currentJobSystem == this)
+        {
+            std::unique_lock workerLock(m_mutex);
+            if (!m_workers.empty())
+            {
+                m_accepting = false;
+                m_stopping = true;
+                report.pendingJobsAtTimeout = m_pendingJobs.load(std::memory_order_acquire);
+                report.activeWorkersAtTimeout = m_activeWorkerCount.load(std::memory_order_acquire);
+                workerLock.unlock();
+                m_condition.notify_all();
+                m_spaceCondition.notify_all();
+                return report;
+            }
+        }
+
         std::unique_lock lifecycleLock(m_lifecycleMutex);
         std::unique_lock lock(m_mutex);
         if (m_workers.empty())
