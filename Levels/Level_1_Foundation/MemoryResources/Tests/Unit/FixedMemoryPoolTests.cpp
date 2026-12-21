@@ -59,7 +59,7 @@ int main(int argc, char** argv) {
 #if defined(_WIN32)
         const intptr_t childStatus = _spawnl(_P_WAIT, argv[0], argv[0],
             "--destroy-with-outstanding-block", static_cast<const char*>(nullptr));
-        assert(childStatus != 0);
+        assert(childStatus != -1 && childStatus != 0);
 #else
         const pid_t child = fork();
         assert(child >= 0);
@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         int childStatus = 0;
         assert(waitpid(child, &childStatus, 0) == child);
         assert(WIFSIGNALED(childStatus) ||
-            (WIFEXITED(childStatus) && WEXITSTATUS(childStatus) != 0));
+            (WIFEXITED(childStatus) && WEXITSTATUS(childStatus) != 0 && WEXITSTATUS(childStatus) != 127));
 #endif
     }
     {
