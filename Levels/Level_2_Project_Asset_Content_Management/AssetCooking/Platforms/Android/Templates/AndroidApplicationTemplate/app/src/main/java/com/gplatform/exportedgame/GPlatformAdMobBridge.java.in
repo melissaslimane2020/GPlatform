@@ -114,6 +114,7 @@ public final class GPlatformAdMobBridge {
     private static volatile JSONObject consentConfig = new JSONObject();
     private static volatile boolean adsAllowed;
     private static volatile boolean sdkInitialized;
+    private static volatile boolean consentFlowInProgress;
     private static volatile boolean privacyOptionsRequired;
     private static volatile boolean runtimeResumed;
     private static Button privacyOptionsButton;
@@ -234,6 +235,7 @@ public final class GPlatformAdMobBridge {
         activityRef = new WeakReference<>(activity);
         MAIN.post(() -> updatePrivacyOptionsEntryPoint(activity));
         if (!BOOTSTRAP_STARTED.compareAndSet(false, true)) return;
+        consentFlowInProgress = true;
         consentInformation = UserMessagingPlatform.getConsentInformation(activity);
         ConsentRequestParameters parameters = buildConsentRequestParameters(activity);
         if (DEBUG_SETTINGS_ALLOWED && isTestMode() && consentConfig.optBoolean("resetStateBeforeRequest", false)) {
@@ -243,6 +245,7 @@ public final class GPlatformAdMobBridge {
                 () -> {
                     logConsentStatus("consent info updated");
                     UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity, error -> {
+                        consentFlowInProgress = false;
                         recordError("UMP consent form", error);
                         logConsentStatus("consent form completed");
                         refreshPrivacyOptionsRequirement();
@@ -250,6 +253,7 @@ public final class GPlatformAdMobBridge {
                     });
                 },
                 error -> {
+                    consentFlowInProgress = false;
                     recordError("UMP consent information update", error);
                     logConsentStatus("consent info update failed");
                     refreshPrivacyOptionsRequirement();
@@ -1428,7 +1432,8 @@ public final class GPlatformAdMobBridge {
         runtimeResumed = resumed;
         MAIN.post(() -> {
             if (!resumed) {
-                if (wasResumed) hasEnteredBackground = true;
+                if (wasResumed && !consentFlowInProgress &&
+                        !PRIVACY_OPTIONS_FORM_SHOWING.get()) hasEnteredBackground = true;
                 cancelPendingAppOpenOpportunity();
             } else if (!wasResumed) {
                 if (hasEnteredBackground) {
@@ -1548,6 +1553,7 @@ public final class GPlatformAdMobBridge {
             hasEnteredBackground = false;
             foregroundReturnOpportunityPending = false;
             coldStartOpportunityConsumed = false;
+            consentFlowInProgress = false;
             cancelPendingAppOpenOpportunity();
             restoreBannerReservation();
             PRIVACY_OPTIONS_FORM_GENERATION.incrementAndGet();
