@@ -107,6 +107,60 @@ class AndroidExporterTests(unittest.TestCase):
     def save(self):
         self.manifest_path.write_text(json.dumps(self.manifest), encoding="utf-8")
 
+    def _valid_admob_config(self):
+        return {
+            "provider": "admob",
+            "sdkLine": "next-gen",
+            "appId": "ca-app-pub-1234567890123456~1234567890",
+            "testMode": True,
+            "consent": {"required": True, "provider": "ump"},
+            "adUnits": [{
+                "id": "rewarded-main",
+                "format": "rewarded",
+                "testUnitId": "ca-app-pub-1234567890123456/1234567890",
+                "productionUnitId": "ca-app-pub-1234567890123456/1234567890",
+                "enabled": True,
+                "reward": {"item": "coins", "amount": 25},
+            }],
+        }
+
+    def test_admob_configuration_is_optional_for_existing_android_projects(self):
+        exporter.validate(self.manifest, self.manifest_path)
+
+    def test_accepts_valid_admob_configuration(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_invalid_admob_app_id(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["appId"] = "not-an-admob-app-id"
+        with self.assertRaisesRegex(exporter.ExportError, "ads.appId"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_admob_without_ump_consent_gate(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["required"] = False
+        with self.assertRaisesRegex(exporter.ExportError, "require UMP consent"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_duplicate_admob_unit_ids(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["adUnits"].append(dict(self.manifest["ads"]["adUnits"][0]))
+        with self.assertRaisesRegex(exporter.ExportError, "duplicate AdMob ad unit id"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_unimplemented_beta_ad_formats(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["adUnits"][0]["format"] = "pip_beta"
+        with self.assertRaisesRegex(exporter.ExportError, "not supported"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_rewarded_ad_without_reward_contract(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        del self.manifest["ads"]["adUnits"][0]["reward"]
+        with self.assertRaisesRegex(exporter.ExportError, "requires a positive reward"):
+            exporter.validate(self.manifest, self.manifest_path)
+
     def test_profile_export_requires_exact_source_revision(self):
         self.manifest["build"]["variant"] = "profile"
         with self.assertRaisesRegex(exporter.ExportError, "sourceRevision"):
@@ -181,7 +235,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertEqual(composed["shaderArtifacts"][0]["interfaceHash"], "f" * 64)
         report = exporter.generate(android_manifest, self.root / "generated-from-level2")
         self.assertEqual(report["status"], "generated")
-        generated_manifest = json.loads((self.root / "generated/gplatform-export-manifest.json").read_text(encoding="utf-8"))
+        generated_manifest = json.loads((self.root / "generated-from-level2/gplatform-export-manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(generated_manifest["ads"], self._valid_admob_config())
 
     def test_composes_and_packages_gles_source_report_without_spirv_claims(self):
