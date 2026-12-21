@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
@@ -799,8 +800,9 @@ void D3D11SceneRenderer::Render(const SceneRenderRequest& request) noexcept
 {
     XMFLOAT4X4 viewStorage{};
     XMFLOAT4X4 projectionStorage{};
-    std::copy(request.viewMatrix.begin(), request.viewMatrix.end(), &viewStorage._11);
-    std::copy(request.projectionMatrix.begin(), request.projectionMatrix.end(), &projectionStorage._11);
+    static_assert(sizeof(viewStorage) == sizeof(request.viewMatrix));
+    std::memcpy(&viewStorage, request.viewMatrix.data(), sizeof(viewStorage));
+    std::memcpy(&projectionStorage, request.projectionMatrix.data(), sizeof(projectionStorage));
     RenderScene(request.scene, XMLoadFloat4x4(&viewStorage), XMLoadFloat4x4(&projectionStorage),
         request.editorModelingActive, request.fallbackRotation);
 }

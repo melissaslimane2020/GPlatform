@@ -11,8 +11,8 @@ namespace GPlatform::Renderer
     struct SceneRenderRequest
     {
         const Scene::Scene* scene = nullptr;
-        std::array<float, 16> viewMatrix{};
-        std::array<float, 16> projectionMatrix{};
+        std::array<float, 16> viewMatrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        std::array<float, 16> projectionMatrix{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
         bool editorModelingActive = false;
         float fallbackRotation = 0.0f;
     };
