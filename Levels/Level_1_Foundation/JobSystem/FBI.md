@@ -200,3 +200,6 @@
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — عدالة Tenant ضمن الأولوية الفعالة:** توسعت آلية الاختيار لتقارن عدد المهام المخدومة لكل Tenant عند تساوي الأولوية الفعالة، ثم وقت الإدراج. يحافظ ذلك على عدالة دورية حسب عدد المهام وليس تكلفة CPU، ويظل tenant 0 نطاقاً افتراضياً للأعمال غير المسماة. اختبار التكامل يثبت أن Tenant ثانياً لا ينتظر استنفاد دفعة Tenant أول.
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` — Start Deadline:** المهمة التي لا تبدأ قبل الموعد ترمي `JobDeadlineExceeded` من خلال future. لا توجد حتى الآن مهلة تنفيذ أو إلغاء قسري أو EDF queue removal.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — حصة الطابور لكل Tenant:** أضيف `ConfigureTenantQueueQuota(maxPendingPerTenant)` قبل Start. يرفض Submit عند تجاوز عدد المهام المعلقة للطابور الخاص بالـTenant، ويعيد TrySubmit الرفض عبر مساره غير الحاجب. تنخفض الحصة عند سحب المهمة من الطابور، لذلك لا تمثل حد المهام الجارية أو حصة CPU/ذاكرة. اختبار التكامل يثبت رفض المهمة الثالثة عند ضبط الحد إلى اثنتين.
