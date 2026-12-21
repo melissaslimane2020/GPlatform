@@ -771,8 +771,12 @@ public final class GPlatformAdMobBridge {
         return unit != null && ("banner".equals(unit.format) || "adaptive_banner".equals(unit.format));
     }
 
+    static boolean bannerScreenMatches(java.util.Set<String> allowList, String screenId) {
+        return allowList == null || allowList.isEmpty() || allowList.contains(screenId);
+    }
+
     private static boolean isBannerEligible(Unit unit) {
-        return unit.visibleOnScreens.isEmpty() || unit.visibleOnScreens.contains(currentGameScreen);
+        return bannerScreenMatches(unit.visibleOnScreens, currentGameScreen);
     }
 
     /** Game integration point: call whenever the active scene/screen changes. */
