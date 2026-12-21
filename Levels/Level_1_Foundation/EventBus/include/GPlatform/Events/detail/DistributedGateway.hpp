@@ -5,7 +5,7 @@ namespace GPlatform::Events::Detail {
 struct DistributedGateway {
  EventRouter router;
  template<class... Args>
- decltype(auto) Explain(Args&&... args) const {
+ decltype(auto) Explain(Args&&... args) {
   return router.Explain(std::forward<Args>(args)...);
  }
 };
