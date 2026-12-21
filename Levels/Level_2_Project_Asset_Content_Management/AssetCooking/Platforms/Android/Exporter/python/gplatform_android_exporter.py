@@ -710,8 +710,10 @@ public final class PrivacyOptionsAccessibilityTest extends InstrumentationTestCa
         Field required = GPlatformAdMobBridge.class.getDeclaredField("privacyOptionsRequired");
         required.setAccessible(true);
         required.setBoolean(null, true);
-        getInstrumentation().runOnMainSync(() ->
-                GPlatformAdMobBridge.onActivityConfigurationChanged(activity));
+        getInstrumentation().runOnMainSync(() -> {
+            GPlatformAdMobBridge.onActivityConfigurationChanged(activity);
+            GPlatformAdMobBridge.setRuntimeResumed(true);
+        });
         getInstrumentation().waitForIdleSync();
         return findPrivacyButton((View) activity.findViewById(android.R.id.content));
     }
