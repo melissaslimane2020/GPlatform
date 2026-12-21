@@ -361,3 +361,5 @@ MemoryResources ليست مجرد مكتبة تخصيص ذاكرة؛ إنها ع
 - يمتلك `MemoryManager` حالات `Running` و`Stopping` و`Stopped`. تستدعي جهة الإغلاق `Shutdown()` لإيقاف قبول تخصيصات وموارد جديدة، وانتظار العمليات التي دخلت قبل بدء الإغلاق. العملية idempotent وآمنة عند استدعائها من أكثر من خيط.
 - بعد `Shutdown()` تُرفض `allocate` و`allocate_from_pool` وإنشاء arenas/pools وتغيير الميزانيات. تبقى عمليات `deallocate` و`deallocate_to_pool` مسموحة لتنظيف allocations/blocks الموجودة ما دام كائن MemoryManager حياً. لا تحرر Shutdown arenas أو pools الحالية؛ تبقى حتى destructor كي لا تبطل المؤشرات الخام التي أعادتها واجهات الاستعلام أثناء عمر المدير.
 - يجب على مالك MemoryManager إيقاف المستخدمين الذين يحتفظون بمؤشرات خام إلى arenas/pools وانتظارهم قبل تدمير المدير. لا يجوز تشغيل destructor بالتزامن مع أي استدعاء API.
+
+- تستخدم allocator wrappers سجلات ملكية محلية، لكن تدميرها يجب ألا يستدعي upstream callbacks أثناء امتلاك mutex الداخلي. تُفصل السجلات أولاً ثم تُحرر الذاكرة خارج القفل. يجب أن يظل upstream allocator حياً حتى اكتمال تدمير جميع wrappers التابعة له.
