@@ -1428,7 +1428,7 @@ public final class GPlatformAdMobBridge {
         runtimeResumed = resumed;
         MAIN.post(() -> {
             if (!resumed) {
-                hasEnteredBackground = true;
+                if (wasResumed) hasEnteredBackground = true;
                 cancelPendingAppOpenOpportunity();
             } else if (!wasResumed) {
                 if (hasEnteredBackground) {
