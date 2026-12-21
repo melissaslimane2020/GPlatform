@@ -157,6 +157,8 @@ class AndroidToolchainTests(unittest.TestCase):
         self.assertEqual(lock["ndk"]["version"], "28.2.13676358")
         self.assertEqual(lock["cmake"]["version"], "3.31.6")
         self.assertEqual(lock["sdk"]["buildTools"], "36.0.0")
+        self.assertEqual(lock["admob"]["gmaNextGenSdk"], "1.7.0")
+        self.assertEqual(lock["admob"]["umpSdk"], "4.0.0")
         self.assertEqual(lock["repositories"]["pluginManagement"], ["google"])
         self.assertEqual(lock["repositories"]["dependencyResolutionManagement"], ["google", "mavenCentral"])
         self.assertEqual(lock["androidStudio"]["maximumVersion"], "2026.2.3")
