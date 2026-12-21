@@ -29,6 +29,9 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformSceneRenderingTests
         tests/RenderItemExtractorTests.cpp
     )
+    target_include_directories(GPlatformSceneRenderingTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+    )
     target_link_libraries(GPlatformSceneRenderingTests PRIVATE
         GPlatformSceneRendering
     )
