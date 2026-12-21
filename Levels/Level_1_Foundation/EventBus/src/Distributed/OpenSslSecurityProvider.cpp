@@ -135,6 +135,8 @@ bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
                                               bool makeActive, std::string& error) {
     KeyWiper inputKey{key.key.data(), key.key.size()};
     if (peer.empty() || peer.size() > 255 || !IsValidKeyId(key.keyId) ||
+        std::all_of(key.key.begin(), key.key.end(),
+                    [](std::byte value) { return value == std::byte{0}; }) ||
         key.notAfter <= key.notBefore || key.allowedTopics.empty() ||
         std::any_of(key.allowedTopics.begin(), key.allowedTopics.end(),
                     [](const auto& topic) { return topic.empty() || topic.size() > 256; })) {
