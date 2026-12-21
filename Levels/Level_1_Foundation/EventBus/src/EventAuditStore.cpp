@@ -241,30 +241,30 @@ void EventAuditStore::RebuildIndexesLocked() {
 bool EventAuditStore::ApplyRetentionLocked(std::chrono::system_clock::time_point now,
                                            std::string& error) {
     const auto cutoff = now - options_.retention;
-    std::vector<JournalRecord> retained;
-    retained.reserve(std::min(entries_.size(), options_.maxRecords));
-    std::size_t first = entries_.size();
+    std::vector<std::size_t> keepIndices;
+    keepIndices.reserve(std::min(entries_.size(), options_.maxRecords));
     for (std::size_t i = 0; i < entries_.size(); ++i) {
-        if (entries_[i].record.at >= cutoff) { first = i; break; }
+        if (entries_[i].record.at >= cutoff) keepIndices.push_back(i);
     }
-    if (first == entries_.size() && !entries_.empty()) first = entries_.size();
-    std::size_t begin = first;
-    if (entries_.size() - begin > options_.maxRecords)
-        begin = entries_.size() - options_.maxRecords;
-    bool changed = begin != 0;
-    for (std::size_t i = begin; i < entries_.size(); ++i)
-        retained.push_back(entries_[i].journal);
-    if (!changed) return true;
+    if (keepIndices.size() > options_.maxRecords) {
+        keepIndices.erase(keepIndices.begin(),
+                          keepIndices.begin() + static_cast<std::ptrdiff_t>(keepIndices.size() - options_.maxRecords));
+    }
+    if (keepIndices.size() == entries_.size()) return true;
+
+    std::vector<JournalRecord> retained;
+    retained.reserve(keepIndices.size() + (nextCursor_ > 1 ? 1u : 0u));
+    for (const auto index : keepIndices) retained.push_back(entries_[index].journal);
     if (nextCursor_ > 1) {
         std::vector<std::byte> checkpoint;
         PutU64(checkpoint, nextCursor_ - 1);
         retained.push_back(JournalRecord{0, AuditCursorType, std::move(checkpoint)});
     }
     if (!journal_.Rewrite(retained, error)) return false;
+
     std::vector<Entry> replacement;
-    replacement.reserve(retained.size());
-    for (std::size_t i = begin; i < entries_.size(); ++i)
-        replacement.push_back(std::move(entries_[i]));
+    replacement.reserve(keepIndices.size());
+    for (const auto index : keepIndices) replacement.push_back(std::move(entries_[index]));
     entries_ = std::move(replacement);
     RebuildIndexesLocked();
     return true;

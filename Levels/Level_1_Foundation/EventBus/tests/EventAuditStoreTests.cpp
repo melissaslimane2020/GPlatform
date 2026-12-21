@@ -141,5 +141,42 @@ int main() {
         reopened.Record(next);
         assert(reopened.LastCursor() == 5);
     }
+
+    const auto retentionPath = std::filesystem::temp_directory_path() / "gplatform-event-audit-retention.bin";
+    std::filesystem::remove(retentionPath, ec);
+    EventAuditStoreOptions retentionOptions;
+    retentionOptions.file = retentionPath;
+    retentionOptions.retention = std::chrono::hours(1);
+    retentionOptions.maxRecords = 10;
+    {
+        EventAuditStore store(retentionOptions);
+        const auto now = std::chrono::system_clock::now();
+        EventAuditRecord recent;
+        recent.eventType = "retention.recent";
+        recent.at = now;
+        store.Record(recent);
+        EventAuditRecord stale = recent;
+        stale.eventType = "retention.stale";
+        stale.at = now - std::chrono::hours(24);
+        store.Record(stale);
+        EventAuditRecord newest = recent;
+        newest.eventType = "retention.newest";
+        newest.at = now;
+        store.Record(newest);
+        assert(store.Size() == 2 && store.LastCursor() == 3);
+    }
+    {
+        EventAuditStore reopened(retentionOptions);
+        EventPrincipal reader;
+        reader.subject = "retention-reader";
+        EventAuditPage page;
+        std::string error;
+        assert(reopened.Query(reader, access, {}, page, error));
+        assert(page.records.size() == 2);
+        assert(page.records[0].cursor == 1);
+        assert(page.records[1].cursor == 3);
+        assert(reopened.LastCursor() == 3);
+    }
+    std::filesystem::remove(retentionPath, ec);
     std::filesystem::remove(path, ec);
 }
