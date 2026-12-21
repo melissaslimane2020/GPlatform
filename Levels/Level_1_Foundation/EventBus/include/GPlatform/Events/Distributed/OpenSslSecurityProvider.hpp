@@ -66,13 +66,7 @@ public:
         std::chrono::system_clock::time_point issuedAt,
         std::vector<std::byte>& proof);
 
-    // Creates a proof for a peer credential. A fresh proof must be generated
-    // for every authenticated operation; proofs are rejected on replay.
-    static bool CreateAuthenticationProof(
-        std::string_view peer, std::string_view keyId, const Key& key,
-        std::chrono::system_clock::time_point issuedAt,
-        std::span<const std::byte, 16> nonce,
-        std::vector<std::byte>& proof);
+    // Generates a fresh cryptographic nonce internally for every proof.
 
 private:
     struct KeyRecord {
