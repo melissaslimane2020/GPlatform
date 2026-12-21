@@ -4,6 +4,7 @@
 #include "Engine/Memory/MemoryErrors.hpp"
 #include "Engine/Memory/LinearArena.hpp"
 #include <atomic>
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -57,6 +58,16 @@ public:
  using ArenaLease = ResourceLease<LinearArena>;
  using PoolLease = ResourceLease<PoolAllocator>;
 
+ struct LatencyPercentiles {
+  std::uint64_t samples{}, total_nanoseconds{};
+  std::uint64_t p50_nanoseconds{}, p95_nanoseconds{}, p99_nanoseconds{};
+ };
+ struct DiagnosticsSnapshot {
+  LatencyPercentiles allocation_latency, deallocation_latency;
+  std::uint64_t allocation_failures{};
+  std::size_t live_allocations{}, live_bytes{}, peak_bytes{};
+  EngineResourceGovernor::Snapshot resources;
+ };
  struct PoolSnapshot {
   std::string name;
   std::size_t backing_bytes{},metadata_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
@@ -80,6 +91,15 @@ private:
  std::atomic<std::uint64_t> active_operations_{0};
  mutable std::mutex lifecycle_mutex_;
  std::condition_variable lifecycle_cv_;
+ struct LatencyHistogram {
+  std::array<std::atomic<std::uint64_t>,64> buckets{};
+  std::atomic<std::uint64_t> samples{0}, total_nanoseconds{0};
+  void observe(std::uint64_t nanoseconds) noexcept;
+  [[nodiscard]] LatencyPercentiles snapshot() const noexcept;
+ };
+ std::atomic<bool> diagnostics_enabled_{false};
+ LatencyHistogram allocation_latency_, deallocation_latency_;
+ std::atomic<std::uint64_t> allocation_failures_{0};
 
  bool begin_operation() noexcept;
  bool begin_cleanup_operation() noexcept;
@@ -100,6 +120,13 @@ public:
  std::size_t default_arena_size()const noexcept{return default_arena_size_;}
  ~MemoryManager();
  [[nodiscard]] State state() const noexcept { return state_.load(std::memory_order_acquire); }
+ void set_diagnostics_enabled(bool enabled) noexcept {
+  diagnostics_enabled_.store(enabled, std::memory_order_release);
+ }
+ [[nodiscard]] bool diagnostics_enabled() const noexcept {
+  return diagnostics_enabled_.load(std::memory_order_acquire);
+ }
+ [[nodiscard]] DiagnosticsSnapshot diagnostics_snapshot() const;
  [[nodiscard]] bool Shutdown() noexcept;
  void* allocate(std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
  void* allocate(std::string_view category,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t));
