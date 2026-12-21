@@ -146,6 +146,31 @@ int main()
     Require(startDeadlineExpired);
     Require(deadlineJobs.Shutdown().completed);
 
+    // Among equal effective priority and service class, the earliest start
+    // deadline is dispatched first, independent of enqueue order.
+    GPlatform::Core::JobSystem deadlineOrderJobs;
+    Require(deadlineOrderJobs.Start(1));
+    std::promise<void> deadlineOrderGate;
+    auto deadlineOrderRelease = deadlineOrderGate.get_future().share();
+    std::promise<void> deadlineOrderStarted;
+    auto deadlineOrderStartedFuture = deadlineOrderStarted.get_future();
+    auto deadlineOrderBlocker = deadlineOrderJobs.Submit(
+        [deadlineOrderRelease, &deadlineOrderStarted]
+        { deadlineOrderStarted.set_value(); deadlineOrderRelease.wait(); });
+    deadlineOrderStartedFuture.wait();
+    std::vector<int> deadlineOrder;
+    const auto deadlineBase = std::chrono::steady_clock::now();
+    auto laterDeadlineTask = deadlineOrderJobs.SubmitWithStartDeadline(
+        deadlineBase + std::chrono::seconds(5), [&deadlineOrder] { deadlineOrder.push_back(1); });
+    auto earlierDeadlineTask = deadlineOrderJobs.SubmitWithStartDeadline(
+        deadlineBase + std::chrono::seconds(2), [&deadlineOrder] { deadlineOrder.push_back(2); });
+    deadlineOrderGate.set_value();
+    deadlineOrderBlocker.get();
+    laterDeadlineTask.get();
+    earlierDeadlineTask.get();
+    Require(deadlineOrder == std::vector<int>({2, 1}));
+    Require(deadlineOrderJobs.Shutdown().completed);
+
     // A continuous stream of critical work must not starve a queued background job.
     GPlatform::Core::JobSystem fairnessJobs;
     Require(fairnessJobs.ConfigurePriorityAging(std::chrono::milliseconds(1)));
