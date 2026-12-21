@@ -1,0 +1,17 @@
+# Test targets owned by Level_1_Foundation / TracingProfiling; included only by the repository test configuration.
+
+    add_executable(GPlatformTracingTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
+    )
+    target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTracingTests PRIVATE GPlatformDiagnostics GPlatformLevel1TracingProfiling)
+    add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
+    set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
+
+    add_executable(GPlatformSceneProfilerTests ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/tests/SceneProfilerTests.cpp)
+    target_compile_definitions(GPlatformSceneProfilerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneProfilerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime GPlatformLevel1TracingProfiling)
+    add_test(NAME GPlatform.SceneProfiler COMMAND GPlatformSceneProfilerTests)
+    set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
