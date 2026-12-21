@@ -858,7 +858,7 @@ public final class GPlatformAdMobBridge {
             if (requestId == 0) requestId = INTERNAL_BANNER_REQUEST_ID.getAndIncrement();
             destroyState(state);
             state.requestId = requestId;
-            state.manuallyHidden = false;
+            // Preserve an explicit game-side hide request across a width-only refresh.
             loadBanner(activity, unit, state);
         };
         MAIN.postDelayed(state.bannerResizeRunnable, 180L);
