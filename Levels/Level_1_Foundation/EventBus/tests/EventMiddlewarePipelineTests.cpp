@@ -76,6 +76,22 @@ int main() {
     auto result = untrusted.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
     assert(result.status == EventStatus::MiddlewareRejected);
 
+    EventMiddlewarePipeline authorizedShortCircuit;
+    authorizedShortCircuit.Add(Descriptor("test.authorized-short-circuit", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext | EventMiddlewareCapability::ShortCircuit),
+        [](const EventContext&, const EventNext&) {
+            return EventResult::Failure(EventStatus::Rejected, "policy denied");
+        });
+    result = authorizedShortCircuit.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(result.status == EventStatus::Rejected);
+
+    EventMiddlewarePipeline forgedShortCircuit;
+    forgedShortCircuit.Add(Descriptor("test.forged-short-circuit", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext | EventMiddlewareCapability::ShortCircuit),
+        [](const EventContext&, const EventNext&) { return EventResult{}; });
+    result = forgedShortCircuit.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(result.status == EventStatus::MiddlewareRejected);
+
     EventMiddlewarePipeline resultTampering;
     resultTampering.Add(Descriptor("test.no-result-override", EventMiddlewarePhase::BeforeDelivery),
         [](const EventContext&, const EventNext& next) {
