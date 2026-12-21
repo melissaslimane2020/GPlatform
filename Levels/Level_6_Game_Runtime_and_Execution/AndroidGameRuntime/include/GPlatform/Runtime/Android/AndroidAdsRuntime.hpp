@@ -433,14 +433,13 @@ public:
 
     [[nodiscard]] bool IsReady() const noexcept override {
         return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
-               api_->struct_size >= sizeof(GpAndroidAdsApiV1) && api_->is_ready &&
+               HasBaseApi() && api_->is_ready &&
                api_->is_ready(api_->user_data) != 0;
     }
 
     [[nodiscard]] bool Load(std::string_view key, AndroidAdFormat,
                             std::uint64_t requestId) noexcept override {
-        if (!api_ || api_->abi_version != GPLATFORM_ANDROID_ADS_API_V1 ||
-            api_->struct_size < sizeof(GpAndroidAdsApiV1) || !api_->load) return false;
+        if (!api_ || !HasBaseApi() || !api_->load) return false;
         std::string owned(key);
         const bool accepted = api_->load(api_->user_data, owned.c_str(), requestId) != 0;
         if (accepted) active_.insert(std::move(owned));
@@ -449,25 +448,25 @@ public:
 
     [[nodiscard]] bool Show(std::string_view key, AndroidAdFormat,
                             std::uint64_t requestId) noexcept override {
-        if (!api_ || !api_->show) return false;
+        if (!HasBaseApi() || !api_->show) return false;
         std::string owned(key);
         return api_->show(api_->user_data, owned.c_str(), requestId) != 0;
     }
 
     void SetPersistentAdVisible(std::string_view key, bool visible) noexcept override {
-        if (!api_ || !api_->set_visible) return;
+        if (!HasBaseApi() || !api_->set_visible) return;
         std::string owned(key);
         (void)api_->set_visible(api_->user_data, owned.c_str(), visible ? 1 : 0);
     }
 
     void Destroy(std::string_view key) noexcept override {
         std::string owned(key);
-        if (api_ && api_->destroy) (void)api_->destroy(api_->user_data, owned.c_str());
+        if (HasBaseApi() && api_->destroy) (void)api_->destroy(api_->user_data, owned.c_str());
         active_.erase(owned);
     }
 
     void DestroyAll() noexcept override {
-        if (api_ && api_->destroy) {
+        if (HasBaseApi() && api_->destroy) {
             for (const auto& key : active_) (void)api_->destroy(api_->user_data, key.c_str());
         }
         active_.clear();
@@ -476,13 +475,21 @@ public:
     [[nodiscard]] bool RequestPrivacyOptions() noexcept override {
         constexpr auto requiredSize = offsetof(GpAndroidAdsApiV1, request_privacy_options) +
                                       sizeof(((GpAndroidAdsApiV1*)nullptr)->request_privacy_options);
-        return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
-               api_->struct_size >= requiredSize && api_->request_privacy_options &&
+        return HasBaseApi() && api_->struct_size >= requiredSize && api_->request_privacy_options &&
                api_->request_privacy_options(api_->user_data) != 0;
     }
 
 
 private:
+    static constexpr std::size_t kBaseApiSize =
+        offsetof(GpAndroidAdsApiV1, shutdown) +
+        sizeof(((GpAndroidAdsApiV1*)nullptr)->shutdown);
+
+    [[nodiscard]] bool HasBaseApi() const noexcept {
+        return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
+               api_->struct_size >= kBaseApiSize;
+    }
+
     const GpAndroidAdsApiV1* api_{};
     std::unordered_set<std::string> active_;
 };
