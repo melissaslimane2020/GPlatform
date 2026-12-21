@@ -155,6 +155,7 @@ public final class GPlatformAdMobBridge {
         NativeAd nativeAd;
         View overlay;
         boolean rewardSent;
+        boolean manuallyHidden;
         int bannerWidthDp = -1;
         FrameLayout bannerRoot;
         View.OnLayoutChangeListener bannerRootLayoutListener;
@@ -754,6 +755,7 @@ public final class GPlatformAdMobBridge {
         destroyState(state);
         state.requestId = requestId;
         state.rewardSent = false;
+        state.manuallyHidden = false;
         switch (unit.format) {
             case "banner": case "adaptive_banner": loadBanner(activity, unit, state); break;
             case "interstitial": loadInterstitial(unit, state); break;
@@ -792,7 +794,7 @@ public final class GPlatformAdMobBridge {
             Unit unit = UNITS.get(entry.getKey());
             UnitState state = entry.getValue();
             if (!isBanner(unit) || state.bannerView == null) continue;
-            boolean visible = unit == selected && runtimeResumed && isReady() && state.ad != null;
+            boolean visible = unit == selected && !state.manuallyHidden && runtimeResumed && isReady() && state.ad != null;
             state.bannerView.setVisibility(visible ? View.VISIBLE : View.GONE);
             if (visible) reserveBannerSpace(unit, state);
             else if (reservedBannerState == state) restoreBannerReservation();
@@ -816,6 +818,11 @@ public final class GPlatformAdMobBridge {
         if (state.bannerView == null || state.bannerRoot == null) return;
         FrameLayout root = state.bannerRoot;
         int availablePx = Math.max(1, root.getWidth() - root.getPaddingLeft() - root.getPaddingRight());
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            android.view.WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null) availablePx = Math.max(1, availablePx - insets.getSystemWindowInsetLeft() -
+                    insets.getSystemWindowInsetRight());
+        }
         if (availablePx <= 1) {
             DisplayMetrics metrics = activity.getResources().getDisplayMetrics();
             availablePx = Math.max(1, metrics.widthPixels - root.getPaddingLeft() - root.getPaddingRight());
@@ -1249,6 +1256,7 @@ public final class GPlatformAdMobBridge {
             UnitState state = STATES.get(key);
             if (state == null) return;
             Unit unit = UNITS.get(key);
+            state.manuallyHidden = !visible;
             boolean show = visible && isReady();
             if (state.bannerView != null) {
                 show = show && isBanner(unit) && isBannerEligible(unit) && runtimeResumed && state.ad != null;
