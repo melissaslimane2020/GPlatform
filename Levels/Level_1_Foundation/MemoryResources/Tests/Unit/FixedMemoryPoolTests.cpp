@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
 
     {
 #if defined(_WIN32)
-        const intptr_t childStatus = _spawnl(_P_WAIT, argv[0], argv[0],
+        const auto childStatus = _spawnl(_P_WAIT, argv[0], argv[0],
             "--destroy-with-outstanding-block", static_cast<const char*>(nullptr));
         assert(childStatus != -1 && childStatus != 0);
 #else
