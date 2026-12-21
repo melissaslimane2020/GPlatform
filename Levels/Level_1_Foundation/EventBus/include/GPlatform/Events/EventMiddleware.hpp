@@ -50,7 +50,7 @@ struct EventMiddlewareDescriptor {
             error = "Middleware identity must be a non-empty stable identifier of at most 256 bytes";
             return false;
         }
-        if (versionMajor == 0 || static_cast<unsigned>(phase) > static_cast<unsigned>(EventMiddlewarePhase::BeforeDelivery)) {
+        if ((versionMajor == 0 && versionMinor == 0 && versionPatch == 0) || static_cast<unsigned>(phase) > static_cast<unsigned>(EventMiddlewarePhase::BeforeDelivery)) {
             error = "Middleware version and phase are invalid";
             return false;
         }
