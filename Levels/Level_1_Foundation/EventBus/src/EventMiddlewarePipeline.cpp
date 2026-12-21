@@ -88,6 +88,7 @@ EventResult EventMiddlewarePipeline::Execute(
             if (stage.descriptor.phase == phase) selected.push_back(stage);
     }
 
+    if (!terminal) return EventResult::Failure(EventStatus::MiddlewareRejected, "Middleware pipeline requires a terminal handler");
     EventNext next = terminal;
     for (auto it = selected.rbegin(); it != selected.rend(); ++it) {
         const auto stage = *it;
@@ -106,11 +107,14 @@ EventResult EventMiddlewarePipeline::Execute(
             }
 
             bool calledNext = false;
+            bool calledNextMoreThanOnce = false;
             EventResult downstreamResult{};
             std::chrono::steady_clock::duration downstreamElapsed{};
             const EventNext guardedNext = [&]() -> EventResult {
-                if (calledNext)
+                if (calledNext) {
+                    calledNextMoreThanOnce = true;
                     return EventResult::Failure(EventStatus::MiddlewareRejected, "Middleware invoked next more than once");
+                }
                 calledNext = true;
                 const auto downstreamStarted = std::chrono::steady_clock::now();
                 downstreamResult = downstream();
@@ -119,13 +123,26 @@ EventResult EventMiddlewarePipeline::Execute(
             };
 
             const auto started = std::chrono::steady_clock::now();
-            EventResult result = stage.middleware(context, guardedNext);
+            EventResult result;
+            try {
+                result = stage.middleware(context, guardedNext);
+            } catch (const std::exception& error) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' threw: " + error.what());
+            } catch (...) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' threw an unknown exception");
+            }
             const auto elapsed = std::chrono::steady_clock::now() - started;
             const auto middlewareElapsed = elapsed > downstreamElapsed ? elapsed - downstreamElapsed :
                 std::chrono::steady_clock::duration::zero();
             if (middlewareElapsed > descriptor.timeout) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' exceeded its execution budget");
+            }
+            if (calledNextMoreThanOnce) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' invoked next more than once");
             }
             if (!calledNext && !HasCapability(descriptor.capabilities, EventMiddlewareCapability::ShortCircuit)) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
