@@ -528,5 +528,46 @@ int main() {
     retryRuntime.TickInventory(10000, 1);
     assert(retryBackend.loads.size() == 3); // Attempt and per-session budgets stop the loop.
 
+    // Per-unit frequency caps apply to rewarded and other directly presented formats.
+    FakeBackend frequencyBackend; FakeEvents frequencyEvents;
+    AndroidAdsRuntime frequencyRuntime(frequencyBackend, frequencyEvents);
+    auto cappedReward = unit("frequency-reward", AndroidAdFormat::Rewarded);
+    cappedReward.maxPresentationsPerSession = 1;
+    cappedReward.minimumPresentationIntervalMs = 500;
+    assert(frequencyRuntime.Configure({cappedReward}));
+    frequencyRuntime.SetConsentAndSdkReady(true, true);
+    frequencyRuntime.TickInventory(20000, 1);
+    auto frequencyId = frequencyRuntime.RequestId("frequency-reward");
+    frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Loaded});
+    assert(frequencyRuntime.Show("frequency-reward"));
+    frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Shown});
+    frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Dismissed});
+    assert(frequencyRuntime.State("frequency-reward") == AndroidAdState::Idle);
+    assert(frequencyRuntime.Load("frequency-reward"));
+    frequencyId = frequencyRuntime.RequestId("frequency-reward");
+    frequencyRuntime.OnBackendEvent({"frequency-reward", frequencyId, AndroidAdEventType::Loaded});
+    assert(!frequencyRuntime.Show("frequency-reward"));
+    assert(frequencyBackend.shows.size() == 1);
+
+    // The cap is counted only after the SDK confirms SHOWN, and interval-only
+    // policies reopen when the monotonic presentation interval has elapsed.
+    FakeBackend intervalBackend; FakeEvents intervalEvents;
+    AndroidAdsRuntime intervalRuntime(intervalBackend, intervalEvents);
+    auto spacedReward = unit("spaced-reward", AndroidAdFormat::Rewarded);
+    spacedReward.minimumPresentationIntervalMs = 500;
+    assert(intervalRuntime.Configure({spacedReward}));
+    intervalRuntime.SetConsentAndSdkReady(true, true);
+    intervalRuntime.TickInventory(30000, 1);
+    auto spacedId = intervalRuntime.RequestId("spaced-reward");
+    intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Loaded});
+    assert(intervalRuntime.Show("spaced-reward"));
+    intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Shown});
+    intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Dismissed});
+    intervalRuntime.TickInventory(30500, 1);
+    spacedId = intervalRuntime.RequestId("spaced-reward");
+    intervalRuntime.OnBackendEvent({"spaced-reward", spacedId, AndroidAdEventType::Loaded});
+    assert(intervalRuntime.Show("spaced-reward"));
+    assert(intervalBackend.shows.size() == 2);
+
     return 0;
 }
