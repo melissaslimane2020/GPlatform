@@ -222,3 +222,6 @@
 
 - **[تم التحقق بإضافة اختبار انحدار] `Tests/Integration/JobSystemTests.cpp` — TaskGraph partial submission:** أضيف سيناريو يملأ الطابور ثم يبدأ الإغلاق أثناء إرسال دفعة DAG متعددة العقد. يتحقق الاختبار من أن العقدة التي قُبلت تُنتظر وتكتمل، وأن العقدة التي رُفضت لا تعمل، وأن الرسم يصبح مستهلكاً بعد أول قبول.
 - **[تم التحقق بإضافة اختبار انحدار] `Tests/Integration/JobSystemTests.cpp` — TaskGraph worker guard:** أضيف اختبار يثبت أن محاولة Execute من عامل ترفض دون استهلاك الرسم، ثم ينجح تنفيذه من الخيط الخارجي.
+
+
+- **[تم الإصلاح] `Public/GPlatform/Core/TaskGraph.hpp` — overflow في CriticalPath estimates:** أضيف SaturatingAdd لتجميع تقديرات المدد دون overflow، مع اختبار سلسلة تتجاوز مجموعها الحد الأقصى لـ nanoseconds والتحقق من تشبع النتيجة.
