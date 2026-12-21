@@ -1,4 +1,5 @@
 #include <GPlatform/Events/Distributed/TcpTransport.hpp>
+#include "BenchmarkProcessMetrics.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -70,6 +71,7 @@ bool WriteExact(NativeSocket socket, const std::byte* data, std::size_t size) {
 }
 
 bool Run(std::size_t count, std::size_t payloadBytes) {
+    const auto processBefore = GPlatform::Events::Benchmarks::CaptureProcessMetrics();
     NativeSocket listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listener == InvalidSocket) return false;
     int reuse = 1;
@@ -150,6 +152,7 @@ bool Run(std::size_t count, std::size_t payloadBytes) {
     transport.Close();
     server.join();
     CloseSocket(listener);
+    const auto processAfter = GPlatform::Events::Benchmarks::CaptureProcessMetrics();
 
     std::sort(latencies.begin(), latencies.end());
     const auto percentile = [&](double p) -> std::uint64_t {
@@ -165,7 +168,9 @@ bool Run(std::size_t count, std::size_t payloadBytes) {
               << " p95_ns=" << percentile(.95)
               << " p99_ns=" << percentile(.99)
               << " max_ns=" << (latencies.empty() ? 0 : latencies.back())
-              << " server_ok=" << (serverOk.load() ? 1 : 0) << '\n';
+              << " server_ok=" << (serverOk.load() ? 1 : 0);
+    GPlatform::Events::Benchmarks::PrintProcessMetricDelta(processBefore, processAfter, seconds);
+    std::cout << '\n';
     return completed == count && serverOk.load();
 }
 } // namespace
