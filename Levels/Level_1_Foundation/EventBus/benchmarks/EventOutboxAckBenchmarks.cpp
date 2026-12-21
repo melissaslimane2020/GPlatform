@@ -30,6 +30,9 @@ int main(int argc,char**argv){
   std::cout<<"durable_events="<<acknowledged<<" events_per_second="<<static_cast<std::uint64_t>(acknowledged/seconds)<<" append_p50_ns="<<pct(appendLatencies,.50)<<" append_p95_ns="<<pct(appendLatencies,.95)<<" append_p99_ns="<<pct(appendLatencies,.99)<<" ack_p50_ns="<<pct(latencies,.50)<<" ack_p95_ns="<<pct(latencies,.95)<<" ack_p99_ns="<<pct(latencies,.99)<<" ack_max_ns="<<latencies.back()<<" compactions="<<metrics.compactions<<" final_journal_bytes="<<metrics.journalBytes<<"\n";
   const auto processAfter=Benchmarks::CaptureProcessMetrics();
   Benchmarks::PrintProcessMetricDelta(processBefore,processAfter,seconds);
+  std::cout<<'\\n';
+  const auto processAfter=Benchmarks::CaptureProcessMetrics();
+  Benchmarks::PrintProcessMetricDelta(processBefore,processAfter,seconds);
   std::cout<<"\\n";
  }
  std::filesystem::remove(path,ec);return acknowledged==count?0:6;
