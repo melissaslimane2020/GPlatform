@@ -273,14 +273,17 @@ public:
             raw.event_type > GP_ANDROID_ADS_ADAPTER_STATUS) return;
 
         if (raw.event_type >= GP_ANDROID_ADS_SDK_INIT_STARTED) {
-            if (raw.request_id == 0 || std::string_view(raw.unit_key) != "__gplatform_sdk__")
+            if (raw.request_id == 0) return;
+            const bool adapterEvent = raw.event_type == GP_ANDROID_ADS_ADAPTER_STATUS;
+            if (adapterEvent ? raw.unit_key[0] == '\0'
+                             : std::string_view(raw.unit_key) != "__gplatform_sdk__")
                 return;
             AndroidAdsDiagnostic diagnostic;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
                 raw.request_id, std::numeric_limits<std::uint32_t>::max()));
             diagnostic.latencyMs = std::max<std::int32_t>(0, raw.reward_amount);
             diagnostic.errorCode = raw.error_code;
-            diagnostic.component = raw.reward_item;
+            diagnostic.component = adapterEvent ? raw.unit_key : raw.reward_item;
             diagnostic.message = raw.message;
             switch (raw.event_type) {
             case GP_ANDROID_ADS_SDK_INIT_STARTED:
