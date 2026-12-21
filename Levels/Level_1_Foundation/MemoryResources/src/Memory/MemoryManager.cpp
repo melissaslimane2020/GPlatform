@@ -15,12 +15,67 @@ MemoryManager::MemoryManager(const MemoryConfig& config)
  if(!governor_.set_category_limit("general",config.global_budget))
   throw std::logic_error("Failed to initialize general memory quota");
 }
+bool MemoryManager::begin_operation() noexcept {
+ if(state_.load(std::memory_order_acquire)!=State::Running)return false;
+ auto active=active_operations_.load(std::memory_order_relaxed);
+ for(;;){
+  if(active==std::numeric_limits<std::uint64_t>::max())return false;
+  if(active_operations_.compare_exchange_weak(active,active+1,
+      std::memory_order_acq_rel,std::memory_order_relaxed))break;
+ }
+ if(state_.load(std::memory_order_acquire)==State::Running)return true;
+ end_operation();
+ return false;
+}
+void MemoryManager::end_operation() noexcept {
+ if(active_operations_.fetch_sub(1,std::memory_order_acq_rel)==1)
+  lifecycle_cv_.notify_all();
+}
+bool MemoryManager::Shutdown() noexcept {
+ State expected=State::Running;
+ if(state_.compare_exchange_strong(expected,State::Stopping,
+      std::memory_order_acq_rel,std::memory_order_acquire)){
+  std::unique_lock lock(lifecycle_mutex_);
+  lifecycle_cv_.wait(lock,[this]{
+   return active_operations_.load(std::memory_order_acquire)==0;
+  });
+  state_.store(State::Stopped,std::memory_order_release);
+  lock.unlock();
+  lifecycle_cv_.notify_all();
+  return true;
+ }
+ if(expected==State::Stopped)return true;
+ std::unique_lock lock(lifecycle_mutex_);
+ lifecycle_cv_.wait(lock,[this]{
+  return state_.load(std::memory_order_acquire)==State::Stopped;
+ });
+ return true;
+}
 MemoryManager::~MemoryManager(){
- std::lock_guard l(categorized_mutex_);
- for(const auto& [p,a]:categorized_live_)heap_.deallocate(p,a.record.bytes,a.record.alignment);
- categorized_live_.clear();
+ Shutdown();
+ std::unordered_map<void*,CategorizedAllocation> retired;
+ {
+  std::lock_guard l(categorized_mutex_);
+  retired.swap(categorized_live_);
+ }
+ for(const auto& [p,a]:retired)heap_.deallocate(p,a.record.bytes,a.record.alignment);
+}
+void* MemoryManager::allocate(std::size_t bytes,std::size_t alignment){
+ OperationGuard operation(*this);
+ return operation?tracked_.allocate(bytes,alignment):nullptr;
+}
+bool MemoryManager::set_global_limit(std::size_t bytes)noexcept{
+ OperationGuard operation(*this);
+ if(!operation||!governor_.set_global_limit(bytes))return false;
+ return governor_.set_category_limit("general",bytes);
+}
+bool MemoryManager::set_category_limit(std::string category,std::size_t bytes){
+ OperationGuard operation(*this);
+ return operation&&governor_.set_category_limit(std::move(category),bytes);
 }
 MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::size_t count){
+ OperationGuard operation(*this);
+ if(!operation)return MemoryResult::failure(MemoryErrorCode::ShuttingDown,"MemoryManager is not accepting new resources",name);
  if(name.empty()||!block||!count)return MemoryResult::failure(MemoryErrorCode::InvalidArgument,"Pool name, block size and capacity must be non-zero");
  {std::lock_guard l(mutex_);if(pools_.contains(name))return MemoryResult::failure(MemoryErrorCode::AlreadyExists,"Pool already exists",name);}
  const std::size_t alignment=alignof(std::max_align_t);
@@ -56,6 +111,8 @@ MemoryResult MemoryManager::create_pool(std::string name,std::size_t block,std::
  return MemoryResult::success();
 }
 MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
+ OperationGuard operation(*this);
+ if(!operation)return MemoryResult::failure(MemoryErrorCode::ShuttingDown,"MemoryManager is not accepting new resources",name);
  if (name.empty())
   return MemoryResult::failure(MemoryErrorCode::InvalidArgument, "Arena name must not be empty");
  if (bytes == 0) bytes = default_arena_size_;
@@ -94,6 +151,8 @@ LinearArena* MemoryManager::arena(std::string_view name) noexcept {
 }
 
 void* MemoryManager::allocate(std::string_view category,std::size_t bytes,std::size_t alignment){
+ OperationGuard operation(*this);
+ if(!operation)return nullptr;
  if(category.empty()||category=="general"||!bytes)return nullptr;
  auto reservation=governor_.try_reserve(category,bytes);if(!reservation)return nullptr;
  void* p=heap_.allocate(bytes,alignment);if(!p)return nullptr;
@@ -129,6 +188,12 @@ MemoryManager::pool_snapshot(std::string_view name) const {
   stats.acquire_failures};
 }
 PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
-void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{auto* p=pool(name);return p?p->allocate(n,a):nullptr;}
+void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{
+ OperationGuard operation(*this);
+ if(!operation)return nullptr;
+ PoolAllocator* allocator=nullptr;
+ {std::lock_guard l(mutex_);auto i=pools_.find(name);if(i!=pools_.end())allocator=i->second.allocator.get();}
+ return allocator?allocator->allocate(n,a):nullptr;
+}
 void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{if(auto* a=pool(name))a->deallocate(p);}
 }
