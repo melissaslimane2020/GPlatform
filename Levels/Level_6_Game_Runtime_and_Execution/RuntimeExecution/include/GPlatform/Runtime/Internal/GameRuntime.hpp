@@ -66,8 +66,9 @@ namespace GPlatform::Runtime
     // Public, editor-independent runtime facade. A host owns the platform window
     // and forwards its input messages; rendering is supplied as a host callback.
     // Captured on the runtime owner thread and safe to retain on resource workers.
-    // Application-facing compatibility facade: session and frame execution are delegated
-    // to GameSessionController and FrameExecutionPipeline; this is not a second frame loop.
+    // Application-facing host facade: session and frame execution are delegated
+    // to GameSessionController and FrameExecutionPipeline; this is not an EngineRuntime
+    // implementation or a second frame loop.
     class GameRuntime final
     {
     public:
