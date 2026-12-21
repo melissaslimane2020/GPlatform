@@ -230,7 +230,7 @@ EventBus هو العمود الفقري للاتصال القائم على ال�
 - `phase`: مرحلة واحدة من المراحل الثلاث، ويُرفض تسجيل مرحلة أسبق بعد تسجيل مرحلة لاحقة.
 - `capabilities`: صلاحيات معلنة؛ يجب إعلان `ReadContext`، ولا يسمح بتجاوز السلسلة أو تغيير نتيجة المرحلة إلا بصلاحية `ShortCircuit` أو `OverrideResult`.
 - `maximumClassification`: أعلى تصنيف بيانات يمكن للوسيط التعامل معه. يتطلب الوصول إلى بيانات Confidential/Restricted أيضاً `ReadConfidentialMetadata`، وإلا يرفض التنفيذ بـ `Unauthorized`.
-- `timeout`: ميزانية تنفيذ موجبة. يقيس التنفيذ المتزامن زمن الوسيط نفسه باستثناء الزمن المستغرق داخل `next()`، ويرفض النتيجة عند تجاوز الميزانية. هذا حد زمني تعاوني بعد عودة callback وليس إيقافاً قسرياً: لا يستطيع C++ إيقاف callback اعتباطياً بأمان، لذلك يجب أن تكون الأعمال الطويلة تعاونية ومحدودة ذاتياً.
+- `timeout`: ميزانية تنفيذ موجبة. يقيس التنفيذ المتزامن زمن الوسيط نفسه باستثناء الزمن المستغرق داخل `next()`، ويرفض النتيجة عند تجاوز الميزانية. يحصل handler الحديث على `EventMiddlewareExecutionContext` مع `DeadlineExceeded()` و`Remaining()` ليوقف عمله تعاونياً قبل تجاوز المهلة. كما يتحقق الخط من الزمن الفعلي بعد عودة callback. لا يستطيع C++ إيقاف callback اعتباطياً بأمان، لذلك يجب أن تكون الأعمال الطويلة تعاونية ومحدودة ذاتياً.
 
 يمنع خط المعالجة تكرار الهوية، ويوفر `Replace` لترقية تنفيذ الهوية نفسها بإصدار أعلى فقط، مع رفض خفض الإصدار أو تغيير المرحلة بما يكسر ترتيب الخط. ويحتفظ بترتيب التسجيل داخل المرحلة، ويرفض ترتيب المراحل غير الصحيح. ويستدعي EventBus مرحلة ما قبل التخزين ثم ما بعد التخزين في النشر الدائم، ومرحلة ما قبل التسليم عند تنفيذ التسليم. إذا فشل وسيط ما بعد التخزين يبقى الحدث محفوظاً ويعود بنتيجة `Stored` بدلاً من الإيحاء بفقده. أما الوسائط القديمة المسجلة عبر `Add(callback)` فتُعامل كوسائط توافق غير موثوقة: BeforeDelivery فقط، Internal كحد أقصى، ولا تملك صلاحية تجاوز السلسلة أو تزوير النتيجة.
 
@@ -248,7 +248,10 @@ descriptor.maximumClassification = DataClassification::Internal;
 descriptor.timeout = std::chrono::milliseconds(50);
 
 bus.Middleware().Add(std::move(descriptor),
-    [](const EventContext& context, const EventNext& next) {
+    [](const EventContext& context, const EventNext& next,
+       const EventMiddlewareExecutionContext& execution) {
+        if (execution.DeadlineExceeded())
+            return EventResult::Failure(EventStatus::MiddlewareRejected, "middleware deadline exceeded");
         // Read-only context; never mutate the published event.
         return next();
     });
