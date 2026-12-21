@@ -62,7 +62,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(GPLATFORM_AUDIO_ONLY_BUILD "Configure only the platform-independent GPlatform audio library" OFF)
-option(GPLATFORM_AUDIO_BUILD_TESTS "Build standalone, device-independent audio tests" OFF)
+option(GPLATFORM_AUDIO_BUILD_TESTS "Build standalone, device-independent audio tests" ${GPLATFORM_BUILD_TESTS})
 option(ENGINE_BUILD_TESTS "Build Level 6 EngineRuntime tests" ${GPLATFORM_BUILD_TESTS})
 option(ENGINE_BUILD_EXAMPLES "Build standalone EngineRuntime examples" OFF)
 
