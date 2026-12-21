@@ -89,6 +89,8 @@ namespace GPlatform::Runtime
         { return registry && !projectRoot.empty(); }
     };
 
+    // Application-facing compatibility facade: session and frame execution are delegated
+    // to GameSessionController and FrameExecutionPipeline; this is not a second frame loop.
     class GameRuntime final
     {
     public:

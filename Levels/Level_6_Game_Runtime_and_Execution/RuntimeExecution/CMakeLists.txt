@@ -1,0 +1,49 @@
+if(NOT TARGET GPlatformRuntime)
+    message(FATAL_ERROR "RuntimeExecution requires the GPlatformRuntime target from Level 6.")
+endif()
+
+foreach(_required IN ITEMS
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Runtime/GameRuntime.hpp")
+    if(NOT EXISTS "${_required}")
+        message(FATAL_ERROR "Level 6 runtime contract is missing: ${_required}")
+    endif()
+endforeach()
+
+foreach(_legacy IN ITEMS
+    "${PROJECT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
+    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
+    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
+    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/GameRuntime.hpp")
+    if(EXISTS "${_legacy}")
+        message(FATAL_ERROR "Duplicate runtime contract found outside Levels: ${_legacy}")
+    endif()
+endforeach()
+
+add_library(GPlatformRuntimeExecution INTERFACE)
+target_compile_features(GPlatformRuntimeExecution INTERFACE cxx_std_20)
+target_include_directories(GPlatformRuntimeExecution INTERFACE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
+install(TARGETS GPlatformRuntimeExecution EXPORT GPlatformRuntimeTargets)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")

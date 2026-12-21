@@ -151,6 +151,9 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore)
 # The common backend contract and D3D12 implementation consume the established D3D11 adapter.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
 add_subdirectory(src)
+# Canonical public runtime and world contracts are provided by their owning levels.
+add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution)
+add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
@@ -398,7 +401,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformCoreSystemsTests PRIVATE GPlatformRuntime ole32 windowscodecs)
     add_test(NAME GPlatform.CoreSystems COMMAND GPlatformCoreSystemsTests)
 
-    add_executable(GPlatformRuntimeSystemsTests tests/Core/RuntimeSystemsTests.cpp)
+    add_executable(GPlatformRuntimeSystemsTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/RuntimeSystemsTests.cpp)
     target_include_directories(GPlatformRuntimeSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
@@ -429,7 +432,7 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
 
     add_executable(GPlatformFrameExecutionPipelineTests
-        tests/Core/FrameExecutionPipelineTests.cpp
+        Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/FrameExecutionPipelineTests.cpp
     )
     target_include_directories(GPlatformFrameExecutionPipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformFrameExecutionPipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -532,7 +535,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.SceneProfiler COMMAND GPlatformSceneProfilerTests)
     set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
 
-    add_executable(GPlatformRuntimeApiTests tests/Core/RuntimeApiTests.cpp)
+    add_executable(GPlatformRuntimeApiTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/RuntimeApiTests.cpp)
     target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
@@ -786,7 +789,7 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/AsyncSceneLoading)
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldLifecycleTests
-        tests/Core/WorldLifecycleTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/WorldLifecycleTests.cpp
     )
     target_include_directories(GPlatformWorldLifecycleTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldLifecycleTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -818,7 +821,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformMultiWorldManagerTests
-        tests/Core/MultiWorldManagerTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/MultiWorldManagerTests.cpp
     )
     target_include_directories(GPlatformMultiWorldManagerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMultiWorldManagerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -914,7 +917,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldIntegrationStressTests
-        tests/Core/WorldIntegrationStressTests.cpp
+        Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/WorldIntegrationStressTests.cpp
     )
     target_include_directories(GPlatformWorldIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

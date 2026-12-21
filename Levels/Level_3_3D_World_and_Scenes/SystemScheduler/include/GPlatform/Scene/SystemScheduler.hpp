@@ -1,8 +1,6 @@
 #pragma once
 
 #include "GPlatform/Scene/World.hpp"
-#include "GPlatform/Input/InputSystem.hpp"
-
 #include <algorithm>
 #include <cstddef>
 #include <limits>
@@ -13,6 +11,8 @@
 #include <utility>
 #include <chrono>
 #include <vector>
+
+namespace GPlatform::Input { class InputSystem; }
 
 namespace GPlatform::Scene
 {
