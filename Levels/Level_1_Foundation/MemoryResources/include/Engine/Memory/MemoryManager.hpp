@@ -21,6 +21,42 @@ namespace Engine {
 class MemoryManager {
 public:
  enum class State : std::uint8_t { Running, Stopping, Stopped };
+ template<class Resource>
+ class ResourceLease final {
+  MemoryManager* owner_{};
+  Resource* resource_{};
+  friend class MemoryManager;
+  ResourceLease(MemoryManager* owner, Resource* resource) noexcept
+   : owner_(owner), resource_(resource) {}
+ public:
+  ResourceLease() noexcept = default;
+  ResourceLease(const ResourceLease&) = delete;
+  ResourceLease& operator=(const ResourceLease&) = delete;
+  ResourceLease(ResourceLease&& other) noexcept
+   : owner_(std::exchange(other.owner_, nullptr)),
+     resource_(std::exchange(other.resource_, nullptr)) {}
+  ResourceLease& operator=(ResourceLease&& other) noexcept {
+   if(this != &other) {
+    reset();
+    owner_ = std::exchange(other.owner_, nullptr);
+    resource_ = std::exchange(other.resource_, nullptr);
+   }
+   return *this;
+  }
+  ~ResourceLease() { reset(); }
+  void reset() noexcept {
+   if(owner_) owner_->end_operation();
+   owner_ = nullptr;
+   resource_ = nullptr;
+  }
+  [[nodiscard]] Resource* get() const noexcept { return resource_; }
+  [[nodiscard]] Resource& operator*() const noexcept { return *resource_; }
+  [[nodiscard]] Resource* operator->() const noexcept { return resource_; }
+  [[nodiscard]] explicit operator bool() const noexcept { return resource_ != nullptr; }
+ };
+ using ArenaLease = ResourceLease<LinearArena>;
+ using PoolLease = ResourceLease<PoolAllocator>;
+
  struct PoolSnapshot {
   std::string name;
   std::size_t backing_bytes{},metadata_bytes{},capacity_blocks{},available_blocks{},in_use_blocks{},peak_in_use_blocks{};
@@ -73,7 +109,13 @@ public:
  EngineResourceGovernor::Snapshot resource_snapshot()const{return governor_.snapshot();}
  MemoryResult create_pool(std::string name,std::size_t block_size,std::size_t blocks);
  MemoryResult create_arena(std::string name,std::size_t bytes=0);
+ // Preferred access: leases participate in the manager shutdown barrier.
+ // Shutdown/destruction waits until every lease has been reset or destroyed.
+ [[nodiscard]] ArenaLease lease_arena(std::string_view name) noexcept;
+ [[nodiscard]] PoolLease lease_pool(std::string_view name) noexcept;
+ [[deprecated("Use lease_arena() to participate in MemoryManager lifetime tracking")]]
  LinearArena* arena(std::string_view name)noexcept;
+ [[deprecated("Use lease_pool() to participate in MemoryManager lifetime tracking")]]
  PoolAllocator* pool(std::string_view name)noexcept;
  std::optional<PoolSnapshot> pool_snapshot(std::string_view name)const;
  void* allocate_from_pool(std::string_view name,std::size_t bytes,std::size_t alignment=alignof(std::max_align_t))noexcept;
