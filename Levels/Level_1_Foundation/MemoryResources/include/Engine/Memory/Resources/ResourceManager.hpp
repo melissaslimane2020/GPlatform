@@ -26,8 +26,11 @@ public:
     using value_type = T;
 
     explicit SharedMemoryResourceAllocator(
-        std::shared_ptr<std::pmr::memory_resource> resource) noexcept
-        : resource_(std::move(resource)) {}
+        std::shared_ptr<std::pmr::memory_resource> resource)
+        : resource_(std::move(resource)) {
+        if (!resource_)
+            throw AllocationError("SharedMemoryResourceAllocator requires a non-null resource");
+    }
 
     template<class U>
     SharedMemoryResourceAllocator(
