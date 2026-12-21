@@ -102,6 +102,12 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MemoryIntegration COMMAND GPlatformMemoryIntegrationTests)
     set_tests_properties(GPlatform.MemoryIntegration PROPERTIES LABELS "memory;integration;pmr;pool")
 
+    # This integration test crosses the MemoryResources, ECSWorld,
+    # SystemScheduler, and EventBus module boundaries. Keep the standalone
+    # package build independent from those optional in-repository modules.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include/GPlatform/Scene/World.hpp"
+       AND EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include/GPlatform/Scene/SystemScheduler.hpp"
+       AND EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include/GPlatform/Events/EventBus.hpp")
     add_executable(GPlatformWorldResourceOwnershipTests
         Tests/Integration/WorldResourceOwnershipTests.cpp
     )
@@ -122,6 +128,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
     set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES
         LABELS "memory;integration;ownership;lifecycle;concurrency")
+
+    endif()
 
     add_executable(GPlatformMemorySecurityTests Tests/Security/MemorySecurityTests.cpp)
     target_link_libraries(GPlatformMemorySecurityTests PRIVATE GPlatformLevel1MemoryResources)
