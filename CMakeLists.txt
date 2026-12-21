@@ -54,14 +54,6 @@ if(GPLATFORM_AUDIO_ONLY_BUILD)
     enable_testing()
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
-    add_test(NAME GPlatform.ConfigurationProfileSourceOfTruth
-        COMMAND ${CMAKE_COMMAND}
-            "-DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles"
-            "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
-            -P "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake")
-endif()
-
 add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
     install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
@@ -117,6 +109,14 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_test(NAME GPlatform.ConfigurationProfileSourceOfTruth
+        COMMAND ${CMAKE_COMMAND}
+            "-DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles"
+            "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake")
 endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
