@@ -143,7 +143,15 @@ public:
 
     /** Updates the active game screen so Level 2 can apply the configured banner allow-list. */
     [[nodiscard]] bool SetCurrentGameScreen(std::string_view screenId) noexcept {
-        if (stopped_ || screenId.size() > 128) return false;
+        if (stopped_ || screenId.size() > 128 ||
+            (!screenId.empty() && (screenId.front() == ' ' || screenId.back() == ' '))) return false;
+        for (const unsigned char ch : screenId) {
+            const bool alphaNumeric = (ch >= 'A' && ch <= 'Z') ||
+                                      (ch >= 'a' && ch <= 'z') ||
+                                      (ch >= '0' && ch <= '9');
+            if (!alphaNumeric && ch != ' ' && ch != '_' && ch != '.' &&
+                ch != ':' && ch != '/' && ch != '-') return false;
+        }
         return backend_.SetCurrentGameScreen(screenId);
     }
 
