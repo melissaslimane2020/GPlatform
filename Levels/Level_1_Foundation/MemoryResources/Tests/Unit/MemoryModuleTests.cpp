@@ -102,6 +102,7 @@ int main(){
  arena.reset();
  assert(!arena.rewind(stale_mark));
  assert(arena.used() == 0);
+ mark = arena.mark();
 
  { Engine::ArenaScope scope(arena); assert(arena.allocate(16)); } assert(arena.used()==mark.offset);
 
