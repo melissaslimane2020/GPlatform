@@ -206,3 +206,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — ServiceClass مع Aging:** أضيفت فئات `Interactive` و`Production` و`Background` و`Maintenance` إلى إرسال Tenant، وتُرقّى الفئة الفعالة مع الانتظار باستخدام فترة aging نفسها. أضيف اختبار يثبت أن Maintenance قديمة لا تُتجاوز بواسطة Interactive أحدث من Tenant نفسه. لا تزال الأوزان القابلة للضبط، الحصص، والقياسات حسب الفئة غير موجودة.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Tenant Queue Snapshot:** أضيف `TenantSnapshots()` لإرجاع قائمة مرتبة بعدد المهام المعلقة وعداد المهام المسحوبة لكل Tenant، مع اختبار يثبت ظهور حد الطابور الفعلي. لا تزال المقاييس الزمنية وP50/P95/P99 ومقاييس CPU/ServiceClass غير متاحة.
