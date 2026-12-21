@@ -46,7 +46,7 @@ struct EventMiddlewareDescriptor {
     std::chrono::milliseconds timeout{100};
 
     bool Valid(std::string& error) const {
-        if (identity.empty() || identity.size() > 256 || identity.find('\\0') != std::string::npos) {
+        if (identity.empty() || identity.size() > 256 || identity.find('\0') != std::string::npos) {
             error = "Middleware identity must be a non-empty stable identifier of at most 256 bytes";
             return false;
         }
