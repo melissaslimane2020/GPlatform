@@ -178,6 +178,68 @@ bool RunSync(std::size_t count, std::size_t producers, std::size_t consumers,
     return acceptedCount == count && delivered.load(std::memory_order_relaxed) == count * consumers;
 }
 
+bool RunBackpressure(std::size_t count) {
+    EventBusConfig config;
+    config.workerCount = 1;
+    config.queue.capacity = 64;
+    config.enqueueTimeout = std::chrono::milliseconds{0};
+    EventBus bus(config);
+    std::atomic<std::uint64_t> delivered{0};
+    std::atomic<std::size_t> completed{0}, accepted{0}, rejected{0};
+    std::mutex samplesMutex;
+    std::vector<std::uint64_t> latencies;
+    latencies.reserve(count);
+    EventSubscriptionOptions options;
+    options.maxInFlight = 1;
+    options.maxAsyncInFlight = 1;
+    options.maxPendingDeliveries = 64;
+    options.admissionTimeout = std::chrono::milliseconds{0};
+    auto subscription = bus.Subscribe<BenchEvent>([&](const BenchEvent&) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+        delivered.fetch_add(1, std::memory_order_relaxed);
+    }, options);
+    const auto before = SampleProcess();
+    const auto started = Clock::now();
+    std::vector<std::thread> producers;
+    constexpr std::size_t producerCount = 4;
+    for (std::size_t producer = 0; producer < producerCount; ++producer) {
+        producers.emplace_back([&, producer] {
+            for (std::size_t i = producer; i < count; i += producerCount) {
+                BenchEvent event;
+                event.sequence = static_cast<std::uint64_t>(i);
+                event.payload.resize(256, std::byte{0x5a});
+                const auto begin = Clock::now();
+                const auto result = bus.PublishAsync(std::move(event), {},
+                    [&, begin](const EventResult& completion) {
+                        if (completion.status == EventStatus::Delivered) {
+                            std::scoped_lock lock(samplesMutex);
+                            latencies.push_back(static_cast<std::uint64_t>(
+                                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count()));
+                        }
+                        completed.fetch_add(1, std::memory_order_release);
+                    });
+                if (result.Accepted()) accepted.fetch_add(1, std::memory_order_relaxed);
+                else rejected.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+    for (auto& producer : producers) producer.join();
+    const auto admissionFinished = Clock::now();
+    const auto deadline = admissionFinished + std::chrono::minutes(2);
+    while (completed.load(std::memory_order_acquire) < accepted.load(std::memory_order_relaxed)
+           && Clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    const auto elapsed = Clock::now() - started;
+    const auto after = SampleProcess();
+    const auto acceptedCount = accepted.load(std::memory_order_relaxed);
+    const auto rejectedCount = rejected.load(std::memory_order_relaxed);
+    PrintResult("async_backpressure_4p_queue64_slow_consumer", count,
+        acceptedCount, rejectedCount, std::move(latencies), elapsed, before, after);
+    return completed.load(std::memory_order_acquire) == acceptedCount
+        && delivered.load(std::memory_order_relaxed) == acceptedCount
+        && rejectedCount > 0;
+}
+
 bool RunRetry(std::size_t count, std::size_t payloadBytes) {
     EventBus bus;
     std::atomic<std::uint64_t> delivered{0};
@@ -294,6 +356,7 @@ int main(int argc, char** argv) {
               << " latency_scope=publish_to_delivery_completion\n";
     bool success = true;
     success = RunRetry(count, 1024) && success;
+    success = RunBackpressure(std::min<std::size_t>(count, 8192)) && success;
     constexpr std::size_t payloads[] = {64, 1024, 16384};
     constexpr std::size_t producerCounts[] = {1, 4};
     constexpr std::size_t consumerCounts[] = {1, 4};
