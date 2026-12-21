@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,7 @@ void FuzzJournalScanner(const std::uint8_t* data, std::size_t size) {
             std::string error;
             (void)journal.Replay([](const JournalRecord&) { return true; }, error);
         }
-    } catch (...) {
+    } catch (const std::runtime_error&) {
         // Invalid headers, CRC mismatches and non-contiguous sequences are expected.
     }
     RemoveArtifacts(path, backup);
@@ -64,10 +65,10 @@ void FuzzOutboxRecord(const std::uint8_t* data, std::size_t size) {
         try {
             EventOutbox outbox(path);
             (void)outbox.Pending();
-        } catch (...) {
+        } catch (const std::runtime_error&) {
             // Arbitrary OutboxPut payloads are normally rejected by the decoder.
         }
-    } catch (...) {
+    } catch (const std::runtime_error&) {
         // Storage failures are not input-dependent parser findings.
     }
     RemoveArtifacts(path);
