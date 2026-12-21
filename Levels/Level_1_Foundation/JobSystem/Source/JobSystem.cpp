@@ -475,6 +475,7 @@ namespace GPlatform::Core
             std::scoped_lock lock(queue.mutex);
             std::scoped_lock fairnessLock(m_tenantFairnessMutex);
             std::size_t bestPriority = 5;
+            auto bestDeadline = std::chrono::steady_clock::time_point::max();
             std::size_t bestServiceClass = 4;
             std::uint64_t bestTenantService = std::numeric_limits<std::uint64_t>::max();
             auto bestTime = std::chrono::steady_clock::time_point::max();
@@ -490,17 +491,23 @@ namespace GPlatform::Core
                         continue;
 
                     const auto promotedPriority = effectivePriority(*iterator);
+                    const auto deadline = iterator->startDeadline.value_or(
+                        std::chrono::steady_clock::time_point::max());
                     const auto promotedServiceClass = effectiveServiceClass(*iterator);
                     const auto tenant = m_tenantServiceCount.find(iterator->tenantId);
                     const auto tenantService = tenant == m_tenantServiceCount.end() ? 0 : tenant->second;
                     if (promotedPriority < bestPriority ||
-                        (promotedPriority == bestPriority && promotedServiceClass < bestServiceClass) ||
-                        (promotedPriority == bestPriority && promotedServiceClass == bestServiceClass &&
-                            tenantService < bestTenantService) ||
-                        (promotedPriority == bestPriority && promotedServiceClass == bestServiceClass &&
-                            tenantService == bestTenantService && iterator->enqueuedAt < bestTime))
+                        (promotedPriority == bestPriority && deadline < bestDeadline) ||
+                        (promotedPriority == bestPriority && deadline == bestDeadline &&
+                            promotedServiceClass < bestServiceClass) ||
+                        (promotedPriority == bestPriority && deadline == bestDeadline &&
+                            promotedServiceClass == bestServiceClass && tenantService < bestTenantService) ||
+                        (promotedPriority == bestPriority && deadline == bestDeadline &&
+                            promotedServiceClass == bestServiceClass && tenantService == bestTenantService &&
+                            iterator->enqueuedAt < bestTime))
                     {
                         bestPriority = promotedPriority;
+                        bestDeadline = deadline;
                         bestServiceClass = promotedServiceClass;
                         bestTenantService = tenantService;
                         bestTime = iterator->enqueuedAt;
