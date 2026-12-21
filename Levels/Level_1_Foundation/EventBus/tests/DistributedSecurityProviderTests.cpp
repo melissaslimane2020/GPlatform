@@ -52,7 +52,7 @@ int main() {
 
     std::string error;
     auto credentialA = MakeCredential("key-a", keyA, now);
-    assert(sender.InstallPeerKey("node-a", credentialA, true, error));
+    assert(sender.InstallPeerKey("node-b", credentialA, true, error));
     assert(receiver.InstallPeerKey("node-a", credentialA, true, error));
     assert(sender.ProvidesEmbeddedAuthentication());
     assert(receiver.Authorize("node-a", "events.alpha"));
@@ -65,9 +65,9 @@ int main() {
     std::vector<std::byte> proof;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-a", keyA, now, proof));
-    assert(sender.Authenticate("node-a", proof));
+    assert(sender.AuthenticateOutbound("node-b", proof));
     std::vector<std::byte> encrypted;
-    assert(sender.ProtectFrame("node-a", "events.alpha", proof, plaintext, encrypted, error));
+    assert(sender.ProtectFrame("node-b", "events.alpha", proof, plaintext, encrypted, error));
     assert(encrypted != plaintext);
 
     // Authentication is carried inside the encrypted envelope. The receiver
@@ -88,23 +88,23 @@ int main() {
     // Rotation: install a new key on both endpoints before activating it.
     // The old key remains accepted for in-flight frames until it expires.
     auto credentialB = MakeCredential("key-b", keyB, now);
-    assert(sender.InstallPeerKey("node-a", credentialB, true, error));
+    assert(sender.InstallPeerKey("node-b", credentialB, true, error));
     assert(receiver.InstallPeerKey("node-a", credentialB, true, error));
     std::vector<std::byte> proofB;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-b", keyB, now, proofB));
-    assert(sender.Authenticate("node-a", proofB));
+    assert(sender.AuthenticateOutbound("node-b", proofB));
     std::vector<std::byte> encryptedB;
-    assert(sender.ProtectFrame("node-a", "events.alpha", proofB, plaintext, encryptedB, error));
+    assert(sender.ProtectFrame("node-b", "events.alpha", proofB, plaintext, encryptedB, error));
     assert(receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
     assert(decrypted == plaintext);
 
     std::vector<std::byte> proofForRetiringKey;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-a", keyA, Clock::now(), proofForRetiringKey));
-    assert(sender.Authenticate("node-a", proofForRetiringKey));
+    assert(sender.AuthenticateOutbound("node-b", proofForRetiringKey));
     std::vector<std::byte> encryptedWithRetiringProof;
-    assert(sender.ProtectFrame("node-a", "events.alpha", proofForRetiringKey,
+    assert(sender.ProtectFrame("node-b", "events.alpha", proofForRetiringKey,
                                plaintext, encryptedWithRetiringProof, error));
     assert(receiver.UnprotectFrame("node-a", "events.alpha", {},
                                    encryptedWithRetiringProof, decrypted, error));
@@ -123,7 +123,7 @@ int main() {
     std::vector<std::byte> nodeProof;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-b", keyB, Clock::now(), nodeProof));
-    assert(senderNode.Send("node-a", "events.alpha", nodeProof, protocolFrame, error));
+    assert(senderNode.Send("node-b", "events.alpha", nodeProof, protocolFrame, error));
     receiverTransport->inbound = senderTransport->sent;
     std::vector<std::byte> nodePayload;
     FrameHeader receivedHeader;
@@ -135,9 +135,9 @@ int main() {
     std::vector<std::byte> staleProof;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-b", keyB, Clock::now() - std::chrono::minutes(5), staleProof));
-    assert(!sender.Authenticate("node-a", staleProof));
+    assert(!receiver.Authenticate("node-a", staleProof));
 
-    assert(sender.RetirePeerKey("node-a", "key-a"));
+    assert(sender.RetirePeerKey("node-b", "key-a"));
     assert(receiver.RetirePeerKey("node-a", "key-a"));
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
 
@@ -154,9 +154,10 @@ int main() {
     assert(!expiredProvider.ProtectFrame("expired-peer", "events.alpha", expiredProof,
                                          plaintext, expiredCiphertext, error));
 
-    assert(sender.RevokePeer("node-a"));
+    assert(sender.RevokePeer("node-b"));
     assert(receiver.RevokePeer("node-a"));
     assert(!receiver.Authorize("node-a", "events.alpha"));
+    assert(!sender.Authorize("node-b", "events.alpha"));
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
     assert(!sender.Authenticate("node-a", proofB));
     return 0;
