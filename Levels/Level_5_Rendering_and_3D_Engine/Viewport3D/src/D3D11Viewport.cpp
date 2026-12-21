@@ -554,7 +554,8 @@ namespace GPlatform::Renderer
         m_modelingUndo.Clear();
         m_modelingMesh = mesh;
         m_editableMeshDirty = mesh != nullptr;
-        if (!mesh) (void)SetPreviewMesh(nullptr);
+        if (mesh) m_previewCameraFit = false;
+        else (void)SetPreviewMesh(nullptr);
     }
 
     void D3D11Viewport::SetSelectionMode(const Modeling::SelectionMode mode) noexcept
@@ -575,7 +576,8 @@ namespace GPlatform::Renderer
                 asset->vertices.push_back(out);
             }
             asset->indices=m_modelingMesh->indices;
-            (void)SetPreviewMesh(std::move(asset));
+            if (!m_previewCameraFit) UpdatePreviewCamera(asset.get());
+            (void)m_sceneRenderer.SetPreviewMesh(std::move(asset));
             m_editableMeshDirty=false;
         } catch (...) {}
     }
@@ -877,9 +879,9 @@ namespace GPlatform::Renderer
         }
 
         m_cameraFocus = XMFLOAT3{
-            (minimum[0] + maximum[0]) * 0.5f,
-            (minimum[1] + maximum[1]) * 0.5f,
-            (minimum[2] + maximum[2]) * 0.5f
+            minimum[0] * 0.5f + maximum[0] * 0.5f,
+            minimum[1] * 0.5f + maximum[1] * 0.5f,
+            minimum[2] * 0.5f + maximum[2] * 0.5f
         };
         float radiusSquared = 0.0f;
         for (const auto& vertex : mesh->vertices)
@@ -889,10 +891,15 @@ namespace GPlatform::Renderer
             const float dz = vertex.position[2] - m_cameraFocus.z;
             radiusSquared = (std::max)(radiusSquared, dx * dx + dy * dy + dz * dz);
         }
+        if (!std::isfinite(radiusSquared))
+        {
+            m_previewCameraFit = false;
+            return;
+        }
         m_previewCameraRadius = (std::max)(std::sqrt(radiusSquared), 1.0e-3f);
         const float aspect = m_height > 0
             ? static_cast<float>((std::max)(m_width, 1U)) / static_cast<float>(m_height) : 1.0f;
-        constexpr float verticalHalfFov = XMConvertToRadians(22.5f);
+        constexpr float verticalHalfFov = 0.3926990817f;
         const float horizontalHalfFov = std::atan(std::tan(verticalHalfFov) * aspect);
         const float limitingHalfFov = (std::min)(verticalHalfFov, horizontalHalfFov);
         m_cameraDistance = m_previewCameraRadius / std::sin(limitingHalfFov) * 1.15f;
