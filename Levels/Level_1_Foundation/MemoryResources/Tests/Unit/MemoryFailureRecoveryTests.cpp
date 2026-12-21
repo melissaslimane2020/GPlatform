@@ -158,6 +158,38 @@ int main() {
         }
     }
 
+    // Quarantine eviction, explicit draining, and limit reduction must all
+    // call the injected upstream allocator after releasing GuardedAllocator's mutex.
+    {
+        ReentrantAllocator upstream;
+        Engine::GuardedAllocator guarded(upstream, 0);
+        void* block = guarded.allocate(32);
+        assert(block);
+        upstream.on_deallocate = [&] { (void)guarded.stats(); };
+        guarded.deallocate(block);
+        assert(guarded.stats().quarantined_allocations == 0);
+    }
+    {
+        ReentrantAllocator upstream;
+        Engine::GuardedAllocator guarded(upstream, 4096);
+        void* block = guarded.allocate(32);
+        assert(block);
+        guarded.deallocate(block);
+        upstream.on_deallocate = [&] { (void)guarded.stats(); };
+        guarded.set_quarantine_limit(0);
+        assert(guarded.stats().quarantined_allocations == 0);
+    }
+    {
+        ReentrantAllocator upstream;
+        Engine::GuardedAllocator guarded(upstream, 4096);
+        void* block = guarded.allocate(32);
+        assert(block);
+        guarded.deallocate(block);
+        upstream.on_deallocate = [&] { (void)guarded.stats(); };
+        guarded.drain_quarantine();
+        assert(guarded.stats().quarantined_allocations == 0);
+    }
+
     // Pool initialization allocates metadata and backing storage separately.
     // Failure of the second allocation must roll back the first allocation.
     {
