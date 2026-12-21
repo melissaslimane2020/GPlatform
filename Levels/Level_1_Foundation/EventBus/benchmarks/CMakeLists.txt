@@ -35,7 +35,9 @@ else()
 endif()
 
 if(WIN32)
- target_link_libraries(GPlatformEventBusBenchmarks PRIVATE psapi)
+ foreach(target IN ITEMS GPlatformEventBusBenchmarks GPlatformEventBusTcpBenchmarks GPlatformEventJournalBenchmarks GPlatformOutboxAckBenchmarks GPlatformOutboxRetryBenchmarks)
+  target_link_libraries(${target} PRIVATE psapi)
+ endforeach()
 endif()
 
 add_executable(GPlatformEventJournalBenchmarks EventJournalBenchmarks.cpp)
