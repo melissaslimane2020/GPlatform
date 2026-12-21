@@ -155,5 +155,31 @@ int main() {
         assert(rejectedQuota);
     }
 
+
+    // Regression: ShutdownFor must report TimedOut while an admitted callback is
+    // held, and a later call must finish only after that callback is released.
+    for (int repetition = 0; repetition < 16; ++repetition) {
+        EventBus bus;
+        bus.Router().SetAllowUnregisteredLocal(true);
+        std::promise<void> enteredPromise;
+        std::promise<void> releasePromise;
+        auto entered = enteredPromise.get_future();
+        auto release = releasePromise.get_future().share();
+        auto subscription = bus.Subscribe<ShutdownEvent>([&](const ShutdownEvent&) {
+            enteredPromise.set_value();
+            release.wait();
+        });
+        assert(bus.PublishAsync(ShutdownEvent{}).status == EventStatus::AcceptedQueued);
+        assert(entered.wait_for(2s) == std::future_status::ready);
+        const auto started = std::chrono::steady_clock::now();
+        assert(bus.ShutdownForStatus(10ms, true) == EventShutdownStatus::TimedOut);
+        assert(std::chrono::steady_clock::now() - started < 1s);
+        assert(bus.Snapshot().state == EventBusState::Stopping);
+        releasePromise.set_value();
+        assert(bus.ShutdownForStatus(2s, true) == EventShutdownStatus::Stopped);
+        assert(bus.Snapshot().state == EventBusState::Stopped);
+        (void)subscription;
+    }
+
     return 0;
 }

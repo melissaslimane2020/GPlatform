@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <future>
+#include <thread>
 #include <memory>
 using namespace GPlatform::Events;
 int main(){
@@ -29,6 +30,27 @@ int main(){
   const auto before=std::filesystem::file_size(p);const auto backup=p.string()+".backup";std::filesystem::remove(backup,ec);std::string maintenanceError;
   assert(store.Compact(backup,maintenanceError));assert(std::filesystem::exists(backup));assert(std::filesystem::file_size(p)<before);
   assert(store.Get("legacy.consumer")==39);{EventCheckpointStore compacted(p);assert(compacted.Get("legacy.consumer")==39);assert(compacted.Get(intStream)==100);}assert(store.RestoreBackup(backup,maintenanceError));assert(store.Get("legacy.consumer")==39);assert(store.StorageMetrics().fileBytes==std::filesystem::file_size(p));std::filesystem::remove(backup,ec);
+ }
+
+ // Regression: consumer identity is part of the checkpoint namespace. Concurrent
+ // writers for different consumers sharing every other stream dimension must not
+ // overwrite, satisfy, or suppress one another's cursor.
+ {
+  EventCheckpointStore store(p);
+  const CheckpointKey consumerA{"consumer.namespace.A","runtime.shared.v1","tenant-a","workspace-a","project-a","runtime","partition-a"};
+  const CheckpointKey consumerB{"consumer.namespace.B","runtime.shared.v1","tenant-a","workspace-a","project-a","runtime","partition-a"};
+  std::thread writerA([&]{for(std::uint64_t sequence=1;sequence<=128;++sequence)assert(store.Commit(consumerA,sequence));});
+  std::thread writerB([&]{for(std::uint64_t sequence=1;sequence<=128;++sequence)assert(store.Commit(consumerB,sequence));});
+  writerA.join();writerB.join();
+  assert(store.Get(consumerA)==128);
+  assert(store.Get(consumerB)==128);
+  const CheckpointKey unrelated{"consumer.namespace.C","runtime.shared.v1","tenant-a","workspace-a","project-a","runtime","partition-a"};
+  assert(!store.Get(unrelated));
+ }
+ {
+  EventCheckpointStore recovered(p);
+  assert(recovered.Get(CheckpointKey{"consumer.namespace.A","runtime.shared.v1","tenant-a","workspace-a","project-a","runtime","partition-a"})==128);
+  assert(recovered.Get(CheckpointKey{"consumer.namespace.B","runtime.shared.v1","tenant-a","workspace-a","project-a","runtime","partition-a"})==128);
  }
  std::filesystem::remove(p,ec);
 

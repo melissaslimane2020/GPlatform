@@ -72,4 +72,49 @@ int main(){
  assert(std::chrono::steady_clock::now()-closeStarted<std::chrono::seconds(2));
  std::string afterCloseError;assert(!closingTransport.Send(payload,afterCloseError));
  closeServer.join();close(closeListener);
+ // Fault injection: peer sends a valid length prefix and a truncated payload,
+ // then remains open. Receive must be interruptible by Close rather than waiting
+ // for the socket I/O timeout. Repeat to exercise the close/read interleaving.
+ for(int repetition=0;repetition<8;++repetition){
+  const int partialListener=socket(AF_INET,SOCK_STREAM,0);assert(partialListener>=0);
+  int partialReuse=1;setsockopt(partialListener,SOL_SOCKET,SO_REUSEADDR,&partialReuse,sizeof(partialReuse));
+  sockaddr_in partialAddress{};partialAddress.sin_family=AF_INET;partialAddress.sin_addr.s_addr=htonl(INADDR_LOOPBACK);partialAddress.sin_port=0;
+  assert(bind(partialListener,reinterpret_cast<sockaddr*>(&partialAddress),sizeof(partialAddress))==0);
+  socklen_t partialAddressSize=sizeof(partialAddress);assert(getsockname(partialListener,reinterpret_cast<sockaddr*>(&partialAddress),&partialAddressSize)==0);
+  assert(listen(partialListener,1)==0);
+  std::promise<void> partialSentPromise,releasePeerPromise;
+  auto partialSent=partialSentPromise.get_future();
+  auto releasePeer=releasePeerPromise.get_future();
+  std::thread partialServer([&]{
+   const int client=accept(partialListener,nullptr,nullptr);assert(client>=0);
+   const std::array<char,4> prefix{0,0,0,static_cast<char>(64)};
+   const char firstPayloadByte='x';
+   assert(SendExact(client,prefix.data(),prefix.size()));
+   assert(SendExact(client,&firstPayloadByte,1));
+   partialSentPromise.set_value();
+   releasePeer.wait();
+   shutdown(client,SHUT_RDWR);close(client);
+  });
+  TcpTransportConfig partialConfig;partialConfig.host="127.0.0.1";partialConfig.port=ntohs(partialAddress.sin_port);
+  partialConfig.ioTimeout=std::chrono::seconds(5);partialConfig.keepAlive=false;
+  TcpTransport partialTransport(partialConfig);
+  std::promise<void> receiveStartedPromise;auto receiveStarted=receiveStartedPromise.get_future();
+  bool partialReceiveResult=true;std::string partialReceiveError;
+  std::thread partialReceiver([&]{
+   receiveStartedPromise.set_value();
+   std::vector<std::byte> frame;
+   partialReceiveResult=partialTransport.Receive(frame,partialReceiveError);
+  });
+  assert(receiveStarted.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  assert(partialSent.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  const auto closeStarted=std::chrono::steady_clock::now();
+  partialTransport.Close();
+  partialReceiver.join();
+  assert(!partialReceiveResult);
+  assert(std::chrono::steady_clock::now()-closeStarted<std::chrono::seconds(2));
+  releasePeerPromise.set_value();
+  partialServer.join();
+  close(partialListener);
+ }
+
 }

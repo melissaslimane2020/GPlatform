@@ -89,6 +89,48 @@ int main(){
   std::filesystem::remove(bytePath);
  }
 
+
+ // Regression stress: sequence high-watermarks are scoped by both peer and topic.
+ // Interleaving a high sequence on topic-A must never reject a lower sequence on
+ // topic-B, and the independent cursors must survive journal recovery.
+ {
+  const auto sequencePath=std::filesystem::temp_directory_path()/
+   ("gplatform-topic-sequence-stress-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".journal");
+  {
+   auto sequenceState=std::make_shared<PeerStateStore>(sequencePath);
+   auto sequenceTransport=std::make_shared<Memory>();
+   Node sequenceNode(Config{},sequenceTransport,std::make_shared<Security>(),sequenceState);
+   std::string sequenceError;
+   for(std::uint64_t iteration=1;iteration<=64;++iteration){
+    FrameHeader high;high.sequence=1000+iteration;
+    FrameHeader low;low.sequence=iteration;
+    std::vector<std::byte> highFrame,lowFrame;
+    assert(EncodeFrame(high,p,highFrame,1024)&&EncodeFrame(low,p,lowFrame,1024));
+    assert(sequenceNode.Send("sequence-peer","topic-A",{},highFrame,sequenceError));
+    assert(sequenceNode.Send("sequence-peer","topic-B",{},lowFrame,sequenceError));
+    sequenceTransport->inbound=highFrame;
+    std::vector<std::byte> decoded;
+    assert(sequenceNode.Receive("sequence-peer","topic-A",{},decoded,sequenceError));
+    assert(sequenceNode.CommitReceivedSequence("sequence-peer","topic-A",high.sequence));
+    sequenceTransport->inbound=lowFrame;
+    assert(sequenceNode.Receive("sequence-peer","topic-B",{},decoded,sequenceError));
+    assert(sequenceNode.CommitReceivedSequence("sequence-peer","topic-B",low.sequence));
+   }
+   assert(sequenceState->LastSentSequence("sequence-peer","topic-A")==1064);
+   assert(sequenceState->LastSentSequence("sequence-peer","topic-B")==64);
+   assert(sequenceState->LastReceivedSequence("sequence-peer","topic-A")==1064);
+   assert(sequenceState->LastReceivedSequence("sequence-peer","topic-B")==64);
+   sequenceNode.Stop();
+  }
+  {
+   PeerStateStore recovered(sequencePath);
+   assert(recovered.LastSentSequence("sequence-peer","topic-A")==1064);
+   assert(recovered.LastSentSequence("sequence-peer","topic-B")==64);
+   assert(recovered.LastReceivedSequence("sequence-peer","topic-A")==1064);
+   assert(recovered.LastReceivedSequence("sequence-peer","topic-B")==64);
+  }
+  std::filesystem::remove(sequencePath);
+ }
  auto senderTransport=std::make_shared<Memory>(),receiverTransport=std::make_shared<Memory>();
  Node sender(Config{},senderTransport,std::make_shared<Security>()),receiver(Config{},receiverTransport,std::make_shared<Security>());
  GPlatform::Events::EventBus senderBus,receiverBus;MessageSerializer serializer;std::string error;

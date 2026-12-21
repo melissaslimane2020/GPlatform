@@ -121,6 +121,43 @@ int main(){
   (void)blocker;(void)original;(void)replacement;
   snapshotBus.Shutdown();
  }
+
+ // Regression: async dispatch must honor the exact selectedSlots snapshot captured
+ // at enqueue time. Replacing a subscription while the worker is blocked must not
+ // redirect an already accepted event to the replacement slot.
+ {
+  struct SnapshotGateEvent{}; struct SnapshotTargetEvent{};
+  for(int repetition=0;repetition<32;++repetition){
+   EventBus snapshotBus(EventBusConfig{EventQueuePolicy{8,QueueOverflow::RejectNewest},1,true});
+   snapshotBus.Router().SetAllowUnregisteredLocal(true);
+   std::atomic<bool> blockerEntered{false},releaseBlocker{false};
+   auto blocker=snapshotBus.Subscribe<SnapshotGateEvent>([&](const SnapshotGateEvent&){
+    blockerEntered.store(true,std::memory_order_release);
+    while(!releaseBlocker.load(std::memory_order_acquire))std::this_thread::yield();
+   });
+   std::atomic<int> originalCalls{0},replacementCalls{0};
+   auto original=snapshotBus.Subscribe<SnapshotTargetEvent>([&](const SnapshotTargetEvent&){++originalCalls;});
+   assert(snapshotBus.PublishAsync(SnapshotGateEvent{}).status==EventStatus::AcceptedQueued);
+   const auto gateDeadline=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+   while(!blockerEntered.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<gateDeadline)std::this_thread::yield();
+   assert(blockerEntered.load(std::memory_order_acquire));
+   std::promise<EventResult> capturedDone;auto capturedFuture=capturedDone.get_future();
+   assert(snapshotBus.PublishAsync(SnapshotTargetEvent{},{},[&](const EventResult&r){capturedDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+   original.Reset();
+   auto replacement=snapshotBus.Subscribe<SnapshotTargetEvent>([&](const SnapshotTargetEvent&){++replacementCalls;});
+   releaseBlocker.store(true,std::memory_order_release);
+   assert(capturedFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+   assert(capturedFuture.get().status==EventStatus::NoSubscribers);
+   assert(originalCalls.load()==0&&replacementCalls.load()==0);
+   std::promise<EventResult> replacementDone;auto replacementFuture=replacementDone.get_future();
+   assert(snapshotBus.PublishAsync(SnapshotTargetEvent{},{},[&](const EventResult&r){replacementDone.set_value(r);}).status==EventStatus::AcceptedQueued);
+   assert(replacementFuture.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+   assert(replacementFuture.get().status==EventStatus::Delivered);
+   assert(replacementCalls.load()==1);
+   (void)blocker;(void)replacement;
+   snapshotBus.Shutdown();
+  }
+ }
  bus.Middleware().Add([](const EventContext&,const EventNext&next){return next();});
  assert(bus.Snapshot().subscriptions>=2);
  bus.Shutdown(true);assert(bus.Snapshot().state==EventBusState::Stopped);
