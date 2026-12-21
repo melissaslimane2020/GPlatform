@@ -676,6 +676,7 @@ PublishAsync now passes all five EventPriority levels to EventQueue. The queue u
 - EventSchemaRegistryPersistenceTests: privacy/retention metadata survives catalog recovery and classification downgrades are rejected.
 - EventOutboxTests: project scope, expiry persistence and durable expiration.
 - EventSecurityTests: schema-owner propagation, confidential consumer allowlists, tenant-scoped routing, audit redaction and authorized request-driven deletion.
+- DistributedSecurityProviderTests: AES-256-GCM tamper detection, embedded peer proof validation, proof replay rejection, sender/destination separation, key expiry, rotation overlap, retirement and revocation.
 - EventOutboxTests: automatic retention expiry, atomic journal compaction, removal of expired payload bytes from the active journal and preservation of event-ID tombstones.
 - EventQueueTests: weighted aging under a continuously replenished critical workload.
 
