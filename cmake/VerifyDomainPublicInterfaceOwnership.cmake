@@ -24,6 +24,7 @@ set(_canonical_headers
     "Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include/GPlatform/Runtime/GameSessionController.hpp"
     "Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Public/Engine/Runtime/Engine.hpp"
     "Levels/Level_10_Studio_Interface_and_User_Experience/ApplicationComposition/include/GPlatform/Editor/ApplicationCompositionRoot.hpp"
+    "Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/include/GPlatform/Editor/WindowsEditorHost.hpp"
 )
 foreach(_relative IN LISTS _canonical_headers)
     if(NOT EXISTS "${_root}/${_relative}")
