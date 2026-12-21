@@ -1,3 +1,4 @@
+cmake_minimum_required(VERSION 3.20)
 # Enforce one canonical owner for shipped runtime compatibility profiles.
 if(NOT DEFINED PROFILE_DIRECTORY OR NOT DEFINED REPOSITORY_ROOT)
     message(FATAL_ERROR "PROFILE_DIRECTORY and REPOSITORY_ROOT are required")
