@@ -108,7 +108,10 @@ int main(){
   assert(receiveStarted.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   assert(partialSent.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   const auto closeStarted=std::chrono::steady_clock::now();
-  partialTransport.Close();
+  std::promise<void> closeFinishedPromise;auto closeFinished=closeFinishedPromise.get_future();
+  std::thread closer([&]{partialTransport.Close();closeFinishedPromise.set_value();});
+  assert(closeFinished.wait_for(std::chrono::seconds(2))==std::future_status::ready);
+  closer.join();
   partialReceiver.join();
   assert(!partialReceiveResult);
   assert(std::chrono::steady_clock::now()-closeStarted<std::chrono::seconds(2));
