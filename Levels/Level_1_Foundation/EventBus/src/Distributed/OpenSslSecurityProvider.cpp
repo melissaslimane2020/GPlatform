@@ -57,7 +57,7 @@ bool IsValidKeyId(std::string_view value) {
         });
 }
 bool ParseProof(std::span<const std::byte> proof, ParsedProof& parsed) {
-    if (proof.size() < 1 + 1 + 1 + 1 + 8 + ProofNonceBytes + MacBytes ||
+    if (proof.size() < 1 + 1 + 1 + 1 + 1 + 8 + ProofNonceBytes + MacBytes ||
         proof[0] != std::byte{1}) return false;
     const auto identityLength = std::to_integer<unsigned char>(proof[1]);
     if (identityLength == 0) return false;
