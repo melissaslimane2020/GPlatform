@@ -488,7 +488,11 @@ private:
             Emit(entry, AndroidAdEventType::ShowFailed, -1, "Interstitial presentation was rejected by the backend.");
             return false;
         }
-        entry.state = AndroidAdState::Showing; return true;
+        entry.state = AndroidAdState::Showing;
+        // Reserve the global cooldown as soon as the SDK accepts presentation,
+        // so another unit cannot race it before the SHOWN callback arrives.
+        lastInterstitialPresentationMs_ = nowMs;
+        return true;
     }
     void RefreshHostGate() noexcept {
         if (!backend_.IsReady() && (consentAllowed_ || sdkInitialized_))
