@@ -77,6 +77,8 @@ typedef struct GpAndroidAdsApiV1 {
     void (*shutdown)(void* user_data);
     /* Optional tail extension: request the UMP privacy form on the Activity main thread. */
     int32_t (*request_privacy_options)(void* user_data);
+    /* Optional tail extension: notify the banner manager when the active game scene changes. */
+    int32_t (*set_game_screen)(void* user_data, const char* screen_id);
 } GpAndroidAdsApiV1;
 
 typedef struct GpAndroidRuntimeHostV1 {
