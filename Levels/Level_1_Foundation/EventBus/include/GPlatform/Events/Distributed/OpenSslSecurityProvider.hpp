@@ -32,7 +32,7 @@ public:
 
     explicit OpenSslSecurityProvider(
         std::chrono::seconds authenticationClockSkew = std::chrono::seconds{30});
-    ~OpenSslSecurityProvider() override = default;
+    ~OpenSslSecurityProvider() override;
 
     OpenSslSecurityProvider(const OpenSslSecurityProvider&) = delete;
     OpenSslSecurityProvider& operator=(const OpenSslSecurityProvider&) = delete;
