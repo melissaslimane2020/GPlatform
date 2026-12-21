@@ -14,7 +14,7 @@ int main(){using namespace GPlatform::Events;EventBus bus(EventBusConfig{EventQu
  EventBus asyncBus(EventBusConfig{EventQueuePolicy{4096,QueueOverflow::RejectNewest},4,true});
  asyncBus.Router().SetAllowUnregisteredLocal(true);
  std::atomic<std::uint64_t> completions{0},delivered{0},invalid{0};
- EventSubscriptionOptions churnOptions;churnOptions.maxPendingDeliveries=2048;
+ EventSubscriptionOptions churnOptions;churnOptions.maxPendingDeliveries=2048;churnOptions.maxAsyncInFlight=4;
  auto subscription=asyncBus.Subscribe<ChurnEvent>([&](const ChurnEvent&){delivered.fetch_add(1,std::memory_order_relaxed);},churnOptions);
  std::thread churn([&]{
   for(int i=0;i<256;++i){
