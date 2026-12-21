@@ -459,3 +459,7 @@ AssetReferenceResolution هي خدمة حسم الهوية والوجهة للم
 AssetReferenceResolution هي طبقة الثقة التي تمنع أن يتحول المرجع القديم إلى ارتباط خاطئ. يجب أن تعرف المنظومة متى تثق بالهوية، ومتى تستخدم دليلاً احتياطياً، ومتى ترفض الحل، ومتى تطلب تدخلاً بشرياً. ويجب أن تجعل كل قرار قابلاً للتفسير والتحقق والتراجع، وأن تحمي المشروع من المسارات غير الآمنة ومن استبدال المحتوى ومن اختلاط هويات الأصول.
 
 **النتيجة النهائية المطلوبة:** لا يُقبل أي مرجع بوصفه محلولاً لمجرد العثور على ملف؛ بل يجب إثبات هوية الأصل ونطاقه ونوعه وسلامة الوصول إليه وفق سياسة معلنة، وتقديم دليل يمكن لبقية GPlatform الاعتماد عليه دون تخمين أو فقد صامت أو تجاوز أمني.
+
+## Canonical reference boundary
+
+AssetReferenceResolution consumes the canonical `GPlatform::Project::AssetReference`, `AssetType`, `ProjectId` and `RegistryNamespace` types owned exclusively by Level 2 AssetRegistry. This system owns resolution algorithms, evidence/provenance, policy, diagnostics and rebind plans/application. It does not own durable asset identity, generate canonical asset IDs, redefine AssetReference, or maintain an independent registry. Any public API in this system must include/reference the AssetRegistry-owned type rather than declare a parallel one.
