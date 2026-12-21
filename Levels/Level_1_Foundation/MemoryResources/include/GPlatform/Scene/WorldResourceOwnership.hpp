@@ -233,7 +233,11 @@ namespace GPlatform::Scene
                         if (it->second.ownerWorld != worldId || !it->second.ownerActive)
                             continue;
                         it->second.ownerActive = false;
-                        if (it->second.leases == 0) found = it;
+                        if (it->second.leases == 0)
+                        {
+                            found = it;
+                            break;
+                        }
                     }
                     if (found == state.entries.end()) return;
                     retired = state.entries.extract(found);
