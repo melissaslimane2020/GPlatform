@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <limits>
+#include <stdexcept>
 #include <new>
 
 namespace Engine {
@@ -15,10 +17,19 @@ class StackArena final {
     std::byte* storage_{};
     std::size_t capacity_{};
     std::size_t offset_{};
+    const std::uint64_t identity_{NextIdentity()};
+    std::uint64_t generation_{1};
+    inline static std::atomic<std::uint64_t> next_identity_{1};
     mutable std::mutex mutex_;
 
+    static std::uint64_t NextIdentity() {
+        const auto identity = next_identity_.fetch_add(1, std::memory_order_relaxed);
+        if (identity == 0) throw std::overflow_error("StackArena identity space exhausted");
+        return identity;
+    }
+
 public:
-    struct Marker { std::size_t offset{}; };
+    struct Marker { std::size_t offset{}; std::uint64_t arena_identity{}; std::uint64_t generation{}; };
 
     explicit StackArena(std::size_t bytes)
         : allocator_(&owned_allocator_), capacity_(bytes) {
@@ -65,12 +76,12 @@ public:
 
     Marker mark() const noexcept {
         std::lock_guard lock(mutex_);
-        return {offset_};
+        return {offset_, identity_, generation_};
     }
 
     bool rewind(Marker marker) noexcept {
         std::lock_guard lock(mutex_);
-        if (marker.offset > offset_) return false;
+        if (marker.arena_identity != identity_ || marker.generation == 0 || marker.generation != generation_ || marker.offset > offset_) return false;
         offset_ = marker.offset;
         return true;
     }
@@ -78,6 +89,8 @@ public:
     void reset() noexcept {
         std::lock_guard lock(mutex_);
         offset_ = 0;
+        if (generation_ != std::numeric_limits<std::uint64_t>::max()) ++generation_;
+        else generation_ = 0;
     }
 
     std::size_t used() const noexcept {
