@@ -565,7 +565,8 @@ dependencies {{ {chr(10).join(dependency_lines)} }}
 ''')
         perms = "\n".join(f' <uses-permission android:name="{html.escape(x, quote=True)}" />' for x in m["android"].get("permissions", []))
         feats = "\n".join(f' <uses-feature android:name="{html.escape(x["name"], quote=True)}" android:required="{str(x["required"]).lower()}" />' for x in m["android"].get("features", []))
-        ads_metadata = f"  <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"{m["ads"]["appId"]}\" />\\n" if "ads" in m else ""
+        ads_app_id = m["ads"]["appId"] if "ads" in m else ""
+        ads_metadata = f'  <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="{ads_app_id}" />\n' if ads_app_id else ""
         write(app / "src/main/AndroidManifest.xml", f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 {perms}
 {feats}
