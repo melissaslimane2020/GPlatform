@@ -99,6 +99,17 @@ int main() {
     assert(receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
     assert(decrypted == plaintext);
 
+    std::vector<std::byte> proofForRetiringKey;
+    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
+        "node-a", "key-a", keyA, Clock::now(), proofForRetiringKey));
+    assert(sender.Authenticate("node-a", proofForRetiringKey));
+    std::vector<std::byte> encryptedWithRetiringProof;
+    assert(sender.ProtectFrame("node-a", "events.alpha", proofForRetiringKey,
+                               plaintext, encryptedWithRetiringProof, error));
+    assert(receiver.UnprotectFrame("node-a", "events.alpha", {},
+                                   encryptedWithRetiringProof, decrypted, error));
+    assert(decrypted == plaintext);
+
     // Exercise the complete Node path: the proof travels inside the encrypted
     // envelope and the receiver authenticates it before protocol decoding.
     auto senderTransport = std::make_shared<MemoryTransport>();
@@ -120,6 +131,11 @@ int main() {
     assert(nodePayload == plaintext && receivedHeader.sequence == 1);
     receiverTransport->inbound = senderTransport->sent;
     assert(!receiverNode.Receive("node-a", "events.alpha", {}, nodePayload, error));
+
+    std::vector<std::byte> staleProof;
+    assert(OpenSslSecurityProvider::CreateAuthenticationProof(
+        "node-a", "key-b", keyB, Clock::now() - std::chrono::minutes(5), staleProof));
+    assert(!sender.Authenticate("node-a", staleProof));
 
     // Expired credentials and explicit revocation fail closed.
     OpenSslSecurityProvider expiredProvider;
