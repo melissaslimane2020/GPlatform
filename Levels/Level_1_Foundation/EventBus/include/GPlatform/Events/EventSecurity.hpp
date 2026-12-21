@@ -1,5 +1,7 @@
 #pragma once
 #include "EventContext.hpp"
+#include <chrono>
+#include <cstdint>
 #include <cstddef>
 #include <string>
 #include <vector>
