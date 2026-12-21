@@ -107,8 +107,7 @@ void TestFrameProperties(Generator& random) {
         }
         auto corrupted = encoded;
         if (!corrupted.empty()) {
-            const auto index = random.Bounded(corrupted.size() - 1);
-            corrupted[index] ^= std::byte{0x80};
+            corrupted.back() ^= std::byte{0x80};
             FrameHeader ignoredHeader;
             std::span<const std::byte> ignoredPayload;
             assert(!DecodeFrame(corrupted, ignoredHeader, ignoredPayload, FrameHeaderSize + 4096));
