@@ -10,7 +10,7 @@ add_subdirectory(../AudioEditorWindow)
 add_executable(GPlatform WIN32
     src/WinMain.cpp
     "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/editor/LogViewerWindow.cpp"
     "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/WindowsEditorHost.cpp"
 )
