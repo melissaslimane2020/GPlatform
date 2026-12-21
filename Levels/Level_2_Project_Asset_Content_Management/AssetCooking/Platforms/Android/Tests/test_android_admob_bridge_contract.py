@@ -22,7 +22,7 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
             self.source,
             r"private static void emitReward\(Unit unit, UnitState state, long requestId, RewardItem reward\)",
         )
-        calls = re.findall(r"emitReward\(([^()]*)\);", self.source)
+        calls = re.findall(r"emitReward\(([^()]*)\)\)?;", self.source)
         self.assertEqual(
             calls,
             ["unit, state, requestId, reward", "unit, state, requestId, reward"],
