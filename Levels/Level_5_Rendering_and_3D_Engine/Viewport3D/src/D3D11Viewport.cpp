@@ -457,8 +457,9 @@ namespace GPlatform::Renderer
             }
             return 0;
         case WM_MOUSEWHEEL:
-            self->m_cameraDistance -= static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / 120.0f * 0.7f;
-            self->m_cameraDistance = (std::clamp)(self->m_cameraDistance, 2.5f, 30.0f);
+            self->m_cameraDistance -= static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / 120.0f *
+                (std::max)(self->m_cameraDistance * 0.1f, 1.0e-3f);
+            self->m_cameraDistance = (std::clamp)(self->m_cameraDistance, 1.0e-3f, 1.0e6f);
             return 0;
         case WM_KEYDOWN:
             if(self->m_modelingMesh && (GetKeyState(VK_CONTROL)&0x8000)!=0)
@@ -553,7 +554,7 @@ namespace GPlatform::Renderer
         m_modelingUndo.Clear();
         m_modelingMesh = mesh;
         m_editableMeshDirty = mesh != nullptr;
-        if (!mesh) (void)m_sceneRenderer.SetPreviewMesh(nullptr);
+        if (!mesh) (void)SetPreviewMesh(nullptr);
     }
 
     void D3D11Viewport::SetSelectionMode(const Modeling::SelectionMode mode) noexcept
@@ -574,7 +575,7 @@ namespace GPlatform::Renderer
                 asset->vertices.push_back(out);
             }
             asset->indices=m_modelingMesh->indices;
-            (void)m_sceneRenderer.SetPreviewMesh(std::move(asset));
+            (void)SetPreviewMesh(std::move(asset));
             m_editableMeshDirty=false;
         } catch (...) {}
     }
@@ -582,16 +583,19 @@ namespace GPlatform::Renderer
     bool D3D11Viewport::ProjectModelPoint(const Modeling::Vec3& point,float& x,float& y,float& depth) const noexcept
     {
         if(!m_modelingMesh || m_width==0 || m_height==0)return false;
-        Modeling::Vec3 minimum{(std::numeric_limits<float>::max)(),(std::numeric_limits<float>::max)(),(std::numeric_limits<float>::max)()};
-        Modeling::Vec3 maximum{(std::numeric_limits<float>::lowest)(),(std::numeric_limits<float>::lowest)(),(std::numeric_limits<float>::lowest)()};
-        for(const auto& v:m_modelingMesh->vertices){minimum.x=(std::min)(minimum.x,v.position.x);minimum.y=(std::min)(minimum.y,v.position.y);minimum.z=(std::min)(minimum.z,v.position.z);maximum.x=(std::max)(maximum.x,v.position.x);maximum.y=(std::max)(maximum.y,v.position.y);maximum.z=(std::max)(maximum.z,v.position.z);}
-        const float extent=(std::max)({maximum.x-minimum.x,maximum.y-minimum.y,maximum.z-minimum.z});
-        const float norm=extent>1.0e-6f?2.0f/extent:1.0f;
-        const XMFLOAT3 center{(minimum.x+maximum.x)*0.5f,(minimum.y+maximum.y)*0.5f,(minimum.z+maximum.z)*0.5f};
-        const XMVECTOR eye=XMVectorSet(std::sin(m_cameraYaw)*m_cameraDistance*std::cos(m_cameraPitch),std::sin(m_cameraPitch)*m_cameraDistance,-std::cos(m_cameraYaw)*m_cameraDistance*std::cos(m_cameraPitch),0);
-        const auto view=XMMatrixLookAtLH(eye,XMVectorZero(),XMVectorSet(0,1,0,0));
-        const auto projection=XMMatrixPerspectiveFovLH(XMConvertToRadians(45.0f),static_cast<float>(m_width)/static_cast<float>(m_height),0.1f,100.0f);
-        const XMVECTOR p=XMVectorSet((point.x-center.x)*norm,(point.y-center.y)*norm,(point.z-center.z)*norm,1);
+        const XMVECTOR focus = XMLoadFloat3(&m_cameraFocus);
+        const XMVECTOR eyeOffset = XMVectorSet(
+            std::sin(m_cameraYaw) * m_cameraDistance * std::cos(m_cameraPitch),
+            std::sin(m_cameraPitch) * m_cameraDistance,
+            -std::cos(m_cameraYaw) * m_cameraDistance * std::cos(m_cameraPitch), 0.0f);
+        const auto view=XMMatrixLookAtLH(XMVectorAdd(focus, eyeOffset), focus, XMVectorSet(0,1,0,0));
+        const float nearPlane = m_previewCameraFit
+            ? (std::max)(0.001f, m_cameraDistance - m_previewCameraRadius * 1.5f) : 0.1f;
+        const float farPlane = m_previewCameraFit
+            ? (std::max)(nearPlane + 1.0f, m_cameraDistance + m_previewCameraRadius * 2.5f) : 100.0f;
+        const auto projection=XMMatrixPerspectiveFovLH(XMConvertToRadians(45.0f),
+            static_cast<float>(m_width)/static_cast<float>(m_height),nearPlane,farPlane);
+        const XMVECTOR p=XMVectorSet(point.x,point.y,point.z,1.0f);
         XMFLOAT4 clip{};XMStoreFloat4(&clip,XMVector4Transform(p,view*projection));
         if(clip.w<=0.001f)return false;
         x=(clip.x/clip.w*0.5f+0.5f)*static_cast<float>(m_width);
@@ -836,8 +840,72 @@ namespace GPlatform::Renderer
 
 
 
+    void D3D11Viewport::UpdatePreviewCamera(const Project::MeshAsset* mesh) noexcept
+    {
+        if (!mesh || mesh->vertices.empty())
+        {
+            m_cameraFocus = XMFLOAT3{0.0f, 0.0f, 0.0f};
+            m_previewCameraRadius = 0.0f;
+            m_previewCameraFit = false;
+            m_cameraDistance = 7.0f;
+            return;
+        }
+
+        float minimum[3]{
+            (std::numeric_limits<float>::max)(),
+            (std::numeric_limits<float>::max)(),
+            (std::numeric_limits<float>::max)()
+        };
+        float maximum[3]{
+            (std::numeric_limits<float>::lowest)(),
+            (std::numeric_limits<float>::lowest)(),
+            (std::numeric_limits<float>::lowest)()
+        };
+        for (const auto& vertex : mesh->vertices)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const float coordinate = vertex.position[axis];
+                if (!std::isfinite(coordinate))
+                {
+                    m_previewCameraFit = false;
+                    return;
+                }
+                minimum[axis] = (std::min)(minimum[axis], coordinate);
+                maximum[axis] = (std::max)(maximum[axis], coordinate);
+            }
+        }
+
+        m_cameraFocus = XMFLOAT3{
+            (minimum[0] + maximum[0]) * 0.5f,
+            (minimum[1] + maximum[1]) * 0.5f,
+            (minimum[2] + maximum[2]) * 0.5f
+        };
+        float radiusSquared = 0.0f;
+        for (const auto& vertex : mesh->vertices)
+        {
+            const float dx = vertex.position[0] - m_cameraFocus.x;
+            const float dy = vertex.position[1] - m_cameraFocus.y;
+            const float dz = vertex.position[2] - m_cameraFocus.z;
+            radiusSquared = (std::max)(radiusSquared, dx * dx + dy * dy + dz * dz);
+        }
+        m_previewCameraRadius = (std::max)(std::sqrt(radiusSquared), 1.0e-3f);
+        const float aspect = m_height > 0
+            ? static_cast<float>((std::max)(m_width, 1U)) / static_cast<float>(m_height) : 1.0f;
+        constexpr float verticalHalfFov = XMConvertToRadians(22.5f);
+        const float horizontalHalfFov = std::atan(std::tan(verticalHalfFov) * aspect);
+        const float limitingHalfFov = (std::min)(verticalHalfFov, horizontalHalfFov);
+        m_cameraDistance = m_previewCameraRadius / std::sin(limitingHalfFov) * 1.15f;
+        m_cameraDistance = (std::clamp)(m_cameraDistance, 1.0e-3f, 1.0e6f);
+        m_previewCameraFit = true;
+    }
+
     bool D3D11Viewport::SetPreviewMesh(std::shared_ptr<const Project::MeshAsset> mesh) noexcept
-    { return m_sceneRenderer.SetPreviewMesh(std::move(mesh)); }
+    {
+        if (!m_sceneRenderer.SetPreviewMesh(mesh)) return false;
+        UpdatePreviewCamera(mesh.get());
+        return true;
+    }
     bool D3D11Viewport::SetModelAsset(const std::string& assetGuid, std::shared_ptr<const Project::MeshAsset> mesh) noexcept
     {
         if (assetGuid.empty() || !mesh || mesh->vertices.empty() ||
@@ -916,9 +984,8 @@ namespace GPlatform::Renderer
                 Modeling::Vec3 maximum{(std::numeric_limits<float>::lowest)(),(std::numeric_limits<float>::lowest)(),(std::numeric_limits<float>::lowest)()};
                 for(const auto& v:m_modelingMesh->vertices){minimum.x=(std::min)(minimum.x,v.position.x);minimum.y=(std::min)(minimum.y,v.position.y);minimum.z=(std::min)(minimum.z,v.position.z);maximum.x=(std::max)(maximum.x,v.position.x);maximum.y=(std::max)(maximum.y,v.position.y);maximum.z=(std::max)(maximum.z,v.position.z);}
                 const float extent=(std::max)({maximum.x-minimum.x,maximum.y-minimum.y,maximum.z-minimum.z});
-                const float norm=extent>1.0e-6f?2.0f/extent:1.0f;
-                const XMFLOAT3 origin{(center.x-(minimum.x+maximum.x)*0.5f)*norm,(center.y-(minimum.y+maximum.y)*0.5f)*norm,(center.z-(minimum.z+maximum.z)*0.5f)*norm};
-                constexpr float length=0.72f;
+                const XMFLOAT3 origin{center.x, center.y, center.z};
+                const float length = (std::max)(extent * 0.36f, 1.0e-3f);
                 const Vertex gizmoVertices[]{
                     {origin,{1.0f,0.18f,0.16f}},{{origin.x+length,origin.y,origin.z},{1.0f,0.18f,0.16f}},
                     {origin,{0.20f,1.0f,0.30f}},{{origin.x,origin.y+length,origin.z},{0.20f,1.0f,0.30f}},
@@ -999,12 +1066,19 @@ namespace GPlatform::Renderer
 
         const float viewportAspect = static_cast<float>(m_width) / static_cast<float>(m_height);
         const float horizontalDistance = m_cameraDistance * std::cos(m_cameraPitch);
-        const XMVECTOR eye = XMVectorSet(std::sin(m_cameraYaw) * horizontalDistance,
-            std::sin(m_cameraPitch) * m_cameraDistance, -std::cos(m_cameraYaw) * horizontalDistance, 0.0f);
-        const XMVECTOR focus = XMVectorZero();
+        const XMVECTOR focus = XMLoadFloat3(&m_cameraFocus);
+        const XMVECTOR eye = XMVectorAdd(focus, XMVectorSet(
+            std::sin(m_cameraYaw) * horizontalDistance,
+            std::sin(m_cameraPitch) * m_cameraDistance,
+            -std::cos(m_cameraYaw) * horizontalDistance, 0.0f));
         const XMVECTOR up = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
+        const float nearPlane = m_previewCameraFit
+            ? (std::max)(0.001f, m_cameraDistance - m_previewCameraRadius * 1.5f) : 0.1f;
+        const float farPlane = m_previewCameraFit
+            ? (std::max)(nearPlane + 1.0f, m_cameraDistance + m_previewCameraRadius * 2.5f) : 100.0f;
         XMMATRIX view = XMMatrixLookAtLH(eye, focus, up);
-        XMMATRIX projection = XMMatrixPerspectiveFovLH(XMConvertToRadians(45.0f), viewportAspect, 0.1f, 100.0f);
+        XMMATRIX projection = XMMatrixPerspectiveFovLH(
+            XMConvertToRadians(45.0f), viewportAspect, nearPlane, farPlane);
         // Runtime CameraSystem stores matrices in the scene column-vector convention.
         if (scene && !m_modelingMesh)
         {
