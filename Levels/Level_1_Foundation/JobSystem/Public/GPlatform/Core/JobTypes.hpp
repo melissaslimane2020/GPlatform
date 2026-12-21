@@ -8,6 +8,7 @@
 #include <vector>
 namespace GPlatform::Core {
 enum class JobPriority : std::uint8_t { Critical=0, High=1, Normal=2, Low=3, Background=4 };
+enum class JobServiceClass : std::uint8_t { Interactive=0, Production=1, Background=2, Maintenance=3 };
 class JobDeadlineExceeded final : public std::runtime_error
 {
 public:
