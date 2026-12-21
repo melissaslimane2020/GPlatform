@@ -9,6 +9,8 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -60,6 +62,17 @@ OpenSslSecurityProvider::OpenSslSecurityProvider(std::chrono::seconds skew)
     : clockSkew_(skew) {
     if (skew < std::chrono::seconds::zero() || skew > std::chrono::minutes(5))
         throw std::invalid_argument("Authentication clock skew must be between 0 and 5 minutes");
+}
+
+OpenSslSecurityProvider::~OpenSslSecurityProvider() {
+    std::scoped_lock lock(mutex_);
+    for (auto& [peer, record] : peers_) {
+        (void)peer;
+        for (auto& [id, key] : record.keys) {
+            (void)id;
+            OPENSSL_cleanse(key.credential.key.data(), key.credential.key.size());
+        }
+    }
 }
 
 bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
@@ -164,7 +177,7 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     }
     const auto input = ProofMacInput(peer, proof.first(prefixLength));
     std::array<unsigned char, MacBytes> expected{};
-    if (!HmacSha256(credential.key, input, expected)) return false;
+    if (!HmacSha256(credential.key, input, expected)) { OPENSSL_cleanse(credential.key.data(), credential.key.size()); return false; }
     const bool valid = CRYPTO_memcmp(expected.data(), proof.data() + prefixLength, MacBytes) == 0;
     OPENSSL_cleanse(expected.data(), expected.size());
     OPENSSL_cleanse(credential.key.data(), credential.key.size());
@@ -176,6 +189,9 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     replayKey.push_back(':');
     replayKey.append(reinterpret_cast<const char*>(proof.data() + 2 + keyLength + 8), ProofNonceBytes);
     std::scoped_lock lock(mutex_);
+    PeerKey stillValid;
+    if (!FindUsableKeyLocked(peer, keyId, now, stillValid)) return false;
+    OPENSSL_cleanse(stillValid.key.data(), stillValid.key.size());
     for (auto it = usedProofs_.begin(); it != usedProofs_.end();) {
         if (it->second + clockSkew_ < now) it = usedProofs_.erase(it);
         else ++it;
