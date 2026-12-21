@@ -76,7 +76,8 @@ std::vector<std::byte> ReadBytes(const std::filesystem::path& path) {
     const std::string raw{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     std::vector<std::byte> result;
     result.reserve(raw.size());
-    for (const unsigned char value : raw) result.push_back(static_cast<std::byte>(value));
+    for (const char value : raw)
+        result.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
     return result;
 }
 
