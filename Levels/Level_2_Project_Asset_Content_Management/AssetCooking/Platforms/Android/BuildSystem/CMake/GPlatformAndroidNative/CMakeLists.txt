@@ -84,6 +84,13 @@ add_subdirectory(
 add_subdirectory(
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/VulkanBackend"
     "${CMAKE_CURRENT_BINARY_DIR}/Level_5_AndroidRenderer")
+# Localization is a game/runtime service owned by Level 6. Build the same
+# implementation used by desktop games and Studio, rather than introducing an
+# Android-only translation implementation.
+add_subdirectory(
+    "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/LocalizationRuntime"
+    "${CMAKE_CURRENT_BINARY_DIR}/Level_6_LocalizationRuntime")
+
 add_subdirectory(
     "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/AndroidGameRuntime"
     "${CMAKE_CURRENT_BINARY_DIR}/Level_6_AndroidRuntime")
@@ -109,13 +116,15 @@ target_link_libraries(GPlatformAndroidNative INTERFACE
     GPlatformAndroidGraphicsBackend
     GPlatformAndroidHostCoordinator
     GPlatformAndroidAudio
-    GPlatformAndroidAssetProvider)
+    GPlatformAndroidAssetProvider
+    GPlatformLocalizationRuntime)
 
 add_custom_target(GPlatformAndroidNativeArtifacts
     DEPENDS
         GPlatformJobSystem
         GPlatformAndroidGraphicsBackend
         GPlatformAndroidAudio
-        GPlatformAndroidAssetProvider)
+        GPlatformAndroidAssetProvider
+        GPlatformLocalizationRuntime)
 
 message(STATUS "GPlatform Android native build: ABI=${_gplatform_android_abi}; NDK=${_gplatform_expected_ndk}; CMake=${CMAKE_VERSION}; STL=c++_shared")
