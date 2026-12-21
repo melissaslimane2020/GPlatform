@@ -28,7 +28,7 @@ int main()
         Configuration base;
         std::vector<ConfigurationValidationIssue> issues;
         Require(ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
-            std::filesystem::path("Config") / "Profiles", base, &issues),
+            std::filesystem::path(GPLATFORM_SOURCE_DIR) / "Levels/Level_1_Foundation/Configuration/Profiles", base, &issues),
             "could not load schema-backed defaults/profile for layering test");
 
         {
