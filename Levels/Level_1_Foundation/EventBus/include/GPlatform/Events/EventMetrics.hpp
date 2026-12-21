@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 namespace GPlatform::Events {
 enum class EventLatencyKind:std::uint8_t{EnqueueToDispatch,Callback,RetryAttempt,Acknowledgement,StorageFlush,Count};
@@ -16,7 +17,7 @@ struct EventMetricDimensions{std::string_view consumerId{},eventType{},tenantId{
 struct EventDimensionCounterSnapshot{EventMetricDimension dimension=EventMetricDimension::Consumer;std::uint8_t bucket=0;std::uint64_t published=0,delivered=0,failed=0,rejected=0;};
 struct EventMetricsSnapshot{
  std::uint64_t published=0,delivered=0,failed=0,rejected=0,queued=0,cancelled=0,slowCallbacks=0,consumerAdmissionRejected=0;
- std::uint64_t queueDepth=0,activeDispatches=0,pendingTasks=0,oldestEventAgeMicros=0;
+ std::uint64_t queueDepth=0,activeDispatches=0,pendingTasks=0,oldestEventAgeMicros=0;bool storageHealthy=true,transportHealthy=true,retryWorkerRunning=false;
  std::array<EventLatencyHistogramSnapshot,static_cast<std::size_t>(EventLatencyKind::Count)>latency{};
  EventLatencyHistogramSnapshot enqueueToDispatch{};
  std::array<EventDimensionCounterSnapshot,static_cast<std::size_t>(EventMetricDimension::Count)*EventMetricDimensionBucketCount>dimensions{};
@@ -36,12 +37,12 @@ public:
  void Published()noexcept{published_++;}void Delivered(std::uint64_t n=1)noexcept{delivered_+=n;}void Failed()noexcept{failed_++;}void Rejected()noexcept{rejected_++;}void Queued()noexcept{queued_++;}void Cancelled(std::uint64_t n=1)noexcept{cancelled_+=n;}void SlowCallback()noexcept{slowCallbacks_++;}void ConsumerAdmissionRejected()noexcept{consumerAdmissionRejected_++;}
  void ObserveLatency(EventLatencyKind k,std::chrono::steady_clock::duration d)noexcept{auto i=static_cast<std::size_t>(k);if(i<latency_.size())latency_[i].Observe(d);}
  void RecordOutcome(const EventMetricDimensions&d,EventMetricOutcome o)noexcept{Record(EventMetricDimension::Consumer,d.consumerId,o);Record(EventMetricDimension::EventType,d.eventType,o);Record(EventMetricDimension::Tenant,d.tenantId,o);}
- void SetGauges(std::uint64_t q,std::uint64_t a,std::uint64_t p,std::uint64_t oldest)noexcept{queueDepth_=q;activeDispatches_=a;pendingTasks_=p;oldestEventAgeMicros_=oldest;}
- template<class F>auto Measure(EventLatencyKind k,F&&f){auto start=std::chrono::steady_clock::now();try{auto r=std::forward<F>(f)();ObserveLatency(k,std::chrono::steady_clock::now()-start);return r;}catch(...){ObserveLatency(k,std::chrono::steady_clock::now()-start);throw;}}
- EventMetricsSnapshot Snapshot()const noexcept{EventMetricsSnapshot s;s.published=published_.load();s.delivered=delivered_.load();s.failed=failed_.load();s.rejected=rejected_.load();s.queued=queued_.load();s.cancelled=cancelled_.load();s.slowCallbacks=slowCallbacks_.load();s.consumerAdmissionRejected=consumerAdmissionRejected_.load();s.queueDepth=queueDepth_.load();s.activeDispatches=activeDispatches_.load();s.pendingTasks=pendingTasks_.load();s.oldestEventAgeMicros=oldestEventAgeMicros_.load();for(std::size_t i=0;i<latency_.size();++i)s.latency[i]=latency_[i].Snapshot();for(std::size_t d=0;d<static_cast<std::size_t>(EventMetricDimension::Count);++d)for(std::size_t b=0;b<EventMetricDimensionBucketCount;++b){auto&x=dimensions_[d*EventMetricDimensionBucketCount+b];auto&y=s.dimensions[d*EventMetricDimensionBucketCount+b];y.dimension=static_cast<EventMetricDimension>(d);y.bucket=static_cast<std::uint8_t>(b);y.published=x.published.load();y.delivered=x.delivered.load();y.failed=x.failed.load();y.rejected=x.rejected.load();}return s;}
+ void SetGauges(std::uint64_t q,std::uint64_t a,std::uint64_t p,std::uint64_t oldest)noexcept{queueDepth_=q;activeDispatches_=a;pendingTasks_=p;oldestEventAgeMicros_=oldest;}void SetStorageHealth(bool v)noexcept{storageHealthy_=v;}void SetTransportHealth(bool v)noexcept{transportHealthy_=v;}void SetRetryWorkerRunning(bool v)noexcept{retryWorkerRunning_=v;}
+ template<class F>auto Measure(EventLatencyKind k,F&&f){auto start=std::chrono::steady_clock::now();try{auto r=std::forward<F>(f)();ObserveLatency(k,std::chrono::steady_clock::now()-start);if(k==EventLatencyKind::StorageFlush){if constexpr(std::is_same_v<std::remove_cvref_t<decltype(r)>,bool>)SetStorageHealth(r);}return r;}catch(...){ObserveLatency(k,std::chrono::steady_clock::now()-start);if(k==EventLatencyKind::StorageFlush)SetStorageHealth(false);throw;}}
+ EventMetricsSnapshot Snapshot()const noexcept{EventMetricsSnapshot s;s.published=published_.load();s.delivered=delivered_.load();s.failed=failed_.load();s.rejected=rejected_.load();s.queued=queued_.load();s.cancelled=cancelled_.load();s.slowCallbacks=slowCallbacks_.load();s.consumerAdmissionRejected=consumerAdmissionRejected_.load();s.queueDepth=queueDepth_.load();s.activeDispatches=activeDispatches_.load();s.pendingTasks=pendingTasks_.load();s.oldestEventAgeMicros=oldestEventAgeMicros_.load();s.storageHealthy=storageHealthy_.load();s.transportHealthy=transportHealthy_.load();s.retryWorkerRunning=retryWorkerRunning_.load();for(std::size_t i=0;i<latency_.size();++i)s.latency[i]=latency_[i].Snapshot();for(std::size_t d=0;d<static_cast<std::size_t>(EventMetricDimension::Count);++d)for(std::size_t b=0;b<EventMetricDimensionBucketCount;++b){auto&x=dimensions_[d*EventMetricDimensionBucketCount+b];auto&y=s.dimensions[d*EventMetricDimensionBucketCount+b];y.dimension=static_cast<EventMetricDimension>(d);y.bucket=static_cast<std::uint8_t>(b);y.published=x.published.load();y.delivered=x.delivered.load();y.failed=x.failed.load();y.rejected=x.rejected.load();}return s;}
  void ExportTo(EventMetricsExporter&e)const{e.Export(Snapshot());}
 private:
- std::atomic<std::uint64_t>published_{0},delivered_{0},failed_{0},rejected_{0},queued_{0},cancelled_{0},slowCallbacks_{0},consumerAdmissionRejected_{0},queueDepth_{0},activeDispatches_{0},pendingTasks_{0},oldestEventAgeMicros_{0};
+ std::atomic<std::uint64_t>published_{0},delivered_{0},failed_{0},rejected_{0},queued_{0},cancelled_{0},slowCallbacks_{0},consumerAdmissionRejected_{0},queueDepth_{0},activeDispatches_{0},pendingTasks_{0},oldestEventAgeMicros_{0};std::atomic<bool>storageHealthy_{true},transportHealthy_{true},retryWorkerRunning_{false};
  std::array<EventLatencyHistogram,static_cast<std::size_t>(EventLatencyKind::Count)>latency_{};
  std::array<Counters,static_cast<std::size_t>(EventMetricDimension::Count)*EventMetricDimensionBucketCount>dimensions_{};
 };

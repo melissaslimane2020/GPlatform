@@ -12,7 +12,7 @@
 #include <stop_token>
 #include <thread>
 namespace GPlatform::Events {
-struct DistributedOutboxRetrySnapshot { std::uint64_t attempts=0,sent=0,sendFailures=0,exhausted=0,quarantined=0,storageFailures=0; bool running=false,stopping=false; EventLatencyHistogramSnapshot retryLatency{},storageLatency{}; };
+struct DistributedOutboxRetrySnapshot { std::uint64_t attempts=0,sent=0,sendFailures=0,exhausted=0,quarantined=0,storageFailures=0; bool running=false,stopping=false,storageHealthy=true,transportHealthy=true; EventLatencyHistogramSnapshot retryLatency{},storageLatency{}; };
 class DistributedOutboxRetryWorker final:public std::enable_shared_from_this<DistributedOutboxRetryWorker> {
 public:
  using Sender=std::function<bool(const OutboxEvent&,std::string&,std::stop_token,std::chrono::steady_clock::time_point)>;

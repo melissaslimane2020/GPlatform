@@ -66,7 +66,7 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    const auto maxTimestamp=std::numeric_limits<std::int64_t>::max();
    if(ackTimeout_.count()>maxTimestamp-now||delay>maxTimestamp-(now+ackTimeout_.count())){if(!outbox_->ScheduleRetry(item.id,maxTimestamp,"retry schedule exceeds timestamp range")){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}continue;}
    const auto ackDeadline=now+ackTimeout_.count();const auto nextAttempt=ackDeadline+delay;
-   const auto storageStarted=std::chrono::steady_clock::now();const bool recorded=outbox_->RecordAttempt(item.id,now,ackDeadline,nextAttempt);storageLatency_.Observe(std::chrono::steady_clock::now()-storageStarted);if(!recorded){std::scoped_lock lock(mutex_);++metrics_.storageFailures;continue;}
+   const auto storageStarted=std::chrono::steady_clock::now();const bool recorded=outbox_->RecordAttempt(item.id,now,ackDeadline,nextAttempt);storageLatency_.Observe(std::chrono::steady_clock::now()-storageStarted);if(!recorded){std::scoped_lock lock(mutex_);++metrics_.storageFailures;metrics_.storageHealthy=false;continue;}{std::scoped_lock lock(mutex_);metrics_.storageHealthy=true;}
    {std::scoped_lock lock(mutex_);++metrics_.attempts;}
    const auto sendStarted=std::chrono::steady_clock::now();
    const auto maxSteadyTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-sendStarted);
@@ -84,12 +84,12 @@ void DistributedOutboxRetryWorker::Run()noexcept{
    deadlineWatcher.request_stop();deadlineChanged.notify_all();retryLatency_.Observe(std::chrono::steady_clock::now()-sendStarted);
    if(stop.stop_requested())break;
    if(std::chrono::steady_clock::now()>=sendDeadline){sent=false;if(error.empty())error="Distributed sender exceeded its deadline";}
-   if(sent){std::scoped_lock lock(mutex_);++metrics_.sent;}
+   if(sent){std::scoped_lock lock(mutex_);++metrics_.sent;metrics_.transportHealthy=true;}
    else{
     if(error.empty())error="Distributed transport rejected the event";
     const auto afterSend=UnixMillis();const auto retryAt=delay>maxTimestamp-afterSend?maxTimestamp:afterSend+delay;
-    const auto retryStorageStarted=std::chrono::steady_clock::now();const bool scheduled=outbox_->ScheduleRetry(item.id,retryAt,error);storageLatency_.Observe(std::chrono::steady_clock::now()-retryStorageStarted);if(!scheduled){std::scoped_lock lock(mutex_);++metrics_.storageFailures;}
-    std::scoped_lock lock(mutex_);++metrics_.sendFailures;
+    const auto retryStorageStarted=std::chrono::steady_clock::now();const bool scheduled=outbox_->ScheduleRetry(item.id,retryAt,error);storageLatency_.Observe(std::chrono::steady_clock::now()-retryStorageStarted);if(!scheduled){std::scoped_lock lock(mutex_);++metrics_.storageFailures;metrics_.storageHealthy=false;}else{std::scoped_lock lock(mutex_);metrics_.storageHealthy=true;}
+    std::scoped_lock lock(mutex_);++metrics_.sendFailures;metrics_.transportHealthy=false;
    }
   }
   std::unique_lock lock(mutex_);changed_.wait_for(lock,pollInterval_,[&]{return stop.stop_requested();});
