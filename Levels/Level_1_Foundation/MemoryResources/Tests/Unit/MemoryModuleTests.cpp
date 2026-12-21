@@ -263,7 +263,7 @@ int main(){
  auto pool_lease = leased_manager.lease_pool("leased-pool");
  assert(arena_lease && pool_lease);
  assert(arena_lease->capacity() == 128);
- assert(pool_lease->capacity() == 4);
+ assert(pool_lease->snapshot().capacity_blocks == 4);
  std::atomic<bool> lease_shutdown_finished{false};
  std::thread lease_shutdown([&] {
      assert(leased_manager.Shutdown());
