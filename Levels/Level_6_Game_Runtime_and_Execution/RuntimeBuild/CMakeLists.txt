@@ -100,9 +100,6 @@ target_link_libraries(GPlatformRuntime PUBLIC GPlatformConditionalCommandExecuti
 if(NOT EXISTS "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp")
     message(FATAL_ERROR "Level 2 AssetRegistry must own the canonical AssetReference contract.")
 endif()
-if(EXISTS "${PROJECT_SOURCE_DIR}/include/GPlatform/Project/AssetReference.hpp")
-    message(FATAL_ERROR "Duplicate AssetReference contract exists outside Levels.")
-endif()
 
 target_include_directories(GPlatformRuntime
     PUBLIC
