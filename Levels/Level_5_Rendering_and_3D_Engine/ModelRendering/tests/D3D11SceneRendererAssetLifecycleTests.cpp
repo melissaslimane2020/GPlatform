@@ -22,7 +22,7 @@ namespace GPlatform::Renderer
 {
     struct D3D11SceneRendererTestAccess
     {
-        struct VertexProbe { float position[3]; float color[3]; float texcoord[2]; };
+        struct VertexProbe { float position[3]; float color[3]; float normal[3]; float tangent[4]; float texcoord[2]; };
 
         static bool ReadFirstVertex(ID3D11Buffer* source, D3D11RenderCore& core,
             std::array<float, 3>& position) noexcept
@@ -57,6 +57,31 @@ namespace GPlatform::Renderer
             return model != renderer.m_gpuModels.end() &&
                 ReadFirstVertex(model->second.vertexBuffer.Get(), core, position);
         }
+
+        static bool ReadModelFirstVertexFrame(D3D11SceneRenderer& renderer, D3D11RenderCore& core,
+            const std::string& id, std::array<float, 3>& normal, std::array<float, 4>& tangent) noexcept
+        {
+            const auto model = renderer.m_gpuModels.find(id);
+            if (model == renderer.m_gpuModels.end() || !model->second.vertexBuffer ||
+                !core.Device() || !core.Context()) return false;
+            D3D11_BUFFER_DESC stagingDescription{};
+            stagingDescription.ByteWidth = sizeof(VertexProbe);
+            stagingDescription.Usage = D3D11_USAGE_STAGING;
+            stagingDescription.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
+            if (FAILED(core.Device()->CreateBuffer(&stagingDescription, nullptr, &staging))) return false;
+            const D3D11_BOX firstVertex{0, 0, 0, sizeof(VertexProbe), 1, 1};
+            core.Context()->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0,
+                model->second.vertexBuffer.Get(), 0, &firstVertex);
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (FAILED(core.Context()->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+            const auto* vertex = static_cast<const VertexProbe*>(mapped.pData);
+            normal = {vertex->normal[0], vertex->normal[1], vertex->normal[2]};
+            tangent = {vertex->tangent[0], vertex->tangent[1], vertex->tangent[2], vertex->tangent[3]};
+            core.Context()->Unmap(staging.Get(), 0);
+            return true;
+        }
+
     };
 }
 
@@ -154,6 +179,21 @@ namespace
             assert(std::abs(runtimePosition[axis] - expected[axis]) < 1.0e-5f);
             assert(std::abs(previewPosition[axis] - expected[axis]) < 1.0e-5f);
         }
+
+        // Normal remains a direction and the missing source tangent is generated
+        // from triangle positions/UVs before the vertex buffer is uploaded.
+        std::array<float, 3> uploadedNormal{};
+        std::array<float, 4> uploadedTangent{};
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadModelFirstVertexFrame(
+            renderer, core, "non-unit-model", uploadedNormal, uploadedTangent));
+        constexpr float expectedNormal[]{0.0f, 0.0f, 1.0f};
+        constexpr float expectedTangent[]{1.0f, 0.0f, 0.0f};
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            assert(std::abs(uploadedNormal[axis] - expectedNormal[axis]) < 1.0e-5f);
+            assert(std::abs(uploadedTangent[axis] - expectedTangent[axis]) < 1.0e-5f);
+        }
+        assert(std::abs(std::abs(uploadedTangent[3]) - 1.0f) < 1.0e-5f);
 
         renderer.Shutdown();
         core.Shutdown();
