@@ -181,6 +181,10 @@ int main() {
                       "Initialization attempt started.");
     assert(diagnosticEvents.diagnostics.back().state ==
            AndroidAdsInitializationState::Initializing);
+    sendSdkDiagnostic(GP_ANDROID_ADS_SDK_INIT_FAILED, 1, -1, 0, "GMA",
+                      "Initialization attempt failed: transient initialization exception");
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::Failed);
     sendSdkDiagnostic(GP_ANDROID_ADS_SDK_RETRY_SCHEDULED, 1, -1, 0, "GMA",
                       "retry_after_ms=1000; transient initialization exception");
     assert(diagnosticEvents.diagnostics.back().state ==
@@ -198,8 +202,8 @@ int main() {
                       "Initialization callback completed; total_latency_ms=215");
     assert(diagnosticEvents.diagnostics.back().state == AndroidAdsInitializationState::Ready);
     assert(diagnosticEvents.diagnostics.back().latencyMs == 215);
-    assert(diagnosticRuntime.InitializationDiagnostics().size() == 5);
-    assert(diagnosticEvents.diagnostics.size() == 5);
+    assert(diagnosticRuntime.InitializationDiagnostics().size() == 6);
+    assert(diagnosticEvents.diagnostics.size() == 6);
 
     // Unit-specific load failures are retained as component diagnostics as well.
     diagnosticRuntime.SetConsentAndSdkReady(true, true);
