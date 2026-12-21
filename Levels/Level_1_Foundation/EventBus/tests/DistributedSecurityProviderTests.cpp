@@ -66,6 +66,7 @@ int main() {
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-a", keyA, now, proof));
     assert(sender.AuthenticateOutbound("node-b", proof));
+    assert(!sender.AuthenticateOutbound("node-b", {}));
     std::vector<std::byte> encrypted;
     assert(sender.ProtectFrame("node-b", "events.alpha", proof, plaintext, encrypted, error));
     assert(encrypted != plaintext);
@@ -159,6 +160,7 @@ int main() {
     assert(!receiver.Authorize("node-a", "events.alpha"));
     assert(!sender.Authorize("node-b", "events.alpha"));
     assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encryptedB, decrypted, error));
-    assert(!sender.Authenticate("node-a", proofB));
+    assert(sender.AuthenticateOutbound("node-b", proofB));
+    assert(!senderNode.Send("node-b", "events.alpha", proofB, protocolFrame, error));
     return 0;
 }
