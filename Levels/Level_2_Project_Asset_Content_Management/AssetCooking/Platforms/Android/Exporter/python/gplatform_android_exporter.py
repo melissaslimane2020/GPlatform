@@ -195,6 +195,9 @@ def validate_admob_configuration(ads, build_variant=None):
             trigger = unit.get("trigger")
             require(isinstance(trigger, str) and trigger.strip(),
                     f"{label}.trigger is required")
+            if fmt == "app_open":
+                require(trigger in ("cold-start", "foreground-resume", "both"),
+                        f"{label}.trigger must be cold-start, foreground-resume, or both")
         for key in ("placement", "trigger"):
             if key in unit:
                 require(isinstance(unit[key], str) and unit[key].strip() and len(unit[key]) <= 128,
