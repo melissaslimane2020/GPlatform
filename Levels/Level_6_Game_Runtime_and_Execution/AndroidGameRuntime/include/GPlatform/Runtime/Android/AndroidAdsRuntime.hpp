@@ -25,6 +25,20 @@ enum class AndroidAdEventType : std::uint8_t {
     Loaded, LoadFailed, Shown, Impression, Clicked, Dismissed, ShowFailed, RewardEarned
 };
 
+enum class AndroidAdsInitializationState : std::uint8_t {
+    Unknown, Initializing, Ready, Failed, RetryScheduled, AdapterStatus, ComponentFailed
+};
+
+struct AndroidAdsDiagnostic final {
+    AndroidAdsInitializationState state{AndroidAdsInitializationState::Unknown};
+    std::uint32_t attempt{};
+    std::int32_t latencyMs{};
+    std::int32_t retryAfterMs{};
+    std::int32_t errorCode{};
+    std::string component;
+    std::string message;
+};
+
 struct AndroidAdUnit final {
     std::string key;
     AndroidAdFormat format{AndroidAdFormat::Banner};
@@ -62,6 +76,7 @@ class IAndroidAdsEvents {
 public:
     virtual ~IAndroidAdsEvents() = default;
     virtual void OnAdEvent(const AndroidAdEvent& event) noexcept = 0;
+    virtual void OnAdsDiagnostic(const AndroidAdsDiagnostic&) noexcept {}
 };
 
 /**
@@ -251,12 +266,66 @@ public:
     }
 
     void OnHostEvent(const GpAndroidAdEventV1& raw) noexcept {
-        if (raw.struct_size < sizeof(GpAndroidAdEventV1) || raw.request_id == 0 ||
-            raw.event_type < GP_ANDROID_AD_LOADED || raw.event_type > GP_ANDROID_AD_REWARD_EARNED ||
-            raw.unit_key[0] == '\0') return;
-        OnBackendEvent(AndroidAdEvent{
+        if (raw.struct_size < sizeof(GpAndroidAdEventV1) ||
+            raw.event_type < GP_ANDROID_AD_LOADED ||
+            raw.event_type > GP_ANDROID_ADS_ADAPTER_STATUS) return;
+
+        if (raw.event_type >= GP_ANDROID_ADS_SDK_INIT_STARTED) {
+            if (raw.request_id == 0 || std::string_view(raw.unit_key) != "__gplatform_sdk__")
+                return;
+            AndroidAdsDiagnostic diagnostic;
+            diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                raw.request_id, std::numeric_limits<std::uint32_t>::max()));
+            diagnostic.latencyMs = std::max<std::int32_t>(0, raw.reward_amount);
+            diagnostic.errorCode = raw.error_code;
+            diagnostic.component = raw.reward_item;
+            diagnostic.message = raw.message;
+            switch (raw.event_type) {
+            case GP_ANDROID_ADS_SDK_INIT_STARTED:
+                diagnostic.state = AndroidAdsInitializationState::Initializing; break;
+            case GP_ANDROID_ADS_SDK_INIT_COMPLETED:
+                diagnostic.state = AndroidAdsInitializationState::Ready; break;
+            case GP_ANDROID_ADS_SDK_INIT_FAILED:
+                diagnostic.state = AndroidAdsInitializationState::Failed; break;
+            case GP_ANDROID_ADS_SDK_RETRY_SCHEDULED:
+                diagnostic.state = AndroidAdsInitializationState::RetryScheduled;
+                if (std::sscanf(raw.message, "retry_after_ms=%d", &diagnostic.retryAfterMs) != 1)
+                    diagnostic.retryAfterMs = 0;
+                break;
+            case GP_ANDROID_ADS_ADAPTER_STATUS:
+                diagnostic.state = raw.error_code == 0
+                    ? AndroidAdsInitializationState::AdapterStatus
+                    : AndroidAdsInitializationState::ComponentFailed;
+                break;
+            default: return;
+            }
+            if (diagnostics_.size() == kMaxDiagnosticHistory) diagnostics_.erase(diagnostics_.begin());
+            diagnostics_.push_back(diagnostic);
+            events_.OnAdsDiagnostic(diagnostic);
+            return;
+        }
+
+        if (raw.request_id == 0 || raw.unit_key[0] == '\0') return;
+        const AndroidAdEvent event{
             raw.unit_key, raw.request_id, static_cast<AndroidAdEventType>(raw.event_type),
-            raw.error_code, raw.message, raw.reward_item, raw.reward_amount});
+            raw.error_code, raw.message, raw.reward_item, raw.reward_amount};
+        OnBackendEvent(event);
+        if (event.type == AndroidAdEventType::LoadFailed) {
+            AndroidAdsDiagnostic diagnostic;
+            diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
+            diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                event.requestId, std::numeric_limits<std::uint32_t>::max()));
+            diagnostic.errorCode = event.errorCode;
+            diagnostic.component = event.key;
+            diagnostic.message = event.message;
+            if (diagnostics_.size() == kMaxDiagnosticHistory) diagnostics_.erase(diagnostics_.begin());
+            diagnostics_.push_back(diagnostic);
+            events_.OnAdsDiagnostic(diagnostic);
+        }
+    }
+
+    [[nodiscard]] const std::vector<AndroidAdsDiagnostic>& InitializationDiagnostics() const noexcept {
+        return diagnostics_;
     }
 
     [[nodiscard]] AndroidAdState State(std::string_view key) const noexcept {
@@ -270,6 +339,7 @@ public:
     }
 
 private:
+    static constexpr std::size_t kMaxDiagnosticHistory = 128;
     void RefreshHostGate() noexcept {
         if (!backend_.IsReady() && (consentAllowed_ || sdkInitialized_))
             SetConsentAndSdkReady(false, false);
@@ -302,6 +372,7 @@ private:
     IAndroidAdsBackend& backend_;
     IAndroidAdsEvents& events_;
     std::unordered_map<std::string, Entry> units_;
+    std::vector<AndroidAdsDiagnostic> diagnostics_;
     std::uint64_t nextRequestId_{};
     bool consentAllowed_{};
     bool sdkInitialized_{};
