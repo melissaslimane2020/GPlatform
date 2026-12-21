@@ -83,6 +83,9 @@ namespace GPlatform::Renderer
         float m_cameraYaw = 0.0f;
         float m_cameraPitch = 0.28f;
         float m_cameraDistance = 7.0f;
+        DirectX::XMFLOAT3 m_cameraFocus{0.0f, 0.0f, 0.0f};
+        float m_previewCameraRadius = 0.0f;
+        bool m_previewCameraFit = false;
         bool m_vsync = true;
         bool m_minimized = false;
         Modeling::Mesh* m_modelingMesh = nullptr;
@@ -123,6 +126,7 @@ namespace GPlatform::Renderer
         bool m_rightButtonDragged = false;
         POINT m_rightButtonDown{};
         void UpdateEditableMeshPreview() noexcept;
+        void UpdatePreviewCamera(const Project::MeshAsset* mesh) noexcept;
         void RenderEditorOverlay(const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& projection) noexcept;
         [[nodiscard]] bool ProjectModelPoint(const Modeling::Vec3& point, float& x, float& y, float& depth) const noexcept;
         POINT m_lastMouse{};
