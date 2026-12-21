@@ -216,7 +216,7 @@ private:
     }
     static int32_t GameScreenThunk(void* user, const char* screenId) noexcept {
         auto* self = Self(user);
-        return self ? self->InvokeKey(self->gameScreenMethod_, screenId ? screenId : "") : 0;
+        return self ? self->InvokeScreen(self->gameScreenMethod_, screenId ? screenId : "") : 0;
     }
     static void ShutdownThunk(void* user) noexcept {
         auto* self = Self(user);
@@ -247,6 +247,18 @@ private:
         const bool ok = text && !env->ExceptionCheck();
         ClearException(env);
         if (text) env->DeleteLocalRef(text);
+        ReleaseEnv(attached);
+        return ok ? 1 : 0;
+    }
+    int32_t InvokeScreen(jmethodID method, const char* screenId) noexcept {
+        if (!method || !bridgeClass_ || !screenId) return 0;
+        JNIEnv* env = nullptr; bool attached = false;
+        if (!AcquireEnv(&env, &attached)) return 0;
+        jstring value = env->NewStringUTF(screenId);
+        if (value) env->CallStaticVoidMethod(bridgeClass_, method, value);
+        const bool ok = value && !env->ExceptionCheck();
+        ClearException(env);
+        if (value) env->DeleteLocalRef(value);
         ReleaseEnv(attached);
         return ok ? 1 : 0;
     }
