@@ -43,8 +43,21 @@ namespace GPlatform::Core
                     m_tenantPendingCount.erase(tenantPending);
                 throw std::runtime_error("JobSystem tenant pending-job quota exceeded");
             }
-            m_tenantServiceCount.try_emplace(job.tenantId, 0);
-            m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
+            const auto [tenantService, serviceInserted] =
+                m_tenantServiceCount.try_emplace(job.tenantId, 0);
+            (void)tenantService;
+            try
+            {
+                m_queues[index]->jobs[static_cast<std::size_t>(job.priority)].push_back(std::move(job));
+            }
+            catch (...)
+            {
+                if (inserted)
+                    m_tenantPendingCount.erase(tenantPending);
+                if (serviceInserted)
+                    m_tenantServiceCount.erase(job.tenantId);
+                throw;
+            }
             ++tenantPending->second;
         }
         const auto pending=m_pendingJobs.fetch_add(1,std::memory_order_acq_rel)+1;UpdateBackpressureState(pending);
