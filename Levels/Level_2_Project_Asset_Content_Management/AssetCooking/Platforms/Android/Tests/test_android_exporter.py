@@ -533,6 +533,13 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("GP_ANDROID_ADS_SDK_RETRY_SCHEDULED", level6_runtime)
         self.assertIn("OnAdsDiagnostic", level6_runtime)
         self.assertIn("InitializationDiagnostics()", level6_runtime)
+        level6_tests = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
+                        "AndroidGameRuntime" / "Tests" / "AndroidAdsRuntimeTests.cpp").read_text(encoding="utf-8")
+        self.assertIn("GP_ANDROID_ADS_SDK_INIT_FAILED", level6_tests)
+        self.assertIn("GP_ANDROID_ADS_SDK_RETRY_SCHEDULED", level6_tests)
+        self.assertIn("GP_ANDROID_ADS_SDK_INIT_COMPLETED", level6_tests)
+        self.assertIn("SampleMediationAdapter", level6_tests)
+        self.assertIn("Ad presentation failed.", level6_tests)
         self.assertIn("else maybeInitializeAds(activity)", bridge)
         self.assertIn("banner-main", bridge)
         self.assertIn("adaptive-main", bridge)
@@ -563,6 +570,7 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("AndroidAdsJniBridge", native_host)
         self.assertIn("hostInfo.ads_api", native_host)
         self.assertIn("poll_event", native_host)
+        self.assertIn("runtimeApi->on_ad_event(s->runtime, &event)", native_host)
         self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidAdsRuntime.hpp").is_file())
         self.assertTrue((output / "app/src/main/cpp/include/GPlatform/Runtime/Android/AndroidAdsJniBridge.hpp").is_file())
 
