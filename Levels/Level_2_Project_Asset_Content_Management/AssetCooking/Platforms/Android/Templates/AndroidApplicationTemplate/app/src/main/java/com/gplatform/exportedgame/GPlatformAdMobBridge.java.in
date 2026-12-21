@@ -421,6 +421,7 @@ public final class GPlatformAdMobBridge {
             button.setFocusable(true);
             button.setClickable(true);
             button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            button.setTag("gplatform.privacy.options");
             button.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             button.setMinWidth(dp(activity, 48));
             button.setMinHeight(dp(activity, 48));
