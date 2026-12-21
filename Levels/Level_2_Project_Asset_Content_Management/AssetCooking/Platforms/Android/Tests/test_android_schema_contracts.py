@@ -45,6 +45,16 @@ class AndroidSchemaContractTests(unittest.TestCase):
             self.assertIn("validate_instance", source, filename)
             self.assertIn(schema_name, source, filename)
 
+    def test_ad_unit_frequency_cap_fields_are_bounded_and_optional(self):
+        schema = contracts.load_schema("gplatform-android-export-manifest.v1.schema.json")
+        unit_schema = schema["$defs"]["admobAdUnit"]["properties"]
+        self.assertEqual(unit_schema["maxPresentationsPerSession"]["minimum"], 0)
+        self.assertEqual(unit_schema["maxPresentationsPerSession"]["maximum"], 1000)
+        self.assertEqual(unit_schema["minimumPresentationIntervalMs"]["minimum"], 0)
+        self.assertEqual(unit_schema["minimumPresentationIntervalMs"]["maximum"], 86400000)
+        self.assertNotIn("maxPresentationsPerSession", schema["$defs"]["admobAdUnit"]["required"])
+        self.assertNotIn("minimumPresentationIntervalMs", schema["$defs"]["admobAdUnit"]["required"])
+
     def test_export_manifest_schema_is_closed_at_top_level(self):
         schema = contracts.load_schema("gplatform-android-export-manifest.v1.schema.json")
         self.assertIs(schema["additionalProperties"], False)
