@@ -180,7 +180,7 @@ public:
   OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;item.partitionKey=c.partitionKey;item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence?c.sequence:c.id.value;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(d&&!SetRetentionExpiry(&*d,item.createdAtUnixMs,item.expiresAtUnixMs))return EventResult::Failure(EventStatus::ValidationFailed,"Schema retention expiry exceeds timestamp range");item.payload=std::move(bytes);
   const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
   if(!beforeStorage.Accepted())return beforeStorage;
-  if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Event outbox could not persist the event");
+  if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Append(std::move(item));}))return EventResult::Failure(EventStatus::StorageFailed,"Event outbox could not persist the event");
   const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
   if(!afterStorage.Accepted())return{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence};
   auto r=Dispatch<T>(state_,e,c,std::move(p),false,producerAuthenticated,producerAuthenticated);if(r.status==EventStatus::Unauthorized)return{EventStatus::Stored,0,"Durable event remains pending because no authorized consumer is available",c.sequence};
@@ -262,7 +262,7 @@ public:
   const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
   if(!beforeStorage.Accepted())return beforeStorage;
   bool inserted=false;
-  if(!outbox.Append(std::move(item),&inserted))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
+  if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Append(std::move(item),&inserted);}))return EventResult::Failure(EventStatus::StorageFailed,"Outbox rejected a duplicate or conflicting durable distributed event");
   if(!inserted)return{EventStatus::Stored,0,"Event is already pending in the durable Outbox; the retry worker owns further delivery",c.sequence};
   const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
   if(!afterStorage.Accepted())return{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence};
@@ -300,13 +300,13 @@ public:
  }
  EventResult AcknowledgeDistributedOutbox(Distributed::Node&node,std::string_view peer,std::string_view topic,
   std::span<const std::byte>proof,EventOutbox&outbox,std::string_view expectedPeer,std::string_view expectedConsumer,std::string&error){
-  const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);std::vector<std::byte>body;Distributed::FrameHeader frameHeader;if(!node.Receive(peer,std::string(topic)+".ack",proof,body,error,&frameHeader))return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"ACK receive failed":error);
+  EventLatencyRecorder ackLatency(state_->metrics,EventLatencyKind::Acknowledgement);const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();(void)outbox.Expire(now);std::vector<std::byte>body;Distributed::FrameHeader frameHeader;if(!node.Receive(peer,std::string(topic)+".ack",proof,body,error,&frameHeader))return EventResult::Failure(EventStatus::TransportFailed,error.empty()?"ACK receive failed":error);
   Distributed::ProcessingAcknowledgement ack;if(!Distributed::DecodeAcknowledgement(body,ack))return EventResult::Failure(EventStatus::ValidationFailed,"Malformed processing ACK");
   if(ack.peerId!=expectedPeer||ack.consumerId!=expectedConsumer)return EventResult::Failure(EventStatus::Unauthorized,"ACK identity mismatch");
   if(frameHeader.flags!=1||frameHeader.sequence!=ack.sequence)return EventResult::Failure(EventStatus::ValidationFailed,"ACK frame header does not match its acknowledgement payload");
   auto pending=outbox.Pending();auto found=std::find_if(pending.begin(),pending.end(),[&](const OutboxEvent&e){return e.id==ack.eventId&&e.sequence==ack.sequence&&e.partitionKey==ack.partitionKey&&e.destinationPeer==expectedPeer&&e.destinationTopic==topic;});
   if(found==pending.end())return EventResult::Failure(EventStatus::Rejected,"ACK does not match pending Outbox event");
-  if(!outbox.Acknowledge(ack.eventId))return EventResult::Failure(EventStatus::StorageFailed,"ACK received but Outbox commit failed");
+  if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Acknowledge(ack.eventId);}))return EventResult::Failure(EventStatus::StorageFailed,"ACK received but Outbox commit failed");
   WakeRetryWorker(state_,outbox);
   return{EventStatus::Delivered,1,"Remote processing acknowledged",ack.sequence};
  }
@@ -399,7 +399,7 @@ public:
   item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(schema&&!SetRetentionExpiry(&*schema,item.createdAtUnixMs,item.expiresAtUnixMs))return{};item.payload=bytes;
   const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
   if(!beforeStorage.Accepted())return{};
-  if(!outbox.Append(std::move(item)))return{};
+  if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Append(std::move(item));}))return{};
   const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
   if(!afterStorage.Accepted())return{c.id,true,EventResult{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence}};
   auto payload=std::make_shared<T>(std::move(event));auto delivered=std::make_shared<std::atomic_bool>(false);
@@ -449,7 +449,7 @@ public:
   return report;
  }
  EventMiddlewarePipeline& Middleware()noexcept{return state_->middleware;}EventSchemaRegistry& Schemas()noexcept{return state_->schemas;}EventRouter& Router()noexcept{return state_->router;}
- EventMetricsSnapshot Metrics()const noexcept{return state_->metrics.Snapshot();}std::vector<EventHistoryRecord> History(const EventHistoryFilter&f={})const{return state_->history.Query(f);}
+ void ExportMetrics(EventMetricsExporter& exporter)const{exporter.Export(Metrics());}EventMetricsSnapshot Metrics()const noexcept{const auto q=state_->queue.Metrics();state_->metrics.SetGauges(q.depth,state_->activeDispatches.load(),state_->pendingTasks.load(),q.oldestEventAgeMicros);auto s=state_->metrics.Snapshot();s.enqueueToDispatch=q.enqueueToDispatch;return s;}std::vector<EventHistoryRecord> History(const EventHistoryFilter&f={})const{return state_->history.Query(f);}
  EventConsumerMetricsSnapshot ConsumerMetrics(std::string_view consumerId,std::string_view tenantId={},std::string_view workspaceId={},std::string_view projectId={})const{
   if(consumerId.empty())return{};EventSubscriptionOptions identity;identity.consumerId=std::string(consumerId);identity.tenantId=std::string(tenantId);identity.workspaceId=std::string(workspaceId);identity.projectId=std::string(projectId);
   std::shared_ptr<ConsumerBudget>budget;{std::scoped_lock lock(state_->mutex);auto i=state_->consumerBudgets.find(ConsumerBudgetKey(identity));if(i==state_->consumerBudgets.end())return{};budget=i->second.lock();}
@@ -590,7 +590,7 @@ private:
       if(attemptNumber<slot->options.retryPolicy.maxAttempts){const auto delay=slot->options.retryPolicy.DelayForJittered(attemptNumber,c.id.value);if(delay.count()>0)std::this_thread::sleep_for(delay);}
       else failed=true;
      }
-     if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
+     s->metrics.ObserveLatency(EventLatencyKind::Callback,std::chrono::steady_clock::now()-callbackStarted);s->metrics.RecordOutcome({slot->options.consumerId,c.eventType,c.tenantId},failed?EventMetricOutcome::Failed:EventMetricOutcome::Delivered);if(slot->options.slowCallbackThreshold.count()>0&&std::chrono::steady_clock::now()-callbackStarted>slot->options.slowCallbackThreshold){slot->budget->slowCallbacks.fetch_add(1,std::memory_order_relaxed);s->metrics.SlowCallback();}}
    }
    r.status=failed?EventStatus::ListenerFailed:(admissionRejected?EventStatus::ConsumerOverloaded:(r.delivered?EventStatus::Delivered:(denied?EventStatus::Unauthorized:(incompatible?EventStatus::SchemaIncompatible:EventStatus::NoSubscribers))));if(admissionRejected&&!failed)r.message=r.delivered?"Some consumer scopes rejected admission; delivered count is partial":"Consumer admission quota reached";s->metrics.Delivered(r.delivered);
    {std::scoped_lock lock(s->mutex);auto i=s->slots.find(typeid(T));if(i!=s->slots.end()){std::erase_if(i->second,[](const auto&x){std::scoped_lock g(*x->gate);return !x->active->load()&&x->inFlight==0;});if(i->second.empty())s->slots.erase(i);}}

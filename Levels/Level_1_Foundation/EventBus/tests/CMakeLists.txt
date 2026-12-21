@@ -1,4 +1,5 @@
 foreach(test_name IN ITEMS
+ EventMetricsTests
  EventCoreTests
  EventMiddlewarePipelineTests
  EventHistoryTests

@@ -11,7 +11,7 @@
 #include <stop_token>
 #include <thread>
 namespace GPlatform::Events {
-struct DistributedOutboxRetrySnapshot { std::uint64_t attempts=0,sent=0,sendFailures=0,exhausted=0,quarantined=0,storageFailures=0; bool running=false,stopping=false; };
+struct DistributedOutboxRetrySnapshot { std::uint64_t attempts=0,sent=0,sendFailures=0,exhausted=0,quarantined=0,storageFailures=0; bool running=false,stopping=false; EventLatencyHistogramSnapshot retryLatency{},storageLatency{}; };
 class DistributedOutboxRetryWorker final:public std::enable_shared_from_this<DistributedOutboxRetryWorker> {
 public:
  using Sender=std::function<bool(const OutboxEvent&,std::string&,std::stop_token,std::chrono::steady_clock::time_point)>;
@@ -33,6 +33,6 @@ private:
  void Run()noexcept; static std::int64_t UnixMillis()noexcept;
  std::shared_ptr<EventOutbox> outbox_;std::shared_ptr<void> senderLifetime_;Sender sender_;EventRetryPolicy policy_;std::chrono::milliseconds ackTimeout_,pollInterval_;Exhausted exhausted_;
  static Sender AdaptLegacySender(LegacySender);
- mutable std::mutex mutex_;std::timed_mutex joinMutex_;std::condition_variable changed_;std::thread worker_;std::thread::id workerId_{};std::stop_source stopSource_;DistributedOutboxRetrySnapshot metrics_{};
+ mutable std::mutex mutex_;std::timed_mutex joinMutex_;std::condition_variable changed_;std::thread worker_;std::thread::id workerId_{};std::stop_source stopSource_;DistributedOutboxRetrySnapshot metrics_{};EventLatencyHistogram retryLatency_,storageLatency_;
 };
 }
