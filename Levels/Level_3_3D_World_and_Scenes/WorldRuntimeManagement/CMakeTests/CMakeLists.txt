@@ -47,6 +47,3 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.WorldIntegrationStress PROPERTIES
         LABELS "world;integration;stress;concurrency" TIMEOUT 180)
 endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
