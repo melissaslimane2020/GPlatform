@@ -2,11 +2,12 @@ add_library(GPlatformModelRendering STATIC
     src/Renderer/D3D11SceneRenderer.cpp
 )
 
+# Publish only ModelRendering's own headers. Runtime and D3D11 headers are
+# supplied by the owning targets linked below, so consumers inherit the
+# canonical include roots through target usage requirements.
 target_include_directories(GPlatformModelRendering
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
 )
 
 target_compile_definitions(GPlatformModelRendering PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -25,9 +26,8 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformD3D11SceneRendererAssetLifecycleTests
         tests/D3D11SceneRendererAssetLifecycleTests.cpp
     )
-    target_include_directories(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include"
-    )
+    # GPlatformRuntime exports SystemScheduler's owning include directory.
+    # Linking ModelRendering therefore supplies the full runtime header closure.
     target_link_libraries(GPlatformD3D11SceneRendererAssetLifecycleTests PRIVATE
         GPlatformModelRendering user32
     )

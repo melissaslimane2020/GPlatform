@@ -5,11 +5,9 @@ add_library(GPlatformD3D11RuntimeRenderer STATIC
     ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11VideoFramePresenter.cpp
     src/Renderer/RuntimeAssetResolver.cpp
 )
+# Renderer include roots are inherited from the owning public targets below.
 target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
-    
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/ModelRendering/include"
 )
 target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC
@@ -24,7 +22,6 @@ endif()
 
 add_library(GPlatformPlayerHost STATIC src/PlayerHost.cpp)
 target_include_directories(GPlatformPlayerHost PUBLIC
-    
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 target_compile_definitions(GPlatformPlayerHost PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
