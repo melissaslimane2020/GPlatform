@@ -48,6 +48,34 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
         self.assertIn("ad.show(activity, reward -> emitReward(unit, state, requestId, reward));", self.source)
         self.assertEqual(self.source.count("ad.show(activity, reward -> emitReward(unit, state, requestId, reward));"), 2)
 
+    def test_gma_next_gen_event_callback_types_and_methods_are_consistent(self):
+        callback_types = (
+            "BannerAdEventCallback",
+            "InterstitialAdEventCallback",
+            "RewardedAdEventCallback",
+            "RewardedInterstitialAdEventCallback",
+            "AppOpenAdEventCallback",
+            "NativeAdEventCallback",
+            "NativeAdLoaderCallback",
+        )
+        for callback_type in callback_types:
+            with self.subTest(callback_type=callback_type):
+                self.assertIn("new " + callback_type + "()", self.source)
+
+        for method_name in (
+            "onAdLoaded",
+            "onAdFailedToLoad",
+            "onNativeAdLoaded",
+            "onAdShowedFullScreenContent",
+            "onAdDismissedFullScreenContent",
+            "onAdFailedToShowFullScreenContent",
+            "onUserEarnedReward",
+        ):
+            with self.subTest(method_name=method_name):
+                self.assertIn(method_name, self.source)
+        self.assertIn("FullScreenContentError error", self.source)
+        self.assertIn("OnUserEarnedRewardListener", self.source)
+
     def test_fullscreen_event_callbacks_are_request_generation_guarded(self):
         for callback in (
             "onAdShowedFullScreenContent",
