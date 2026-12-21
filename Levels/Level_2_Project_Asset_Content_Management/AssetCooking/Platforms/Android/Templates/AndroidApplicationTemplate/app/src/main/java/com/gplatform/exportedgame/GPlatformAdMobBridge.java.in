@@ -528,11 +528,6 @@ public final class GPlatformAdMobBridge {
                     if (PRIVACY_OPTIONS_FORM_GENERATION.get() != generation) return;
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    if (error != null) {
-                        lastError = "UMP/PrivacyOptions failed (" + error.getErrorCode() + "): " +
-                                error.getMessage();
-                        Log.w(TAG, lastError);
-                    }
                     emitPrivacyOptionsResult(error == null, error == null ? 0 : error.getErrorCode(),
                             error == null ? "" : error.getMessage());
                     refreshPrivacyOptionsRequirement();
@@ -547,9 +542,7 @@ public final class GPlatformAdMobBridge {
                 if (PRIVACY_OPTIONS_FORM_GENERATION.get() == generation) {
                     activePrivacyOptionsCallback = null;
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
-                    lastError = "UMP/PrivacyOptions failed (-1): " + exception.getMessage();
-                    Log.w(TAG, lastError);
-                    emitPrivacyOptionsResult(false, -1, lastError);
+                    emitPrivacyOptionsResult(false, -1, exception.getMessage());
                     if (callback != null) callback.onDismissed(lastError);
                 }
             }
@@ -557,10 +550,16 @@ public final class GPlatformAdMobBridge {
     }
 
     private static void emitPrivacyOptionsResult(boolean success, int errorCode, String message) {
+        final String detail = message == null ? "" : message;
+        final int normalizedErrorCode = errorCode == 0 ? 1 : errorCode;
+        if (!success) {
+            lastError = "UMP/PrivacyOptions failed (" + normalizedErrorCode + "): " + detail;
+            Log.w(TAG, lastError);
+        }
         emit("__gplatform_privacy__", 0L,
                 success ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED,
-                success ? 0 : (errorCode == 0 ? 1 : errorCode), 0,
-                "UMP/PrivacyOptions", message == null ? "" : message);
+                success ? 0 : normalizedErrorCode, 0,
+                "UMP/PrivacyOptions", detail);
     }
 
     /** Level 6 entry point for the game's own Settings / Privacy menu. */
