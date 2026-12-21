@@ -215,7 +215,8 @@ public:
             if (entry.state == AndroidAdState::Loaded) (void)ShowInterstitialEntry(entry, nowMs);
             else if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) {
                 entry.pendingSafeShow = true;
-                entry.pendingSafeShowDeadlineMs = nowMs + kTransitionGraceMs;
+                entry.pendingSafeShowDeadlineMs = nowMs > std::numeric_limits<std::uint64_t>::max() - kTransitionGraceMs
+            ? std::numeric_limits<std::uint64_t>::max() : nowMs + kTransitionGraceMs;
                 (void)LoadEntry(entry);
             }
         }
@@ -465,7 +466,7 @@ private:
         if (entry.unit.format != AndroidAdFormat::Interstitial ||
             entry.interstitialPresentationsThisSession >= entry.unit.maxInterstitialPresentationsPerSession) return false;
         const auto interval = std::max(kDefaultInterstitialMinimumIntervalMs, entry.unit.interstitialMinimumIntervalMs);
-        return lastInterstitialPresentationMs_ == 0 ||
+        return !hasInterstitialPresentation_ ||
                (nowMs >= lastInterstitialPresentationMs_ && nowMs - lastInterstitialPresentationMs_ >= interval);
     }
     [[nodiscard]] bool LoadEntry(Entry& entry) noexcept {
@@ -492,6 +493,7 @@ private:
         // Reserve the global cooldown as soon as the SDK accepts presentation,
         // so another unit cannot race it before the SHOWN callback arrives.
         lastInterstitialPresentationMs_ = nowMs;
+        hasInterstitialPresentation_ = true;
         return true;
     }
     void RefreshHostGate() noexcept {
@@ -534,6 +536,7 @@ private:
     std::uint64_t nextRequestId_{};
     std::uint64_t lastObservedTimeMs_{};
     std::uint64_t lastInterstitialPresentationMs_{};
+    bool hasInterstitialPresentation_{};
     bool consentAllowed_{};
     bool sdkInitialized_{};
     bool foreground_{true};
