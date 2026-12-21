@@ -368,6 +368,10 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertTrue((output / "app/src/main/AndroidManifest.xml").is_file())
         android_manifest = (output / "app/src/main/AndroidManifest.xml").read_text()
         self.assertIn('android.app.lib_name" android:value="gplatform_android_game"', android_manifest)
+        self.assertNotIn("com.google.android.gms.ads.APPLICATION_ID", android_manifest)
+        self.assertNotIn("ads-mobile-sdk", gradle_app)
+        self.assertNotIn("user-messaging-platform", gradle_app)
+        self.assertFalse((output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").exists())
         self.assertNotIn("<profileable", android_manifest)
         profile_manifest = (output / "app/src/profile/AndroidManifest.xml").read_text()
         self.assertIn('<profileable android:shell="true" />', profile_manifest)
@@ -434,6 +438,37 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertTrue((output / "gradle/wrapper/gradle-wrapper.jar").is_file())
         self.assertIn("distributionSha256Sum=", (output / "gradle/wrapper/gradle-wrapper.properties").read_text())
         self.assertEqual(report["toolchain"]["schema"], "gplatform.android-toolchain-report.v1")
+
+    def test_admob_export_generates_sdk_dependencies_manifest_and_java_bridge(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.save()
+        output = self.root / "generated-admob"
+        exporter.generate(self.manifest_path, output)
+        gradle = (output / "app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.7.0", gradle)
+        self.assertIn("com.google.android.ump:user-messaging-platform:4.0.0", gradle)
+        manifest = (output / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn('android:name="com.google.android.gms.ads.APPLICATION_ID"', manifest)
+        self.assertIn(self.manifest["ads"]["appId"], manifest)
+        package_dir = output / "app/src/main/java/com/example/samplegame"
+        bridge = (package_dir / "GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn("requestConsentInfoUpdate", bridge)
+        self.assertIn("loadAndShowConsentFormIfRequired", bridge)
+        self.assertIn("canRequestAds()", bridge)
+        self.assertIn("MobileAds.initialize", bridge)
+        self.assertIn("newSingleThreadExecutor", bridge)
+        self.assertIn(self.manifest["ads"]["appId"], bridge)
+        activity = (package_dir / "GPlatformGameActivity.java").read_text(encoding="utf-8")
+        self.assertIn("GPlatformAdMobBridge.initialize(this)", activity)
+
+    def test_admob_bootstrap_orders_ump_before_gma_initialization(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.save()
+        output = self.root / "generated-admob-order"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertLess(bridge.index("loadAndShowConsentFormIfRequired"), bridge.index("maybeInitializeAds"))
+        self.assertLess(bridge.index("canRequestAds()"), bridge.index("MobileAds.initialize"))
 
     def test_preserves_shader_pipeline_metadata_in_runtime_manifest(self):
         artifact = self.manifest["shaderArtifacts"][0]

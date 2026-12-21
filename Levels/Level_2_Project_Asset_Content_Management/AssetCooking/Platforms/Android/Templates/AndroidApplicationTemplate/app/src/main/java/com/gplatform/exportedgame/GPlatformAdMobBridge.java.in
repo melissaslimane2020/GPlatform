@@ -1,0 +1,159 @@
+package __GPLATFORM_PACKAGE__;
+
+import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import com.google.android.libraries.ads.mobile.sdk.MobileAds;
+import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig;
+import com.google.android.ump.ConsentInformation;
+import com.google.android.ump.ConsentRequestParameters;
+import com.google.android.ump.FormError;
+import com.google.android.ump.UserMessagingPlatform;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Consent-first bootstrap for GMA Next-Gen.
+ * This bridge initializes the SDK but deliberately does not request or show ads.
+ */
+public final class GPlatformAdMobBridge {
+    private static final String TAG = "GPlatformAdMob";
+    private static final String APP_ID = "__GPLATFORM_ADMOB_APP_ID__";
+    private static final ExecutorService SDK_INITIALIZER =
+            Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "GPlatform-AdMob-Init");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private static final AtomicBoolean BOOTSTRAP_STARTED = new AtomicBoolean(false);
+    private static final AtomicBoolean SDK_INITIALIZATION_STARTED = new AtomicBoolean(false);
+
+    private static volatile ConsentInformation consentInformation;
+    private static volatile boolean adsAllowed;
+    private static volatile boolean sdkInitialized;
+    private static volatile boolean privacyOptionsRequired;
+    private static volatile String lastError;
+
+    public interface PrivacyOptionsCallback {
+        void onDismissed(String error);
+    }
+
+    private GPlatformAdMobBridge() {}
+
+    /** Refreshes UMP consent and displays any required form once per process launch. */
+    public static void initialize(Activity activity) {
+        if (activity == null || !BOOTSTRAP_STARTED.compareAndSet(false, true)) {
+            return;
+        }
+
+        consentInformation = UserMessagingPlatform.getConsentInformation(activity);
+        ConsentRequestParameters parameters =
+                new ConsentRequestParameters.Builder().build();
+
+        consentInformation.requestConsentInfoUpdate(
+                activity,
+                parameters,
+                () -> UserMessagingPlatform.loadAndShowConsentFormIfRequired(
+                        activity,
+                        formError -> {
+                            recordError("UMP consent form", formError);
+                            refreshPrivacyOptionsRequirement();
+                            maybeInitializeAds(activity);
+                        }),
+                requestError -> {
+                    recordError("UMP consent information update", requestError);
+                    // A failed refresh may use a still-valid previous-session decision,
+                    // but UMP remains the sole authority through canRequestAds().
+                    refreshPrivacyOptionsRequirement();
+                    maybeInitializeAds(activity);
+                });
+    }
+
+    private static void maybeInitializeAds(Activity activity) {
+        ConsentInformation information = consentInformation;
+        if (information == null || !information.canRequestAds()) {
+            adsAllowed = false;
+            Log.i(TAG, "Ad requests remain disabled because UMP has not authorized them.");
+            return;
+        }
+
+        adsAllowed = true;
+        if (!SDK_INITIALIZATION_STARTED.compareAndSet(false, true)) {
+            return;
+        }
+
+        SDK_INITIALIZER.execute(() -> {
+            try {
+                MobileAds.initialize(
+                        activity.getApplicationContext(),
+                        new InitializationConfig.Builder(APP_ID).build(),
+                        initializationStatus -> {
+                            sdkInitialized = true;
+                            Log.i(TAG, "GMA Next-Gen SDK initialization completed.");
+                        });
+            } catch (RuntimeException exception) {
+                lastError = "GMA SDK initialization failed: " + exception.getMessage();
+                SDK_INITIALIZATION_STARTED.set(false);
+                Log.e(TAG, lastError, exception);
+            }
+        });
+    }
+
+    private static void refreshPrivacyOptionsRequirement() {
+        ConsentInformation information = consentInformation;
+        privacyOptionsRequired = information != null
+                && information.getPrivacyOptionsRequirementStatus()
+                == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+    }
+
+    private static void recordError(String operation, FormError error) {
+        if (error != null) {
+            lastError = operation + " failed (" + error.getErrorCode() + "): " + error.getMessage();
+            Log.w(TAG, lastError);
+        }
+    }
+
+    /** Both conditions must be true before any future ad-format loader makes a request. */
+    public static boolean canRequestAds() {
+        ConsentInformation information = consentInformation;
+        return adsAllowed && information != null && information.canRequestAds();
+    }
+
+    /** True only after the GMA SDK initialization callback has completed. */
+    public static boolean isSdkInitialized() {
+        return sdkInitialized;
+    }
+
+    /** Whether the generated app must expose a visible privacy-options entry point. */
+    public static boolean isPrivacyOptionsRequired() {
+        return privacyOptionsRequired;
+    }
+
+    /** Presents the UMP privacy options form when the current message configuration requires it. */
+    public static void showPrivacyOptionsForm(Activity activity, PrivacyOptionsCallback callback) {
+        if (activity == null || consentInformation == null || !privacyOptionsRequired) {
+            if (callback != null) callback.onDismissed(null);
+            return;
+        }
+
+        UserMessagingPlatform.showPrivacyOptionsForm(activity, formError -> {
+            recordError("UMP privacy options form", formError);
+            refreshPrivacyOptionsRequirement();
+            ConsentInformation information = consentInformation;
+            adsAllowed = information != null && information.canRequestAds();
+            if (callback != null) {
+                callback.onDismissed(formError == null ? null : formError.getMessage());
+            }
+        });
+    }
+
+    /** Diagnostic only; never exposes consent strings or personal data. */
+    public static String getLastError() {
+        return lastError;
+    }
+}
