@@ -86,6 +86,12 @@ The Java floating entry point is independently configurable by the Level 2 `ads.
 Android exporter generation also emits an instrumentation test Activity and `PrivacyOptionsAccessibilityTest`. The test exercises the real Android Button accessibility node and activation, touch-target size, resize handling, old-window detachment, and reattachment after Activity recreation. These are device/emulator instrumentation tests, not host-side C++ simulations; run the generated project's `connectedDebugAndroidTest` task on an Android test device to execute them. No workflow is run by repository automation as part of this change.
 
 
+## App Open lifecycle ownership
+
+Level 2's generated Android GMA adapter owns the App Open presentation manager because it owns the SDK object, UMP state, Activity reference, and full-screen callbacks. Level 6 supplies the two lifecycle signals already present in the versioned ads API: `set_foreground` and the optional `set_game_screen` callback. The manager only schedules an App Open opportunity after consent and SDK readiness, a foreground runtime, and a stable content screen are all confirmed. It suppresses opportunities during UMP consent/privacy presentation and known loading/splash/boot screens, debounces screen changes, and binds delayed work to a screen generation.
+
+The App Open export trigger is a policy value: `cold-start`, `foreground-resume`, or `both`. It is not a request to show immediately on Activity resume. The game should publish `Loading` while content is being prepared and the actual stable scene ID (for example `MainMenu`) only after content is ready. A return from background is distinguished from the initial resume; UMP consent-form pauses are not counted as user background transitions. See the Level 2 Phase 2 integration document for the complete policy and exporter schema.
+
 ## Banner screen policy
 
 The Level 2 export contract accepts a per-banner `banner.visibleOnScreens` allow-list, `size` (`standard` or `adaptive`), `position` (`top` or `bottom`), and `reserveContentSpace`. Level 6 forwards screen transitions through:
