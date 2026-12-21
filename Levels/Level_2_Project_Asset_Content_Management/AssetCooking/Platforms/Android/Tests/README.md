@@ -35,6 +35,7 @@ This is host-native C++ coverage. It verifies Level 6 policy and the C ABI paylo
 ```text
 :app:processDebugMainManifest
 :app:compileDebugJavaWithJavac
+:app:compileDebugAndroidTestJavaWithJavac
 :app:assembleDebug
 ```
 
