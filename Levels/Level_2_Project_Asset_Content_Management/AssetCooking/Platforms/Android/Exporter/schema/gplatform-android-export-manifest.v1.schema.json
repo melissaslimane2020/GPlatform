@@ -827,23 +827,73 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "position": { "enum": ["top", "bottom", "center"] },
-            "visibleOnScreens": {
-              "type": "array", "maxItems": 128, "uniqueItems": true,
-              "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_.:/ -]{1,128}$" }
+            "position": {
+              "enum": [
+                "top",
+                "bottom",
+                "center"
+              ]
             },
-            "marginDp": { "type": "integer", "minimum": 0, "maximum": 64 },
-            "paddingDp": { "type": "integer", "minimum": 0, "maximum": 48 },
-            "mediaHeightDp": { "type": "integer", "minimum": 0, "maximum": 480 },
-            "showBody": { "type": "boolean" },
-            "showAdvertiser": { "type": "boolean" },
-            "showCallToAction": { "type": "boolean" },
-            "showMedia": { "type": "boolean" },
-            "backgroundColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
-            "textColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
-            "accentColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$" },
-            "headlineSizeSp": { "type": "integer", "minimum": 0, "maximum": 40 },
-            "bodySizeSp": { "type": "integer", "minimum": 0, "maximum": 32 }
+            "visibleOnScreens": {
+              "type": "array",
+              "maxItems": 128,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_.:/ -]{1,128}$"
+              }
+            },
+            "marginDp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "paddingDp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48
+            },
+            "mediaHeightDp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 480
+            },
+            "showBody": {
+              "type": "boolean"
+            },
+            "showAdvertiser": {
+              "type": "boolean"
+            },
+            "showCallToAction": {
+              "type": "boolean"
+            },
+            "showMedia": {
+              "type": "boolean"
+            },
+            "backgroundColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+            },
+            "textColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+            },
+            "accentColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+            },
+            "headlineSizeSp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 40
+            },
+            "bodySizeSp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32
+            }
           }
         },
         "banner": {
@@ -877,6 +927,18 @@
               "type": "boolean"
             }
           }
+        },
+        "maxPresentationsPerSession": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Optional per-unit Level 6 presentation cap for one runtime session; zero or omission means unlimited."
+        },
+        "minimumPresentationIntervalMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400000,
+          "description": "Optional minimum monotonic interval between confirmed presentations of this unit; zero or omission disables spacing."
         }
       },
       "allOf": [
@@ -934,7 +996,11 @@
             ],
             "properties": {
               "trigger": {
-                "enum": ["cold-start", "foreground-resume", "both"]
+                "enum": [
+                  "cold-start",
+                  "foreground-resume",
+                  "both"
+                ]
               }
             }
           }
