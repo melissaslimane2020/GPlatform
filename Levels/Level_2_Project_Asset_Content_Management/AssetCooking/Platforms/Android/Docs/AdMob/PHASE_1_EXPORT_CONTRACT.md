@@ -24,7 +24,7 @@ Rewarded formats require an explicit positive reward item and amount. Interstiti
 ## Security and export rules
 
 - Never store signing credentials, user identifiers, or consent outcomes in the export profile.
-- Keep test and production unit IDs separate. Test mode selects test IDs; release policy and production selection will be enforced by the runtime/export integration phase.
+- Keep test and production unit IDs separate. In this phase, `testMode` records the intended selection only; selecting the effective ID and enforcing release policy are deferred to the runtime/export integration phase.
 - The exporter rejects malformed IDs, duplicate placement IDs, unsupported formats, missing UMP requirements, and incomplete reward/trigger contracts.
 - The schema is strict. Unknown properties are rejected.
 - No AdMob Gradle dependency, Manifest metadata, or Android permission is added in Phase 1.
