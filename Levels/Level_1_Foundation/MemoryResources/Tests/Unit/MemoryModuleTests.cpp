@@ -242,6 +242,16 @@ int main(){
  shutdown_manager.deallocate(shutdown_allocation); // Cleanup remains legal after admission closes.
  assert(shutdown_manager.live_allocations()==0);
 
+ Engine::MemoryManager pool_shutdown_manager(4096);
+ assert(pool_shutdown_manager.create_pool("shutdown-pool",64,2));
+ void* checked_out = pool_shutdown_manager.allocate_from_pool("shutdown-pool",32);
+ assert(checked_out);
+ assert(pool_shutdown_manager.Shutdown());
+ assert(pool_shutdown_manager.allocate_from_pool("shutdown-pool",32)==nullptr);
+ pool_shutdown_manager.deallocate_to_pool("shutdown-pool",checked_out);
+ const auto shutdown_pool_stats = pool_shutdown_manager.pool_snapshot("shutdown-pool");
+ assert(shutdown_pool_stats && shutdown_pool_stats->available_blocks==2);
+
  Engine::MemoryManager concurrent_shutdown(4096);
  std::atomic<bool> shutdown_worker_ready{false};
  std::thread shutdown_worker([&] {
