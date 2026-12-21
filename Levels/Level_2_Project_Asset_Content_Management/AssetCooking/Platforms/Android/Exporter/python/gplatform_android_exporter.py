@@ -53,6 +53,36 @@ def validate_admob_configuration(ads):
     consent = ads.get("consent")
     require(isinstance(consent, dict) and consent.get("required") is True and consent.get("provider") == "ump",
             "AdMob exports require UMP consent before SDK initialization")
+    privacy = ads.get("privacyOptions", {})
+    require(isinstance(privacy, dict), "ads.privacyOptions must be an object")
+    allowed_privacy_keys = {"entryPoint", "position", "style", "marginDp",
+                            "backgroundColor", "textColor", "labels", "contentDescriptions"}
+    require(set(privacy) <= allowed_privacy_keys, "ads.privacyOptions contains unsupported settings")
+    require(privacy.get("entryPoint", "floating_button") in
+            ("floating_button", "game_menu", "both"),
+            "ads.privacyOptions.entryPoint must be floating_button, game_menu, or both")
+    require(privacy.get("position", "top_end") in
+            ("top_start", "top_end", "bottom_start", "bottom_end"),
+            "ads.privacyOptions.position is unsupported")
+    require(privacy.get("style", "filled") in ("text", "filled", "outlined", "icon"),
+            "ads.privacyOptions.style is unsupported")
+    margin = privacy.get("marginDp", 16)
+    require(type(margin) is int and 0 <= margin <= 64,
+            "ads.privacyOptions.marginDp must be an integer from 0 to 64")
+    for color_key in ("backgroundColor", "textColor"):
+        if color_key in privacy:
+            require(isinstance(privacy[color_key], str) and
+                    re.fullmatch(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?", privacy[color_key]),
+                    f"ads.privacyOptions.{color_key} must be #RRGGBB or #RRGGBBAA")
+    for map_key, max_length in (("labels", 64), ("contentDescriptions", 128)):
+        translations = privacy.get(map_key, {})
+        require(isinstance(translations, dict), f"ads.privacyOptions.{map_key} must be an object")
+        for locale, value in translations.items():
+            require(isinstance(locale, str) and
+                    re.fullmatch(r"[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*", locale),
+                    f"ads.privacyOptions.{map_key} contains an invalid locale")
+            require(isinstance(value, str) and value.strip() and len(value) <= max_length,
+                    f"ads.privacyOptions.{map_key}.{locale} must be non-empty and at most {max_length} characters")
     units = ads.get("adUnits")
     supported = {"banner", "adaptive_banner", "interstitial", "rewarded",
                  "rewarded_interstitial", "native", "app_open"}
@@ -600,6 +630,14 @@ dependencies {{ {chr(10).join(dependency_lines)} }}
   super.onCreate(savedInstanceState);
   GPlatformAdMobBridge.configure();
   GPlatformAdMobBridge.initialize(this);
+ }
+ @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+  super.onConfigurationChanged(newConfig);
+  GPlatformAdMobBridge.onActivityConfigurationChanged(this);
+ }
+ @Override protected void onDestroy() {
+  GPlatformAdMobBridge.onActivityDestroyed(this);
+  super.onDestroy();
  }
 """
         write(java_dir / "GPlatformGameActivity.java", f'''package {package};
