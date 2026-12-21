@@ -137,34 +137,12 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MemoryIntegration COMMAND GPlatformMemoryIntegrationTests)
     set_tests_properties(GPlatform.MemoryIntegration PROPERTIES LABELS "memory;integration;pmr;pool")
 
-    # This integration test crosses the MemoryResources, ECSWorld,
-    # SystemScheduler, and EventBus module boundaries. Keep the standalone
-    # package build independent from those optional in-repository modules.
-    if(EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include/GPlatform/Scene/World.hpp"
-       AND EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include/GPlatform/Scene/SystemScheduler.hpp"
-       AND EXISTS "${CMAKE_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include/GPlatform/Events/EventBus.hpp")
-    add_executable(GPlatformWorldResourceOwnershipTests
-        Tests/Integration/WorldResourceOwnershipTests.cpp
-    )
-    target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-        
-        ${CMAKE_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include
-        ${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include
-        ${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include
-    )
-    target_compile_features(GPlatformWorldResourceOwnershipTests PRIVATE cxx_std_20)
-    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformLevel1MemoryResources Threads::Threads)
-    if(MSVC)
-        target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
-    else()
-        target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
-    endif()
-    add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
-    set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES
-        LABELS "memory;integration;ownership;lifecycle;concurrency")
-
-    endif()
+    # WorldResourceOwnershipTests is intentionally registered by the repository
+    # root: it is a cross-module integration test that links the composed
+    # GPlatformRuntime target (ECSWorld, SystemScheduler, and EventBus).
+    # Keeping its executable here as well would define the same target twice
+    # when GPLATFORM_BUILD_TESTS is enabled. The source remains owned by
+    # MemoryResources under Tests/Integration.
 
     add_executable(GPlatformMemorySecurityTests Tests/Security/MemorySecurityTests.cpp)
     target_link_libraries(GPlatformMemorySecurityTests PRIVATE GPlatformLevel1MemoryResources)
