@@ -10,6 +10,7 @@
 #include <GPlatform/Events/EventOutbox.hpp>
 #include <array>
 #include <cassert>
+#include <climits>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -201,8 +202,8 @@ int RunChild(const std::wstring& mode, std::uint16_t port,
             Distributed::AcknowledgementKind::Duplicate};
         std::vector<std::byte> encoded;
         if (!Distributed::EncodeAcknowledgement(ack, encoded)) return 45;
-        const auto size = static_cast<std::uint32_t>(encoded.size());
-        if (!Transfer(connection, const_cast<std::uint32_t*>(&size), sizeof(size), true)) return 46;
+        std::uint32_t size = static_cast<std::uint32_t>(encoded.size());
+        if (!Transfer(connection, &size, sizeof(size), true)) return 46;
         if (!Transfer(connection, encoded.data(), encoded.size(), true)) return 47;
     } else {
         if (decision != Distributed::PeerEventDecision::New) return 48;
@@ -213,9 +214,9 @@ int RunChild(const std::wstring& mode, std::uint16_t port,
 }
 
 bool SendFromParent(SOCKET connection, const std::filesystem::path& senderPath,
-    const std::vector<std::byte>& frame) {
+    const std::vector<std::byte>& frame, std::shared_ptr<SocketTransport>& transport) {
     auto store = std::make_shared<Distributed::PeerStateStore>(senderPath);
-    auto transport = std::make_shared<SocketTransport>(connection);
+    transport = std::make_shared<SocketTransport>(connection);
     Distributed::Node sender(Distributed::Config{}, transport,
         std::make_shared<AllowSecurity>(), store);
     std::string error;
@@ -259,7 +260,9 @@ int wmain(int argc, wchar_t** argv) {
     assert(LaunchChild(L"first", port, peerPath, child));
     SOCKET connection = AcceptChild(listener);
     assert(connection != INVALID_SOCKET);
-    assert(SendFromParent(connection, senderPath, frame));
+    std::shared_ptr<SocketTransport> firstTransport;
+    assert(SendFromParent(connection, senderPath, frame, firstTransport));
+    firstTransport->Close();
     assert(WaitChild(child));
     assert(outbox.Size() == 1);
 
@@ -270,7 +273,8 @@ int wmain(int argc, wchar_t** argv) {
     assert(LaunchChild(L"duplicate", port, peerPath, child));
     connection = AcceptChild(listener);
     assert(connection != INVALID_SOCKET);
-    assert(SendFromParent(connection, senderPath, frame));
+    std::shared_ptr<SocketTransport> secondTransport;
+    assert(SendFromParent(connection, senderPath, frame, secondTransport));
     std::uint32_t ackSize = 0;
     assert(Transfer(connection, &ackSize, sizeof(ackSize), false));
     assert(ackSize > 0 && ackSize < 65536);
@@ -282,8 +286,7 @@ int wmain(int argc, wchar_t** argv) {
         ack.kind == Distributed::AcknowledgementKind::Duplicate);
     assert(outbox.Acknowledge(ack.eventId));
     assert(outbox.Size() == 0);
-    ::shutdown(connection, SD_BOTH);
-    ::closesocket(connection);
+    secondTransport->Close();
     assert(WaitChild(child));
 
     // A corrupted frame must be rejected by a receiver in another process.
