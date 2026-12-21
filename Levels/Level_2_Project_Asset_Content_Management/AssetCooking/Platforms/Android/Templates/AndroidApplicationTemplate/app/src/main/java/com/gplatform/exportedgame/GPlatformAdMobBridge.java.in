@@ -106,8 +106,8 @@ public final class GPlatformAdMobBridge {
     private static final java.util.concurrent.atomic.AtomicInteger SDK_INITIALIZATION_ATTEMPT =
             new java.util.concurrent.atomic.AtomicInteger(0);
     private static final ConcurrentLinkedQueue<String[]> EVENTS = new ConcurrentLinkedQueue<>();
-    private static final Map<String, Unit> UNITS = new HashMap<>();
-    private static final Map<String, UnitState> STATES = new HashMap<>();
+    private static final Map<String, Unit> UNITS = new java.util.LinkedHashMap<>();
+    private static final Map<String, UnitState> STATES = new java.util.LinkedHashMap<>();
 
     private static volatile WeakReference<Activity> activityRef = new WeakReference<>(null);
     private static volatile ConsentInformation consentInformation;
@@ -374,6 +374,7 @@ public final class GPlatformAdMobBridge {
                         if (!completed.compareAndSet(false, true) ||
                                 SDK_INITIALIZATION_ATTEMPT.get() != attempt) return;
                         sdkInitialized = true;
+                        MAIN.post(() -> updateBannerPresentation(activityRef.get()));
                         int totalLatency = status == null ? 0 : Math.max(0, status.getTotalLatency());
                         if (status != null) {
                             try {
@@ -542,6 +543,11 @@ public final class GPlatformAdMobBridge {
                 privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
             privacyOptionsLayoutRoot = null;
             privacyOptionsLayoutListener = null;
+            for (Map.Entry<String, UnitState> entry : STATES.entrySet()) {
+                Unit unit = UNITS.get(entry.getKey());
+                if (isBanner(unit)) destroyState(entry.getValue());
+            }
+            restoreBannerReservation();
             if (privacyOptionsButton != null) {
                 ViewGroup parent = (ViewGroup) privacyOptionsButton.getParent();
                 if (parent != null) parent.removeView(privacyOptionsButton);
@@ -802,7 +808,7 @@ public final class GPlatformAdMobBridge {
     }
 
     private static AdSize bannerSize(Activity activity, Unit unit, int widthDp) {
-        return "standard".equals(unit.bannerSize) && "banner".equals(unit.format)
+        return "standard".equals(unit.bannerSize)
                 ? AdSize.BANNER : AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, Math.max(1, widthDp));
     }
 
@@ -1200,6 +1206,7 @@ public final class GPlatformAdMobBridge {
     }
 
     private static void destroyState(UnitState state) {
+        final boolean hadBannerView = state.bannerView != null;
         if (state.bannerView != null) {
             if (state.bannerRoot != null && state.bannerRootLayoutListener != null)
                 state.bannerRoot.removeOnLayoutChangeListener(state.bannerRootLayoutListener);
@@ -1221,7 +1228,7 @@ public final class GPlatformAdMobBridge {
             if (state.overlay instanceof NativeAdView) ((NativeAdView) state.overlay).destroy();
             state.overlay = null;
         }
-        if (state.ad instanceof Ad) ((Ad) state.ad).destroy();
+        if (!hadBannerView && state.ad instanceof Ad) ((Ad) state.ad).destroy();
         else if (state.nativeAd != null) state.nativeAd.destroy();
         state.nativeAd = null;
         state.ad = null;
@@ -1241,8 +1248,14 @@ public final class GPlatformAdMobBridge {
         MAIN.post(() -> {
             UnitState state = STATES.get(key);
             if (state == null) return;
+            Unit unit = UNITS.get(key);
             boolean show = visible && isReady();
-            if (state.bannerView != null) state.bannerView.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (state.bannerView != null) {
+                show = show && isBanner(unit) && isBannerEligible(unit) && runtimeResumed && state.ad != null;
+                state.bannerView.setVisibility(show ? View.VISIBLE : View.GONE);
+                if (show) reserveBannerSpace(unit, state);
+                else if (reservedBannerState == state) restoreBannerReservation();
+            }
             if (state.overlay != null) state.overlay.setVisibility(show ? View.VISIBLE : View.GONE);
         });
     }
