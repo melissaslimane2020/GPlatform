@@ -91,6 +91,8 @@ int main() {
     auto credentialB = MakeCredential("key-b", keyB, now);
     assert(sender.InstallPeerKey("node-b", credentialB, true, error));
     assert(receiver.InstallPeerKey("node-a", credentialB, true, error));
+    assert(!sender.RetirePeerKey("node-b", "key-b"));
+    assert(!receiver.RetirePeerKey("node-a", "key-b"));
     std::vector<std::byte> proofB;
     assert(OpenSslSecurityProvider::CreateAuthenticationProof(
         "node-a", "key-b", keyB, now, proofB));
