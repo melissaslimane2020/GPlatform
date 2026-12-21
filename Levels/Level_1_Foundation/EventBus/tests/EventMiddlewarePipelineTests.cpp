@@ -119,6 +119,27 @@ int main() {
     assert(result.status == EventStatus::MiddlewareRejected);
     assert(result.message.find("exceeded its execution budget") != std::string::npos);
 
+    EventMiddlewarePipeline duplicateContinuation;
+    duplicateContinuation.Add(Descriptor("test.duplicate-next", EventMiddlewarePhase::BeforeDelivery),
+        [](const EventContext&, const EventNext& next) {
+            const auto first = next();
+            (void)next();
+            return first;
+        });
+    result = duplicateContinuation.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(result.status == EventStatus::MiddlewareRejected);
+
+    EventMiddlewarePipeline authorizedOverride;
+    authorizedOverride.Add(Descriptor("test.authorized-override", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext | EventMiddlewareCapability::OverrideResult),
+        [](const EventContext&, const EventNext& next) {
+            auto downstream = next();
+            downstream.message = "authorized";
+            return downstream;
+        });
+    result = authorizedOverride.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(result.status == EventStatus::Delivered && result.message == "authorized");
+
     EventMiddlewarePipeline upgrades;
     upgrades.Add(Descriptor("test.upgrade", EventMiddlewarePhase::BeforeDelivery),
         [](const EventContext&, const EventNext& next) { return next(); });
