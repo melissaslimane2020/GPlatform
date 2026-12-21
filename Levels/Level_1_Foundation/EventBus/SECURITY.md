@@ -52,7 +52,7 @@ properties are required.
 
 ## Wire format and failure behavior
 
-Authentication proofs contain a version, key ID, Unix timestamp, 128-bit
+Authentication proofs contain a version, sender identity, key ID, Unix timestamp, 128-bit
 nonce, and HMAC-SHA-256. The MAC binds the proof to the peer identity. The
 proof is carried inside the protected envelope, so the receiving Node verifies
 the actual sender proof without requiring a separate, unauthenticated proof
