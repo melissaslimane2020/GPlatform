@@ -1,16 +1,11 @@
 #pragma once
 
 #include "GPlatform/Audio/AudioEngine.hpp"
-#include "GPlatform/Core/Configuration.hpp"
-#include "GPlatform/Core/ConfigurationProfiles.hpp"
 #include "GPlatform/Core/EventBus.hpp"
-#include "GPlatform/Core/ResourceManager.hpp"
 #include "GPlatform/Core/JobSystem.hpp"
 #include "GPlatform/Core/RuntimeTaskCoordinator.hpp"
-#include "GPlatform/Core/StateMachine.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
-#include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
@@ -57,15 +52,6 @@ namespace GPlatform::Runtime
         double deltaSeconds = 0.0;
     };
 
-    struct RuntimeContext
-    {
-        Core::Configuration& configuration;
-        Core::EventBus& events;
-        Core::ResourceManager& resources;
-        Input::InputSystem* input = nullptr;
-        Scene::Scene* scene = nullptr;
-    };
-
     enum class RuntimeAudioTransportCommand : std::uint8_t { Play, Pause, Resume, Stop, Restart };
     struct RuntimeAudioPlaybackState
     {
@@ -80,90 +66,36 @@ namespace GPlatform::Runtime
     // Public, editor-independent runtime facade. A host owns the platform window
     // and forwards its input messages; rendering is supplied as a host callback.
     // Captured on the runtime owner thread and safe to retain on resource workers.
-    struct RuntimeAssetSnapshot final
-    {
-        std::shared_ptr<const Project::AssetRegistrySnapshot> registry;
-        std::filesystem::path projectRoot;
-        std::uint64_t runtimeRevision = 0;
-        [[nodiscard]] bool Valid() const noexcept
-        { return registry && !projectRoot.empty(); }
-    };
-
     // Application-facing compatibility facade: session and frame execution are delegated
     // to GameSessionController and FrameExecutionPipeline; this is not a second frame loop.
     class GameRuntime final
     {
     public:
         explicit GameRuntime(FixedTimestepConfig config = {})
-            : m_resources(&m_events), m_session(config) {}
+            : m_session(config) {}
         GameRuntime(const GameRuntime&) = delete;
         GameRuntime& operator=(const GameRuntime&) = delete;
 
-        [[nodiscard]] bool Initialize(const std::filesystem::path& configurationPath = {},
-            Core::ConfigurationProfile defaultProfile = Core::ConfigurationProfile::Editor)
+        [[nodiscard]] bool Initialize()
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Initialize");
-            if (m_stateMachine.Current() != GameRuntimeState::Uninitialized) return false;
+            if (m_state != GameRuntimeState::Uninitialized) return false;
             SetState(GameRuntimeState::Initializing);
-
-            Core::Configuration candidate;
-            Core::ConfigurationProfile activeProfile = defaultProfile;
-            if (const char* requestedProfile = std::getenv("GPLATFORM_PROFILE");
-                requestedProfile && *requestedProfile &&
-                !Core::ConfigurationProfileManager::Parse(requestedProfile, activeProfile))
+            if (!m_jobs.Start())
             {
-                m_lastError = "GPLATFORM_PROFILE names an unknown configuration profile.";
+                m_lastError = "Runtime worker system could not be started.";
                 SetState(GameRuntimeState::Uninitialized);
                 return false;
             }
-            std::vector<Core::ConfigurationValidationIssue> profileIssues;
-            if (!Core::ConfigurationProfileManager::Load(activeProfile,
-                std::filesystem::current_path() / "Config" / "Profiles", candidate, &profileIssues))
-            {
-                m_lastError = "Selected runtime configuration profile could not be loaded.";
-                SetState(GameRuntimeState::Uninitialized);
-                return false;
-            }
-
-            if (!configurationPath.empty())
-            {
-                std::error_code error;
-                const bool exists = std::filesystem::exists(configurationPath, error);
-                if (error || (exists && !candidate.Load(configurationPath)))
-                {
-                    m_lastError = "Runtime configuration could not be loaded.";
-                    SetState(GameRuntimeState::Uninitialized);
-                    return false;
-                }
-            }
-
-            if (!candidate.Set("runtime.profile", Core::ConfigurationProfileManager::Name(activeProfile)))
-            {
-                m_lastError = "Selected runtime configuration profile identity could not be applied.";
-                SetState(GameRuntimeState::Uninitialized);
-                return false;
-            }
-
-            const auto configuredWorkers = static_cast<std::size_t>(
-                (std::max)(0, candidate.GetInt("jobs.worker_count", 0)));
-            if (!m_jobs.Start(configuredWorkers))
-            {
-                m_lastError = "Runtime worker pool could not be started.";
-                SetState(GameRuntimeState::Uninitialized);
-                return false;
-            }
-
-            m_configuration = std::move(candidate);
-            m_configurationPath = configurationPath;
-            m_lastError.clear();
             SetState(GameRuntimeState::Ready);
+            m_lastError.clear();
             return true;
         }
 
         [[nodiscard]] bool LoadProject(const std::filesystem::path& manifestPath)
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.LoadProject");
-            if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
+            if (m_state == GameRuntimeState::Uninitialized || m_state == GameRuntimeState::Playing)
                 return Fail("Runtime must be initialized and stopped before loading a project.");
 
             Project::ProjectManager candidateProject;
@@ -184,7 +116,7 @@ namespace GPlatform::Runtime
 
             ReleaseRuntimeAudioSources();
             m_audio.StopAll();
-            m_resources.Clear();
+            
             ++m_assetRevision;
             m_assets = std::move(candidateAssets);
             m_project = std::move(candidateProject);
@@ -199,7 +131,7 @@ namespace GPlatform::Runtime
         [[nodiscard]] bool LoadScene(const std::filesystem::path& scenePath)
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.LoadScene");
-            if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
+            if (m_state == GameRuntimeState::Uninitialized || m_state == GameRuntimeState::Playing)
                 return Fail("Runtime must be initialized and stopped before loading a scene.");
 
             auto candidate = std::make_unique<Scene::Scene>();
@@ -211,7 +143,7 @@ namespace GPlatform::Runtime
             m_loadedScene = std::move(candidate);
             m_loadedScene->world.SetEventBus(&m_events);
             m_loadedScenePath = scenePath;
-            m_resources.Clear();
+            
             ++m_assetRevision;
             m_assets.Clear();
             m_project.Close();
@@ -224,7 +156,7 @@ namespace GPlatform::Runtime
         [[nodiscard]] bool Start(const Scene::Scene* sourceScene, Input::InputSystem& input)
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Start");
-            if (m_stateMachine.Current() == GameRuntimeState::Uninitialized || m_stateMachine.Current() == GameRuntimeState::Playing)
+            if (m_state == GameRuntimeState::Uninitialized || m_state == GameRuntimeState::Playing)
                 return Fail("Runtime is not ready to start.");
             if (!m_session.Start(sourceScene, input, &m_events))
                 return Fail("Runtime scene snapshot could not be created.");
@@ -248,7 +180,7 @@ namespace GPlatform::Runtime
             ProcessInput&& processInput, Render&& render)
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.TickFrame");
-            if (m_stateMachine.Current() != GameRuntimeState::Playing || !m_activeInput)
+            if (m_state != GameRuntimeState::Playing || !m_activeInput)
             {
                 FrameExecutionResult result{};
                 result.error = "Runtime is not in the Playing state.";
@@ -283,7 +215,7 @@ namespace GPlatform::Runtime
         void Stop() noexcept
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Stop");
-            if (m_stateMachine.Current() != GameRuntimeState::Playing) return;
+            if (m_state != GameRuntimeState::Playing) return;
             ReleaseRuntimeAudioSources();
             if (m_activeInput) m_session.Stop(*m_activeInput);
             m_activeInput = nullptr;
@@ -294,50 +226,42 @@ namespace GPlatform::Runtime
         void Shutdown() noexcept
         {
             ::GPlatform::Diagnostics::SpanScope lifecycleTrace(m_session.TraceRecorder(), "Runtime.Shutdown");
-            if (m_stateMachine.Current() == GameRuntimeState::Uninitialized) return;
+            if (m_state == GameRuntimeState::Uninitialized) return;
             Stop();
             SetState(GameRuntimeState::ShuttingDown);
-            // Drain and join workers before releasing runtime resources they may access.
             m_jobs.Shutdown();
             ReleaseRuntimeAudioSources();
             m_audio.Shutdown();
-            if (!m_configurationPath.empty())
-            {
-                try
-                {
-                    std::error_code error;
-                    const auto parent = m_configurationPath.parent_path();
-                    if (!parent.empty()) std::filesystem::create_directories(parent, error);
-                    if (!error) (void)m_configuration.Save(m_configurationPath);
-                }
-                catch (...) { /* Shutdown must remain noexcept. */ }
-            }
             m_loadedScene.reset();
             m_loadedScenePath.clear();
-            m_resources.Clear();
             ++m_assetRevision;
             m_assets.Clear();
             m_project.Close();
-            m_configuration.Clear();
-            m_configurationPath.clear();
             m_lastError.clear();
             SetState(GameRuntimeState::Uninitialized);
-            m_events.Clear();
         }
 
-        [[nodiscard]] GameRuntimeState GetState() const noexcept { return m_stateMachine.Current(); }
+        [[nodiscard]] GameRuntimeState GetState() const noexcept { return m_state; }
         [[nodiscard]] bool CanTransitionTo(GameRuntimeState next) const noexcept
         {
-            return m_stateMachine.CanTransition(next);
+            switch (m_state)
+            {
+            case GameRuntimeState::Uninitialized: return next == GameRuntimeState::Initializing;
+            case GameRuntimeState::Initializing:
+                return next == GameRuntimeState::Ready || next == GameRuntimeState::Uninitialized;
+            case GameRuntimeState::Ready:
+                return next == GameRuntimeState::SceneLoaded || next == GameRuntimeState::Playing ||
+                    next == GameRuntimeState::ShuttingDown;
+            case GameRuntimeState::SceneLoaded:
+                return next == GameRuntimeState::Playing || next == GameRuntimeState::ShuttingDown;
+            case GameRuntimeState::Playing:
+                return next == GameRuntimeState::SceneLoaded || next == GameRuntimeState::Ready;
+            case GameRuntimeState::ShuttingDown: return next == GameRuntimeState::Uninitialized;
+            }
+            return false;
         }
-        [[nodiscard]] std::size_t GetStateTransitionCount() const noexcept
-        {
-            return m_stateMachine.TransitionCount();
-        }
-        [[nodiscard]] Core::Configuration& Config() noexcept { return m_configuration; }
-        [[nodiscard]] const Core::Configuration& Config() const noexcept { return m_configuration; }
+        [[nodiscard]] std::size_t GetStateTransitionCount() const noexcept { return m_stateTransitionCount; }
         [[nodiscard]] Core::EventBus& Events() noexcept { return m_events; }
-        [[nodiscard]] Core::ResourceManager& Resources() noexcept { return m_resources; }
         [[nodiscard]] Core::JobSystem& Jobs() noexcept { return m_jobs; }
         [[nodiscard]] Core::RuntimeTaskCoordinator& Tasks() noexcept { return m_tasks; }
         [[nodiscard]] RuntimeDiagnostics& Diagnostics() noexcept { return m_session.Diagnostics(); }
@@ -345,54 +269,20 @@ namespace GPlatform::Runtime
         [[nodiscard]] ::GPlatform::Diagnostics::Tracer& TraceRecorder() noexcept { return m_session.TraceRecorder(); }
         [[nodiscard]] const ::GPlatform::Diagnostics::Tracer& TraceRecorder() const noexcept { return m_session.TraceRecorder(); }
         [[nodiscard]] RuntimeTelemetrySnapshot GetTelemetrySnapshot() const { return m_session.Diagnostics().Snapshot(); }
-        [[nodiscard]] RuntimeContext GetContext() noexcept
-        {
-            return RuntimeContext{m_configuration, m_events, m_resources, m_activeInput, GetCurrentScene()};
-        }
-        [[nodiscard]] bool IsPlaying() const noexcept { return m_stateMachine.Current() == GameRuntimeState::Playing; }
         [[nodiscard]] const std::string& GetLastError() const noexcept { return m_lastError; }
         [[nodiscard]] const std::filesystem::path& GetLoadedScenePath() const noexcept { return m_loadedScenePath; }
         [[nodiscard]] const Project::ProjectManager& GetProject() const noexcept { return m_project; }
         [[nodiscard]] const std::vector<Project::AssetRecord>& GetAssets() const noexcept { return m_assets.GetAssets(); }
-        // Capture all mutable project/registry state on the caller thread. Workers
-        // receive only this immutable registry snapshot and copied root path.
-        [[nodiscard]] RuntimeAssetSnapshot CaptureAssetSnapshot() const
-        {
-            RuntimeAssetSnapshot snapshot;
-            if (!m_project.IsOpen()) return snapshot;
-            snapshot.projectRoot = m_project.GetRootDirectory();
-            snapshot.registry = m_assets.CaptureSnapshot();
-            snapshot.runtimeRevision = m_assetRevision;
-            return snapshot;
-        }
-        [[nodiscard]] std::shared_ptr<std::vector<std::byte>> LoadAssetBytes(const std::string& assetGuid)
-        {
-            if (!m_project.IsOpen()) return {};
-            return m_assets.LoadBytesById(assetGuid, m_project.GetRootDirectory(), m_resources);
-        }
-        [[nodiscard]] std::shared_ptr<Project::MeshAsset> LoadModelAsset(const std::string& assetGuid)
-        {
-            if (!m_project.IsOpen() || assetGuid.empty()) return {};
-            Project::AssetPipeline pipeline(m_assets, m_resources, m_project.GetRootDirectory());
-            return pipeline.LoadModel(assetGuid);
-        }
-        [[nodiscard]] std::shared_ptr<Project::MaterialDefinition> LoadMaterialAsset(const std::string& assetGuid)
-        {
-            if (!m_project.IsOpen() || assetGuid.empty()) return {};
-            Project::AssetPipeline pipeline(m_assets, m_resources, m_project.GetRootDirectory());
-            return pipeline.LoadMaterialById(assetGuid);
-        }
-        [[nodiscard]] std::shared_ptr<Project::TextureAsset> LoadTextureAsset(const std::string& assetGuid)
-        {
-            if (!m_project.IsOpen() || assetGuid.empty()) return {};
-            Project::AssetPipeline pipeline(m_assets, m_resources, m_project.GetRootDirectory());
-            return pipeline.LoadTexture(assetGuid);
-        }
 
+        [[nodiscard]] bool IsPlaying() const noexcept { return m_state == GameRuntimeState::Playing; }
+        [[nodiscard]] const std::string& GetLastError() const noexcept { return m_lastError; }
+        [[nodiscard]] const std::filesystem::path& GetLoadedScenePath() const noexcept { return m_loadedScenePath; }
+        [[nodiscard]] const Project::ProjectManager& GetProject() const noexcept { return m_project; }
+        [[nodiscard]] const std::vector<Project::AssetRecord>& GetAssets() const noexcept { return m_assets.GetAssets(); }
         [[nodiscard]] bool InitializeAudio(const Audio::AudioEngineConfig& config = {})
         {
-            if (m_stateMachine.Current() == GameRuntimeState::Uninitialized ||
-                m_stateMachine.Current() == GameRuntimeState::ShuttingDown) return false;
+            if (m_state == GameRuntimeState::Uninitialized ||
+                m_state == GameRuntimeState::ShuttingDown) return false;
             if (m_audio.IsInitialized()) return true;
             if (!m_audio.Initialize(config))
             {
@@ -525,7 +415,6 @@ namespace GPlatform::Runtime
             if (!asset || asset->type != Project::AssetType::Audio) return {};
             return m_audio.PlayFile(m_project.GetRootDirectory() / asset->relativePath, options);
         }
-        [[nodiscard]] std::size_t GetLoadedResourceCount() const noexcept { return m_resources.Count(); }
         [[nodiscard]] std::uint64_t GetAssetRevision() const noexcept { return m_assetRevision; }
 
         [[nodiscard]] Scene::Scene* GetCurrentScene() noexcept
@@ -847,22 +736,15 @@ namespace GPlatform::Runtime
 
         void SetState(GameRuntimeState next) noexcept
         {
-            const auto previous = m_stateMachine.Current();
+            const auto previous = m_state;
             if (previous == next) return;
-            try
+            if (!CanTransitionTo(next))
             {
-                std::string transitionError;
-                if (!m_stateMachine.TryTransition(next, &transitionError))
-                {
-                    m_lastError = "Rejected illegal runtime state transition.";
-                    return;
-                }
-            }
-            catch (...)
-            {
-                m_lastError = "Runtime state transition could not be recorded.";
+                m_lastError = "Rejected illegal runtime state transition.";
                 return;
             }
+            m_state = next;
+            ++m_stateTransitionCount;
             try { m_events.Publish(GameRuntimeStateChangedEvent{previous, next}); }
             catch (...) { /* Observers must not break runtime lifecycle transitions. */ }
         }
@@ -873,27 +755,13 @@ namespace GPlatform::Runtime
             return false;
         }
 
-        Core::StateMachine<GameRuntimeState> m_stateMachine{GameRuntimeState::Uninitialized, {
-            {GameRuntimeState::Uninitialized, GameRuntimeState::Initializing},
-            {GameRuntimeState::Initializing, GameRuntimeState::Ready},
-            {GameRuntimeState::Initializing, GameRuntimeState::Uninitialized},
-            {GameRuntimeState::Ready, GameRuntimeState::SceneLoaded},
-            {GameRuntimeState::Ready, GameRuntimeState::Playing},
-            {GameRuntimeState::Ready, GameRuntimeState::ShuttingDown},
-            {GameRuntimeState::SceneLoaded, GameRuntimeState::Playing},
-            {GameRuntimeState::SceneLoaded, GameRuntimeState::ShuttingDown},
-            {GameRuntimeState::Playing, GameRuntimeState::SceneLoaded},
-            {GameRuntimeState::Playing, GameRuntimeState::Ready},
-            {GameRuntimeState::ShuttingDown, GameRuntimeState::Uninitialized}
-        }};
+        GameRuntimeState m_state{GameRuntimeState::Uninitialized};
+        std::size_t m_stateTransitionCount{0};
         Core::EventBus m_events;
         Core::JobSystem m_jobs;
         Core::RuntimeTaskCoordinator m_tasks;
-        Core::Configuration m_configuration;
-        std::filesystem::path m_configurationPath;
         Project::ProjectManager m_project;
         Project::AssetRegistry m_assets;
-        Core::ResourceManager m_resources;
         Audio::AudioEngine m_audio;
         Audio::AudioEngineConfig m_audioConfig{};
         bool m_audioInitializationFailedForSession = false;
