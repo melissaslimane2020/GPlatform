@@ -2,7 +2,7 @@
 
 ## Security implementation status
 
-The distributed transport's TCP keepalive and TCP_NODELAY options are connection-management features, not encryption or peer authentication. Production deployments can use the OpenSSL 3-backed `Distributed::OpenSslSecurityProvider` to authenticate single-use peer proofs, encrypt frames with AES-256-GCM, bind ciphertext to the peer and topic, rotate time-bounded keys, enforce topic allowlists, and revoke compromised peers. The provider decrypts and authenticates a frame before protocol decoding. See [SECURITY.md](SECURITY.md) for provisioning, rotation, replay, revocation, operational requirements, and the additional TLS 1.3/mTLS boundary requirements. The TCP capability boundary and required external inbound-ingress topology are documented in [DISTRIBUTED_TRANSPORT.md](DISTRIBUTED_TRANSPORT.md).
+The distributed transport's TCP keepalive and TCP_NODELAY options are connection-management features, not encryption or peer authentication. Production deployments can use the OpenSSL 3-backed `Distributed::OpenSslSecurityProvider` to authenticate single-use peer proofs, encrypt frames with AES-256-GCM, bind ciphertext to authenticated source identity, destination identity and topic, rotate time-bounded keys, enforce topic allowlists, and revoke compromised peers. The provider decrypts and authenticates a frame before protocol decoding. See [SECURITY.md](SECURITY.md) for provisioning, rotation, replay, revocation, operational requirements, and the additional TLS 1.3/mTLS boundary requirements. The TCP capability boundary and required external inbound-ingress topology are documented in [DISTRIBUTED_TRANSPORT.md](DISTRIBUTED_TRANSPORT.md).
 
 ## 1. هوية المنتج والغاية الاستراتيجية
 
