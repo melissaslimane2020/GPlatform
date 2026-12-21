@@ -20,6 +20,3 @@
     set_tests_properties(GPlatform.DifferentialSceneSnapshots PROPERTIES
         LABELS "scene;snapshots;differential;integration" TIMEOUT 60)
 endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
