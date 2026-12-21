@@ -125,12 +125,12 @@ Banner units may include an optional per-unit `banner` policy:
 }
 ```
 
-- `visibleOnScreens` is an allow-list of stable game screen/scene IDs. An empty or omitted list means all screens. The game reports transitions through `GPlatformAdMobBridge.setCurrentGameScreen(screenId)`. The bridge selects the first enabled matching banner, hides non-matching banners, and loads the selected banner only after consent and SDK initialization gates open.
+- `visibleOnScreens` is an allow-list of stable game screen/scene IDs. An empty or omitted list means all screens. The game reports transitions through the Level 6 API, `AndroidAdsRuntime::SetCurrentGameScreen(screenId)`. Level 6 forwards the notification through the optional `GpAndroidAdsApiV1.set_game_screen` tail callback and the JNI bridge to `GPlatformAdMobBridge.setCurrentGameScreen(screenId)`. The bridge selects the first enabled matching banner, hides non-matching banners, and loads the selected banner only after consent and SDK initialization gates open. The optional tail is size-gated so older v1 host tables remain valid.
 - `size` selects `standard` or `adaptive`. Adaptive sizing uses the actual Activity content width, not the physical display width, and is recalculated after root layout and Activity configuration changes.
 - `position` selects `top` or `bottom`; legacy `placement` remains the fallback.
 - `reserveContentSpace` defaults to true. After the banner is measured, the bridge reserves its height in the Activity content root and offsets the ad into the reserved edge slot. The original root padding is restored when the banner is hidden, replaced, destroyed, or the Activity is destroyed.
 
-The manager displays a banner only when its screen policy matches, the runtime is resumed, UMP permits requests, and GMA initialization completed. Re-entering a screen reuses an already loaded banner rather than issuing a duplicate request. Activity recreation detaches and destroys Activity-bound banner views; the next Activity gets a fresh view and recalculated size.
+Example native game integration: call `adsRuntime.SetCurrentGameScreen("MainMenu")` when the main menu becomes active and `adsRuntime.SetCurrentGameScreen("Gameplay")` on gameplay entry. The ID must match the export allow-list exactly. The manager displays a banner only when its screen policy matches, the runtime is resumed, UMP permits requests, and GMA initialization completed. Re-entering a screen reuses an already loaded banner rather than issuing a duplicate request. Activity recreation detaches and destroys Activity-bound banner views; the next Activity gets a fresh view and recalculated size.
 
 ### Refresh and retry policy
 
