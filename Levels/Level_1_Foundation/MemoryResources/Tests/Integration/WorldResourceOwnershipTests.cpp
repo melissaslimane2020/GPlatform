@@ -33,6 +33,7 @@ namespace
         int destroyed = 0;
         auto texture = std::make_shared<TextureResource>(&destroyed);
 
+        Require(ownership.RegisterWorld(borrower), "Borrower world identity could not be registered.");
         Require(ownership.RegisterOwner(owner, "textures/hero/albedo", texture),
             "World could not adopt a resource.");
         Require(!ownership.RegisterOwner(owner, "textures/hero/albedo", texture),
@@ -136,6 +137,7 @@ namespace
             "Immediate reentrant resource registration failed.");
         Require(ownership.RegisterOwner(owner, "reentrant/deferred", deferred),
             "Deferred reentrant resource registration failed.");
+        Require(ownership.RegisterWorld(borrower), "Reentrant borrower identity registration failed.");
         auto lease = ownership.Acquire<ReentrantResource>(borrower, "reentrant/deferred");
         Require(static_cast<bool>(lease), "Could not acquire reentrant resource lease.");
         immediate.reset();
