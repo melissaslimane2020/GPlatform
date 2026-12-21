@@ -53,6 +53,9 @@ def validate_admob_configuration(ads, build_variant=None):
     consent = ads.get("consent")
     require(isinstance(consent, dict) and consent.get("required") is True and consent.get("provider") == "ump",
             "AdMob exports require UMP consent before SDK initialization")
+    allowed_consent_keys = {"required", "provider", "testDeviceHashedIds", "debugGeography",
+                            "resetStateBeforeRequest", "tagForUnderAgeOfConsent"}
+    require(set(consent) <= allowed_consent_keys, "ads.consent contains unsupported settings")
     debug_ids = consent.get("testDeviceHashedIds", [])
     require(isinstance(debug_ids, list) and
             all(isinstance(value, str) for value in debug_ids) and
@@ -73,6 +76,8 @@ def validate_admob_configuration(ads, build_variant=None):
             "UMP debug settings and consent reset are forbidden in release exports")
     audience = ads.get("audience")
     require(isinstance(audience, dict), "ads.audience is required and must be an object")
+    require(set(audience) == {"ageTreatment", "maxAdContentRating"},
+            "ads.audience must explicitly provide ageTreatment and maxAdContentRating only")
     require(audience.get("ageTreatment") in ("unspecified", "child", "teen"),
             "ads.audience.ageTreatment must be unspecified, child, or teen")
     require(audience.get("maxAdContentRating") in ("G", "PG", "T", "MA"),
