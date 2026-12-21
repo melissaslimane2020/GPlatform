@@ -212,3 +212,6 @@
 
 
 - **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobTypes.hpp` + `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — سياق فشل Tenant/ServiceClass:** أضيف TenantId وServiceClass إلى `JobFailure`، وتنتقل القيم من `SubmitImpl` إلى FailureHandler. أضيف اختبار يفشل مهمة ضمن Tenant مسمى وفئة Background ويتحقق من وصول السياق. لا تزال بيانات Trace/Correlation وProject/Workspace والتصنيف الأمني وتوقيتات الفشل غير مضافة.
+
+
+- **[تم تنفيذه جزئياً] `Public/GPlatform/Core/JobSystem.hpp` + `Source/JobSystem.cpp` — Deadline-aware dispatch:** أصبح Start Deadline جزءاً من بيانات الطابور، وتُقدّم المهمة ذات الموعد الأقرب بين المهام ذات الأولوية الفعالة نفسها، مع اختبار يثبت اختيار الموعد الأقرب حتى لو أُرسل لاحقاً. لا يزال هذا الترتيب محدوداً داخل الأولوية الفعالة، ولا توجد إزالة مبكرة للمهام المنتهية أو ضمان وقت إكمال.
