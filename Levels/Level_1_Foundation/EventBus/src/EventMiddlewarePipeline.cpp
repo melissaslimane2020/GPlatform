@@ -165,6 +165,10 @@ EventResult EventMiddlewarePipeline::Execute(
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' short-circuited without capability");
             }
+            if (!calledNext && result.Accepted()) {
+                return EventResult::Failure(EventStatus::MiddlewareRejected,
+                    "Middleware '" + descriptor.identity + "' cannot claim acceptance while short-circuiting");
+            }
             if (calledNext && !SameResult(result, downstreamResult) &&
                 !HasCapability(descriptor.capabilities, EventMiddlewareCapability::OverrideResult)) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
