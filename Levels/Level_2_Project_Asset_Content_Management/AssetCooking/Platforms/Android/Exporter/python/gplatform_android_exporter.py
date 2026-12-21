@@ -54,9 +54,10 @@ def validate_admob_configuration(ads, build_variant=None):
     require(isinstance(consent, dict) and consent.get("required") is True and consent.get("provider") == "ump",
             "AdMob exports require UMP consent before SDK initialization")
     debug_ids = consent.get("testDeviceHashedIds", [])
-    require(isinstance(debug_ids, list) and len(debug_ids) == len(set(debug_ids)) and
-            all(isinstance(value, str) and re.fullmatch(r"[A-Fa-f0-9]{32}", value)
-                for value in debug_ids),
+    require(isinstance(debug_ids, list) and
+            all(isinstance(value, str) for value in debug_ids) and
+            len(debug_ids) == len(set(debug_ids)) and
+            all(re.fullmatch(r"[A-Fa-f0-9]{32}", value) for value in debug_ids),
             "ads.consent.testDeviceHashedIds must contain unique 32-character hexadecimal UMP device hashes")
     debug_geography = consent.get("debugGeography", "disabled")
     require(debug_geography in ("disabled", "EEA", "NOT_EEA"),
