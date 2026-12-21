@@ -101,6 +101,11 @@ int main() {
     assert(!runtime.ShowPrivacyOptionsForm());
     assert(backend.privacyRequests == 2);
     backend.privacyAccept = true;
+    runtime.OnLifecyclePause();
+    assert(!runtime.ShowPrivacyOptionsForm());
+    runtime.OnLifecycleResume();
+    assert(runtime.ShowPrivacyOptionsForm());
+    assert(backend.privacyRequests == 3);
 
     GpAndroidAdEventV1 privacyResult{};
     privacyResult.struct_size = sizeof(privacyResult);
