@@ -142,6 +142,8 @@ class AndroidExporterTests(unittest.TestCase):
                 "testUnitId": "ca-app-pub-3940256099942544/6300978111",
                 "productionUnitId": "ca-app-pub-1234567890123456/1234567892",
                 "enabled": True, "placement": "top",
+                "banner": {"visibleOnScreens": ["MainMenu", "Gameplay"], "size": "adaptive",
+                           "position": "top", "reserveContentSpace": True},
             }, {
                 "id": "adaptive-main", "format": "adaptive_banner",
                 "testUnitId": "ca-app-pub-3940256099942544/6300978111",
@@ -164,6 +166,26 @@ class AndroidExporterTests(unittest.TestCase):
                 "enabled": True, "trigger": "cold-start",
             }],
         }
+
+
+    def test_banner_policy_rejects_invalid_screen_and_layout_configuration(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        banner = self.manifest["ads"]["adUnits"][2]
+        banner["banner"] = {"visibleOnScreens": ["Gameplay", " gameplay "], "size": "adaptive"}
+        with self.assertRaisesRegex(exporter.ExportError, "visibleOnScreens"):
+            exporter.validate(self.manifest, self.manifest_path)
+        banner["banner"] = {"size": "giant"}
+        with self.assertRaisesRegex(exporter.ExportError, "size"):
+            exporter.validate(self.manifest, self.manifest_path)
+        banner["banner"] = {"position": "center"}
+        with self.assertRaisesRegex(exporter.ExportError, "position"):
+            exporter.validate(self.manifest, self.manifest_path)
+        banner["banner"] = {"reserveContentSpace": "yes"}
+        with self.assertRaisesRegex(exporter.ExportError, "reserveContentSpace"):
+            exporter.validate(self.manifest, self.manifest_path)
+        self.manifest["ads"]["adUnits"][4]["banner"] = {"size": "adaptive"}
+        with self.assertRaisesRegex(exporter.ExportError, "only valid for banner"):
+            exporter.validate(self.manifest, self.manifest_path)
 
     def test_admob_configuration_is_optional_for_existing_android_projects(self):
         exporter.validate(self.manifest, self.manifest_path)
@@ -734,6 +756,13 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("native-main", bridge)
         self.assertIn("app-open-main", bridge)
         self.assertIn("placementGravity", bridge)
+        self.assertIn("setCurrentGameScreen", bridge)
+        self.assertIn("updateBannerPresentation", bridge)
+        self.assertIn("visibleOnScreens", bridge)
+        self.assertIn("reserveBannerSpace", bridge)
+        self.assertIn("restoreBannerReservation", bridge)
+        self.assertIn("resizeBannerForCurrentWindow", bridge)
+        self.assertIn("getLargeAnchoredAdaptiveBannerAdSize", bridge)
         self.assertIn("cancelRewardedInterstitial", bridge)
         self.assertIn("setAdVisible", bridge)
         self.assertLess(bridge.index("activityRef = new WeakReference<>(activity)"),
