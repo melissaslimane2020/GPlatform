@@ -47,7 +47,7 @@ GMA core readiness is deliberately distinct from adapter health. A completed SDK
 
 Initialization retries are bounded to four attempts. Every failed attempt emits an explicit FAILED diagnostic before any RETRY_SCHEDULED diagnostic. A callback timeout is 30 seconds; transient runtime exceptions/timeouts schedule exponential delays of 1, 2, and 4 seconds. Exhaustion emits a terminal failure event and leaves ad requests gated. Consent is rechecked before each attempt, and no retry runs after the consent gate closes.
 
-Level 6 converts these events into AndroidAdsDiagnostic records, notifies IAndroidAdsEvents::OnAdsDiagnostic, and retains the most recent 128 records for inspection through InitializationDiagnostics(). Retry events expose retryAfterMs; adapter and unit failures retain their component, error code, latency, and message. Existing ad events continue through OnAdEvent unchanged.
+Level 6 converts these events into AndroidAdsDiagnostic records, notifies IAndroidAdsEvents::OnAdsDiagnostic, and retains the most recent 128 records for inspection through InitializationDiagnostics(). The current core state is exposed independently through SdkInitializationState(), so adapter-status events cannot overwrite the SDK's READY/FAILED state. Retry events expose retryAfterMs; adapter and unit failures retain their component, error code, latency, and message. Existing ad events continue through OnAdEvent unchanged.
 
 The Level 6 `AndroidAdsRuntime` state machine rejects requests until both consent and SDK initialization gates are open. The game runtime should refresh this gate from `GpAndroidAdsApiV1.is_ready` before issuing load/show operations and forward `on_ad_event` to `AndroidAdsRuntime::OnHostEvent`.
 
