@@ -1,4 +1,5 @@
 #include <GPlatform/Events/DistributedOutboxRetryWorker.hpp>
+#include "BenchmarkProcessMetrics.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -38,6 +39,7 @@ int main() {
         };
     EventRetryPolicy policy{3, std::chrono::milliseconds{1},
         std::chrono::milliseconds{1}, 1.0, 0.0};
+    const auto processBefore = Benchmarks::CaptureProcessMetrics();
     const auto started = Clock::now();
     auto worker = std::make_shared<DistributedOutboxRetryWorker>(
         outbox, senderLifetime, std::move(sender), policy,
@@ -61,6 +63,10 @@ int main() {
               << " elapsed_ms=" << std::chrono::duration<double, std::milli>(elapsed).count()
               << " storage_healthy=" << (snapshot.storageHealthy ? 1 : 0)
               << " transport_healthy=" << (snapshot.transportHealthy ? 1 : 0) << '\n';
+    const auto processAfter = Benchmarks::CaptureProcessMetrics();
+    Benchmarks::PrintProcessMetricDelta(processBefore, processAfter,
+        std::chrono::duration<double>(elapsed).count());
+    std::cout << '\n';
     worker.reset();
     outbox.reset();
     std::filesystem::remove(path, ignored);
