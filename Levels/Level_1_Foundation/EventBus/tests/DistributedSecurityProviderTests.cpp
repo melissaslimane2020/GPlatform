@@ -137,6 +137,10 @@ int main() {
         "node-a", "key-b", keyB, Clock::now() - std::chrono::minutes(5), staleProof));
     assert(!sender.Authenticate("node-a", staleProof));
 
+    assert(sender.RetirePeerKey("node-a", "key-a"));
+    assert(receiver.RetirePeerKey("node-a", "key-a"));
+    assert(!receiver.UnprotectFrame("node-a", "events.alpha", {}, encrypted, decrypted, error));
+
     // Expired credentials and explicit revocation fail closed.
     OpenSslSecurityProvider expiredProvider;
     auto expired = MakeCredential("expired", keyA, now);
