@@ -268,8 +268,10 @@ public final class GPlatformAdMobBridge {
 
     private static void emitSdkDiagnostic(int type, int attempt, int errorCode,
                                           int latencyMs, String component, String message) {
-        emit(SDK_COMPONENT, Math.max(1, attempt), type, errorCode, Math.max(0, latencyMs),
-                component, message);
+        String eventKey = type == SDK_ADAPTER_STATUS ? component : SDK_COMPONENT;
+        String rewardItem = type == SDK_ADAPTER_STATUS ? "" : component;
+        emit(eventKey, Math.max(1, attempt), type, errorCode, Math.max(0, latencyMs),
+                rewardItem, message);
     }
     }
 
