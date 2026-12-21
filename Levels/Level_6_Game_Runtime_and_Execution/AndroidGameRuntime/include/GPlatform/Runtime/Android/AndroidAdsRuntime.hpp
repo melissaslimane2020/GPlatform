@@ -5,7 +5,6 @@
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
-#include <chrono>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -215,8 +214,9 @@ public:
             if (entry.state == AndroidAdState::Loaded) (void)ShowInterstitialEntry(entry, nowMs);
             else if (entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) {
                 entry.pendingSafeShow = true;
-                entry.pendingSafeShowDeadlineMs = nowMs > std::numeric_limits<std::uint64_t>::max() - kTransitionGraceMs
-            ? std::numeric_limits<std::uint64_t>::max() : nowMs + kTransitionGraceMs;
+                entry.pendingSafeShowDeadlineMs =
+                    nowMs > std::numeric_limits<std::uint64_t>::max() - kTransitionGraceMs
+                        ? std::numeric_limits<std::uint64_t>::max() : nowMs + kTransitionGraceMs;
                 (void)LoadEntry(entry);
             }
         }
