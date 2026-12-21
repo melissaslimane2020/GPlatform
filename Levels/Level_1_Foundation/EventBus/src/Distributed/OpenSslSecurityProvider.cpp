@@ -10,6 +10,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -102,14 +103,15 @@ bool OpenSslSecurityProvider::InstallPeerKey(std::string peer, PeerKey key,
         return false;
     }
     std::scoped_lock lock(mutex_);
+    const auto existingPeer = peers_.find(peer);
+    if (existingPeer != peers_.end() && existingPeer->second.keys.contains(key.keyId)) {
+        error = "Key IDs are immutable; install a rotated key with a new unique ID";
+        return false;
+    }
     auto& record = peers_[std::move(peer)];
     record.revoked = false;
     record.allowedTopics = key.allowedTopics;
     const auto keyId = key.keyId;
-    if (record.keys.contains(keyId)) {
-        error = "Key IDs are immutable; install a rotated key with a new unique ID";
-        return false;
-    }
     record.keys.emplace(keyId, KeyRecord{std::move(key), false});
     if (makeActive) record.activeKeyId = keyId;
     error.clear();
@@ -161,20 +163,13 @@ bool OpenSslSecurityProvider::GenerateKey(Key& key) noexcept {
 bool OpenSslSecurityProvider::CreateAuthenticationProof(
     std::string_view peer, std::string_view keyId, const Key& key,
     std::chrono::system_clock::time_point issuedAt, std::vector<std::byte>& proof) {
-    std::array<std::byte, ProofNonceBytes> nonce{};
-    if (RAND_bytes(reinterpret_cast<unsigned char*>(nonce.data()),
-                   static_cast<int>(nonce.size())) != 1) return false;
-    return CreateAuthenticationProof(peer, keyId, key, issuedAt, nonce, proof);
-}
-
-bool OpenSslSecurityProvider::CreateAuthenticationProof(
-    std::string_view peer, std::string_view keyId, const Key& key,
-    std::chrono::system_clock::time_point issuedAt,
-    std::span<const std::byte, 16> nonce, std::vector<std::byte>& proof) {
     if (peer.empty() || peer.size() > 255 || !IsValidKeyId(keyId)) return false;
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
         issuedAt.time_since_epoch()).count();
     if (seconds < 0) return false;
+    std::array<std::byte, ProofNonceBytes> nonce{};
+    if (RAND_bytes(reinterpret_cast<unsigned char*>(nonce.data()),
+                   static_cast<int>(nonce.size())) != 1) return false;
     std::vector<std::byte> prefix;
     prefix.reserve(2 + keyId.size() + 8 + nonce.size());
     prefix.push_back(std::byte{1});
@@ -193,7 +188,7 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
 
 bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
                                             std::span<const std::byte> proof) {
-    if (peer.empty() || proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
+    if (peer.empty() || peer.size() > 255 || proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
         proof[0] != std::byte{1}) return false;
     const auto keyLength = std::to_integer<unsigned char>(proof[1]);
     const auto prefixLength = 2u + keyLength + 8u + ProofNonceBytes;
@@ -249,7 +244,8 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
 bool OpenSslSecurityProvider::Authorize(std::string_view peer, std::string_view topic) {
     std::scoped_lock lock(mutex_);
     auto found = peers_.find(peer);
-    if (found == peers_.end() || found->second.revoked) return false;
+    if (peer.empty() || peer.size() > 255 || topic.empty() || topic.size() > 256 ||
+        found == peers_.end() || found->second.revoked) return false;
     return std::find(found->second.allowedTopics.begin(),
                      found->second.allowedTopics.end(), topic) != found->second.allowedTopics.end();
 }
@@ -336,7 +332,7 @@ bool OpenSslSecurityProvider::UnprotectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte>,
     std::span<const std::byte> input, std::vector<std::byte>& frame, std::string& error) {
     constexpr std::size_t fixedHeader = 4 + 1 + 1 + NonceBytes;
-    if (input.size() < fixedHeader + TagBytes ||
+    if (input.size() < fixedHeader + TagBytes || input.size() > 16u * 1024u * 1024u + 128u ||
         !std::equal(std::begin(EnvelopeMagic), std::end(EnvelopeMagic), input.begin()) ||
         input[4] != std::byte{1}) {
         error = "Invalid encrypted frame envelope";
