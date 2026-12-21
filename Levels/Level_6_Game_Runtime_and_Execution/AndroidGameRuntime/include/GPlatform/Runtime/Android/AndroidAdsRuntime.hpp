@@ -316,6 +316,8 @@ public:
             raw.error_code, raw.message, raw.reward_item, raw.reward_amount};
         OnBackendEvent(event);
         if (event.type == AndroidAdEventType::LoadFailed) {
+            // Do not turn a stale/duplicate callback into a current component failure.
+            if (State(event.key) != AndroidAdState::Failed) return;
             AndroidAdsDiagnostic diagnostic;
             diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
