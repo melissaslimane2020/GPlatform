@@ -70,6 +70,9 @@ int main() {
     std::vector<std::byte> encrypted;
     assert(sender.ProtectFrame("node-b", "events.alpha", proof, plaintext, encrypted, error));
     assert(encrypted != plaintext);
+    auto forgedProof = proof;
+    forgedProof.back() ^= std::byte{0x01};
+    assert(!receiver.Authenticate("node-a", forgedProof));
 
     // Authentication is carried inside the encrypted envelope. The receiver
     // validates it only after the GCM tag succeeds, so corrupted ciphertext
