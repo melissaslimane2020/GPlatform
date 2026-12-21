@@ -434,7 +434,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformTracingTests
         Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
-        src/Core/Logger.cpp
     )
     target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
@@ -695,7 +694,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformConditionalCommandExecutionTests
         Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution/tests/ConditionalCommandExecutionTests.cpp
-        Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformConditionalCommandExecutionTests PRIVATE
         
@@ -754,8 +752,6 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
 
     add_executable(GPlatformCrossSubsystemStressTests
         Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Stress/CrossSubsystemStressTests.cpp
-        src/Core/Logger.cpp
-        src/Scene/SceneManager.cpp
     )
     target_compile_definitions(GPlatformCrossSubsystemStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformCrossSubsystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
