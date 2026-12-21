@@ -2215,7 +2215,6 @@ namespace
 
     bool RegisterApplicationCompositionStages()
     {
-        using Root = GPlatform::Editor::ApplicationCompositionRoot;
         if (!g_application.AddStage("Level 6 Core Engine Runtime",
             [] {
                 if (g_runtime.Initialize(GetEngineConfigPath())) return true;
