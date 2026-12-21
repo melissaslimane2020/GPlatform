@@ -400,6 +400,7 @@ namespace GPlatform::Core
     }
 
     void JobSystem::ReportFailure(const std::uint64_t jobId, const JobPriority priority,
+        const std::uint64_t tenantId, const JobServiceClass serviceClass,
         std::exception_ptr exception) noexcept
     {
         m_failureCount.fetch_add(1, std::memory_order_acq_rel);
@@ -411,7 +412,8 @@ namespace GPlatform::Core
                 handler = m_failureHandler;
             }
             if (handler)
-                handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception)});
+                handler(JobFailure{jobId, priority, CurrentWorkerIndex(), std::move(exception),
+                    tenantId, serviceClass});
         }
         catch (...)
         {
