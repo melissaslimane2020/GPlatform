@@ -48,11 +48,14 @@ class AndroidAdMobJavaCompilationTests(unittest.TestCase):
                 str(wrapper),
                 ":app:processDebugMainManifest",
                 ":app:compileDebugJavaWithJavac",
+                ":app:compileDebugAndroidTestJavaWithJavac",
                 ":app:assembleDebug",
                 "--no-daemon",
                 "--console=plain",
                 "--stacktrace",
             ]
+            if env.get("GPLATFORM_ANDROID_ADMOB_INSTRUMENTATION") == "1":
+                command.insert(1, ":app:connectedDebugAndroidTest")
             if os.name == "nt":
                 command = ["cmd.exe", "/d", "/c", *command]
             completed = subprocess.run(
@@ -61,7 +64,7 @@ class AndroidAdMobJavaCompilationTests(unittest.TestCase):
                 env=env,
                 capture_output=True,
                 text=True,
-                timeout=1200,
+                timeout=1800,
                 check=False,
             )
             self.assertEqual(

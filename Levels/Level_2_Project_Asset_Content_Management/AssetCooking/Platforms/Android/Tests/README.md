@@ -38,7 +38,7 @@ This is host-native C++ coverage. It verifies Level 6 policy and the C ABI paylo
 :app:assembleDebug
 ```
 
-The test verifies that Gradle produces a merged manifest retaining the exported game Activity and launcher intent, compiles the generated `GPlatformAdMobBridge.java` against the Android and Google SDK dependencies, and emits a non-empty debug APK. This is stronger than source-text assertions and catches manifest merger, Java type/API, native CMake/NDK, and packaging failures exercised by the generated debug build.
+The test verifies that Gradle produces a merged manifest retaining the exported game Activity and launcher intent, compiles the generated `GPlatformAdMobBridge.java` and generated Android instrumentation test sources against the Android and Google SDK dependencies, and emits a non-empty debug APK. This catches manifest merger, Java type/API, native CMake/NDK, and packaging failures exercised by the generated debug build. The generated instrumentation suite covers consent-status classification, UMP debug-geography mapping, Privacy Options availability state, and accessibility/lifecycle behavior using deterministic local state.
 
 Prerequisites:
 
@@ -56,7 +56,17 @@ $env:ANDROID_SDK_ROOT = "C:\Android\Sdk"
 python -m unittest discover -s Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Tests -p "test_android_admob_java_compile.py" -v
 ```
 
-The test does not require Android Studio, an emulator, a device, or live ad inventory. A successful Gradle build proves build-time integration only. It does not prove that GMA initializes or that UMP displays and persists consent correctly at runtime.
+The test does not require Android Studio, an emulator, a device, or live ad inventory for Java compilation and APK assembly. To run the generated instrumentation tests on an already connected emulator/device, additionally set `GPLATFORM_ANDROID_ADMOB_INSTRUMENTATION=1`; the test then invokes `:app:connectedDebugAndroidTest` and fails on instrumentation errors:
+
+```powershell
+$env:GPLATFORM_ANDROID_ADMOB_JAVA_COMPILE = "1"
+$env:GPLATFORM_ANDROID_ADMOB_INSTRUMENTATION = "1"
+$env:ANDROID_SDK_ROOT = "C:\\Android\\Sdk"
+adb devices
+python -m unittest discover -s Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Tests -p "test_android_admob_java_compile.py" -v
+```
+
+A successful build proves build-time integration. A successful connected instrumentation run proves only the deterministic local Java/UI assertions it executes. Neither proves that GMA initializes or that UMP receives and persists live consent correctly. The live SDK/device acceptance matrix remains separate.
 
 ## 4. Android device and live SDK behavior
 
