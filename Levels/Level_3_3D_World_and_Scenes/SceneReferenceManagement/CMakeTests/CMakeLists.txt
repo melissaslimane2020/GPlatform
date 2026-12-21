@@ -12,4 +12,3 @@
     target_compile_options(GPlatformSceneReferenceManagementTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSceneReferenceManagementTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.SceneReferenceManagement COMMAND GPlatformSceneReferenceManagementTests)
-endif()
