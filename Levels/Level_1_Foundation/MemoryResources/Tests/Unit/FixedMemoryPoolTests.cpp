@@ -5,6 +5,8 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <cstdlib>
+#include <string>
 #include <limits>
 #include <thread>
 #include <vector>
@@ -37,7 +39,23 @@ public:
     }
 };
 
-int main() {
+int main(int argc, char** argv) {
+    // Child mode: an outstanding block at destruction must terminate the process.
+    // The parent launches this executable as a subprocess so the expected
+    // fail-fast cannot terminate the main test runner.
+    if (argc == 2 && std::string(argv[1]) == "--destroy-with-outstanding-block") {
+        FixedMemoryPool pool;
+        if (!pool.Initialize(32, 1)) return 90;
+        if (pool.TryAcquire() == nullptr) return 91;
+        return 0; // The destructor must terminate before this return completes.
+    }
+
+    {
+        const std::string command = std::string("\\\"") + argv[0]
+            + "\\\" --destroy-with-outstanding-block";
+        const int childStatus = std::system(command.c_str());
+        assert(childStatus != 0);
+    }
     {
         FixedMemoryPool pool;
         assert(!pool.IsInitialized());
