@@ -28,6 +28,9 @@ int main(int argc,char**argv){
   const auto metrics=outbox.MaintenanceMetrics();std::sort(latencies.begin(),latencies.end());std::sort(appendLatencies.begin(),appendLatencies.end());const auto pct=[&](const std::vector<std::uint64_t>&samples,double p){return samples[std::min(samples.size()-1,static_cast<std::size_t>(p*(samples.size()-1)))];};
   const auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
   std::cout<<"durable_events="<<acknowledged<<" events_per_second="<<static_cast<std::uint64_t>(acknowledged/seconds)<<" append_p50_ns="<<pct(appendLatencies,.50)<<" append_p95_ns="<<pct(appendLatencies,.95)<<" append_p99_ns="<<pct(appendLatencies,.99)<<" ack_p50_ns="<<pct(latencies,.50)<<" ack_p95_ns="<<pct(latencies,.95)<<" ack_p99_ns="<<pct(latencies,.99)<<" ack_max_ns="<<latencies.back()<<" compactions="<<metrics.compactions<<" final_journal_bytes="<<metrics.journalBytes<<"\n";
+  const auto processAfter=Benchmarks::CaptureProcessMetrics();
+  Benchmarks::PrintProcessMetricDelta(processBefore,processAfter,seconds);
+  std::cout<<"\\n";
  }
  std::filesystem::remove(path,ec);return acknowledged==count?0:6;
 }
