@@ -43,7 +43,7 @@ Level 2 reports:
 - Total SDK initialization latency from InitializationStatus.getTotalLatency().
 - Initialization exceptions, callback timeouts, attempt number, retry schedule, and terminal exhaustion.
 
-GMA core readiness is deliberately distinct from adapter health. A completed SDK initialization opens the core readiness gate even if an individual adapter reports FAILED or TIMED_OUT; those adapter failures remain visible as component diagnostics and do not incorrectly disable healthy adapters. Unit load failures are also retained as per-unit component diagnostics in Level 6.
+GMA core readiness is deliberately distinct from adapter health. A completed SDK initialization opens the core readiness gate even if an individual adapter reports FAILED or TIMED_OUT; those adapter failures remain visible as component diagnostics and do not incorrectly disable healthy adapters. Unit load and presentation failures are also retained as per-unit component diagnostics in Level 6; stale or duplicate request callbacks are rejected before entering the diagnostic history.
 
 Initialization retries are bounded to four attempts. A callback timeout is 30 seconds; transient runtime exceptions/timeouts schedule exponential delays of 1, 2, and 4 seconds. Exhaustion emits a terminal failure event and leaves ad requests gated. Consent is rechecked before each attempt, and no retry runs after the consent gate closes.
 
