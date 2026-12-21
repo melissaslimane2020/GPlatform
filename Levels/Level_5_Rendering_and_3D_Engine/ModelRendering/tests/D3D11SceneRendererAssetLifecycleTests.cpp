@@ -1,6 +1,7 @@
 #include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
+#include "TestFixtures/DebugCubeMesh.hpp"
 
 #include <Windows.h>
 #include <DirectXMath.h>
@@ -129,6 +130,17 @@ namespace
 
         assert(renderer.SetModelAsset("non-unit-model", mesh));
         assert(renderer.SetPreviewMesh(mesh));
+
+        // Debug primitives are explicit test fixtures and enter the renderer
+        // through the same registered-mesh path as imported production assets.
+        const auto debugCube = Renderer::TestFixtures::MakeDebugCubeMesh();
+        assert(renderer.SetModelAsset("debug-cube-fixture", debugCube));
+        std::array<float, 3> debugCubePosition{};
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadModelFirstVertex(
+            renderer, core, "debug-cube-fixture", debugCubePosition));
+        constexpr float expectedCubePosition[]{-1.0f, -1.0f, -1.0f};
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            assert(std::abs(debugCubePosition[axis] - expectedCubePosition[axis]) < 1.0e-5f);
 
         std::array<float, 3> runtimePosition{};
         std::array<float, 3> previewPosition{};
