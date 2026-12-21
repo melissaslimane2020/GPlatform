@@ -581,6 +581,7 @@ android {{
   applicationId = "{package}"
   minSdk = {sdk["minSdk"]}
   targetSdk = {sdk["targetSdk"]}
+   {test_runner}
   ndkVersion = "{tool["ndk"]}"
   ndk {{ abiFilters += listOf({abis}) }}
   externalNativeBuild {{ cmake {{ cppFlags += "-std=c++20" }} }}
