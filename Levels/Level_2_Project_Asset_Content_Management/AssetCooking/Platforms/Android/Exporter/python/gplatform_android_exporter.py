@@ -532,6 +532,13 @@ def generate(manifest_path, output):
         release_signing = 'signingConfig = signingConfigs.getByName("gplatformExternal")' if m["build"]["signingPolicy"] == "external" else "signingConfig = null" if m["build"]["signingPolicy"] == "unsigned" else ""
         profile_signing = 'signingConfig = signingConfigs.getByName("debug")' if m["build"]["signingPolicy"] == "debug" else release_signing
         locked_activity = load_lock()["gameActivity"]
+        locked_admob = load_lock()["admob"]
+        dependency_lines = [f'implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}")']
+        if "ads" in m:
+            dependency_lines.extend([
+                f'implementation("com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:{locked_admob["gmaNextGenSdk"]}")',
+                f'implementation("com.google.android.ump:user-messaging-platform:{locked_admob["umpSdk"]}")',
+            ])
         write(app / "build.gradle.kts", f'''plugins {{ id("com.android.application") }}
 android {{
  namespace = "{package}"
@@ -554,14 +561,15 @@ android {{
   create("profile") {{ initWith(getByName("release")); isDebuggable = false; matchingFallbacks += listOf("debug", "release"); externalNativeBuild {{ cmake {{ cppFlags += "-DGPLATFORM_GPU_PROFILING=1" }} }}; {profile_signing} }}
  }}
 }}
-dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["artifact"]}:{locked_activity["version"]}") }}
+dependencies {{ {chr(10).join(dependency_lines)} }}
 ''')
         perms = "\n".join(f' <uses-permission android:name="{html.escape(x, quote=True)}" />' for x in m["android"].get("permissions", []))
         feats = "\n".join(f' <uses-feature android:name="{html.escape(x["name"], quote=True)}" android:required="{str(x["required"]).lower()}" />' for x in m["android"].get("features", []))
+        ads_metadata = f"  <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"{m["ads"]["appId"]}\" />\\n" if "ads" in m else ""
         write(app / "src/main/AndroidManifest.xml", f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 {perms}
 {feats}
- <application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
+{ads_metadata} <application android:allowBackup="false" android:hasCode="true" android:label="{html.escape(m["project"]["name"], quote=True)}">
   <activity android:name=".GPlatformGameActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode">
    <meta-data android:name="android.app.lib_name" android:value="gplatform_android_game" />
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -576,10 +584,25 @@ dependencies {{ implementation("{locked_activity["group"]}:{locked_activity["art
  </application>
 </manifest>
 ''')
+        activity_on_create = ""
+        if "ads" in m:
+            bridge_template = template_root / "app/src/main/java/com/gplatform/exportedgame/GPlatformAdMobBridge.java.in"
+            require(bridge_template.is_file(), "AdMob Java bridge template is missing.")
+            bridge_source = bridge_template.read_text(encoding="utf-8")
+            bridge_source = bridge_source.replace("__GPLATFORM_PACKAGE__", package).replace("__GPLATFORM_ADMOB_APP_ID__", m["ads"]["appId"])
+            require("__GPLATFORM_" not in bridge_source, "AdMob Java bridge template contains unresolved placeholders.")
+            write(java_dir / "GPlatformAdMobBridge.java", bridge_source)
+            activity_on_create = """
+ @Override protected void onCreate(android.os.Bundle savedInstanceState) {
+  super.onCreate(savedInstanceState);
+  GPlatformAdMobBridge.initialize(this);
+ }
+"""
         write(java_dir / "GPlatformGameActivity.java", f'''package {package};
 import com.google.androidgamesdk.GameActivity;
 public final class GPlatformGameActivity extends GameActivity {{
  static {{ System.loadLibrary("gplatform_android_game"); }}
+ {activity_on_create}
 }}
 ''')
         host_template = template_root / "app/src/main/cpp/GameActivityHost.cpp"
