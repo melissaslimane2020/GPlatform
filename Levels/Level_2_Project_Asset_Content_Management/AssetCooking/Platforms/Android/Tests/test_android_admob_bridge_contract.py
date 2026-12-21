@@ -20,9 +20,9 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
     def test_reward_callback_has_one_four_argument_contract(self):
         self.assertRegex(
             self.source,
-            r"private static void emitReward\\(Unit unit, UnitState state, long requestId, RewardItem reward\\)",
+            r"private static void emitReward\(Unit unit, UnitState state, long requestId, RewardItem reward\)",
         )
-        calls = re.findall(r"emitReward\\(([^;]+)\\);", self.source)
+        calls = re.findall(r"emitReward\(([^;]+)\);", self.source)
         self.assertEqual(
             calls,
             ["unit, state, requestId, reward", "unit, state, requestId, reward"],
@@ -65,7 +65,7 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
             ("onAdClicked", "CLICKED"),
         ):
             matches = re.findall(
-                rf"@Override public void {callback}\\(\\) \\{{([^}}]*)\\}}",
+                rf"@Override public void {callback}\(\) \{{([^}}]*)\}}",
                 self.source,
             )
             self.assertGreaterEqual(len(matches), 3, callback)
