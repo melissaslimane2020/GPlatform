@@ -63,7 +63,6 @@
     add_test(NAME GPlatform.AdditiveSceneLoading COMMAND GPlatformAdditiveSceneLoadingTests)
     set_tests_properties(GPlatform.AdditiveSceneLoading PROPERTIES
         LABELS "scene;additive;async;integration" TIMEOUT 90)
-endif()
 
     add_executable(GPlatformAsyncSceneSavePipelineTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/tests/AsyncSceneSavePipelineTests.cpp
@@ -78,7 +77,4 @@ endif()
     add_test(NAME GPlatform.AsyncSceneSavePipeline COMMAND GPlatformAsyncSceneSavePipelineTests)
     set_tests_properties(GPlatform.AsyncSceneSavePipeline PROPERTIES
         LABELS "scene;serialization;async;save;integration" TIMEOUT 90)
-endif()
 
-
-if(GPLATFORM_BUILD_TESTS)
