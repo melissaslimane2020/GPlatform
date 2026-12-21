@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace GPlatform::Events {
@@ -29,6 +30,29 @@ void EventMiddlewarePipeline::Add(EventMiddlewareDescriptor descriptor, EventMid
         throw std::invalid_argument("Middleware identity is already registered; remove it before installing a new version");
     }
     stages_.push_back({std::move(descriptor), std::move(middleware)});
+}
+
+void EventMiddlewarePipeline::Replace(EventMiddlewareDescriptor descriptor, EventMiddleware middleware) {
+    if (!middleware) throw std::invalid_argument("Empty middleware");
+    std::string error;
+    if (!descriptor.Valid(error)) throw std::invalid_argument(error);
+    std::scoped_lock lock(mutex_);
+    const auto current = std::find_if(stages_.begin(), stages_.end(), [&](const Stage& stage) {
+        return stage.descriptor.identity == descriptor.identity;
+    });
+    if (current == stages_.end()) throw std::invalid_argument("Middleware identity is not registered");
+    const auto oldVersion = std::tuple{current->descriptor.versionMajor, current->descriptor.versionMinor, current->descriptor.versionPatch};
+    const auto newVersion = std::tuple{descriptor.versionMajor, descriptor.versionMinor, descriptor.versionPatch};
+    if (newVersion <= oldVersion) throw std::invalid_argument("Middleware replacement version must increase monotonically");
+    if (current != stages_.begin() &&
+        static_cast<unsigned>(std::prev(current)->descriptor.phase) > static_cast<unsigned>(descriptor.phase))
+        throw std::invalid_argument("Replacement would violate middleware phase ordering");
+    const auto following = std::next(current);
+    if (following != stages_.end() &&
+        static_cast<unsigned>(descriptor.phase) > static_cast<unsigned>(following->descriptor.phase))
+        throw std::invalid_argument("Replacement would violate middleware phase ordering");
+    current->descriptor = std::move(descriptor);
+    current->middleware = std::move(middleware);
 }
 
 void EventMiddlewarePipeline::Add(EventMiddleware middleware) {
