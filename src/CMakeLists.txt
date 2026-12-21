@@ -306,6 +306,7 @@ add_executable(GPlatform WIN32
     ../Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp
     ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
     Platform/Windows/WinMain.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/src/WindowsEditorHost.cpp
 )
 
 target_compile_definitions(GPlatform PRIVATE
