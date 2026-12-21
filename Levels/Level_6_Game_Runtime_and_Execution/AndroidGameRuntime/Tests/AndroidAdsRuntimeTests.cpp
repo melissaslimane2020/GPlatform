@@ -166,6 +166,40 @@ int main() {
     assert(backend.loads.size() == 7);
     assert(backend.shows.size() == 7);
 
+    // Real game transitions dispatch configured interstitials through safe points.
+    FakeBackend triggerBackend; FakeEvents triggerEvents;
+    AndroidAdsRuntime triggerRuntime(triggerBackend, triggerEvents);
+    auto levelComplete = unit("level-complete-ad", AndroidAdFormat::Interstitial);
+    levelComplete.trigger = "level-complete";
+    auto chapterComplete = unit("chapter-ad", AndroidAdFormat::Interstitial);
+    chapterComplete.trigger = "chapter-complete";
+    assert(triggerRuntime.Configure({levelComplete, chapterComplete}));
+    triggerRuntime.SetConsentAndSdkReady(true, true);
+    assert(!triggerRuntime.DispatchGameTrigger("player-died", 1000));
+    assert(triggerBackend.loads.empty());
+    assert(triggerRuntime.DispatchGameTrigger("level-complete", 1000));
+    assert(triggerBackend.loads.size() == 1);
+    const auto pendingId = triggerRuntime.RequestId("level-complete-ad");
+    triggerRuntime.OnBackendEvent({"level-complete-ad", pendingId, AndroidAdEventType::Loaded});
+    assert(triggerRuntime.State("level-complete-ad") == AndroidAdState::Showing);
+    assert(triggerBackend.shows.size() == 1);
+    triggerRuntime.OnBackendEvent({"level-complete-ad", pendingId, AndroidAdEventType::Shown});
+    triggerRuntime.OnBackendEvent({"level-complete-ad", pendingId, AndroidAdEventType::Dismissed});
+    assert(triggerRuntime.State("level-complete-ad") == AndroidAdState::Loading);
+    assert(triggerBackend.loads.size() == 2); // Preload after consumption.
+    const auto reloadId = triggerRuntime.RequestId("level-complete-ad");
+    triggerRuntime.OnBackendEvent({"level-complete-ad", reloadId, AndroidAdEventType::Loaded});
+    assert(triggerRuntime.State("level-complete-ad") == AndroidAdState::Loaded);
+    assert(triggerRuntime.DispatchGameTrigger("level-complete", 30000));
+    assert(triggerBackend.shows.size() == 1); // Cooldown blocks consecutive presentation.
+    assert(triggerRuntime.DispatchGameTrigger("chapter-complete", 130000));
+    assert(triggerBackend.loads.size() == 3);
+    const auto chapterId = triggerRuntime.RequestId("chapter-ad");
+    triggerRuntime.OnBackendEvent({"chapter-ad", chapterId, AndroidAdEventType::Loaded});
+    assert(triggerRuntime.State("chapter-ad") == AndroidAdState::Showing);
+    assert(triggerBackend.shows.size() == 2);
+    assert(!triggerRuntime.Show("chapter-ad"));
+
     // Stale callbacks cannot mutate a newer request.
     const auto oldId = runtime.RequestId("interstitial");
     runtime.OnBackendEvent({"interstitial", oldId, AndroidAdEventType::Dismissed});
