@@ -63,12 +63,12 @@ public:
                         std::string& error) override;
 
     static bool GenerateKey(Key& key) noexcept;
+    // Generates a fresh cryptographic nonce internally. The proof is embedded
+    // in the protected frame and verified by the receiving Node.
     static bool CreateAuthenticationProof(
         std::string_view peer, std::string_view keyId, const Key& key,
         std::chrono::system_clock::time_point issuedAt,
         std::vector<std::byte>& proof);
-
-    // The generated proof is embedded in the protected frame and verified by the receiver.
 
 private:
     struct KeyRecord {
