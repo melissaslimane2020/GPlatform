@@ -1,4 +1,5 @@
 #include <GPlatform/Events/EventOutbox.hpp>
+#include "BenchmarkProcessMetrics.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
@@ -13,6 +14,7 @@ int main(int argc,char**argv){
  if(count==0||count>250000){std::cerr<<"event count must be in [1,250000]\n";return 2;}
  const auto path=std::filesystem::temp_directory_path()/"gplatform-outbox-ack-benchmark.journal";std::error_code ec;std::filesystem::remove(path,ec);
  std::vector<std::uint64_t>latencies,appendLatencies;latencies.reserve(count);appendLatencies.reserve(count);std::size_t acknowledged=0;
+ const auto processBefore=Benchmarks::CaptureProcessMetrics();
  const auto started=std::chrono::steady_clock::now();
  {
   EventOutbox outbox(path);
