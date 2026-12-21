@@ -15,6 +15,8 @@ class EventMiddlewarePipeline;
 struct EventMiddlewareExecutionContext {
     std::chrono::steady_clock::time_point startedAt{};
     std::chrono::milliseconds budget{};
+    EventMiddlewareExecutionContext(std::chrono::steady_clock::time_point started,
+        std::chrono::milliseconds timeout) noexcept : startedAt(started), budget(timeout) {}
     bool DeadlineExceeded() const noexcept {
         const auto elapsed = std::chrono::steady_clock::now() - startedAt;
         const auto active = elapsed > excludedDownstream_ ? elapsed - excludedDownstream_ :
