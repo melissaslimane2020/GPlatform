@@ -242,6 +242,21 @@ int main(){
  shutdown_manager.deallocate(shutdown_allocation); // Cleanup remains legal after admission closes.
  assert(shutdown_manager.live_allocations()==0);
 
+ Engine::MemoryManager concurrent_shutdown(4096);
+ std::atomic<bool> shutdown_worker_ready{false};
+ std::thread shutdown_worker([&] {
+     shutdown_worker_ready.store(true, std::memory_order_release);
+     while (concurrent_shutdown.state()==Engine::MemoryManager::State::Running) {
+         if (void* allocation = concurrent_shutdown.allocate(16))
+             concurrent_shutdown.deallocate(allocation);
+     }
+ });
+ while (!shutdown_worker_ready.load(std::memory_order_acquire)) std::this_thread::yield();
+ assert(concurrent_shutdown.Shutdown());
+ shutdown_worker.join();
+ assert(concurrent_shutdown.state()==Engine::MemoryManager::State::Stopped);
+ assert(concurrent_shutdown.live_allocations()==0);
+
  Engine::ResourceManager bounded_resources(memory_config);
  auto bounded_a = bounded_resources.create<TestResource>(1);
  auto bounded_b = bounded_resources.create<TestResource>(2);
