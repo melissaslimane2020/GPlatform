@@ -185,11 +185,15 @@ int main() {
                       "Initialization attempt failed: transient initialization exception");
     assert(diagnosticEvents.diagnostics.back().state ==
            AndroidAdsInitializationState::Failed);
+    assert(diagnosticRuntime.SdkInitializationState() ==
+           AndroidAdsInitializationState::Failed);
     sendSdkDiagnostic(GP_ANDROID_ADS_SDK_RETRY_SCHEDULED, 1, -1, 0, "GMA",
                       "retry_after_ms=1000; transient initialization exception");
     assert(diagnosticEvents.diagnostics.back().state ==
            AndroidAdsInitializationState::RetryScheduled);
     assert(diagnosticEvents.diagnostics.back().retryAfterMs == 1000);
+    assert(diagnosticRuntime.SdkInitializationState() ==
+           AndroidAdsInitializationState::RetryScheduled);
     sendSdkDiagnostic(GP_ANDROID_ADS_SDK_INIT_STARTED, 2, 0, 0, "GMA",
                       "Second initialization attempt started.");
     sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 2, 1, 84, "SampleMediationAdapter",
@@ -202,6 +206,7 @@ int main() {
                       "Initialization callback completed; total_latency_ms=215");
     assert(diagnosticEvents.diagnostics.back().state == AndroidAdsInitializationState::Ready);
     assert(diagnosticEvents.diagnostics.back().latencyMs == 215);
+    assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
     assert(diagnosticRuntime.InitializationDiagnostics().size() == 6);
     assert(diagnosticEvents.diagnostics.size() == 6);
 
