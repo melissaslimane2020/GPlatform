@@ -485,10 +485,11 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
                 const auto& v0 = mesh.vertices[i0];
                 const auto& v1 = mesh.vertices[i1];
                 const auto& v2 = mesh.vertices[i2];
-                const XMVECTOR edge1 = XMVectorSubtract(XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v1.position)),
-                    XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v0.position)));
-                const XMVECTOR edge2 = XMVectorSubtract(XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v2.position)),
-                    XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(v0.position)));
+                const XMVECTOR p0 = XMVectorSet(v0.position[0], v0.position[1], v0.position[2], 0.0f);
+                const XMVECTOR p1 = XMVectorSet(v1.position[0], v1.position[1], v1.position[2], 0.0f);
+                const XMVECTOR p2 = XMVectorSet(v2.position[0], v2.position[1], v2.position[2], 0.0f);
+                const XMVECTOR edge1 = XMVectorSubtract(p1, p0);
+                const XMVECTOR edge2 = XMVectorSubtract(p2, p0);
                 const float du1 = v1.texcoord[0] - v0.texcoord[0];
                 const float dv1 = v1.texcoord[1] - v0.texcoord[1];
                 const float du2 = v2.texcoord[0] - v0.texcoord[0];
@@ -509,7 +510,7 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
             for (std::size_t index = 0; index < mesh.vertices.size(); ++index)
             {
                 const auto& source = mesh.vertices[index];
-                XMVECTOR normal = XMLoadFloat3(reinterpret_cast<const XMFLOAT3*>(source.normal));
+                XMVECTOR normal = XMVectorSet(source.normal[0], source.normal[1], source.normal[2], 0.0f);
                 if (XMVectorGetX(XMVector3LengthSq(normal)) <= 1.0e-12f)
                     normal = XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f);
                 else normal = XMVector3Normalize(normal);
