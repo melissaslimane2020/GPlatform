@@ -20,4 +20,3 @@
     endif()
     add_test(NAME GPlatform.WorldPersistence COMMAND GPlatformWorldPersistenceTests)
     set_tests_properties(GPlatform.WorldPersistence PROPERTIES LABELS "world;persistence;integration" TIMEOUT 60)
-endif()
