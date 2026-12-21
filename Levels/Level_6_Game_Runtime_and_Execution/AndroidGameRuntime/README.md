@@ -465,3 +465,53 @@ Android Game Runtime & Execution هو بيئة التشغيل والتنفيذ �
 
 **GPlatform — Android Game Runtime & Execution**  
 مرجع المتطلبات النهائية للتشغيل والتنفيذ على Android.
+
+
+## 30. Game-facing Android Ads API
+
+يملك Level 6 واجهة اللعبة للإعلانات في:
+
+- `include/GPlatform/Runtime/Android/AndroidGameAds.hpp`
+- `include/GPlatform/Runtime/Android/AndroidAdsRuntime.hpp`
+
+تُنشأ `AndroidGameAds` كواجهة رقيقة حول نسخة الجلسة من `AndroidAdsRuntime`. توفر للأنظمة واللعب:
+
+- `CanRequestAds()`: التحقق من جاهزية SDK وموافقة UMP وبوابة المضيف.
+- `Load(unitKey)`: طلب تحميل وحدة معلنة في إعدادات التصدير.
+- `IsReady(unitKey)`: التحقق من أن الوحدة محملة وجاهزة للعرض، وليس فقط أن SDK مهيأ.
+- `Show(unitKey)`: عرض Banner/Rewarded/Native وما تدعمه سياسة الوحدة. لا يسمح باستدعاء Interstitial مباشرة.
+- `Cancel(unitKey)`: إلغاء التحميل أو المخزون المحمّل، وإبطال callbacks القديمة وإرسال حدث محلي `Cancelled`. لا يلغي إعلاناً بدأ عرضه بالفعل.
+- `RequestPrivacyOptions()`: فتح نموذج خيارات الخصوصية من UMP عبر المضيف.
+
+تصل نتائج التحميل والعرض والنقر والإغلاق والفشل والمكافآت عبر `IAndroidAdsEvents` الذي يمرر إلى `AndroidAdsRuntime` عند إنشائه. لا تُمنح المكافأة إلا بعد تحقق Level 6 من نوع الوحدة ومعرّف الطلب وعنصر المكافأة وكميتها، ولا يُقبل تكرار callback للمكافأة نفسها.
+
+تظل وحدات Interstitial خاضعة لسياسة Trigger في Level 6. يجب على نظام اللعب استخدام نقاط الانتقال المعتمدة في المحرك، ولا تعرض الواجهة العامة وظيفة لتجاوز سياسة التوقيت أو حدود التكرار. واجهة اللعبة لا تملك Java/JNI ولا تعتمد على Level 2 أو Studio.
+
+مثال ربط داخل جلسة Runtime:
+
+```cpp
+using namespace GPlatform::Runtime::Android;
+
+class GameAdsEvents final : public IAndroidAdsEvents {
+public:
+    void OnAdEvent(const AndroidAdEvent& event) noexcept override {
+        // Route typed events to the game's event queue. Grant gameplay rewards
+        // only for RewardEarned and use the validated event payload.
+    }
+    void OnAdsDiagnostic(const AndroidAdsDiagnostic&) noexcept override {}
+    void OnPrivacyOptionsResult(bool success, std::string_view message) noexcept override {
+        // Update the game's privacy/settings UI.
+    }
+};
+
+GameAdsEvents events;
+AndroidAdsHostBackend backend(host.ads_api);
+AndroidAdsRuntime runtime(backend, events);
+// Configure units from the validated runtime manifest, then apply consent/SDK readiness.
+AndroidGameAds ads(runtime);
+if (ads.CanRequestAds()) {
+    (void)ads.Load("rewarded-coins");
+}
+```
+
+يجب استدعاء واجهة اللعبة على خيط Runtime المالك. تستمر Java/JNI في ترحيل عمليات SDK وواجهة Android إلى خيط Activity الرئيسي. اختبارات العقد في `AndroidAdsRuntimeTests` تغطي دورة Load/Ready/Show/Reward/Cancel ورفض callbacks المتقادمة.
