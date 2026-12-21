@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
     const auto concurrentTotal = static_cast<std::uint64_t>(concurrentElapsed < 0 ? 0 : concurrentElapsed);
     std::cout << "memory_manager_concurrent_allocate_deallocate_64,"
         << perWorker * workerCount << ',' << concurrentTotal << ','
-        << concurrentTotal / (perWorker * workerCount) << '\\n';
+        << concurrentTotal / (perWorker * workerCount) << '\n';
 
     const auto diagnostics = manager.diagnostics_snapshot();
     std::cout << "manager_allocation_latency_p50_ns," << diagnostics.allocation_latency.p50_nanoseconds << '\n';
