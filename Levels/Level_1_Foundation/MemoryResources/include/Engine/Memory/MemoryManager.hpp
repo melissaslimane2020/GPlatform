@@ -20,6 +20,7 @@
 #include <vector>
 namespace Engine {
 class MemoryManager {
+ void end_operation() noexcept;
 public:
  enum class State : std::uint8_t { Running, Stopping, Stopped };
  template<class Resource>
@@ -103,7 +104,6 @@ private:
 
  bool begin_operation() noexcept;
  bool begin_cleanup_operation() noexcept;
- void end_operation() noexcept;
  class OperationGuard final {
   MemoryManager* owner_{};
  public:
