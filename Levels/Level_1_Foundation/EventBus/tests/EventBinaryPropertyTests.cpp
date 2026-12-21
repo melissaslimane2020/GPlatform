@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <stdexcept>
 #include <vector>
 
 using namespace GPlatform::Events;
@@ -71,7 +72,11 @@ void WriteBytes(const std::filesystem::path& path, const std::vector<std::byte>&
 
 std::vector<std::byte> ReadBytes(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    const std::string raw{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+    std::vector<std::byte> result;
+    result.reserve(raw.size());
+    for (const unsigned char value : raw) result.push_back(static_cast<std::byte>(value));
+    return result;
 }
 
 void TestFrameProperties(Generator& random) {
