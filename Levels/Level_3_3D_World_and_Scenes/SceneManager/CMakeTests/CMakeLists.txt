@@ -65,9 +65,6 @@
         LABELS "scene;additive;async;integration" TIMEOUT 90)
 endif()
 
-
-if(GPLATFORM_BUILD_TESTS)
-
     add_executable(GPlatformAsyncSceneSavePipelineTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/tests/AsyncSceneSavePipelineTests.cpp
     )
