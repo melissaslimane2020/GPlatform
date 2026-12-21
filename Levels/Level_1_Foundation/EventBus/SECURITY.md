@@ -2,8 +2,9 @@
 
 ## Production security provider
 
-The distributed EventBus includes `OpenSslSecurityProvider`, backed by OpenSSL's
-AES-256-GCM and HMAC-SHA-256 implementations. It provides authenticated frame
+The distributed EventBus includes `OpenSslSecurityProvider`, constructed with
+the node's local identity and backed by OpenSSL's AES-256-GCM and HMAC-SHA-256
+implementations. It provides authenticated frame
 encryption, destination binding, peer-key validity windows, explicit key
 rotation, peer revocation, topic authorization, and single-use time-bounded
 authentication proofs.
@@ -62,9 +63,11 @@ replay entries. Generate a new proof for every send attempt.
 
 Protected frames use AES-256-GCM. The envelope carries a version, encryption
 key ID, embedded authentication proof, 96-bit random nonce, ciphertext, and
-128-bit authentication tag. The peer ID, topic, and complete envelope header
-are authenticated as associated data, preventing cross-peer and cross-topic
-substitution. Decryption returns plaintext only
+128-bit authentication tag. The source identity, destination identity, topic, and complete envelope header
+are authenticated as associated data. The receiver checks the embedded source
+identity against the remote peer argument and the envelope destination against
+its configured local identity, preventing cross-peer, cross-destination, and
+cross-topic substitution. Decryption returns plaintext only
 after GCM tag verification. Tampered, truncated, expired-key, revoked-key,
 unknown-key, and unauthorized-destination frames fail closed.
 
