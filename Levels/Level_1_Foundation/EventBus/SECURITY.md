@@ -1,0 +1,76 @@
+# Distributed EventBus security
+
+## Production security provider
+
+The distributed EventBus includes `OpenSslSecurityProvider`, backed by OpenSSL's
+AES-256-GCM and HMAC-SHA-256 implementations. It provides authenticated frame
+encryption, destination binding, peer-key validity windows, explicit key
+rotation, peer revocation, topic authorization, and single-use time-bounded
+authentication proofs.
+
+This provider encrypts the event frame before it reaches the TCP transport.
+TCP keepalive, TCP_NODELAY, checksums, and the EventBus frame CRC are not
+cryptographic security controls. The transport still exposes connection
+metadata and frame lengths. Deployments requiring confidentiality of transport
+metadata, network-level peer authentication, or protection across intermediaries
+must additionally terminate TLS 1.3 with mutual certificate authentication at
+the network boundary. The provider is not a substitute for TLS where those
+properties are required.
+
+## Provisioning and key lifecycle
+
+- Generate an independent random 256-bit key for every peer identity. Do not
+  derive production keys from passwords or commit keys to source control.
+- Give each key a unique short key ID and explicit UTC `notBefore`/`notAfter`
+  values. The active key encrypts outbound frames; older unexpired keys remain
+  available for inbound decryption during rotation.
+- Install the replacement key on both endpoints before switching the sender's
+  active key. Retire old key material only after the maximum message/retry
+  retention window has elapsed.
+- Call `RevokePeer` immediately when a credential is suspected compromised.
+  Revocation cleanses in-memory key bytes and rejects authentication and frame
+  decryption for that peer. Persist revocation and key material in the host's
+  protected secret store; this provider deliberately does not invent a
+  filesystem secret store or write private keys to the repository.
+- Configure an explicit allowlist of topic names for every peer. Authorization
+  is checked on both frame protection and unprotection.
+- Generate a fresh 16-byte cryptographically random nonce and a new
+  authentication proof for each authenticated operation. Proofs are rejected
+  outside the configured clock-skew window and after first use. Keep hosts
+  synchronized with a trusted time source.
+
+## Wire format and failure behavior
+
+Authentication proofs contain a version, key ID, Unix timestamp, 128-bit
+nonce, and HMAC-SHA-256. The MAC binds the proof to the peer identity. The
+provider maintains a bounded replay cache; when the cache is full it rejects
+new proofs rather than evicting still-live replay entries.
+
+Protected frames use AES-256-GCM. The envelope carries a version, key ID,
+96-bit random nonce, ciphertext, and 128-bit authentication tag. The peer ID,
+topic, and envelope header are authenticated as associated data, preventing
+cross-peer and cross-topic substitution. Decryption returns plaintext only
+after GCM tag verification. Tampered, truncated, expired-key, revoked-key,
+unknown-key, and unauthorized-destination frames fail closed.
+
+The existing EventBus sequence/high-watermark state remains responsible for
+application-level event replay and duplicate detection. GCM authenticates each
+frame but does not replace durable sequence tracking.
+
+## Operational requirements and limitations
+
+- Protect the host's key provisioning channel and secret store with OS-level
+  access controls, encryption at rest, backup, audit, and least privilege.
+- Rotate keys on a defined schedule and immediately after suspected exposure.
+- Monitor authentication failures, expired credentials, replay rejection,
+  authorization denials, and key-rotation completion without logging keys,
+  proofs, plaintext payloads, or authentication tags.
+- The proof replay cache is process-local and bounded. A multi-process or
+  multi-host deployment that shares one peer identity must coordinate proof
+  nonces externally or issue separate identities per process.
+- The provider does not implement X.509 certificate issuance, CRL/OCSP, or
+  certificate expiry. Those are TLS/PKI responsibilities. If certificate
+  lifecycle and network peer identity are required, use mTLS 1.3 in addition
+  to this provider.
+- OpenSSL is a required build dependency for the EventBus security target.
+  Use a currently supported OpenSSL 3.x release and keep it patched.
