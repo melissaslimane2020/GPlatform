@@ -4,6 +4,7 @@ import io
 import importlib.util
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -23,6 +24,7 @@ composer_spec.loader.exec_module(composer)
 
 
 class AndroidExporterTests(unittest.TestCase):
+    """Fast export-contract tests; these do not compile or execute the generated Android SDK code."""
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
