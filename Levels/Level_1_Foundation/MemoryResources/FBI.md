@@ -432,3 +432,7 @@
   **اسم المشكلة:** Failed Duplicate Registration Granting Borrower Capability.  
   **التغيير الفعلي:** نقل فحص duplicate resource key قبل إدراج هوية العالم في سجل المستعيرين. فشل محاولة RegisterOwner على مفتاح موجود لا يسجل العالم تلقائياً. أضيف اختبار لعالم ثان يحاول المطالبة بالمفتاح نفسه ثم يتحقق من رفض Acquire له.
   **الحالة:** التغيير والاختبار أضيفا ولم يُشغّلا بعد.
+
+- **الملف:** `Tests/Unit/MemoryModuleTests.cpp`  
+  **اسم المشكلة:** Lease Usability During Shutdown Wait Not Asserted.  
+  **التغيير الفعلي:** توسيع اختبار حاجز الإغلاق ليتحقق من أن arena وpool يظلان قابلين للاستخدام عبر lease أثناء حالة Stopping، وأن Shutdown لا ينتهي قبل تحريرهما. كما يغطي الاختبار lookup فاشلاً لمورد غير موجود يتبعه Shutdown، للتحقق من عدم تسرب عداد العمليات.
