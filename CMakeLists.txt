@@ -19,6 +19,18 @@ cmake_policy(SET CMP0091 NEW)
 
 project(GPlatform VERSION 0.1.0 LANGUAGES CXX)
 
+# One repository-wide test switch. BUILD_TESTING is kept as a CTest
+# compatibility alias and remains OFF unless tests are explicitly requested.
+if(DEFINED BUILD_TESTING AND BUILD_TESTING)
+    set(GPLATFORM_BUILD_TESTS ON CACHE BOOL "Build GPlatform unit and integration tests" FORCE)
+else()
+    option(GPLATFORM_BUILD_TESTS "Build GPlatform unit and integration tests" OFF)
+endif()
+option(BUILD_TESTING "Compatibility switch consumed by CTest-based subprojects" ${GPLATFORM_BUILD_TESTS})
+if(GPLATFORM_BUILD_TESTS AND NOT BUILD_TESTING)
+    set(BUILD_TESTING ON CACHE BOOL "Compatibility switch consumed by CTest-based subprojects" FORCE)
+endif()
+
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
     message(FATAL_ERROR
         "GPlatform requires an out-of-source build; generated files must never create a repository-root Config directory.")
@@ -51,7 +63,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(GPLATFORM_AUDIO_ONLY_BUILD "Configure only the platform-independent GPlatform audio library" OFF)
 option(GPLATFORM_AUDIO_BUILD_TESTS "Build standalone, device-independent audio tests" OFF)
-option(GPLATFORM_BUILD_TESTS "Build GPlatform core and Level 1 foundation tests" OFF)
 option(ENGINE_BUILD_TESTS "Build Level 6 EngineRuntime tests" ${GPLATFORM_BUILD_TESTS})
 option(ENGINE_BUILD_EXAMPLES "Build standalone EngineRuntime examples" OFF)
 
@@ -216,7 +227,7 @@ if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
     endforeach()
 endif()
 
-option(GPLATFORM_BUILD_TESTS "Build GPlatform core tests" OFF)
+# GPLATFORM_BUILD_TESTS is declared once near project() and governs all test targets.
 
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
