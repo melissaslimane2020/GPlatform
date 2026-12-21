@@ -18,5 +18,11 @@ struct JobAffinity { std::uint32_t workerMask{0xffffffffu}; static JobAffinity A
 struct JobFailure { std::uint64_t jobId{}; JobPriority priority{JobPriority::Normal}; std::size_t workerIndex{}; std::exception_ptr exception; };
 struct JobSystemShutdownReport { bool completed{false}; bool exceededTimeout{false}; std::size_t pendingJobsAtTimeout{}; std::size_t activeWorkersAtTimeout{}; };
 struct QueueBackpressureSnapshot { std::size_t pendingJobs{},capacity{},blockedProducers{},rejectedSubmissions{}; bool backpressured{}; };
+struct TenantQueueSnapshot
+{
+    std::uint64_t tenantId{};
+    std::size_t pendingJobs{};
+    std::uint64_t dispatchedJobs{};
+};
 struct JobBatchResult { std::vector<std::future<void>> jobs; bool fullySubmitted{true}; bool FullySubmitted()const noexcept{return fullySubmitted;} };
 }
