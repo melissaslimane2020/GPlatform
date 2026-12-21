@@ -178,7 +178,11 @@ public:
   std::vector<std::byte> bytes;try{if(!serializer.Encode(e,bytes,error))return EventResult::Failure(EventStatus::ValidationFailed,error.empty()?"Event serialization failed":error);}catch(...){return EventResult::Failure(EventStatus::ValidationFailed,"Event serializer threw an exception");}
   if(d&&bytes.size()>d->maxPayloadBytes)return EventResult::Failure(EventStatus::ValidationFailed,"Event payload exceeds registered schema size limit");
   OutboxEvent item;item.id=c.id;item.type=c.eventType;item.source=c.source;item.producerId=c.producerId;item.tenantId=c.tenantId;item.workspaceId=c.workspaceId;item.projectId=c.projectId;item.channel=c.channel;item.partitionKey=c.partitionKey;item.idempotencyKey=c.idempotencyKey;item.traceIdHex=c.traceIdHex;item.spanId=c.spanId;item.parentSpanId=c.parentSpanId;item.schemaVersion=c.schemaVersion;item.correlationId=c.correlationId;item.causationId=c.causationId.value;item.sequence=c.sequence?c.sequence:c.id.value;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(d&&!SetRetentionExpiry(&*d,item.createdAtUnixMs,item.expiresAtUnixMs))return EventResult::Failure(EventStatus::ValidationFailed,"Schema retention expiry exceeds timestamp range");item.payload=std::move(bytes);
+  const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
+  if(!beforeStorage.Accepted())return beforeStorage;
   if(!outbox.Append(std::move(item)))return EventResult::Failure(EventStatus::StorageFailed,"Event outbox could not persist the event");
+  const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
+  if(!afterStorage.Accepted())return{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence};
   auto r=Dispatch<T>(state_,e,c,std::move(p),false,producerAuthenticated,producerAuthenticated);if(r.status==EventStatus::Unauthorized)return{EventStatus::Stored,0,"Durable event remains pending because no authorized consumer is available",c.sequence};
   if(r.status==EventStatus::Delivered){if(outbox.Acknowledge(c.id))return r;return EventResult::Failure(EventStatus::StorageFailed,"Delivery completed and acknowledgement was recorded, but payload compaction is pending; retry Outbox maintenance");}
   if(r.status==EventStatus::NoSubscribers||r.status==EventStatus::SchemaIncompatible)return{EventStatus::Stored,0,"Event is durable and awaiting a compatible subscriber",c.sequence};return r;
@@ -387,7 +391,11 @@ public:
   item.sequence=c.sequence;item.createdAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.createdAt.time_since_epoch()).count();
   item.publishedAtUnixMs=std::chrono::duration_cast<std::chrono::milliseconds>(c.publishedAtUtc.time_since_epoch()).count();
   item.traceFlags=c.traceFlags;item.priority=c.priority;item.classification=static_cast<std::uint8_t>(c.classification);if(schema&&!SetRetentionExpiry(&*schema,item.createdAtUnixMs,item.expiresAtUnixMs))return{};item.payload=bytes;
+  const auto beforeStorage=state_->middleware.Execute(EventMiddlewarePhase::BeforeStorage,c,[]{return EventResult{};});
+  if(!beforeStorage.Accepted())return{};
   if(!outbox.Append(std::move(item)))return{};
+  const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
+  if(!afterStorage.Accepted())return{c.id,true,EventResult{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence}};
   auto payload=std::make_shared<T>(std::move(event));auto delivered=std::make_shared<std::atomic_bool>(false);
   const auto id=c.id;const auto type=c.eventType;auto state=state_;
   auto receipt=executor.Submit(id,type,[state,payload,c,principal,&outbox,delivered](){
