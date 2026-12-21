@@ -369,3 +369,12 @@ MemoryResources ليست مجرد مكتبة تخصيص ذاكرة؛ إنها ع
 - لا يجوز أن يستدعي GuardedAllocator دوال upstream أثناء امتلاك mutex الخاص به. تُفصل كتل quarantine عند eviction أو drain أو تقليل الحد، ثم يُستدعى upstream deallocate بعد تحرير القفل. تُشبع عدادات violations عند الحد الأقصى بدلاً من الالتفاف، ويُرفض تحديث live-byte accounting إذا كان سيؤدي إلى overflow.
 
 - عند تدمير `ResourceManager` يجب إتلاف موارد slots قبل تدمير mutex وسياق PMR. تُنقل slots إلى PMR vector محلية بالمورد نفسه، ويُغلق إنشاء الموارد قبل بدء تدميرها؛ لذلك يمكن لـresource destructor إعادة الدخول إلى استعلامات القراءة دون لمس mutex منتهٍ أو إعادة إنشاء موارد أثناء teardown.
+
+
+## 28. عقود leases والحصص المحجوزة والتحقق من هوية العالم
+
+- واجهتا lease_arena(name) وlease_pool(name) هما مسارا الوصول المفضلان إلى موارد MemoryManager. يعيد كل منهما RAII lease غير قابل للنسخ، ويحتفظ lease بعملية نشطة داخل حاجز الإغلاق حتى reset() أو تدميره. لذلك لا يستطيع Shutdown() الانتقال إلى Stopped ولا يستطيع destructor إكمال التدمير ما دام lease صالحاً. يجب تحرير leases قبل استدعاء Shutdown() على الخيط نفسه، وإلا سينتظر حاجز الإغلاق عمداً. واجهتا arena() وpool() الخام قديمتان وموسومتان deprecated، ولا توفران هذا الضمان.
+- يعرّف EngineResourceGovernor::set_category_reserved_quota(category, bytes) حصة دنيا محمية من الميزانية العامة لفئة محددة. لا يجوز لحجز فئة أخرى استهلاك الجزء غير المستخدم من هذه الحصة. تستطيع الفئة المالكة استهلاك حصتها، وتُرفض الحصة إذا لم تتسع لها السعة العامة المتاحة أو تجاوزت حد الفئة. كما يمنع تغيير الحد العام أو حد الفئة إلى قيمة تكسر الحجوزات القائمة.
+- WorldResourceOwnership لا يقبل هوية رقمية وحدها لإثبات صلاحية المستعير. يجب تسجيل كائن World نفسه عبر RegisterWorld، ويقارن النظام عنوان الكائن المسجل مع كائن المستعير في كل Acquire. يقوم RegisterOwner بتسجيل المالك تلقائياً، ويجب إلغاء تسجيل العوالم المستعيرة عبر UnregisterWorld أو ربط التنظيف بـWorldLifecycleManager. إلغاء التسجيل يمنع عمليات الاقتناء اللاحقة، ولا يلغي leases قائمة بالفعل.
+- اختبار FixedMemoryPool يشغّل نفسه في subprocess بوضع خاص، ويترك block مستعاراً عند الخروج. يجب أن يفشل child process عبر destructor fail-fast، بينما يظل test runner الرئيسي حياً ويتحقق من رمز الخروج غير الصفري. هذا اختبار subprocess وليس مجرد استدعاء Reset() السلبي.
+- اختبارات هذه العقود أضيفت إلى MemoryModuleTests.cpp وWorldResourceOwnershipTests.cpp وFixedMemoryPoolTests.cpp. إضافة الاختبار لا تعني نجاح تشغيله؛ يجب تسجيل نتيجة configure/build/CTest لكل منصة قبل اعتماد العقد كـVerified.
