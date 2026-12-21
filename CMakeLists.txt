@@ -408,7 +408,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformCoreSystemsIntegrationTests
         Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Tests/Integration/CoreSystemsIntegrationTests.cpp
-        src/Scene/SceneManager.cpp
     )
     target_compile_definitions(GPlatformCoreSystemsIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformCoreSystemsIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
@@ -422,11 +421,11 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RuntimeSystems COMMAND GPlatformRuntimeSystemsTests)
 
     add_executable(GPlatformAsyncLoggerTests
-        Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/AsyncLoggerTests.cpp
-        src/Core/Logger.cpp
+        Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/tests/Engine/AsyncLoggerTests.cpp
     )
     target_compile_definitions(GPlatformAsyncLoggerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAsyncLoggerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformAsyncLoggerTests PRIVATE GPlatformDiagnostics)
     add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
     set_tests_properties(GPlatform.AsyncLogger PROPERTIES TIMEOUT 60)
 
@@ -439,6 +438,7 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTracingTests PRIVATE GPlatformDiagnostics)
     add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
     set_tests_properties(GPlatform.Tracing PROPERTIES TIMEOUT 60)
 
@@ -450,10 +450,10 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformFrameExecutionPipelineTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
 
-    add_executable(GPlatformRuntimeDiagnosticsTests Levels/Level_1_Foundation/LoggingDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp)
+    add_executable(GPlatformRuntimeDiagnosticsTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp)
     target_compile_definitions(GPlatformRuntimeDiagnosticsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeDiagnosticsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformDiagnostics)
     add_test(NAME GPlatform.RuntimeDiagnostics COMMAND GPlatformRuntimeDiagnosticsTests)
 
     add_library(GPlatformTestRuntimePlugin MODULE Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests/RuntimePluginTestPlugin.cpp)
@@ -655,9 +655,26 @@ if(GPLATFORM_BUILD_TESTS)
     )
 
 
+    # SceneCommandProcessor is compiled once and shared by its two integration tests.
+    add_library(GPlatformSceneCommandProcessorTestSupport STATIC
+        Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
+    )
+    target_include_directories(GPlatformSceneCommandProcessorTestSupport PUBLIC
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandDependencyGraph/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/TransactionalCommandExecution/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+    )
+    target_link_libraries(GPlatformSceneCommandProcessorTestSupport PUBLIC GPlatformConditionalCommandExecution)
+    target_compile_definitions(GPlatformSceneCommandProcessorTestSupport PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformSceneCommandProcessorTestSupport PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+
     add_executable(GPlatformSceneCommandParserTests
         Levels/Level_3_3D_World_and_Scenes/SceneManager/tests/SceneCommandParserTests.cpp
-        Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformSceneCommandParserTests PRIVATE
         
@@ -674,7 +691,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_compile_options(GPlatformSceneCommandParserTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneCommandParser COMMAND GPlatformSceneCommandParserTests)
 
-    target_link_libraries(GPlatformSceneCommandParserTests PRIVATE GPlatformConditionalCommandExecution)
+    target_link_libraries(GPlatformSceneCommandParserTests PRIVATE GPlatformConditionalCommandExecution GPlatformSceneCommandProcessorTestSupport)
 
     add_executable(GPlatformConditionalCommandExecutionTests
         Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution/tests/ConditionalCommandExecutionTests.cpp
@@ -693,7 +710,7 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_compile_definitions(GPlatformConditionalCommandExecutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformConditionalCommandExecutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformConditionalCommandExecutionTests PRIVATE GPlatformConditionalCommandExecution)
+    target_link_libraries(GPlatformConditionalCommandExecutionTests PRIVATE GPlatformConditionalCommandExecution GPlatformSceneCommandProcessorTestSupport)
     add_test(NAME GPlatform.ConditionalCommandExecution COMMAND GPlatformConditionalCommandExecutionTests)
 
 
