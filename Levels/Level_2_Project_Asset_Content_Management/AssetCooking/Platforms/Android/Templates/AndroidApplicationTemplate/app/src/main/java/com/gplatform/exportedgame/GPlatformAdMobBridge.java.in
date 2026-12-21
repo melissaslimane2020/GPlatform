@@ -533,7 +533,7 @@ public final class GPlatformAdMobBridge {
                                 error.getMessage();
                         Log.w(TAG, lastError);
                     }
-                    emitPrivacyOptionsResult(error == null ? 0 : error.getErrorCode(),
+                    emitPrivacyOptionsResult(error == null, error == null ? 0 : error.getErrorCode(),
                             error == null ? "" : error.getMessage());
                     refreshPrivacyOptionsRequirement();
                     ConsentInformation info = consentInformation;
@@ -549,15 +549,14 @@ public final class GPlatformAdMobBridge {
                     PRIVACY_OPTIONS_FORM_SHOWING.set(false);
                     lastError = "UMP/PrivacyOptions failed (-1): " + exception.getMessage();
                     Log.w(TAG, lastError);
-                    emitPrivacyOptionsResult(-1, lastError);
+                    emitPrivacyOptionsResult(false, -1, lastError);
                     if (callback != null) callback.onDismissed(lastError);
                 }
             }
         });
     }
 
-    private static void emitPrivacyOptionsResult(int errorCode, String message) {
-        final boolean success = errorCode == 0;
+    private static void emitPrivacyOptionsResult(boolean success, int errorCode, String message) {
         emit("__gplatform_privacy__", 0L,
                 success ? PRIVACY_OPTIONS_COMPLETED : PRIVACY_OPTIONS_FAILED,
                 success ? 0 : (errorCode == 0 ? 1 : errorCode), 0,
@@ -599,7 +598,7 @@ public final class GPlatformAdMobBridge {
             PrivacyOptionsCallback pendingPrivacyCallback = activePrivacyOptionsCallback;
             activePrivacyOptionsCallback = null;
             if (pendingPrivacyCallback != null) {
-                emitPrivacyOptionsResult(1,
+                emitPrivacyOptionsResult(false, 1,
                         "Activity was destroyed before privacy options completed.");
                 pendingPrivacyCallback.onDismissed("Activity was destroyed before privacy options completed.");
             }
