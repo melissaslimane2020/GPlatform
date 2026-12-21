@@ -329,6 +329,16 @@ int main(){
  for(auto& worker:resource_workers) worker.join();
  assert(concurrent_ok && resources.live_count()==0);
 
+ {
+     Engine::ResourceManager teardown_manager;
+     auto teardown_handle = teardown_manager.create<ReentrantResource>();
+     auto teardown_pin = teardown_manager.get(teardown_handle);
+     teardown_pin->owner = &teardown_manager;
+     teardown_pin.reset();
+     // ResourceManager teardown must destroy the slot's object while its
+     // mutex is still alive; the destructor re-enters live_count().
+ }
+
  Engine::ResourceManager reentrant_manager;
  auto reentrant_handle=reentrant_manager.create<ReentrantResource>();
  auto reentrant_pin=reentrant_manager.get(reentrant_handle);
