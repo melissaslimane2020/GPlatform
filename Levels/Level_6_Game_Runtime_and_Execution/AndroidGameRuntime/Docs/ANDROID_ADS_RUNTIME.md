@@ -33,6 +33,22 @@ PiP and Squeezeback are not included. They remain Beta and are not accepted by t
 
 The host discovers `GPlatformAdMobBridge` using the generated Activity class loader, so arbitrary Android application IDs remain supported. SDK and View operations are marshalled to the Activity main thread. The native host drains up to 32 queued events per pump and forwards them through the optional `GpAndroidRuntimeApiV1.on_ad_event` callback. The callback is optional to preserve the previous Runtime API v1 prefix.
 
+### SDK initialization diagnostics and recovery
+
+The generated Java adapter publishes initialization diagnostics through the existing GpAndroidAdEventV1 queue, so the JNI poller and host event pump deliver them to Level 6 without a second transport. Diagnostic events use the reserved unit key __gplatform_sdk__, a non-zero attempt number in request_id, the component name in reward_item, adapter latency (or total GMA latency) in reward_amount, the SDK error code in error_code, and the detail string in message. Event types 9-13 are reserved for SDK initialization started, completed, failed, retry scheduled, and adapter status respectively. These are diagnostic events, not ad-unit requests.
+
+Level 2 reports:
+- UMP consent update/form failures as UMP component failures.
+- Each GMA Next-Gen mediation adapter's initialization state, latency, and SDK-provided description from InitializationStatus.getAdapterStatusMap().
+- Total SDK initialization latency from InitializationStatus.getTotalLatency().
+- Initialization exceptions, callback timeouts, attempt number, retry schedule, and terminal exhaustion.
+
+GMA core readiness is deliberately distinct from adapter health. A completed SDK initialization opens the core readiness gate even if an individual adapter reports FAILED or TIMED_OUT; those adapter failures remain visible as component diagnostics and do not incorrectly disable healthy adapters. Unit load failures are also retained as per-unit component diagnostics in Level 6.
+
+Initialization retries are bounded to four attempts. A callback timeout is 30 seconds; transient runtime exceptions/timeouts schedule exponential delays of 1, 2, and 4 seconds. Exhaustion emits a terminal failure event and leaves ad requests gated. Consent is rechecked before each attempt, and no retry runs after the consent gate closes.
+
+Level 6 converts these events into AndroidAdsDiagnostic records, notifies IAndroidAdsEvents::OnAdsDiagnostic, and retains the most recent 128 records for inspection through InitializationDiagnostics(). Retry events expose retryAfterMs; adapter and unit failures retain their component, error code, latency, and message. Existing ad events continue through OnAdEvent unchanged.
+
 The Level 6 `AndroidAdsRuntime` state machine rejects requests until both consent and SDK initialization gates are open. The game runtime should refresh this gate from `GpAndroidAdsApiV1.is_ready` before issuing load/show operations and forward `on_ad_event` to `AndroidAdsRuntime::OnHostEvent`.
 
 ## Lifecycle and format behavior
@@ -48,7 +64,7 @@ Every callback carries the stable unit key and request ID. Level 6 ignores callb
 
 ## Tests
 
-`GPlatformAndroidAdsRuntimeTests` covers all seven stable formats, UMP/GMA gate enforcement, load/show transitions, stale callback rejection, one-time reward delivery, lifecycle visibility and destruction, consent revocation, and the JNI event contract. Android exporter tests verify conditional runtime-manifest propagation, generated bridge configuration, SDK format loaders, and native host wiring.
+`GPlatformAndroidAdsRuntimeTests` covers all seven stable formats, UMP/GMA gate enforcement, load/show transitions, stale callback rejection, one-time reward delivery, lifecycle visibility and destruction, consent revocation, and the JNI event contract. It also injects initialization-start, retry-scheduled, adapter-failure, and initialization-success events to prove that a failed attempt can recover and that adapter/unit failures remain independently diagnosable. Android exporter tests verify conditional runtime-manifest propagation, generated bridge configuration, SDK format loaders, initialization retry bounds/timeouts, adapter status extraction, and native host wiring.
 
 ## Verification boundary
 
