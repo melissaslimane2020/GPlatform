@@ -143,6 +143,24 @@ def validate_admob_configuration(ads, build_variant=None):
             require(isinstance(reward, dict) and isinstance(reward.get("item"), str) and reward["item"].strip()
                     and type(reward.get("amount")) is int and 0 < reward["amount"] <= 2147483647,
                     f"{label} requires a positive reward amount and item")
+        banner = unit.get("banner")
+        if banner is not None:
+            require(fmt in ("banner", "adaptive_banner"),
+                    f"{label}.banner is only valid for banner ad formats")
+            require(isinstance(banner, dict), f"{label}.banner must be an object")
+            require(set(banner) <= {"visibleOnScreens", "size", "position", "reserveContentSpace"},
+                    f"{label}.banner contains unsupported properties")
+            screens = banner.get("visibleOnScreens", [])
+            require(isinstance(screens, list) and len(screens) <= 128 and
+                    all(isinstance(screen, str) and screen.strip() and len(screen) <= 128 for screen in screens) and
+                    len({screen.casefold() for screen in screens}) == len(screens),
+                    f"{label}.banner.visibleOnScreens must contain unique non-empty screen IDs")
+            require(banner.get("size", "adaptive" if fmt == "adaptive_banner" else "standard") in
+                    ("standard", "adaptive"), f"{label}.banner.size must be standard or adaptive")
+            require(banner.get("position", unit.get("placement", "bottom")) in ("top", "bottom"),
+                    f"{label}.banner.position must be top or bottom")
+            require(type(banner.get("reserveContentSpace", True)) is bool,
+                    f"{label}.banner.reserveContentSpace must be boolean")
         if fmt in ("interstitial", "app_open"):
             trigger = unit.get("trigger")
             require(isinstance(trigger, str) and trigger.strip(),
