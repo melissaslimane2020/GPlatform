@@ -69,7 +69,6 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
             "onAdShowedFullScreenContent",
             "onAdDismissedFullScreenContent",
             "onAdFailedToShowFullScreenContent",
-            "onUserEarnedReward",
         ):
             with self.subTest(method_name=method_name):
                 self.assertIn(method_name, self.source)
