@@ -31,12 +31,15 @@ if(MSVC)
     endif()
 endif()
 
-add_subdirectory(tests)
+# All unit, integration, and host-side Android exporter tests follow the same
+# repository-wide opt-in switch. Production targets remain available with tests OFF.
+if(GPLATFORM_BUILD_TESTS)
+    add_subdirectory(tests)
 
-# Android export is a host-side Python tool. Keep it optional for native builds,
-# but register deterministic contract tests whenever Python 3 is available.
-find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
-if(Python3_Interpreter_FOUND)
+    # Android export is a host-side Python tool. Register its deterministic
+    # contract suite only when the repository test policy is enabled.
+    find_package(Python3 3.10 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
     add_test(NAME GPlatform.AndroidExporterContract
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_exporter.py")
     set_tests_properties(GPlatform.AndroidExporterContract PROPERTIES
@@ -105,6 +108,7 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/Platforms/Android/Tests/test_android_studio_profiler.py")
     set_tests_properties(GPlatform.AndroidStudioProfiler PROPERTIES
         LABELS "android;profiler;session;symbols;trace;power" TIMEOUT 60)
+    endif()
 endif()
 
 install(FILES
