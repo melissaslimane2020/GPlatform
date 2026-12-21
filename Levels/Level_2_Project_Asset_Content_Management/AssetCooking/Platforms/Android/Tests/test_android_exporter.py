@@ -1057,6 +1057,42 @@ class AndroidExporterTests(unittest.TestCase):
                 launch.assert_called_once()
 
 
+    def test_native_ad_style_is_configurable_dp_based_and_handles_optional_assets(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        native_unit = next(unit for unit in self.manifest["ads"]["adUnits"] if unit["format"] == "native")
+        native_unit["native"] = {
+            "position": "center", "visibleOnScreens": ["MainMenu"],
+            "marginDp": 16, "paddingDp": 14, "mediaHeightDp": 220,
+            "showBody": False, "showAdvertiser": True,
+            "showCallToAction": True, "showMedia": True,
+            "backgroundColor": "#FFFDFDFD", "textColor": "#FF202124",
+            "accentColor": "#FF1565C0", "headlineSizeSp": 20, "bodySizeSp": 14,
+        }
+        self.save()
+        output = self.root / "generated-native-style"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn('style.optInt("marginDp", 12)', bridge)
+        self.assertIn('dp(activity, style.optInt("mediaHeightDp", 180))', bridge)
+        self.assertIn('ad.getHeadline()', bridge)
+        self.assertIn('ad.getBody()', bridge)
+        self.assertIn('ad.getCallToAction()', bridge)
+        self.assertIn('state.requestId == requestId && state.overlay == nativeView', bridge)
+        self.assertIn('if (state.overlay instanceof NativeAdView) ((NativeAdView) state.overlay).destroy();', bridge)
+
+    def test_native_ad_style_rejects_invalid_dp_and_unknown_properties(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        native_unit = next(unit for unit in self.manifest["ads"]["adUnits"] if unit["format"] == "native")
+        native_unit["native"] = {"mediaHeightDp": -1}
+        self.save()
+        with self.assertRaisesRegex(exporter.ExportError, "mediaHeightDp"):
+            exporter.generate(self.manifest_path, self.root / "invalid-native-style")
+
+        native_unit["native"] = {"unexpected": True}
+        self.save()
+        with self.assertRaisesRegex(exporter.ExportError, "unsupported properties"):
+            exporter.generate(self.manifest_path, self.root / "unknown-native-style")
+
     def test_rewarded_interstitial_reward_callback_keeps_request_identity(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.save()
