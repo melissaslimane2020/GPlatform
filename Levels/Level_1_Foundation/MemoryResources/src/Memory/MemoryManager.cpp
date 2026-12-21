@@ -114,6 +114,10 @@ bool MemoryManager::Shutdown() noexcept {
 }
 MemoryManager::~MemoryManager(){
  Shutdown();
+ for(const auto& [name,entry]:pools_){
+  (void)name;
+  if(entry.allocator && entry.allocator->snapshot().in_use_blocks!=0)std::terminate();
+ }
  std::unordered_map<void*,CategorizedAllocation> retired;
  {
   std::lock_guard l(categorized_mutex_);
