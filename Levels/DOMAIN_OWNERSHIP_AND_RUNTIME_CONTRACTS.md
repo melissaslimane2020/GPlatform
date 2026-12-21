@@ -66,6 +66,22 @@ The arrows describe orchestration/dependency direction, not transfer of ownershi
 - The standalone `Engine` support library under Level 6 EngineRuntime supplies reusable threading/configuration/serialization/platform services. It is not a second GPlatform game-session controller or frame pipeline.
 - The seven byte-identical task scheduler/thread-pool files previously mirrored under Level 1 JobSystem and Level 6 EngineRuntime belong only to Level 6's standalone Engine support package. The Level 1 JobSystem remains the canonical GPlatform job execution service; it is not the owner of EngineRuntime.
 
+### 2.5 Canonical public interface locations
+
+The public API surface is physically located with its owner; the build graph exports those owner include roots instead of a repository-wide `include/` tree.
+
+| Contract | Canonical public header | Exporting owner |
+|---|---|---|
+| Engine lifecycle | `Level_6.../EngineRuntime/CoreEngineRuntime/Public/Engine/Runtime/Engine.hpp` | `GPlatformCoreEngineRuntime` |
+| Game host, frame pipeline and fixed timestep | `Level_6.../RuntimeExecution/include/GPlatform/Runtime/` | `GPlatformRuntimeExecution` |
+| Input state and actions | `Level_6.../RuntimeExecution/include/GPlatform/Input/InputSystem.hpp` | `GPlatformRuntimeExecution` |
+| Play-session lifecycle | `Level_6.../GameSessionController/include/GPlatform/Runtime/GameSessionController.hpp` | Level 6 session contract, consumed by RuntimeExecution |
+| World/ECS | `Level_3.../ECSWorld/include/GPlatform/Scene/` | ECSWorld owner include root |
+| Scene orchestration | `Level_3.../SceneManager/include/GPlatform/Scene/` | SceneManager owner include root |
+| Asset identity | `Level_2.../AssetRegistry/include/GPlatform/Project/AssetReference.hpp` | AssetRegistry owner include root |
+
+There is no repository-root `include/GPlatform` publication tree. RuntimeExecution's interface target exposes only the canonical owner include roots required by its consumers. Existing `GPlatform/...` include spellings are resolved through those owner roots, not through a shadow copy. Any new consumer must link the exporting owner target or explicitly consume that owner's public include root; it must not add the old repository-root include directory.
+
 ## 3. Level 3 — World and Scene
 
 **Level 3 is the sole owner of World and Scene domain data and lifecycle.**
