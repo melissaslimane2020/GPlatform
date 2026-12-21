@@ -1,0 +1,202 @@
+# FBI.md — التقرير الجنائي لمنظومة MemoryResources
+
+## 1. نطاق الفحص ومنهجيته
+
+- **المرجع المعماري:** `README.md` في المجلد نفسه، وهو يصف الرؤية النهائية ومعايير القبول، ولا يثبت أن أي ميزة منفذة.
+- **النطاق المفحوص:** `CMakeLists.txt`، الرؤوس العامة تحت `include/Engine/Memory` و`include/GPlatform`، ملفات التنفيذ تحت `src/Memory`، الاختبارات Unit/Integration/Security/PackageInstall، وملف Benchmark.
+- **طريقة الحكم:** لا أعتبر وجود اسم صنف أو واجهة دليلاً على اكتمال العقد. التقييم يفرق بين واجهة موجودة، وسلوك تنفيذي ظاهر في المصدر، وتغطية اختبارية، وميزة غائبة.
+- **قيد التحقق:** هذا فحص ساكن للمصدر المنشور على `main`. لم يتم تشغيل CMake أو CTest أو sanitizers أو benchmarks في هذه المراجعة؛ لذلك لا توجد هنا نتيجة نجاح بناء أو اختبار.
+
+## 2. النتائج الجنائية
+
+### A. الملكية ودورة الحياة وسلامة الذاكرة
+
+- **الملف:** `include/Engine/Memory/Arena/StackArena.hpp`  
+  **المشكلة:** `Marker` لا يحمل هوية الـArena التي أنشأته؛ لذلك يمكن تمرير Marker من Arena أخرى إذا كان offset ضمن النطاق الحالي، فيُعاد المؤشر إلى موضع غير مرتبط بسياق الحجز الأصلي.  
+  **اسم المشكلة:** Marker بلا هوية مالك (Cross-Arena Marker Rewind).  
+  **المطلوب:** إضافة هوية/جيل خاص بكل StackArena إلى Marker، والتحقق منه في `rewind`، واختبار marker أجنبي وقديم وبعد reset.
+
+- **الملف:** `include/Engine/Memory/Arena/ArenaScope.hpp`  
+  **المشكلة:** يعتمد النطاق RAII على مؤشر خام إلى StackArena ولا يثبت عمرها؛ كما أن سلامة الاستعادة تعتمد على Marker غير مربوط بهوية Arena.  
+  **اسم المشكلة:** اعتماد عمر غير محمي في ArenaScope.  
+  **المطلوب:** توثيق قيد العمر صراحة أو تقديم token/lease يضمن بقاء Arena، وربط الاستعادة بهوية وجيل صحيحين، واختبار تدمير/إبطال النطاق وفق العقد.
+
+- **الملفات:** `include/Engine/Memory/Arena/FrameArena.hpp`، `include/Engine/Memory/Arena/DoubleBufferedArena.hpp`، `include/Engine/Memory/LinearArena.hpp`  
+  **المشكلة:** `create<T>` ينشئ كائنات ذات destructors غير تافهة، لكن إعادة ضبط Arena لا تستدعي destructors ولا توجد قائمة destructors أو آلية تسجيل/إنهاء. الوثائق تحمّل المستهلك مسؤولية التدمير اليدوي فقط.  
+  **اسم المشكلة:** عمر الكائنات غير مُدار داخل Arenas.  
+  **المطلوب:** إضافة سياسة واضحة للكائنات المنشأة: إما منع/تقييد الأنواع غير القابلة للتدمير التافه، أو تسجيل destructors بترتيب عكسي وتنفيذها قبل reset، مع اختبار الاستثناءات وتعدد الإنشاءات.
+
+- **الملف:** `include/Engine/Memory/Resources/ResourceManager.hpp`  
+  **المشكلة:** عند فشل `free_.push_back(handle.index)` أثناء `destroy` يتم ابتلاع الاستثناء بعد إبطال الـslot وزيادة generation، ثم تعيد الدالة `true`. المورد حُذف فعلاً لكن خانته لا تعود إلى قائمة الخانات الحرة، فتتآكل سعة السجل تدريجياً دون إبلاغ المستهلك.  
+  **اسم المشكلة:** فقدان خانة ResourceRegistry عند فشل إعادة التدوير.  
+  **المطلوب:** تصميم قائمة حرة لا تحتاج تخصيصاً عند destroy (intrusive free-list أو بنية محجوزة مسبقاً)، أو إرجاع حالة تشخيصية دقيقة، واختبار فشل تخصيص metadata أثناء destroy.
+
+- **الملف:** `include/Engine/Memory/Resources/ResourceManager.hpp`  
+  **المشكلة:** الواجهة توفر `create/get/acquire/weak/lease/destroy/live_count` لكنها لا توفر تعداداً typed للموارد الحية أو لقطة Registry مفصلة، رغم أن README يطلب تعداد الموارد الحية وفق صلاحيات واضحة.  
+  **اسم المشكلة:** غياب Resource Registry Enumeration/Snapshot.  
+  **المطلوب:** إضافة snapshot آمنة ومتسقة للـhandles والأنواع والحالة، دون كشف مؤشرات خام أو الاحتفاظ بقفل السجل أثناء callbacks.
+
+- **الملف:** `include/GPlatform/Scene/WorldResourceOwnership.hpp`  
+  **المشكلة:** `Acquire` يزيد `entry.leases` قبل إنشاء Lease الذي ينسخ المفتاح النصي. إذا فشل نسخ المفتاح بتخصيص ذاكرة، يخرج الاستثناء ويبقى عداد leases مرتفعاً بلا Lease قادر على خفضه.  
+  **اسم المشكلة:** تسرب عداد Lease عند فشل إنشاء المقبض.  
+  **المطلوب:** إنشاء كل بيانات Lease القابلة للفشل قبل زيادة العداد، أو استخدام rollback guard، وإضافة اختبار fault injection لفشل تخصيص المفتاح.
+
+- **الملف:** `include/GPlatform/Scene/WorldResourceOwnership.hpp`  
+  **المشكلة:** `Lease::Reset` و`ReleaseWorldState` قد يحذفان Entry أثناء الإمساك بـ`state.mutex`. حذف Entry قد يشغل destructor المورد داخل القفل، بما يتيح deadlock أو إعادة دخول إلى مدير الملكية.  
+  **اسم المشكلة:** استدعاء Destructors تحت قفل الملكية.  
+  **المطلوب:** نقل `shared_ptr` أو Entries المنتهية إلى قائمة محلية تحت القفل ثم تدميرها بعد تحريره، واختبار destructor يعيد الدخول إلى مدير الملكية.
+
+- **الملف:** `include/GPlatform/Scene/WorldResourceOwnership.hpp`  
+  **المشكلة:** `Acquire` يتحقق من أن borrower يملك WorldId غير صفري فقط؛ لا يتحقق من أن العالم مسجل أو نشط أو أن الاستعارة مسموحة وفق سياسة صلاحيات.  
+  **اسم المشكلة:** تحقق ناقص من هوية وصلاحية المستعير.  
+  **المطلوب:** ربط مدير الملكية بسجل عوالم موثوق أو تمرير capability موثقة، ورفض العالم المنتهي أو غير المسجل، وتغطية حالات stale/foreign borrower.
+
+- **الملف:** `include/GPlatform/Audio/FixedMemoryPool.hpp`  
+  **المشكلة:** `Reset` يرفض تحرير التخزين عند وجود blocks قيد الاستخدام، لكن destructor يستدعي `CloseAndRelease` ويحرر التخزين بعد انتظار العمليات الجارية حتى لو بقيت blocks مستعارة. هذا يختلف عن ضمان Reset وقد يحول مؤشرات المستهلكين إلى dangling pointers.  
+  **اسم المشكلة:** تحرير قسري لمخزن Audio مع Blocks مستعارة.  
+  **المطلوب:** عقد إغلاق صريح يفرض quiescence وإرجاع جميع blocks، مع تشخيص/تأكيد فشل الإغلاق أو آلية ownership تمنع التدمير المبكر، واختبار shutdown مع outstanding blocks.
+
+### B. الميزانيات والمحاسبة والتخصيص
+
+- **الملف:** `include/Engine/Memory/EngineResourceGovernor.hpp`  
+  **المشكلة:** يدعم النظام global/category limits والحجز الذري، لكنه لا يقدم حصصاً دنيا أو محجوزة للفئات الحرجة، ولا سياسات أولوية أو منع استنزاف فئة لأخرى إلا عبر حدود ثابتة يحددها المستهلك.  
+  **اسم المشكلة:** غياب Reserved Quotas وMinimum Guarantees.  
+  **المطلوب:** إضافة حصص محجوزة قابلة للضبط وآلية admission تضمن السعة للفئات الحرجة، مع تعريف تفاعلها مع الحد الكلي واختبارات التنافس.
+
+- **الملف:** `include/Engine/Memory/EngineResourceGovernor.hpp`  
+  **المشكلة:** الفئة غير المعرفة تُرفض، لكن لا توجد واجهة لإزالة فئة أو إعادة تهيئة مجموعة السياسات كعملية ذرية، ولا lifecycle واضح لتغيير السياسات أثناء التشغيل.  
+  **اسم المشكلة:** دورة حياة سياسات الميزانية غير مكتملة.  
+  **المطلوب:** إضافة تحديث/إزالة سياسة مع منع حذف فئة ذات حجوزات نشطة، وعمليات batch ذرية، ونتائج أخطاء صريحة.
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp`، `src/Memory/MemoryManager.cpp`  
+  **المشكلة:** التخصيصات المصنفة تحفظ الحجم والمحاذاة والحجز، لكن لا تحفظ مصدر التخصيص أو النظام/المستأجر/المشروع أو tag/trace؛ كما أن المسار العام يستخدم فئة واحدة `general`.  
+  **اسم المشكلة:** Attribution محدود للتخصيصات.  
+  **المطلوب:** إضافة AllocationTag/OwnerId اختياري آمن، وقياسات حسب النظام/المشروع/المستأجر، مع سياسة تمنع تخزين بيانات حساسة.
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp`، `src/Memory/MemoryManager.cpp`  
+  **المشكلة:** لا توجد واجهة تحرير/إزالة مستقلة لـPool ولا دورة حياة واضحة لإعادة تكوينه أو إغلاقه؛ المؤشرات الخام الناتجة من `pool()` و`arena()` لا تحمل lease يحميها من تدمير المدير.  
+  **اسم المشكلة:** غياب Resource Lifetime API داخل MemoryManager.  
+  **المطلوب:** إضافة handles/leases للـpools والـarenas أو توثيق قيد عمر صارم مع API إغلاق متزامن، ومنع بقاء مؤشر بعد انتهاء المدير.
+
+- **الملف:** `include/Engine/Memory/MemoryManager.hpp`، `src/Memory/MemoryManager.cpp`  
+  **المشكلة:** لا توجد حالة تشغيل/إيقاف للمدير. يمكن استمرار قبول تخصيصات جديدة حتى لحظة التدمير، ولا توجد مرحلة توقف admission ثم انتظار المستخدمين ثم تحرير الموارد كما يطلب README.  
+  **اسم المشكلة:** غياب MemoryManager Lifecycle State Machine.  
+  **المطلوب:** إضافة حالات Uninitialized/Running/Stopping/Stopped، ورفض تخصيصات جديدة بعد بدء الإغلاق، وعدّاد عمليات/leases قيد الاستخدام، وShutdown قابل للتكرار وآمن.
+
+- **الملف:** `include/Engine/Memory/MemoryErrors.hpp`  
+  **المشكلة:** MemoryErrorCode محدود إلى InvalidArgument/AlreadyExists/BudgetExceeded/OutOfMemory/Internal، ولا يميز نفاد Pool أو metadata أو handle قديم أو فشل upstream أو allocator mismatch. كما أن مسارات كثيرة تعيد nullptr فقط.  
+  **اسم المشكلة:** تصنيف أخطاء الذاكرة غير كافٍ.  
+  **المطلوب:** توحيد Failure Result مع رموز دقيقة وسياق آمن، والإبقاء على bad_alloc حيث يفرض معيار C++ ذلك، واختبار كل سبب فشل.
+
+- **الملف:** `include/Engine/Memory/MemoryConfig.hpp`  
+  **المشكلة:** `valid()` يتحقق فقط من أن max_resource_count لا يتجاوز UINT32_MAX؛ لا توجد سياسة تحقق موحدة لبقية الإعدادات أو خيارات diagnostics أو حدود الفئات أو استراتيجية الضغط.  
+  **اسم المشكلة:** تحقق MemoryConfig جزئي.  
+  **المطلوب:** توسيع التحقق إلى جميع الحقول والسياسات، وإرجاع قائمة أخطاء إعدادات قبل إنشاء أي مورد، مع اختبار الحدود والقيم المتعارضة.
+
+### C. المخصصات وPMR والتوافق
+
+- **الملف:** `include/Engine/Memory/Allocator.hpp`، `src/Memory/Allocator.cpp`  
+  **المشكلة:** `TrackingAllocator` و`BudgetAllocator` و`GovernedAllocator` تستدعي `upstream_.deallocate` أثناء الإمساك بقفلها في destructors. وبما أن upstream واجهة قابلة للحقن، فقد ينفذ كوداً يعيد الدخول أو يحجب الخيط.  
+  **اسم المشكلة:** استدعاء Allocator خارجي تحت القفل.  
+  **المطلوب:** نقل سجلات التخصيص إلى حاوية محلية تحت القفل ثم التحرير خارجه، وتطبيق القاعدة نفسها على جميع wrappers.
+
+- **الملف:** `src/Memory/Allocator.cpp`  
+  **المشكلة:** `GuardedAllocator` يستدعي upstream deallocate تحت mutex في destructor وبعض مسارات الفشل/التكرار، ويجعل تشخيص double-free يعتمد على بقاء العنوان في `freed_`؛ بعد إخراج block من quarantine يصبح العنوان InvalidFree بدلاً من DoubleFree.  
+  **اسم المشكلة:** قفل GuardedAllocator وتصنيف التحرير المزدوج غير المستقر.  
+  **المطلوب:** فصل تحرير upstream عن القفل، وتحديد سياسة احتفاظ bounded لتاريخ العناوين أو توثيق حدود كشف double-free، واختبار العنوان بعد إخلاء quarantine وإعادة استخدامه.
+
+- **الملف:** `include/Engine/Memory/Allocator.hpp`، `src/Memory/Allocator.cpp`  
+  **المشكلة:** `PoolAllocator` يقبل فقط محاذاة حتى `alignof(max_align_t)`، ويرفض أي طلب أعلى حتى لو كان ممكناً تخصيصه من upstream؛ ولا توجد فئات أحجام متعددة أو سياسة fallback موثقة.  
+  **اسم المشكلة:** Pool محدود بالمحاذاة وفئة حجم واحدة.  
+  **المطلوب:** إما توفير pools حسب فئات المحاذاة/الأحجام، أو عقد صريح مع fallback اختياري محكوم بالميزانية، مع قياس fragmentation والرفض.
+
+- **الملف:** `include/Engine/Memory/PmrMemoryResource.hpp`  
+  **المشكلة:** Adapter يوفر PMR أساسياً، لكن لا توجد اختبارات شاملة لسلوك المساواة بين موارد متعددة تشترك في allocator واحد، ولا اختبار دورة حياة containers المنقولة بين موارد مختلفة أو allocator propagation.  
+  **اسم المشكلة:** تغطية PMR Contract غير مكتملة.  
+  **المطلوب:** إضافة اختبارات مساواة/عدم مساواة وcopy/move/swap/reallocation وcontainer destruction بعد عمر adapter، وتوثيق أن المساواة identity-based عمداً.
+
+- **الملف:** `include/Engine/Memory/Resources/ResourceManager.hpp`  
+  **المشكلة:** `SharedMemoryResourceAllocator` لا يقدم تحققاً دفاعياً من مورد PMR فارغ في constructor العام، كما لا يوضح عقد allocator propagation بصورة مستقلة عن ResourceManager.  
+  **اسم المشكلة:** عقد Shared PMR Allocator غير محكم.  
+  **المطلوب:** حصر إنشاء allocator في مسار يضمن resource غير فارغ أو رفض null صراحة، وإضافة اختبارات allocator traits والنقل والتبديل.
+
+- **الملف:** `CMakeLists.txt`، `cmake/EngineMemoryConfig.cmake.in`، `cmake/EngineMemoryVersion.cmake.in`  
+  **المشكلة:** توجد حزمة install/export واختبار مستهلك خارجي، لكن يلزم التحقق الفعلي من dependency discovery ونسخة الحزمة وتوافقها على منصات ومولدات مختلفة؛ الفحص الحالي لا يثبت نجاح تثبيت/استهلاك خارجي.  
+  **اسم المشكلة:** Package Compatibility غير مثبتة تنفيذياً.  
+  **المطلوب:** جعل اختبار PackageInstall جزءاً من CTest بشكل صريح، وتشغيله على Windows/Linux ومترجمين مدعومين، والتحقق من version compatibility وdependency closure.
+
+### D. التشخيص والضغط والأداء
+
+- **الملف:** `include/Engine/Memory/Allocator.hpp`، `include/Engine/Memory/EngineResourceGovernor.hpp`  
+  **المشكلة:** القياسات الحالية تركز على bytes الحالية والذروة والحجوزات والرفض وبعض بيانات Pool؛ لا توجد توزيعات latency أو P50/P95/P99 أو throughput حسب الفئة/المخصص أو fragmentation أو allocation-size histogram.  
+  **اسم المشكلة:** Observability وPerformance Metrics ناقصة.  
+  **المطلوب:** إضافة counters/histograms قابلة للتعطيل، وقياس زمن allocate/deallocate والتنافس والتجزئة والذاكرة المحتجزة وmetadata، مع snapshots متسقة.
+
+- **الملف:** `include/Engine/Memory/MemoryConfig.hpp`، `include/Engine/Memory/Allocator.hpp`  
+  **المشكلة:** الملف يصرح صراحة أن مفاتيح diagnostics غير موجودة حتى توصيل سلوكها؛ لا توجد سياسة موحدة لمستويات التتبع أو عينات stack/source أو كشف التسربات حسب العمر.  
+  **اسم المشكلة:** Diagnostics Configuration غير منفذة.  
+  **المطلوب:** إضافة إعدادات Release/Development/Debug، sampling وحدود metadata، وتحديد ما يجمع افتراضياً وما يتطلب opt-in.
+
+- **الملف:** `src/Memory/Allocator.cpp`  
+  **المشكلة:** GuardedAllocator يوفر canaries وfreed pattern وquarantine، لكنه لا يغطي كل أنواع أخطاء الذاكرة ولا يعوض ASan/TSan/UBSan؛ كما أن عدادات violations لا تستخدم saturation وقد تلتف.  
+  **اسم المشكلة:** Guarded Diagnostics محدودة وقابلة لالتفاف العدادات.  
+  **المطلوب:** تشبيع العدادات، وتوثيق حدود الحماية، وربط أوضاع الاختبار بالـsanitizers، واختبار الضغط على metadata وquarantine.
+
+- **الملف:** `Benchmarks/MemoryBenchmark.cpp`  
+  **المشكلة:** Benchmark واحد لمسار BudgetAllocator فوق Heap، بحجم متغير ثابت النمط، ولا يقارن Heap/Pool/Arena/PMR/Governed/Tracking/Guarded أو حمل متعدد الخيوط أو أحجام ومحاذاة متنوعة. لا ينتج سوى throughput وpeak bytes.  
+  **اسم المشكلة:** Benchmark Suite غير ممثلة للأحمال.  
+  **المطلوب:** بناء suite قابلة لإعادة الإنتاج تشمل أحمالاً صغيرة/كبيرة ومختلطة ومتزامنة، وقياس latency percentiles وthroughput والذاكرة والـfragmentation، مع توثيق الجهاز والمترجم والإعدادات.
+
+- **الملف:** `Tests/Unit/MemoryModuleTests.cpp`، `Tests/Unit/MemoryFailureRecoveryTests.cpp`، `Tests/Integration/EngineResourceGovernanceTests.cpp`  
+  **المشكلة:** توجد اختبارات مفيدة للتنافس والحجز وفشل upstream وPMR، لكن لا تظهر تغطية كافية لفشل metadata في كل خطوة مركبة، أو ABA/استنفاد generation، أو marker من Arena أخرى، أو destructor reentrancy في WorldResourceOwnership، أو إغلاق المدير مع مستخدمين نشطين.  
+  **اسم المشكلة:** Failure Injection وLifetime Edge Cases ناقصة.  
+  **المطلوب:** إضافة fault injection لكل تخصيص metadata، واختبارات ABA/generation exhaustion وcross-arena marker وreentrant destructors وshutdown races.
+
+### E. الاختبارات والبناء والتكامل
+
+- **الملف:** `CMakeLists.txt`  
+  **المشكلة:** ملف CMake المحلي يسجل اختبارات Unit وSecurity وMemoryIntegration، لكنه لا يسجل `Tests/Integration/EngineResourceGovernanceTests.cpp` ولا `Tests/Integration/WorldResourceOwnershipTests.cpp` ضمن أهداف الاختبار في هذا الملف. وجود المصدر وحده لا يعني أنه يُبنى أو يُشغّل من هذا الهدف.  
+  **اسم المشكلة:** Integration Tests غير موصولة بهدف الاختبار المحلي.  
+  **المطلوب:** إضافة executable/CTest لكل اختبار تكامل أو إثبات تسجيله من مستوى أعلى، وإزالة أي التباس بين الاختبارات الموجودة والاختبارات المنفذة فعلياً.
+
+- **الملف:** `CMakeLists.txt`، `Tests/PackageInstall/RunPackageInstallTest.cmake`  
+  **المشكلة:** سكربت اختبار الحزمة موجود ويثبت مبدئياً مسار install ثم configure/build/CTest لمستهلك خارجي، لكن CMakeLists المحلي لا يربطه عبر `add_test`.  
+  **اسم المشكلة:** Package Install Test غير قابل للتشغيل عبر CTest المحلي.  
+  **المطلوب:** تسجيله كاختبار CTest مع تمرير generator/config/platform/toolset ومسارات build الصحيحة، ثم التحقق من تشغيله فعلياً.
+
+- **الملف:** `CMakeLists.txt`  
+  **المشكلة:** لا يظهر هدف benchmark أو خيار واضح لبنائه وتشغيله، رغم وجود مصدر Benchmark.  
+  **اسم المشكلة:** Benchmark Target غير مدمج في نظام البناء.  
+  **المطلوب:** إضافة خيار مستقل مثل `GPLATFORM_BUILD_BENCHMARKS` وربط executable دون إدخاله في اختبارات الزمن الحساسة.
+
+- **الملف:** `CMakeLists.txt`، `Tests/Security/MemorySafetyTests.cpp`، `Tests/Security/MemorySecurityTests.cpp`  
+  **المشكلة:** اختبارات الأمن الحالية تعتمد أساساً على assertions واختبارات مباشرة صغيرة؛ لا توجد في هذا المجلد إعدادات sanitizer أو stress/fuzz harness مخصصة للـallocators والـregistry.  
+  **اسم المشكلة:** Memory Fuzzing وSanitizer Matrix غائبة.  
+  **المطلوب:** إضافة أهداف fuzz/property tests عند توفر الأدوات، ومصفوفة ASan/UBSan/TSan، وتشغيل اختبارات طويلة للتنافس والضغط على حدود السعة.
+
+- **الملف:** `include/GPlatform/Audio/FixedMemoryPool.hpp`، `include/GPlatform/Scene/WorldResourceOwnership.hpp`، `include/Engine/Memory/Resources/ResourceManager.hpp`  
+  **المشكلة:** توجد ثلاثة نماذج ملكية متجاورة: FixedMemoryPool بإدارة blocks، WorldResourceOwnership بملكية world/leases، وResourceManager بمقابض typed ومراجع قوية/ضعيفة. لا يحدد README أو API الحالي عقد الربط بينها بصورة تنفيذية موحدة، ولا يوضح متى يستخدم المستهلك كل نموذج.  
+  **اسم المشكلة:** تشتت عقود ملكية الموارد.  
+  **المطلوب:** توثيق حدود كل نموذج، وتحديد ما إذا كان WorldResourceOwnership طبقة تكامل مستقلة أم واجهة فوق ResourceManager، ومنع ازدواجية العدّ أو تضارب عمر المورد.
+
+- **الملف:** `README.md`  
+  **المشكلة:** README يصف الرؤية النهائية بصورة شاملة، لكنه يصرح في نهايته أنه ليس تقريراً عن حالة التنفيذ؛ لا توجد مصفوفة تربط كل متطلب بالملف/الواجهة/الاختبار/حالة التنفيذ.  
+  **اسم المشكلة:** غياب Traceability Matrix بين الرؤية والتنفيذ.  
+  **المطلوب:** إضافة جدول منفصل أو وثيقة Implementation Status تربط متطلبات الأقسام 6–25 بالواجهات والتنفيذ والاختبارات، مع حالة صريحة: Implemented / Partial / Missing / Verified.
+
+## 3. التقييم الإجمالي
+
+- **موجود فعلياً:** Heap/Linear/Stack/Frame/DoubleBuffered/ThreadLocal allocators، PoolAllocator، Budget/Tracking/Governed/Guarded wrappers، global/category reservations، PMR adapter، typed ResourceHandle، ResourceRef/WeakResourceRef/Lease، ResourceManager، FixedMemoryPool للصوت، تكامل ملكية العالم، وحزمة CMake أولية.
+- **موجود جزئياً:** قياس الاستهلاك والذروة، إدارة الفشل، سلامة التزامن، تشخيص فساد الذاكرة، تكامل PMR، حوكمة الفئات، التكامل مع الأنظمة الأعلى، واختبارات الحزمة.
+- **ناقص أو غير مثبت:** lifecycle state machine للمدير، quotas محجوزة للفئات، سياسة recovery قابلة للتفويض، enumeration/snapshots للسجل، attribution تفصيلي، قياسات percentiles/fragmentation، مصفوفة sanitizer/fuzz، benchmark suite، واختبارات package/integration الموصولة والمشغلة فعلياً.
+- **الحكم:** النظام يحتوي أساساً تنفيذياً حقيقياً وليس مجرد هياكل فارغة، لكنه لا يحقق بعد جميع معايير README كمنتج ذاكرة وموارد إنتاجي مكتمل. أخطر النقاط المباشرة التي تستحق الإصلاح أولاً هي: destructors تحت الأقفال في WorldResourceOwnership/wrappers، Marker غير مربوط بهوية Arena، تسرب عداد Lease عند فشل Acquire، وإغلاق FixedMemoryPool مع blocks مستعارة.
+
+## 4. ترتيب الإصلاح المقترح
+
+1. إصلاح أخطاء الملكية والعمر وإعادة الدخول المذكورة في القسم A، وإضافة اختبارات regression لها.
+2. إكمال دورة حياة MemoryManager وResourceManager وإزالة المؤشرات الخام غير المحمية حيث يلزم.
+3. تقوية حوكمة الميزانيات وتصنيف الأخطاء وattribution.
+4. ربط جميع اختبارات Integration وPackageInstall وBenchmark بنظام البناء.
+5. إضافة sanitizer/fuzz/benchmark matrix ثم توثيق نتائج تشغيل فعلية لكل منصة مدعومة.
+
+> هذا التقرير يسجل عيوباً وفجوات مستندة إلى المصدر الذي تمت مراجعته. لا يعني وجود اختبار في الشجرة أنه اجتاز التشغيل، ولا يعني وجود واجهة أن عقدها اكتمل.
