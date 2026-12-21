@@ -46,6 +46,3 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     add_test(NAME GPlatform.ECSStressIntegration COMMAND GPlatformECSStressIntegrationTests)
     set_tests_properties(GPlatform.ECSStressIntegration PROPERTIES LABELS "stress;ecs;integration" TIMEOUT 120)
 endif()
-
-if(GPLATFORM_BUILD_TESTS)
-endif()
