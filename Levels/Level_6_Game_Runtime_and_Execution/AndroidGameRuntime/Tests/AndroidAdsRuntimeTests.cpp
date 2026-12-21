@@ -1,4 +1,5 @@
 #include <GPlatform/Runtime/Android/AndroidAdsRuntime.hpp>
+#include <GPlatform/Runtime/Android/AndroidGameAds.hpp>
 
 #include <cassert>
 #include <cstdint>
@@ -385,5 +386,41 @@ int main() {
            AndroidAdsInitializationState::ComponentFailed);
     assert(diagnosticEvents.diagnostics.back().component == "diagnostic-unit");
     assert(diagnosticEvents.diagnostics.back().errorCode == 7);
+    // The Level 6 game-facing facade exposes load/readiness/show/cancel/privacy
+    // while the runtime event sink remains the single callback delivery path.
+    FakeBackend gameBackend;
+    FakeEvents gameEvents;
+    AndroidAdsRuntime gameRuntime(gameBackend, gameEvents);
+    assert(gameRuntime.Configure({
+        unit("game-reward", AndroidAdFormat::Rewarded),
+        unit("game-banner", AndroidAdFormat::Banner)}));
+    gameRuntime.SetConsentAndSdkReady(true, true);
+    AndroidGameAds gameAds(gameRuntime);
+    assert(gameAds.CanRequestAds());
+    assert(gameAds.Load("game-reward"));
+    const auto cancelledRequest = gameRuntime.RequestId("game-reward");
+    assert(!gameAds.IsReady("game-reward"));
+    assert(gameAds.Cancel("game-reward"));
+    assert(gameRuntime.State("game-reward") == AndroidAdState::Idle);
+    assert(gameEvents.received.back().type == AndroidAdEventType::Cancelled);
+    assert(gameEvents.received.back().requestId == cancelledRequest);
+    gameRuntime.OnBackendEvent({"game-reward", cancelledRequest, AndroidAdEventType::Loaded});
+    assert(!gameAds.IsReady("game-reward")); // Cancelled callbacks cannot resurrect inventory.
+    assert(gameAds.Load("game-reward"));
+    const auto activeGameRequest = gameRuntime.RequestId("game-reward");
+    assert(activeGameRequest > cancelledRequest);
+    gameRuntime.OnBackendEvent({"game-reward", activeGameRequest, AndroidAdEventType::Loaded});
+    assert(gameAds.IsReady("game-reward"));
+    assert(gameAds.Show("game-reward"));
+    gameRuntime.OnBackendEvent({"game-reward", activeGameRequest, AndroidAdEventType::Shown});
+    gameRuntime.OnBackendEvent({"game-reward", activeGameRequest, AndroidAdEventType::RewardEarned,
+                                0, {}, "coins", 25});
+    assert(gameEvents.received.back().type == AndroidAdEventType::RewardEarned);
+    assert(gameEvents.received.back().rewardItem == "coins");
+    assert(gameEvents.received.back().rewardAmount == 25);
+    assert(!gameAds.Cancel("game-reward")); // A visible reward presentation is not cancellable as a load.
+    assert(gameAds.RequestPrivacyOptions());
+    assert(gameBackend.privacyRequests == 1);
+
     return 0;
 }
