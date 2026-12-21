@@ -81,7 +81,7 @@ foreach(_source_file IN LISTS _source_files)
         REGEX "Config[/\\\\]")
     if(_legacy_path_references)
         message(FATAL_ERROR
-            "A source consumer still references the retired Config/Profiles path in ${_source_file}: ${_legacy_path_references}")
+            "A source consumer still references a Config directory path in ${_source_file}: ${_legacy_path_references}")
     endif()
 endforeach()
 
