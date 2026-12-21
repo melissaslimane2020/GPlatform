@@ -18,10 +18,10 @@ The benchmarks are not registered as CTest tests and do not run as part of confi
 | Executable | Path represented | Scenarios and output |
 |---|---|---|
 | `GPlatformEventBusBenchmarks [count]` | In-process dispatch | Sync/Async, 1/4 producers, 1/4 consumers, 64 B/1 KiB/16 KiB payloads, steady/burst traffic, first-attempt retry, bounded queue with a slow consumer; p50/p95/p99/max, throughput, rejected admissions, process CPU, RSS delta and process I/O deltas. Count is 1..65,536. |
-| `GPlatformEventBusTcpBenchmarks [count]` | Distributed transport framing and socket I/O | Real `TcpTransport` client against a local framed echo peer; 64 B/1 KiB/16 KiB payloads; round-trip throughput and p50/p95/p99/max. Count is 1..1,000,000. This isolates the transport implementation on loopback; it is not a WAN or multi-host benchmark. |
-| `GPlatformEventJournalBenchmarks [count]` | Durable journal | 512-byte durable appends, process reopen/recovery, full replay and journal bytes; append p50/p95/p99 and separate recovery/replay durations. Count is 1..250,000. |
-| `GPlatformOutboxAckBenchmarks [count]` | Durable Outbox | 512-byte append and ACK operations, explicit retention compaction, append and ACK p50/p95/p99, throughput, compaction count and journal bytes. Count is 1..250,000. |
-| `GPlatformOutboxRetryBenchmarks` | Durable retry lifecycle | A persisted Outbox record whose first send fails and subsequent retry succeeds; reports attempts, send failures, completion, storage/transport health and elapsed time. |
+| `GPlatformEventBusTcpBenchmarks [count]` | Distributed transport framing and socket I/O | Real `TcpTransport` client against a local framed echo peer; 64 B/1 KiB/16 KiB payloads; round-trip throughput, p50/p95/p99/max, process CPU, RSS and I/O deltas. Count is 1..1,000,000. This isolates the transport implementation on loopback; it is not a WAN or multi-host benchmark. |
+| `GPlatformEventJournalBenchmarks [count]` | Durable journal | 512-byte durable appends, process reopen/recovery, full replay and journal bytes; append p50/p95/p99, separate recovery/replay durations and process CPU/RSS/I/O deltas. Count is 1..250,000. |
+| `GPlatformOutboxAckBenchmarks [count]` | Durable Outbox | 512-byte append and ACK operations, explicit retention compaction, append and ACK p50/p95/p99, throughput, compaction count, journal bytes, restart recovery and process CPU/RSS/I/O deltas. Count is 1..250,000. |
+| `GPlatformOutboxRetryBenchmarks [count]` | Durable retry lifecycle | Persisted events whose first send fails, followed by a retry and durable ACK; reports attempts, send failures, delivery p50/p95/p99, throughput, storage/transport health and process CPU/RSS/I/O deltas. Count is 1..10,000. |
 
 `GPlatformEventHistoryBenchmarks` remains a separate bounded in-memory history append/query benchmark.
 
