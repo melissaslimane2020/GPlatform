@@ -258,6 +258,26 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"]["consent"]["resetStateBeforeRequest"] = True
         exporter.validate(self.manifest, self.manifest_path)
 
+    def test_accepts_all_current_ump_debug_geographies_and_legacy_alias(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["33BE2250B43518CCDA7DE426D04EE231"]
+        for geography in ("EEA", "OTHER", "REGULATED_US_STATE", "REGULATED_OTHER", "NOT_EEA"):
+            with self.subTest(geography=geography):
+                self.manifest["ads"]["consent"]["debugGeography"] = geography
+                exporter.validate(self.manifest, self.manifest_path)
+
+    def test_generated_bridge_maps_regulated_geographies_to_ump_constants(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["debugGeography"] = "REGULATED_US_STATE"
+        self.save()
+        output = self.root / "generated-regulated-consent"
+        exporter.generate(self.manifest_path, output)
+        bridge = (output / "app/src/main/java/com/example/samplegame/GPlatformAdMobBridge.java").read_text(encoding="utf-8")
+        self.assertIn("DEBUG_GEOGRAPHY_REGULATED_US_STATE", bridge)
+        self.assertIn("DEBUG_GEOGRAPHY_REGULATED_OTHER", bridge)
+        self.assertIn("DEBUG_GEOGRAPHY_OTHER", bridge)
+        self.assertNotIn("DEBUG_GEOGRAPHY_NOT_EEA", bridge)
+
     def test_rejects_case_insensitive_duplicate_ump_test_device_hashes(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["33BE2250B43518CCDA7DE426D04EE231", "33be2250b43518ccda7de426d04ee231"]

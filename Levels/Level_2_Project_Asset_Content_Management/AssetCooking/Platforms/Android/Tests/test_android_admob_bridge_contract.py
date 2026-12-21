@@ -121,6 +121,19 @@ class AndroidAdMobBridgeContractTests(unittest.TestCase):
     def test_queued_show_rejects_recreated_or_finishing_activity(self):
         self.assertIn("activityRef.get() != activity || activity.isFinishing()", self.source)
 
+    def test_ump_debug_geography_uses_current_regions_and_keeps_legacy_alias(self):
+        for geography in ("EEA", "OTHER", "REGULATED_US_STATE", "REGULATED_OTHER", "NOT_EEA"):
+            with self.subTest(geography=geography):
+                self.assertIn(f'"{geography}"', self.source)
+        self.assertIn("DEBUG_GEOGRAPHY_OTHER", self.source)
+        self.assertNotIn("DEBUG_GEOGRAPHY_NOT_EEA", self.source)
+
+    def test_ump_failures_use_normalized_error_components(self):
+        for operation in ("ConsentInfoUpdate", "ConsentForm", "PrivacyOptions"):
+            self.assertIn(f'recordError("{operation}", error)', self.source)
+        self.assertIn('recordRuntimeError("UMP/PrivacyOptions", -1', self.source)
+        self.assertIn('emitSdkDiagnostic(SDK_ADAPTER_STATUS', self.source)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -36,7 +36,7 @@ The host discovers `GPlatformAdMobBridge` using the generated Activity class loa
 
 ### SDK initialization diagnostics and recovery
 
-The generated Java adapter publishes initialization diagnostics through the existing GpAndroidAdEventV1 queue, so the JNI poller and host event pump deliver them to Level 6 without a second transport. SDK lifecycle events use the reserved unit key __gplatform_sdk__; adapter-status events use the adapter class identifier in unit_key (the ABI field carries up to 96 bytes). Every diagnostic has a non-zero attempt number in request_id, adapter latency (or total GMA latency) in reward_amount, the SDK error code in error_code, and the detail string in message. UMP/GMA lifecycle component names are carried in reward_item. Event types 9-13 are reserved for SDK initialization started, completed, failed, retry scheduled, and adapter status respectively. These are diagnostic events, not ad-unit requests.
+The generated Java adapter publishes initialization and consent diagnostics through the existing GpAndroidAdEventV1 queue, so the JNI poller and host event pump deliver them to Level 6 without a second transport. SDK lifecycle events use the reserved unit key __gplatform_sdk__; component diagnostics use the component identifier in unit_key (the ABI field carries up to 96 bytes). Every diagnostic has a non-zero attempt number in request_id, latency in reward_amount, the SDK/UMP error code in error_code, and detail in message. Component names are normalized as `UMP/ConsentInfoUpdate`, `UMP/ConsentForm`, `UMP/PrivacyOptions`, `GMA`, `Exporter/Configuration`, or the mediation adapter identifier. Level 6 maps these to the Consent, SDK, Runtime, and Adapter error domains and to ConsentUpdate, ConsentForm, PrivacyOptions, SdkInitialization, Runtime, or AdapterInitialization operations. Event types 9-13 remain the shared diagnostic transport; they are not ad-unit requests.
 
 Level 2 reports:
 - UMP consent update/form failures as UMP component failures.
@@ -85,7 +85,7 @@ Host-side C++ contract tests can run on a non-Android C++20 toolchain. A generat
 
 ## Game Settings and Privacy Options
 
-The game can place its own Privacy entry inside its Settings / Privacy menu instead of relying on a generated overlay control. Level 6 exposes `AndroidAdsRuntime::ShowPrivacyOptionsForm()`; it delegates through `IAndroidAdsBackend::RequestPrivacyOptions()` to the optional tail callback `GpAndroidAdsApiV1.request_privacy_options`. The generated JNI adapter invokes `GPlatformAdMobBridge.requestPrivacyOptionsForm()`, which validates the current UMP requirement and marshals presentation to the Activity main thread.
+The game can place its own Privacy entry inside its Settings / Privacy menu instead of relying on a generated overlay control. Level 6 exposes `AndroidGameAds::PrivacyOptionsAvailable()` to conditionally show the row only while the latest UMP state reports `PrivacyOptionsRequirementStatus.REQUIRED`, and `RequestPrivacyOptions()` to present the publisher form. Availability travels through the optional tail callback `GpAndroidAdsApiV1.privacy_options_available`; presentation travels through `request_privacy_options`. Both are exposed by the Level 2 generated Java bridge and JNI adapter. Older v1 hosts remain compatible because both callbacks are optional tail extensions. The game should re-check availability when opening its Settings screen and after the privacy result callback, rather than permanently caching the row's visibility.
 
 The result returns through the existing `GpAndroidAdEventV1` queue:
 - `GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED` (14): the UMP form was dismissed without an SDK error.
@@ -104,6 +104,8 @@ Level 2's generated Android GMA adapter owns the App Open presentation manager b
 The App Open export trigger is a policy value: `cold-start`, `foreground-resume`, or `both`. It is not a request to show immediately on Activity resume. The game should publish `Loading` while content is being prepared and the actual stable scene ID (for example `MainMenu`) only after content is ready. A return from background is distinguished from the initial resume; UMP consent-form pauses are not counted as user background transitions. See the Level 2 Phase 2 integration document for the complete policy and exporter schema.
 
 ## Banner screen policy
+
+UMP debug geography is configured under `ads.consent.debugGeography` and is active only for non-release test exports: `disabled`, `EEA`, `OTHER`, `REGULATED_US_STATE`, or `REGULATED_OTHER`. `NOT_EEA` remains a compatibility alias for `OTHER`; new projects should use `OTHER`. UMP applies forced geography only to registered test devices (emulators are automatically recognized by current UMP versions). The separate `testDeviceHashedIds` list is also used for test ad requests. `resetStateBeforeRequest` invokes UMP's test-only consent reset and is rejected for release exports. Test mode selects Google's test ad unit IDs and must never be enabled for release.
 
 The Level 2 export contract accepts a per-banner `banner.visibleOnScreens` allow-list, `size` (`standard` or `adaptive`), `position` (`top` or `bottom`), and `reserveContentSpace`. Level 6 forwards screen transitions through:
 

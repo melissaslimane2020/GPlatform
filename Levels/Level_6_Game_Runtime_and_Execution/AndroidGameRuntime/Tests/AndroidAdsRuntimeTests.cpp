@@ -28,6 +28,7 @@ public:
     void Destroy(std::string_view key) noexcept override { destroyed.emplace_back(key); }
     void DestroyAll() noexcept override { ++destroyAllCount; }
     bool RequestPrivacyOptions() noexcept override { ++privacyRequests; return privacyAccept; }
+    bool PrivacyOptionsAvailable() const noexcept override { return privacyAvailable; }
     bool SetCurrentGameScreen(std::string_view screen) noexcept override {
         gameScreens.emplace_back(screen); return screenAccept;
     }
@@ -36,6 +37,7 @@ public:
     int destroyAllCount{};
     int privacyRequests{};
     bool privacyAccept{true};
+    bool privacyAvailable{true};
     bool screenAccept{true};
     std::vector<std::string> gameScreens;
     std::vector<std::tuple<std::string, AndroidAdFormat, std::uint64_t>> loads, shows;
@@ -59,6 +61,7 @@ public:
 
 int32_t alwaysReady(void*) { return 1; }
 int32_t acceptPrivacyRequest(void*) { return 1; }
+int32_t privacyOptionsAvailable(void*) { return 1; }
 int32_t acceptGameScreen(void*, const char* screen) { return screen && *screen ? 1 : 0; }
 
 AndroidAdUnit unit(std::string key, AndroidAdFormat format) {
@@ -92,9 +95,11 @@ int main() {
     assert(privacyOnlyBackend.RequestPrivacyOptions());
     assert(!privacyOnlyBackend.SetCurrentGameScreen("MainMenu"));
     legacyApi.struct_size = sizeof(GpAndroidAdsApiV1);
+    legacyApi.privacy_options_available = &privacyOptionsAvailable;
     AndroidAdsHostBackend extendedBackend(&legacyApi);
     assert(extendedBackend.IsReady());
     assert(extendedBackend.RequestPrivacyOptions());
+    assert(extendedBackend.PrivacyOptionsAvailable());
     assert(extendedBackend.SetCurrentGameScreen("MainMenu"));
 
     FakeBackend backend;
@@ -116,7 +121,12 @@ int main() {
     assert(!runtime.SetCurrentGameScreen("Main Menu "));
     assert(!runtime.SetCurrentGameScreen("القائمة"));
 
-    // The game settings/privacy menu requests UMP through the Level 6-owned API.
+    // The game settings/privacy menu queries the current UMP requirement before
+    // rendering its Privacy Options row, then requests the form through Level 6.
+    assert(runtime.PrivacyOptionsAvailable());
+    backend.privacyAvailable = false;
+    assert(!runtime.PrivacyOptionsAvailable());
+    backend.privacyAvailable = true;
     assert(runtime.ShowPrivacyOptionsForm());
     assert(backend.privacyRequests == 1);
     backend.privacyAccept = false;
@@ -407,13 +417,25 @@ int main() {
     assert(diagnosticEvents.diagnostics.back().state == AndroidAdsInitializationState::Ready);
     assert(diagnosticEvents.diagnostics.back().latencyMs == 215);
     assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
+    sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 3, 7, 0, "UMP/ConsentInfoUpdate",
+                      "state=FAILED; consent information update failed.");
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Consent);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::ConsentUpdate);
+    sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 3, 8, 0, "UMP/ConsentForm",
+                      "state=FAILED; consent form failed.");
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Consent);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::ConsentForm);
+    sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 3, 9, 0, "UMP/PrivacyOptions",
+                      "state=FAILED; privacy options form failed.");
+    assert(diagnosticEvents.diagnostics.back().domain == AndroidAdsErrorDomain::Consent);
+    assert(diagnosticEvents.diagnostics.back().operation == AndroidAdsOperation::PrivacyOptions);
     sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 2, 1, 31, "SecondaryAdapter",
                       "state=FAILED; secondary adapter failed after core initialization.");
     assert(diagnosticEvents.diagnostics.back().state ==
            AndroidAdsInitializationState::ComponentFailed);
     assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
-    assert(diagnosticRuntime.InitializationDiagnostics().size() == 7);
-    assert(diagnosticEvents.diagnostics.size() == 7);
+    assert(diagnosticRuntime.InitializationDiagnostics().size() == 10);
+    assert(diagnosticEvents.diagnostics.size() == 10);
     GpAndroidAdEventV1 privacyFailure{};
     privacyFailure.struct_size = sizeof(privacyFailure);
     privacyFailure.event_type = GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED;

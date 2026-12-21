@@ -47,6 +47,11 @@ public:
         return runtime_.Cancel(unitKey);
     }
 
+    /** Use this to conditionally show the Privacy Options row in the game's Settings menu. */
+    [[nodiscard]] bool PrivacyOptionsAvailable() const noexcept {
+        return runtime_.PrivacyOptionsAvailable();
+    }
+
     [[nodiscard]] bool RequestPrivacyOptions() noexcept {
         return runtime_.ShowPrivacyOptionsForm();
     }
