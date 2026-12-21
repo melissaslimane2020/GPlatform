@@ -100,6 +100,7 @@ public:
     [[nodiscard]] virtual bool Show(std::string_view key, AndroidAdFormat format,
                                     std::uint64_t requestId) noexcept = 0;
     virtual void SetPersistentAdVisible(std::string_view key, bool visible) noexcept = 0;
+    virtual void SetForeground(bool foreground) noexcept { (void)foreground; }
     virtual void Destroy(std::string_view key) noexcept = 0;
     virtual void DestroyAll() noexcept = 0;
     [[nodiscard]] virtual bool RequestPrivacyOptions() noexcept { return false; }
@@ -310,6 +311,7 @@ public:
     void OnLifecycleResume() noexcept {
         if (stopped_) return;
         foreground_ = true;
+        backend_.SetForeground(true);
         for (auto& pair : units_) {
             auto& entry = pair.second;
             if (IsPersistent(entry.unit.format) &&
@@ -321,6 +323,7 @@ public:
 
     void OnLifecyclePause() noexcept {
         foreground_ = false;
+        backend_.SetForeground(false);
         for (auto& pair : units_) {
             if (IsPersistent(pair.second.unit.format)) {
                 backend_.SetPersistentAdVisible(pair.first, false);
@@ -773,6 +776,11 @@ public:
         if (!HasBaseApi() || !api_->set_visible) return;
         std::string owned(key);
         (void)api_->set_visible(api_->user_data, owned.c_str(), visible ? 1 : 0);
+    }
+
+    void SetForeground(bool foreground) noexcept override {
+        if (HasBaseApi() && api_->set_foreground)
+            (void)api_->set_foreground(api_->user_data, foreground ? 1 : 0);
     }
 
     void Destroy(std::string_view key) noexcept override {
