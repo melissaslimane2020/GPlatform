@@ -463,13 +463,18 @@ public:
             diagnostic.errorCode = raw.error_code;
             diagnostic.component = adapterEvent ? std::string(rawUnitKey) :
                 std::string(BoundedText(raw.reward_item, sizeof(raw.reward_item)));
-            diagnostic.domain = diagnostic.component.rfind("UMP/", 0) == 0
-                ? AndroidAdsErrorDomain::Consent
-                : (adapterEvent ? AndroidAdsErrorDomain::Adapter : AndroidAdsErrorDomain::Sdk);
-            diagnostic.operation = diagnostic.component.rfind("UMP/", 0) == 0
-                ? AndroidAdsOperation::ConsentUpdate
-                : (adapterEvent ? AndroidAdsOperation::AdapterInitialization
-                                : AndroidAdsOperation::SdkInitialization);
+            const bool umpComponent = diagnostic.component.rfind("UMP/", 0) == 0;
+            const bool exporterComponent = diagnostic.component.rfind("Exporter/", 0) == 0;
+            diagnostic.domain = umpComponent ? AndroidAdsErrorDomain::Consent
+                : (exporterComponent ? AndroidAdsErrorDomain::Runtime
+                                     : (adapterEvent ? AndroidAdsErrorDomain::Adapter
+                                                     : AndroidAdsErrorDomain::Sdk));
+            diagnostic.operation = exporterComponent ? AndroidAdsOperation::Runtime
+                : (umpComponent
+                    ? (diagnostic.component.find("privacy") != std::string::npos
+                        ? AndroidAdsOperation::PrivacyOptions : AndroidAdsOperation::ConsentForm)
+                    : (adapterEvent ? AndroidAdsOperation::AdapterInitialization
+                                    : AndroidAdsOperation::SdkInitialization));
             diagnostic.retryable = raw.event_type == GP_ANDROID_ADS_SDK_INIT_FAILED ||
                 raw.event_type == GP_ANDROID_ADS_SDK_RETRY_SCHEDULED ||
                 raw.error_code == 3;
