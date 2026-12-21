@@ -1,7 +1,6 @@
 package __GPLATFORM_PACKAGE__;
 
 import android.app.Activity;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
@@ -13,7 +12,6 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -481,7 +479,6 @@ public final class GPlatformAdMobBridge {
             button.setElevation(dp(activity, 4));
         }
         button.setBackground(shape);
-        button.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
         if ("icon".equals(style)) {
             button.setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_manage, 0, 0, 0);
             button.setMinWidth(dp(activity, 48));
@@ -528,7 +525,14 @@ public final class GPlatformAdMobBridge {
         boolean top = position.startsWith("top_");
         params.setMargins(margin, margin + (top ? topInset : 0), margin,
                 margin + (top ? 0 : bottomInset));
-        privacyOptionsButton.setLayoutParams(params);
+        if (params.gravity != privacyGravity(position) || params.leftMargin != margin ||
+                params.rightMargin != margin || params.topMargin != margin + (top ? topInset : 0) ||
+                params.bottomMargin != margin + (top ? 0 : bottomInset)) {
+            params.gravity = privacyGravity(position);
+            params.setMargins(margin, margin + (top ? topInset : 0), margin,
+                    margin + (top ? 0 : bottomInset));
+            privacyOptionsButton.setLayoutParams(params);
+        }
     }
 
     private static int dp(Activity activity, int value) {
