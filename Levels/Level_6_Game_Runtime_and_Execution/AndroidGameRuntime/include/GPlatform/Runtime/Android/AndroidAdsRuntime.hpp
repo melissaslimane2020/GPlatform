@@ -741,6 +741,12 @@ class AndroidAdsHostBackend final : public IAndroidAdsBackend {
 public:
     explicit AndroidAdsHostBackend(const GpAndroidAdsApiV1* api) noexcept : api_(api) {}
 
+    void Bind(const GpAndroidAdsApiV1* api) noexcept {
+        if (api_ == api) return;
+        active_.clear();
+        api_ = api;
+    }
+
     [[nodiscard]] bool IsReady() const noexcept override {
         return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
                HasBaseApi() && api_->is_ready &&
