@@ -128,6 +128,7 @@ public final class GPlatformAdMobBridge {
     private static final long APP_OPEN_STABILITY_DELAY_MS = 1200L;
     private static volatile String currentGameScreen = "";
     private static volatile boolean hasEnteredBackground;
+    private static volatile boolean foregroundReturnOpportunityPending;
     private static volatile boolean coldStartOpportunityConsumed;
     private static volatile long appOpenOpportunityGeneration;
     private static Runnable pendingAppOpenOpportunity;
@@ -1431,6 +1432,7 @@ public final class GPlatformAdMobBridge {
             } else if (!wasResumed) {
                 if (hasEnteredBackground) {
                     hasEnteredBackground = false;
+                    foregroundReturnOpportunityPending = true;
                     scheduleAppOpenForForegroundReturn();
                 } else {
                     scheduleAppOpenForColdStart();
@@ -1488,6 +1490,10 @@ public final class GPlatformAdMobBridge {
 
     private static void scheduleAppOpenForCurrentForeground() {
         if (!runtimeResumed || !isGameContentReady()) return;
+        if (foregroundReturnOpportunityPending) {
+            scheduleAppOpenForForegroundReturn();
+            return;
+        }
         if (!coldStartOpportunityConsumed) scheduleAppOpenForColdStart();
     }
 
@@ -1505,6 +1511,8 @@ public final class GPlatformAdMobBridge {
                     PRIVACY_OPTIONS_FORM_SHOWING.get()) return;
             if ("cold-start".equals(unit.trigger) || "both".equals(unit.trigger))
                 coldStartOpportunityConsumed = true;
+            if ("foreground-resume".equals(unit.trigger) || "both".equals(unit.trigger))
+                foregroundReturnOpportunityPending = false;
             UnitState state = STATES.get(unit.key);
             if (state == null) return;
             if (state.ad != null && state.loadedAt > 0 &&
@@ -1536,6 +1544,7 @@ public final class GPlatformAdMobBridge {
             runtimeResumed = false;
             currentGameScreen = "";
             hasEnteredBackground = false;
+            foregroundReturnOpportunityPending = false;
             coldStartOpportunityConsumed = false;
             cancelPendingAppOpenOpportunity();
             restoreBannerReservation();
