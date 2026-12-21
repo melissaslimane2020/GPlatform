@@ -1075,7 +1075,8 @@ public final class GPlatformAdMobBridge {
     private static void showOnMain(Activity activity, String key, long requestId) {
         Unit unit = UNITS.get(key);
         UnitState state = STATES.get(key);
-        if (unit == null || state == null || state.requestId != requestId ||
+        if (activity == null || activityRef.get() != activity || activity.isFinishing() ||
+                unit == null || state == null || state.requestId != requestId ||
                 state.ad == null || !canRequestAds() || !sdkInitialized || !runtimeResumed ||
                 ("app_open".equals(unit.format) && !isGameContentReady())) {
             emit(key, requestId, SHOW_FAILED, 3, 0, "", "Ad is not ready or runtime is not foregrounded.");
@@ -1368,6 +1369,9 @@ public final class GPlatformAdMobBridge {
     }
 
     private static void destroyState(UnitState state) {
+        // Invalidate the request before releasing SDK objects. Any callback racing with
+        // teardown observes a non-current generation and cannot publish a stale event.
+        state.requestId = 0;
         final boolean hadBannerView = state.bannerView != null;
         if (state.bannerResizeRunnable != null) {
             MAIN.removeCallbacks(state.bannerResizeRunnable);
