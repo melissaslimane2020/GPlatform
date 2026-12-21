@@ -207,8 +207,13 @@ int main() {
     assert(diagnosticEvents.diagnostics.back().state == AndroidAdsInitializationState::Ready);
     assert(diagnosticEvents.diagnostics.back().latencyMs == 215);
     assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
-    assert(diagnosticRuntime.InitializationDiagnostics().size() == 6);
-    assert(diagnosticEvents.diagnostics.size() == 6);
+    sendSdkDiagnostic(GP_ANDROID_ADS_ADAPTER_STATUS, 2, 1, 31, "SecondaryAdapter",
+                      "state=FAILED; secondary adapter failed after core initialization.");
+    assert(diagnosticEvents.diagnostics.back().state ==
+           AndroidAdsInitializationState::ComponentFailed);
+    assert(diagnosticRuntime.SdkInitializationState() == AndroidAdsInitializationState::Ready);
+    assert(diagnosticRuntime.InitializationDiagnostics().size() == 7);
+    assert(diagnosticEvents.diagnostics.size() == 7);
 
     // Unit-specific load failures are retained as component diagnostics as well.
     diagnosticRuntime.SetConsentAndSdkReady(true, true);
