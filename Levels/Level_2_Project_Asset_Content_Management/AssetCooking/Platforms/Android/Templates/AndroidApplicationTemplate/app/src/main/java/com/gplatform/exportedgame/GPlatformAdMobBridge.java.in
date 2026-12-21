@@ -970,6 +970,10 @@ public final class GPlatformAdMobBridge {
             STATES.clear();
             EVENTS.clear();
             runtimeResumed = false;
+            if (privacyOptionsLayoutRoot != null && privacyOptionsLayoutListener != null)
+                privacyOptionsLayoutRoot.removeOnLayoutChangeListener(privacyOptionsLayoutListener);
+            privacyOptionsLayoutRoot = null;
+            privacyOptionsLayoutListener = null;
             if (privacyOptionsButton != null) {
                 ViewGroup parent = (ViewGroup) privacyOptionsButton.getParent();
                 if (parent != null) parent.removeView(privacyOptionsButton);
