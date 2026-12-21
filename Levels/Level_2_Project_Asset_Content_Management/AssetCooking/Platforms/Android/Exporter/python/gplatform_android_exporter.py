@@ -72,6 +72,8 @@ def validate_admob_configuration(ads):
             require(isinstance(value, str) and
                     re.fullmatch(r"ca-app-pub-[0-9]{16}/[0-9]{10}", value),
                     f"{label}.{key} must be a valid AdMob ad unit ID")
+        require(unit["testUnitId"] != unit["productionUnitId"],
+                f"{label} must keep test and production ad unit IDs separate")
         require(type(unit.get("enabled")) is bool, f"{label}.enabled must be boolean")
         if fmt in ("rewarded", "rewarded_interstitial"):
             reward = unit.get("reward")

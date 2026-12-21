@@ -117,7 +117,7 @@ class AndroidExporterTests(unittest.TestCase):
             "adUnits": [{
                 "id": "rewarded-main",
                 "format": "rewarded",
-                "testUnitId": "ca-app-pub-1234567890123456/1234567890",
+                "testUnitId": "ca-app-pub-3940256099942544/5224354917",
                 "productionUnitId": "ca-app-pub-1234567890123456/1234567890",
                 "enabled": True,
                 "reward": {"item": "coins", "amount": 25},
@@ -141,6 +141,12 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["consent"]["required"] = False
         with self.assertRaisesRegex(exporter.ExportError, "require UMP consent"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_shared_test_and_production_ad_unit_id(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["adUnits"][0]["productionUnitId"] = self.manifest["ads"]["adUnits"][0]["testUnitId"]
+        with self.assertRaisesRegex(exporter.ExportError, "keep test and production ad unit IDs separate"):
             exporter.validate(self.manifest, self.manifest_path)
 
     def test_rejects_duplicate_admob_unit_ids(self):
