@@ -119,6 +119,11 @@ if(GPLATFORM_BUILD_TESTS)
             "-DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles"
             "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
             -P "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake")
+
+    add_test(NAME GPlatform.DomainPublicInterfaceOwnership
+        COMMAND ${CMAKE_COMMAND}
+            "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/VerifyDomainPublicInterfaceOwnership.cmake")
 endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.
@@ -203,19 +208,16 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformSubsystemDependencyTests
         Levels/Level_1_Foundation/DependencyGraph/tests/SubsystemDependencyGraphTests.cpp
     )
-    target_include_directories(GPlatformSubsystemDependencyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformSubsystemDependencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SubsystemDependencies COMMAND GPlatformSubsystemDependencyTests)
 
     add_executable(GPlatformStateMachineTests tests/Core/StateMachineTests.cpp)
-    target_include_directories(GPlatformStateMachineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformStateMachineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.RuntimeStateMachine COMMAND GPlatformStateMachineTests)
 
     add_executable(GPlatformCoreTests
         Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobSystemTests.cpp
     )
-    target_include_directories(GPlatformCoreTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_link_libraries(GPlatformCoreTests PRIVATE GPlatformJobSystem)
     target_compile_options(GPlatformCoreTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     add_test(NAME GPlatform.JobSystem COMMAND GPlatformCoreTests)
@@ -223,7 +225,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformJobSynchronizationTests
         Levels/Level_1_Foundation/JobSystem/Tests/Concurrency/JobSynchronizationTests.cpp
     )
-    target_include_directories(GPlatformJobSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformJobSynchronizationTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.JobSynchronization COMMAND GPlatformJobSynchronizationTests)
@@ -231,7 +232,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformJobContinuationTests
         Levels/Level_1_Foundation/JobSystem/Tests/Unit/JobContinuationTests.cpp
     )
-    target_include_directories(GPlatformJobContinuationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformJobContinuationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformJobContinuationTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.JobContinuation COMMAND GPlatformJobContinuationTests)
@@ -239,7 +239,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformConfigurationSecurityTests
         tests/Core/ConfigurationSecurityTests.cpp
     )
-    target_include_directories(GPlatformConfigurationSecurityTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformConfigurationSecurityTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformConfigurationSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationSecurityTests PRIVATE GPlatformRuntime)
@@ -248,7 +247,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformConfigurationValidationTests
         tests/Core/ConfigurationValidationTests.cpp
     )
-    target_include_directories(GPlatformConfigurationValidationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationValidationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationValidationTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationValidation COMMAND GPlatformConfigurationValidationTests)
@@ -256,7 +254,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformConfigurationProfilesTests
         tests/Core/ConfigurationProfilesTests.cpp
     )
-    target_include_directories(GPlatformConfigurationProfilesTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationProfilesTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationProfilesTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationProfiles COMMAND GPlatformConfigurationProfilesTests)
@@ -264,7 +261,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformConfigurationLayerStackTests
         tests/Core/ConfigurationLayerStackTests.cpp
     )
-    target_include_directories(GPlatformConfigurationLayerStackTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformConfigurationLayerStackTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationLayerStackTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ConfigurationLayerStack COMMAND GPlatformConfigurationLayerStackTests)
@@ -272,7 +268,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAtomicConfigurationPersistenceTests
         tests/Core/AtomicConfigurationPersistenceTests.cpp
     )
-    target_include_directories(GPlatformAtomicConfigurationPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAtomicConfigurationPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAtomicConfigurationPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformAtomicConfigurationPersistenceTests PRIVATE GPlatformRuntime)
@@ -281,7 +276,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformConfigurationTestingFrameworkTests
         tests/Core/ConfigurationTestingFrameworkTests.cpp
     )
-    target_include_directories(GPlatformConfigurationTestingFrameworkTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformConfigurationTestingFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformConfigurationTestingFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformConfigurationTestingFrameworkTests PRIVATE GPlatformRuntime)
@@ -291,7 +285,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/EntityRelationshipManager/tests/EntityRelationshipManagerTests.cpp
     )
     target_include_directories(GPlatformEntityRelationshipTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/EntityRelationshipManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
     )
@@ -304,7 +298,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldHierarchyTests
         Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/tests/WorldHierarchyManagerTests.cpp
     )
-    target_include_directories(GPlatformWorldHierarchyTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformWorldHierarchyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldHierarchyTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.WorldHierarchy COMMAND GPlatformWorldHierarchyTests)
@@ -314,7 +307,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/TransformSystem/tests/TransformSystemTests.cpp
     )
     target_include_directories(GPlatformTransformSystemTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
     )
@@ -326,7 +319,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/SceneInstancing/tests/SceneInstancingSystemTests.cpp
     )
     target_include_directories(GPlatformSceneInstancingTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneInstancing/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
@@ -375,7 +368,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldResourceOwnershipTests
         Levels/Level_1_Foundation/MemoryResources/Tests/Integration/WorldResourceOwnershipTests.cpp
     )
-    target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformRuntime GPlatformLevel1MemoryResources)
     add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
@@ -384,7 +376,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformUnknownComponentPreservationTests
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/UnknownComponentPreservationTests.cpp
     )
-    target_include_directories(GPlatformUnknownComponentPreservationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformUnknownComponentPreservationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformUnknownComponentPreservationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformUnknownComponentPreservationTests PRIVATE GPlatformRuntime)
@@ -394,7 +385,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformComponentReflectionTests
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ComponentReflectionTests.cpp
     )
-    target_include_directories(GPlatformComponentReflectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformComponentReflectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformComponentReflectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ComponentReflection COMMAND GPlatformComponentReflectionTests)
@@ -403,14 +393,12 @@ if(GPLATFORM_BUILD_TESTS)
         tests/Core/CoreSystemsTests.cpp
         src/Scene/SceneManager.cpp
     )
-    target_include_directories(GPlatformCoreSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformCoreSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformCoreSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformCoreSystemsTests PRIVATE GPlatformRuntime ole32 windowscodecs)
     add_test(NAME GPlatform.CoreSystems COMMAND GPlatformCoreSystemsTests)
 
     add_executable(GPlatformRuntimeSystemsTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/RuntimeSystemsTests.cpp)
-    target_include_directories(GPlatformRuntimeSystemsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeSystemsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeSystemsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformRuntimeSystemsTests PRIVATE GPlatformRuntime)
@@ -420,7 +408,6 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_1_Foundation/LoggingDiagnostics/tests/Engine/AsyncLoggerTests.cpp
         src/Core/Logger.cpp
     )
-    target_include_directories(GPlatformAsyncLoggerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAsyncLoggerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAsyncLoggerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.AsyncLogger COMMAND GPlatformAsyncLoggerTests)
@@ -433,7 +420,6 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
         src/Core/Logger.cpp
     )
-    target_include_directories(GPlatformTracingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.Tracing COMMAND GPlatformTracingTests)
@@ -442,14 +428,12 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformFrameExecutionPipelineTests
         Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/FrameExecutionPipelineTests.cpp
     )
-    target_include_directories(GPlatformFrameExecutionPipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformFrameExecutionPipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformFrameExecutionPipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformFrameExecutionPipelineTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.FrameExecutionPipeline COMMAND GPlatformFrameExecutionPipelineTests)
 
     add_executable(GPlatformRuntimeDiagnosticsTests Levels/Level_1_Foundation/LoggingDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp)
-    target_include_directories(GPlatformRuntimeDiagnosticsTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeDiagnosticsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeDiagnosticsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformRuntime)
@@ -457,13 +441,13 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_library(GPlatformTestRuntimePlugin MODULE Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests/RuntimePluginTestPlugin.cpp)
     target_include_directories(GPlatformTestRuntimePlugin PRIVATE
-        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests")
+         "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests")
     target_compile_definitions(GPlatformTestRuntimePlugin PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTestRuntimePlugin PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
 
     add_executable(GPlatformRuntimePluginTests Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests/RuntimePluginTests.cpp)
     target_include_directories(GPlatformRuntimePluginTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests")
+         "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/tests")
     target_compile_definitions(GPlatformRuntimePluginTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimePluginTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformRuntimePluginTests PRIVATE GPlatformRuntime)
@@ -477,33 +461,28 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.Audio COMMAND GPlatformAudioTests)
 
     add_executable(GPlatformAudioSceneTests Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Integration/AudioSceneTests.cpp)
-    target_include_directories(GPlatformAudioSceneTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAudioSceneTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAudioSceneTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformAudioSceneTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.AudioScene COMMAND GPlatformAudioSceneTests)
 
     add_executable(GPlatformRuntimeAudioSourceTests Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Integration/RuntimeAudioSourceTests.cpp)
-    target_include_directories(GPlatformRuntimeAudioSourceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeAudioSourceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeAudioSourceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformRuntimeAudioSourceTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeAudioSources COMMAND GPlatformRuntimeAudioSourceTests)
 
     add_executable(GPlatformScenePickingTests tests/Core/ScenePickingTests.cpp)
-    target_include_directories(GPlatformScenePickingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
 
     add_executable(GPlatformEditorEditIsolationTests Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/tests/EditorEditIsolationTests.cpp)
-    target_include_directories(GPlatformEditorEditIsolationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformEditorEditIsolationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformEditorEditIsolationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformEditorEditIsolationTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.EditorEditIsolation COMMAND GPlatformEditorEditIsolationTests)
 
     add_executable(GPlatformEditTransactionTests tests/Core/EditTransactionTests.cpp)
-    target_include_directories(GPlatformEditTransactionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformEditTransactionTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.EditTransactions COMMAND GPlatformEditTransactionTests)
 
@@ -512,14 +491,13 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformSceneSchemaMigrationTests Levels/Level_3_3D_World_and_Scenes/WorldPersistence/tests/SceneSchemaMigrationTests.cpp)
     target_include_directories(GPlatformSceneSchemaMigrationTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
     )
     target_compile_options(GPlatformSceneSchemaMigrationTests PRIVATE /W4 /permissive- /Zc:cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.SceneSchemaMigration COMMAND GPlatformSceneSchemaMigrationTests)
 
     add_executable(GPlatformSceneIntegrationStressTests tests/Core/SceneIntegrationStressTests.cpp)
-    target_include_directories(GPlatformSceneIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSceneIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSceneIntegrationStressTests PRIVATE GPlatformRuntime)
@@ -528,7 +506,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     # End-to-end performance and large-scene round-trip stress coverage.
     add_executable(GPlatformSerializationBenchmarkStressTests tests/Core/SerializationBenchmarkStressTests.cpp)
-    target_include_directories(GPlatformSerializationBenchmarkStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSerializationBenchmarkStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSerializationBenchmarkStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSerializationBenchmarkStressTests PRIVATE GPlatformRuntime)
@@ -536,7 +513,6 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.SerializationBenchmarkStress PROPERTIES LABELS "scene;serialization;benchmark;stress" TIMEOUT 180)
 
     add_executable(GPlatformSceneProfilerTests Levels/Level_1_Foundation/TracingProfiling/tests/SceneProfilerTests.cpp)
-    target_include_directories(GPlatformSceneProfilerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformSceneProfilerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneProfilerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime GPlatformLevel1TracingProfiling)
@@ -544,21 +520,18 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
 
     add_executable(GPlatformRuntimeApiTests Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/RuntimeApiTests.cpp)
-    target_include_directories(GPlatformRuntimeApiTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformRuntimeApiTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformRuntimeApiTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeApi COMMAND GPlatformRuntimeApiTests)
 
     add_executable(GPlatformContentBrowserTests Levels/Level_10_Studio_Interface_and_User_Experience/ContentBrowser/tests/ContentBrowserTests.cpp)
-    target_include_directories(GPlatformContentBrowserTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformContentBrowserTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformContentBrowserTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformContentBrowserTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.ContentBrowser COMMAND GPlatformContentBrowserTests)
 
     add_executable(GPlatformProjectPersistenceTests Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/tests/ProjectPersistenceTests.cpp)
-    target_include_directories(GPlatformProjectPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformProjectPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformProjectPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformProjectPersistenceTests PRIVATE GPlatformRuntime ole32)
@@ -586,55 +559,49 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.AssetImportSecurity COMMAND GPlatformAssetImportSecurityTests)
 
     add_executable(GPlatformTimelineEngineTests Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/TimelineEngineTests.cpp)
-    target_include_directories(GPlatformTimelineEngineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineEngineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineEngineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineEngineTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.TimelineEngine COMMAND GPlatformTimelineEngineTests)
 
     add_executable(GPlatformPlaybackControllerTests Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/tests/PlaybackControllerTests.cpp)
-    target_include_directories(GPlatformPlaybackControllerTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
+    target_include_directories(GPlatformPlaybackControllerTests PRIVATE  "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
     target_compile_definitions(GPlatformPlaybackControllerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformPlaybackControllerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)
     add_test(NAME GPlatform.PlaybackController COMMAND GPlatformPlaybackControllerTests)
 
     add_executable(GPlatformMediaFoundationDecoderTests Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/tests/MediaFoundationDecoderTests.cpp)
-    target_include_directories(GPlatformMediaFoundationDecoderTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaFoundationDecoderTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaFoundationDecoderTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMediaFoundationDecoderTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
     add_test(NAME GPlatform.MediaFoundationDecoder COMMAND GPlatformMediaFoundationDecoderTests)
 
     add_executable(GPlatformAudioVideoSynchronizationTests Levels/Level_8_Video_Editing_Studio/AudioVideoSynchronization/tests/AudioVideoSynchronizationTests.cpp)
-    target_include_directories(GPlatformAudioVideoSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_link_libraries(GPlatformAudioVideoSynchronizationTests PRIVATE GPlatformAudioVideoSynchronization)
     target_compile_options(GPlatformAudioVideoSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.AudioVideoSynchronization COMMAND GPlatformAudioVideoSynchronizationTests)
 
     add_executable(GPlatformTimelineVideoCompositionTests Levels/Level_8_Video_Editing_Studio/VideoComposition/tests/TimelineVideoCompositionTests.cpp)
-    target_include_directories(GPlatformTimelineVideoCompositionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineVideoCompositionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineVideoCompositionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineVideoCompositionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineVideoComposition COMMAND GPlatformTimelineVideoCompositionTests)
 
     add_executable(GPlatformTimelineColorCorrectionTests Levels/Level_8_Video_Editing_Studio/ColorCorrection/tests/TimelineColorCorrectionTests.cpp)
-    target_include_directories(GPlatformTimelineColorCorrectionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineColorCorrectionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineColorCorrectionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineColorCorrectionTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorCorrection COMMAND GPlatformTimelineColorCorrectionTests)
 
     add_executable(GPlatformTimelineColorGradingTests Levels/Level_8_Video_Editing_Studio/ColorGrading/tests/TimelineColorGradingTests.cpp)
-    target_include_directories(GPlatformTimelineColorGradingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineColorGradingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineColorGradingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineColorGradingTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.TimelineColorGrading COMMAND GPlatformTimelineColorGradingTests)
 
     add_executable(GPlatformTimelineOfflineRendererTests Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer/tests/TimelineOfflineRendererTests.cpp)
-    target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
+    target_include_directories(GPlatformTimelineOfflineRendererTests PRIVATE  "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
     target_compile_definitions(GPlatformTimelineOfflineRendererTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineOfflineRendererTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineOfflineRendererTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
@@ -645,7 +612,6 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
         Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/src/D3D11Viewport.cpp
     )
-    target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelinePlaybackIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE
@@ -660,7 +626,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformTimelineExportIntegrationTests
         Levels/Level_8_Video_Editing_Studio/TimelineClips/tests/TimelineExportIntegrationTests.cpp
     )
-    target_include_directories(GPlatformTimelineExportIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformTimelineExportIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelineExportIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelineExportIntegrationTests PRIVATE GPlatformRuntime ole32 mfplat mfreadwrite mfuuid)
@@ -668,7 +633,6 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.TimelineExportIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 
     add_executable(GPlatformMediaProcessingTests Levels/Level_2_Project_Asset_Content_Management/AsyncMediaProcessing/tests/MediaProcessingTests.cpp)
-    target_include_directories(GPlatformMediaProcessingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMediaProcessingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMediaProcessingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMediaProcessingTests PRIVATE GPlatformRuntime windowscodecs ole32)
@@ -684,7 +648,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformSceneCommandParserTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandDependencyGraph/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution/include"
@@ -705,7 +669,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp
     )
     target_include_directories(GPlatformConditionalCommandExecutionTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandDependencyGraph/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandPermissionSystem/include"
@@ -737,7 +701,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformRuntimeFaultRecoveryTests
         tests/Core/RuntimeFaultRecoveryTests.cpp
     )
-    target_include_directories(GPlatformRuntimeFaultRecoveryTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_options(GPlatformRuntimeFaultRecoveryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformRuntimeFaultRecoveryTests PRIVATE GPlatformJobSystem)
     add_test(NAME GPlatform.RuntimeFaultRecovery COMMAND GPlatformRuntimeFaultRecoveryTests)
@@ -748,7 +711,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ECSMutationDuringUpdateTests.cpp
     )
     target_include_directories(GPlatformECSMutationDuringUpdateTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
     )
     target_compile_definitions(GPlatformECSMutationDuringUpdateTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -765,7 +728,6 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
         src/Core/Logger.cpp
         src/Scene/SceneManager.cpp
     )
-    target_include_directories(GPlatformStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformStressTests PRIVATE GPlatformRuntime ole32 psapi)
@@ -780,7 +742,6 @@ if(GPLATFORM_BUILD_STRESS_TESTS)
     add_executable(GPlatformECSStressIntegrationTests
         Levels/Level_3_3D_World_and_Scenes/ECSWorld/tests/ECSStressIntegrationTests.cpp
     )
-    target_include_directories(GPlatformECSStressIntegrationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformECSStressIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformECSStressIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformECSStressIntegrationTests PRIVATE GPlatformRuntime)
@@ -799,7 +760,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldLifecycleTests
         Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/WorldLifecycleTests.cpp
     )
-    target_include_directories(GPlatformWorldLifecycleTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldLifecycleTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldLifecycleTests PRIVATE GPlatformRuntime)
@@ -815,7 +775,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldStreamingTests
         Levels/Level_3_3D_World_and_Scenes/WorldStreaming/tests/WorldStreamingSystemTests.cpp
     )
-    target_include_directories(GPlatformWorldStreamingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldStreamingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldStreamingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldStreamingTests PRIVATE GPlatformRuntime GPlatformWorldStreaming)
@@ -831,7 +790,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformMultiWorldManagerTests
         Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/MultiWorldManagerTests.cpp
     )
-    target_include_directories(GPlatformMultiWorldManagerTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformMultiWorldManagerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformMultiWorldManagerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformMultiWorldManagerTests PRIVATE GPlatformRuntime)
@@ -849,7 +807,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/DifferentialSceneSnapshots/tests/DifferentialSceneSnapshotSystemTests.cpp
     )
     target_include_directories(GPlatformDifferentialSceneSnapshotTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/include"
@@ -871,7 +829,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldPersistenceTests
         Levels/Level_3_3D_World_and_Scenes/WorldPersistence/tests/WorldPersistenceSystemTests.cpp
     )
-    target_include_directories(GPlatformWorldPersistenceTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldPersistenceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldPersistenceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldPersistenceTests PRIVATE GPlatformRuntime)
@@ -888,7 +845,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldStateSynchronizationTests
         Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization/tests/WorldStateSynchronizationTests.cpp
     )
-    target_include_directories(GPlatformWorldStateSynchronizationTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldStateSynchronizationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldStateSynchronizationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldStateSynchronizationTests PRIVATE GPlatformRuntime GPlatformWorldStateSynchronization)
@@ -905,7 +861,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/SceneRecovery/tests/SceneRecoverySystemTests.cpp
     )
     target_include_directories(GPlatformSceneRecoveryTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRecovery/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
@@ -927,7 +883,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldIntegrationStressTests
         Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/tests/WorldIntegrationStressTests.cpp
     )
-    target_include_directories(GPlatformWorldIntegrationStressTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformWorldIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformWorldIntegrationStressTests PRIVATE GPlatformRuntime)
@@ -945,7 +900,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAdditiveSceneLoadingTests
         tests/Core/AdditiveSceneLoadingTests.cpp
     )
-    target_include_directories(GPlatformAdditiveSceneLoadingTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAdditiveSceneLoadingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAdditiveSceneLoadingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformAdditiveSceneLoadingTests PRIVATE GPlatformRuntime)
@@ -963,7 +917,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAsyncSceneSavePipelineTests
         tests/Core/AsyncSceneSavePipelineTests.cpp
     )
-    target_include_directories(GPlatformAsyncSceneSavePipelineTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAsyncSceneSavePipelineTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAsyncSceneSavePipelineTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformAsyncSceneSavePipelineTests PRIVATE GPlatformRuntime)
@@ -982,7 +935,7 @@ if(GPLATFORM_BUILD_TESTS)
         Levels/Level_3_3D_World_and_Scenes/SceneReferenceManagement/tests/SceneReferenceManagementTests.cpp
     )
     target_include_directories(GPlatformSceneReferenceManagementTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
+        
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneReferenceManagement/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
@@ -997,7 +950,6 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformAssetReferenceResolutionTests
         Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/tests/AssetReferenceResolutionTests.cpp
     )
-    target_include_directories(GPlatformAssetReferenceResolutionTests PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_compile_definitions(GPlatformAssetReferenceResolutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformAssetReferenceResolutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformAssetReferenceResolutionTests PRIVATE GPlatformRuntime)
