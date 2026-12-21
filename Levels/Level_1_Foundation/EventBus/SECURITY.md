@@ -19,7 +19,7 @@ properties are required.
 
 ## Provisioning and key lifecycle
 
-- Generate an independent random 256-bit key for every peer identity. Do not
+- Generate an independent random 256-bit key for every peer identity with `OpenSslSecurityProvider::GenerateKey`. Use the proof overload that generates a fresh nonce internally, or supply a nonce from a cryptographically secure random source. Do not
   derive production keys from passwords or commit keys to source control.
 - Give each key a unique short key ID and explicit UTC `notBefore`/`notAfter`
   values. The active key encrypts outbound frames; older unexpired keys remain
