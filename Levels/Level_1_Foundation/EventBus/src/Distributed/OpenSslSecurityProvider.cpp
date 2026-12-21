@@ -23,6 +23,7 @@ constexpr std::size_t NonceBytes = 12;
 constexpr std::size_t TagBytes = 16;
 constexpr std::size_t MacBytes = 32;
 constexpr std::size_t ProofNonceBytes = 16;
+constexpr std::size_t MaxProofBytes = 512;
 constexpr std::size_t MaxRememberedProofs = 8192;
 
 void AppendU64(std::vector<std::byte>& out, std::uint64_t value) {
@@ -270,8 +271,9 @@ std::vector<std::byte> OpenSslSecurityProvider::FrameAssociatedData(
 bool OpenSslSecurityProvider::ProtectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte>,
     std::span<const std::byte> frame, std::vector<std::byte>& output, std::string& error) {
-    if (!Authorize(peer, topic) || frame.empty() || frame.size() > 16u * 1024u * 1024u) {
-        error = "Frame destination is unauthorized or frame size is invalid";
+    if (!Authorize(peer, topic) || proof.empty() || proof.size() > MaxProofBytes ||
+        frame.empty() || frame.size() > 16u * 1024u * 1024u) {
+        error = "Frame destination is unauthorized, proof is invalid, or frame size is invalid";
         return false;
     }
     PeerKey credential;
@@ -293,6 +295,9 @@ bool OpenSslSecurityProvider::ProtectFrame(
     header.push_back(std::byte{1});
     header.push_back(static_cast<std::byte>(keyId.size()));
     for (unsigned char c : keyId) header.push_back(static_cast<std::byte>(c));
+    header.push_back(static_cast<std::byte>((proof.size() >> 8) & 0xffu));
+    header.push_back(static_cast<std::byte>(proof.size() & 0xffu));
+    header.insert(header.end(), proof.begin(), proof.end());
     std::array<unsigned char, NonceBytes> nonce{};
     if (RAND_bytes(nonce.data(), static_cast<int>(nonce.size())) != 1) {
         OPENSSL_cleanse(credential.key.data(), credential.key.size());
@@ -331,17 +336,31 @@ bool OpenSslSecurityProvider::ProtectFrame(
 bool OpenSslSecurityProvider::UnprotectFrame(
     std::string_view peer, std::string_view topic, std::span<const std::byte>,
     std::span<const std::byte> input, std::vector<std::byte>& frame, std::string& error) {
-    constexpr std::size_t fixedHeader = 4 + 1 + 1 + NonceBytes;
-    if (input.size() < fixedHeader + TagBytes || input.size() > 16u * 1024u * 1024u + 128u ||
+    constexpr std::size_t fixedPrefix = 4 + 1 + 1 + 2;
+    if (input.size() < fixedPrefix + 1 + NonceBytes + TagBytes ||
+        input.size() > 16u * 1024u * 1024u + MaxProofBytes + 128u ||
         !std::equal(std::begin(EnvelopeMagic), std::end(EnvelopeMagic), input.begin()) ||
         input[4] != std::byte{1}) {
         error = "Invalid encrypted frame envelope";
         return false;
     }
     const auto keyLength = std::to_integer<unsigned char>(input[5]);
-    const auto headerLength = fixedHeader + keyLength;
-    if (keyLength == 0 || keyLength > 64 || input.size() <= headerLength + TagBytes) {
-        error = "Encrypted frame envelope length is invalid";
+    if (keyLength == 0 || keyLength > 64 || input.size() < 8u + keyLength + NonceBytes + TagBytes) {
+        error = "Encrypted frame key identifier length is invalid";
+        return false;
+    }
+    const auto proofLengthOffset = 6u + keyLength;
+    const auto proofLength = (static_cast<std::size_t>(std::to_integer<unsigned char>(input[proofLengthOffset])) << 8) |
+        static_cast<std::size_t>(std::to_integer<unsigned char>(input[proofLengthOffset + 1]));
+    if (proofLength == 0 || proofLength > MaxProofBytes) {
+        error = "Embedded authentication proof length is invalid";
+        return false;
+    }
+    const auto proofOffset = proofLengthOffset + 2;
+    const auto nonceOffset = proofOffset + proofLength;
+    const auto headerLength = nonceOffset + NonceBytes;
+    if (input.size() <= headerLength + TagBytes) {
+        error = "Encrypted frame envelope is truncated";
         return false;
     }
     const std::string keyId(reinterpret_cast<const char*>(input.data() + 6), keyLength);
@@ -357,7 +376,6 @@ bool OpenSslSecurityProvider::UnprotectFrame(
             return false;
         }
     }
-    const auto nonceOffset = 6 + keyLength;
     const auto ciphertextOffset = headerLength;
     const auto ciphertextSize = input.size() - headerLength - TagBytes;
     const auto aad = FrameAssociatedData(peer, topic, input.first(headerLength));
@@ -389,6 +407,12 @@ bool OpenSslSecurityProvider::UnprotectFrame(
         return false;
     }
     plaintext.resize(static_cast<std::size_t>(written + finalWritten));
+    const auto embeddedProof = input.subspan(proofOffset, proofLength);
+    if (!Authenticate(peer, embeddedProof)) {
+        OPENSSL_cleanse(plaintext.data(), plaintext.size());
+        error = "Embedded peer authentication failed or proof was replayed";
+        return false;
+    }
     frame = std::move(plaintext);
     error.clear();
     return true;
