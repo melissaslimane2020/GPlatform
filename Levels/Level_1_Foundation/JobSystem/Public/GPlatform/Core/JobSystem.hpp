@@ -23,7 +23,7 @@ public:
  static constexpr std::size_t ExternalThreadIndex=static_cast<std::size_t>(-1);
  using FailureHandler=std::function<void(const JobFailure&)>;
  JobSystem()=default;JobSystem(const JobSystem&)=delete;JobSystem& operator=(const JobSystem&)=delete;~JobSystem();
- bool Start(std::size_t workerCount=0);JobSystemShutdownReport Shutdown(std::chrono::milliseconds timeout=std::chrono::seconds(30))noexcept;
+ bool Start(std::size_t workerCount=0);void RequestShutdown()noexcept;JobSystemShutdownReport Shutdown(std::chrono::milliseconds timeout=std::chrono::seconds(30))noexcept;
  bool IsRunning()const noexcept;std::size_t PendingCount()const noexcept;std::size_t WorkerCount()const noexcept;std::size_t StealCount()const noexcept;
  bool ConfigureWorkerScaling(std::size_t minimumWorkers,std::size_t maximumWorkers,std::size_t pendingJobsPerWorker=2,std::chrono::milliseconds idleRetirementTimeout=std::chrono::milliseconds(500))noexcept;
  bool WorkerScalingEnabled()const noexcept;bool ConfigurePriorityAging(std::chrono::milliseconds promotionInterval)noexcept;bool ConfigureTenantQueueQuota(std::size_t maxPendingPerTenant)noexcept;bool ConfigureQueueBackpressure(std::size_t maxPendingJobs,std::size_t highWatermarkPercent=90,std::size_t lowWatermarkPercent=60)noexcept;
