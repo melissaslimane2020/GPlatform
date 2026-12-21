@@ -465,6 +465,7 @@ int main() {
     auto retryId = retryRuntime.RequestId("retry-unit");
     retryRuntime.OnBackendEvent({"retry-unit", retryId, AndroidAdEventType::LoadFailed, 3,
                                  "No fill"});
+    assert(!retryRuntime.Load("retry-unit")); // Manual calls cannot bypass No Fill backoff.
     retryRuntime.TickInventory(1099, 1);
     assert(retryBackend.loads.size() == 1);
     retryRuntime.TickInventory(1100, 1);
