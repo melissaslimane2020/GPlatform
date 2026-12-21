@@ -1,7 +1,6 @@
 add_library(GPlatformCommandScheduling INTERFACE)
 target_include_directories(GPlatformCommandScheduling INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/include"
 )
 target_compile_features(GPlatformCommandScheduling INTERFACE cxx_std_20)
 
@@ -11,7 +10,6 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
     )
     target_include_directories(GPlatformCommandSchedulingTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
