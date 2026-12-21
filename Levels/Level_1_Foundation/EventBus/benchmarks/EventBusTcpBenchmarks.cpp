@@ -1,6 +1,8 @@
 #include <GPlatform/Events/Distributed/TcpTransport.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <climits>
 #include <array>
 #include <chrono>
 #include <cstddef>
