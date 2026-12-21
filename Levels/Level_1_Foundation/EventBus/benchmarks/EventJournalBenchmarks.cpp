@@ -38,7 +38,6 @@ int main(int argc, char** argv) {
                 std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count()));
             if (status != JournalAppendStatus::Committed) {
                 std::cerr << "journal append did not commit at record " << i << '\n';
-                std::filesystem::remove(path);
                 return 3;
             }
         }
@@ -86,7 +85,6 @@ int main(int argc, char** argv) {
         std::cout << '\n';
         if (!replayOk) std::cerr << "journal replay failed: " << error << '\n';
         if (!replayOk || replayed != count || replayLastSequence != lastSequence) {
-            std::filesystem::remove(path);
             return 4;
         }
     }
