@@ -231,6 +231,12 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"]["consent"]["resetStateBeforeRequest"] = True
         exporter.validate(self.manifest, self.manifest_path)
 
+    def test_rejects_case_insensitive_duplicate_ump_test_device_hashes(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["33BE2250B43518CCDA7DE426D04EE231", "33be2250b43518ccda7de426d04ee231"]
+        with self.assertRaisesRegex(exporter.ExportError, "unique 32-character hexadecimal"):
+            exporter.validate(self.manifest, self.manifest_path)
+
     def test_rejects_malformed_ump_test_device_hash(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["not-a-device-hash"]
