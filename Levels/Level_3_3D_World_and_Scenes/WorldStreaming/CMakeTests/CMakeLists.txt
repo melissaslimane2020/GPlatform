@@ -13,5 +13,3 @@
     add_test(NAME GPlatform.WorldStreaming COMMAND GPlatformWorldStreamingTests)
     set_tests_properties(GPlatform.WorldStreaming PROPERTIES LABELS "world;streaming;integration" TIMEOUT 60)
 endif()
-
-if(GPLATFORM_BUILD_TESTS)
