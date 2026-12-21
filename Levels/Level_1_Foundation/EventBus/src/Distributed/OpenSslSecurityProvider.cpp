@@ -209,6 +209,17 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
     return true;
 }
 
+bool OpenSslSecurityProvider::AuthenticateOutbound(
+    std::string_view destination, std::span<const std::byte> proof) {
+    if (destination.empty() || destination.size() > 255 ||
+        proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
+        proof[0] != std::byte{1}) return false;
+    const auto keyLength = std::to_integer<unsigned char>(proof[1]);
+    return keyLength > 0 && keyLength <= 64 &&
+        IsValidKeyId(std::string_view(reinterpret_cast<const char*>(proof.data() + 2), keyLength)) &&
+        proof.size() == 2u + keyLength + 8u + ProofNonceBytes + MacBytes;
+}
+
 bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
                                             std::span<const std::byte> proof) {
     if (peer.empty() || peer.size() > 255 || proof.size() < 2 + 1 + 8 + ProofNonceBytes + MacBytes ||
