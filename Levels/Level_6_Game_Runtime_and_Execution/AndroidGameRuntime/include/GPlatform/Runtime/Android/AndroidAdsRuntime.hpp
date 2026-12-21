@@ -34,12 +34,26 @@ enum class AndroidAdsInitializationState : std::uint8_t {
     Unknown, Initializing, Ready, Failed, RetryScheduled, AdapterStatus, ComponentFailed
 };
 
+enum class AndroidAdsErrorDomain : std::uint8_t { None, Consent, Sdk, Adapter, Network, Presentation, Runtime };
+enum class AndroidAdsOperation : std::uint8_t {
+    Unknown, ConsentUpdate, ConsentForm, SdkInitialization, AdapterInitialization,
+    Load, Show, PrivacyOptions, InventoryExpiry, Runtime
+};
+
 struct AndroidAdsDiagnostic final {
     AndroidAdsInitializationState state{AndroidAdsInitializationState::Unknown};
+    AndroidAdsErrorDomain domain{AndroidAdsErrorDomain::None};
+    AndroidAdsOperation operation{AndroidAdsOperation::Unknown};
     std::uint32_t attempt{};
     std::int32_t latencyMs{};
     std::int32_t retryAfterMs{};
     std::int32_t errorCode{};
+    std::string unitKey;
+    std::uint64_t requestId{};
+    std::uint64_t timestampMs{};
+    bool retryable{};
+    bool consentAllowed{};
+    bool sdkInitialized{};
     std::string component;
     std::string message;
 };
@@ -410,9 +424,24 @@ public:
         if (raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED ||
             raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_FAILED) {
             if (BoundedText(raw.unit_key, sizeof(raw.unit_key)) != "__gplatform_privacy__") return;
-            events_.OnPrivacyOptionsResult(
-                raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED,
-                BoundedText(raw.message, sizeof(raw.message)));
+            const bool succeeded = raw.event_type == GP_ANDROID_ADS_PRIVACY_OPTIONS_COMPLETED;
+            const std::string message(BoundedText(raw.message, sizeof(raw.message)));
+            events_.OnPrivacyOptionsResult(succeeded, message);
+            if (!succeeded) {
+                AndroidAdsDiagnostic diagnostic;
+                diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
+                diagnostic.domain = AndroidAdsErrorDomain::Consent;
+                diagnostic.operation = AndroidAdsOperation::PrivacyOptions;
+                diagnostic.errorCode = raw.error_code;
+                diagnostic.requestId = raw.request_id;
+                diagnostic.timestampMs = lastObservedTimeMs_;
+                diagnostic.retryable = true;
+                diagnostic.consentAllowed = consentAllowed_;
+                diagnostic.sdkInitialized = sdkInitialized_;
+                diagnostic.component = "UMP/PrivacyOptions";
+                diagnostic.message = message;
+                RecordDiagnostic(std::move(diagnostic));
+            }
             return;
         }
 
@@ -426,10 +455,24 @@ public:
             AndroidAdsDiagnostic diagnostic;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
                 raw.request_id, std::numeric_limits<std::uint32_t>::max()));
+            diagnostic.requestId = raw.request_id;
+            diagnostic.timestampMs = lastObservedTimeMs_;
+            diagnostic.consentAllowed = consentAllowed_;
+            diagnostic.sdkInitialized = sdkInitialized_;
             diagnostic.latencyMs = std::max<std::int32_t>(0, raw.reward_amount);
             diagnostic.errorCode = raw.error_code;
             diagnostic.component = adapterEvent ? std::string(rawUnitKey) :
                 std::string(BoundedText(raw.reward_item, sizeof(raw.reward_item)));
+            diagnostic.domain = diagnostic.component.rfind("UMP/", 0) == 0
+                ? AndroidAdsErrorDomain::Consent
+                : (adapterEvent ? AndroidAdsErrorDomain::Adapter : AndroidAdsErrorDomain::Sdk);
+            diagnostic.operation = diagnostic.component.rfind("UMP/", 0) == 0
+                ? AndroidAdsOperation::ConsentUpdate
+                : (adapterEvent ? AndroidAdsOperation::AdapterInitialization
+                                : AndroidAdsOperation::SdkInitialization);
+            diagnostic.retryable = raw.event_type == GP_ANDROID_ADS_SDK_INIT_FAILED ||
+                raw.event_type == GP_ANDROID_ADS_SDK_RETRY_SCHEDULED ||
+                raw.error_code == 3;
             const std::string diagnosticMessage(BoundedText(raw.message, sizeof(raw.message)));
             diagnostic.message = diagnosticMessage;
             switch (raw.event_type) {
@@ -459,9 +502,7 @@ public:
                 break;
             default: return;
             }
-            if (diagnostics_.size() == kMaxDiagnosticHistory) diagnostics_.erase(diagnostics_.begin());
-            diagnostics_.push_back(diagnostic);
-            events_.OnAdsDiagnostic(diagnostic);
+            RecordDiagnostic(std::move(diagnostic));
             return;
         }
 
@@ -485,14 +526,22 @@ public:
         if (unitFailure) {
             AndroidAdsDiagnostic diagnostic;
             diagnostic.state = AndroidAdsInitializationState::ComponentFailed;
+            diagnostic.domain = event.type == AndroidAdEventType::LoadFailed
+                ? AndroidAdsErrorDomain::Network : AndroidAdsErrorDomain::Presentation;
+            diagnostic.operation = event.type == AndroidAdEventType::LoadFailed
+                ? AndroidAdsOperation::Load : AndroidAdsOperation::Show;
             diagnostic.attempt = static_cast<std::uint32_t>(std::min<std::uint64_t>(
                 event.requestId, std::numeric_limits<std::uint32_t>::max()));
+            diagnostic.requestId = event.requestId;
+            diagnostic.unitKey = event.key;
+            diagnostic.timestampMs = lastObservedTimeMs_;
             diagnostic.errorCode = event.errorCode;
+            diagnostic.retryable = event.type == AndroidAdEventType::LoadFailed;
+            diagnostic.consentAllowed = consentAllowed_;
+            diagnostic.sdkInitialized = sdkInitialized_;
             diagnostic.component = event.key;
             diagnostic.message = event.message;
-            if (diagnostics_.size() == kMaxDiagnosticHistory) diagnostics_.erase(diagnostics_.begin());
-            diagnostics_.push_back(diagnostic);
-            events_.OnAdsDiagnostic(diagnostic);
+            RecordDiagnostic(std::move(diagnostic));
         }
     }
 
@@ -524,6 +573,11 @@ private:
     }
 
     static constexpr std::size_t kMaxDiagnosticHistory = 128;
+    void RecordDiagnostic(AndroidAdsDiagnostic diagnostic) noexcept {
+        if (diagnostics_.size() == kMaxDiagnosticHistory) diagnostics_.erase(diagnostics_.begin());
+        diagnostics_.push_back(std::move(diagnostic));
+        events_.OnAdsDiagnostic(diagnostics_.back());
+    }
     static constexpr std::uint64_t kTransitionGraceMs = 10000;
     static constexpr std::uint64_t kDefaultInterstitialMinimumIntervalMs = 120000;
     static bool IsSafeInterstitialTransition(std::string_view trigger) noexcept {
