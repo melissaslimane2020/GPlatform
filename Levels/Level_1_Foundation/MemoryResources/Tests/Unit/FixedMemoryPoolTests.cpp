@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <string>
 #if defined(_WIN32)
 #include <process.h>
 #else
