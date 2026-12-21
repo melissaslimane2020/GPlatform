@@ -110,10 +110,10 @@ private:
     }catch(...){ReportFailure(id,priority,tenantId,serviceClass,std::current_exception());throw;}
    });
   auto future=task->get_future();
-  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority,tenantId,serviceClass});
+  Enqueue(QueuedJob{[task]{(*task)();},affinity.workerMask,priority,tenantId,serviceClass,startDeadline});
   return future;
  }
- struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::uint64_t tenantId{};JobServiceClass serviceClass{JobServiceClass::Production};std::chrono::steady_clock::time_point enqueuedAt{};};
+ struct QueuedJob{std::function<void()>execute;std::uint32_t allowedWorkers;JobPriority priority;std::uint64_t tenantId{};JobServiceClass serviceClass{JobServiceClass::Production};std::optional<std::chrono::steady_clock::time_point> startDeadline;std::chrono::steady_clock::time_point enqueuedAt{};};
  struct WorkerQueue{std::mutex mutex;std::array<std::deque<QueuedJob>,5>jobs;};
  void Enqueue(QueuedJob);bool TryEnqueue(QueuedJob);void UpdateBackpressureState(std::size_t)noexcept;void ReportFailure(std::uint64_t,JobPriority,std::uint64_t,JobServiceClass,std::exception_ptr)noexcept;
  bool TryTakeJob(std::size_t,std::function<void()>&)noexcept;bool HasPendingJobs()const noexcept;bool HasRunnableJob(std::size_t)const noexcept;void MaybeScaleUp()noexcept;void WorkerLoop(std::size_t)noexcept;
