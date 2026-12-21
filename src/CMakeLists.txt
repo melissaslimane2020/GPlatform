@@ -112,7 +112,6 @@ endif()
 target_include_directories(GPlatformRuntime
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>
-        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>
@@ -187,10 +186,6 @@ install(TARGETS GPlatformAudio GPlatformRuntime GPlatformMediaMetadataExtraction
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/include/GPlatform/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
-
 )
 # Public API headers are installed from their canonical level owners.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/"
@@ -309,7 +304,6 @@ add_executable(GPlatform WIN32
     Platform/Windows/WinMain.cpp
 )
 
-target_include_directories(GPlatform PRIVATE "${PROJECT_SOURCE_DIR}/include")
 target_compile_definitions(GPlatform PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     GPLATFORM_VERSION=L"${PROJECT_VERSION}"
