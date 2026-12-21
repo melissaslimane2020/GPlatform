@@ -30,6 +30,8 @@ public:
 
     [[nodiscard]] bool ConfigureFromRuntimeManifest(std::string_view manifest,
                                                      std::string& error) noexcept {
+        error.clear();
+        if (configured_) { error = "Android ads session is already configured."; return false; }
         try {
             shader_manifest_detail::JsonValue root;
             shader_manifest_detail::JsonReader reader(manifest);
