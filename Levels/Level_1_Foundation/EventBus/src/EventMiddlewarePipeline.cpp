@@ -82,18 +82,23 @@ EventResult EventMiddlewarePipeline::Execute(
 
             bool calledNext = false;
             EventResult downstreamResult{};
+            std::chrono::steady_clock::duration downstreamElapsed{};
             const EventNext guardedNext = [&]() -> EventResult {
                 if (calledNext)
                     return EventResult::Failure(EventStatus::MiddlewareRejected, "Middleware invoked next more than once");
                 calledNext = true;
+                const auto downstreamStarted = std::chrono::steady_clock::now();
                 downstreamResult = downstream();
+                downstreamElapsed = std::chrono::steady_clock::now() - downstreamStarted;
                 return downstreamResult;
             };
 
             const auto started = std::chrono::steady_clock::now();
             EventResult result = stage.middleware(context, guardedNext);
             const auto elapsed = std::chrono::steady_clock::now() - started;
-            if (elapsed > descriptor.timeout) {
+            const auto middlewareElapsed = elapsed > downstreamElapsed ? elapsed - downstreamElapsed :
+                std::chrono::steady_clock::duration::zero();
+            if (middlewareElapsed > descriptor.timeout) {
                 return EventResult::Failure(EventStatus::MiddlewareRejected,
                     "Middleware '" + descriptor.identity + "' exceeded its execution budget");
             }
