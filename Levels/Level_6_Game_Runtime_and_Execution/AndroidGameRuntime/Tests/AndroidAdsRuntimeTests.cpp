@@ -169,8 +169,11 @@ int main() {
         diagnostic.request_id = attempt;
         diagnostic.error_code = error;
         diagnostic.reward_amount = latency;
-        std::strncpy(diagnostic.unit_key, "__gplatform_sdk__", sizeof(diagnostic.unit_key) - 1);
-        std::strncpy(diagnostic.reward_item, component, sizeof(diagnostic.reward_item) - 1);
+        const bool adapterEvent = type == GP_ANDROID_ADS_ADAPTER_STATUS;
+        std::strncpy(diagnostic.unit_key, adapterEvent ? component : "__gplatform_sdk__",
+                     sizeof(diagnostic.unit_key) - 1);
+        if (!adapterEvent)
+            std::strncpy(diagnostic.reward_item, component, sizeof(diagnostic.reward_item) - 1);
         std::strncpy(diagnostic.message, message, sizeof(diagnostic.message) - 1);
         diagnosticRuntime.OnHostEvent(diagnostic);
     };
