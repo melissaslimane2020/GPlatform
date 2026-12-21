@@ -273,7 +273,6 @@ public final class GPlatformAdMobBridge {
         emit(eventKey, Math.max(1, attempt), type, errorCode, Math.max(0, latencyMs),
                 rewardItem, message);
     }
-    }
 
     public static boolean canRequestAds() {
         ConsentInformation info = consentInformation;
