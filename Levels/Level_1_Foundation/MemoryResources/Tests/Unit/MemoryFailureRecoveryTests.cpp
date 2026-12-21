@@ -204,9 +204,17 @@ int main() {
             memory->disable_failure();
             auto handle = resources.create<CountedResource>(constructed, destroyed);
             assert(handle && resources.live_count() == 1);
+            // Slot retirement must not allocate PMR metadata. Force the next
+            // PMR allocation to fail and verify the freed slot is still reused.
+            memory->fail_on(1);
             assert(resources.destroy(handle));
             assert(resources.live_count() == 0);
-            assert(constructed == 2 && destroyed == 2);
+            memory->disable_failure();
+            auto replacement = resources.create<CountedResource>(constructed, destroyed);
+            assert(replacement.index == handle.index);
+            assert(replacement.generation != handle.generation);
+            assert(resources.destroy(replacement));
+            assert(constructed == 3 && destroyed == 3);
         }
         assert(memory->live_bytes() == 0);
     }
