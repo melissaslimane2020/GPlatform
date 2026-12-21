@@ -1,5 +1,5 @@
 #include "GPlatform/Runtime/Internal/GameRuntime.hpp"
-#include "GPlatform/Editor/AudioPreviewController.hpp"
+#include "GPlatform/Audio/AudioPreviewController.hpp"
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
