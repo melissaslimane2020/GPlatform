@@ -175,6 +175,19 @@ int main() {
     } catch (const std::invalid_argument&) { rejected = true; }
     assert(rejected);
 
+    EventMiddlewarePipeline cooperativeDeadline;
+    std::atomic<bool> deadlineObserved{false};
+    cooperativeDeadline.Add(Descriptor("test.cooperative-deadline", EventMiddlewarePhase::BeforeDelivery,
+        EventMiddlewareCapability::ReadContext, DataClassification::Internal, std::chrono::milliseconds(1)),
+        [&](const EventContext&, const EventNext&, const EventMiddlewareExecutionContext& execution) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            deadlineObserved.store(execution.DeadlineExceeded(), std::memory_order_release);
+            return EventResult::Failure(EventStatus::MiddlewareRejected, "cooperative timeout");
+        });
+    result = cooperativeDeadline.Execute(EventMiddlewarePhase::BeforeDelivery, context, terminal);
+    assert(deadlineObserved.load(std::memory_order_acquire));
+    assert(result.status == EventStatus::MiddlewareRejected);
+
     EventMiddlewarePipeline invalidDescriptor;
     rejected = false;
     try {
