@@ -23,7 +23,7 @@ add_library(GPlatformLevel1EventBus STATIC
     src/EventCheckpointStore.cpp
     src/Distributed/DistributedEventProtocol.cpp
     src/Distributed/PeerStateStore.cpp
-    src/Distributed/OpenSslSecurityProvider.cpp)
+    src/Distributed/OpenSslSecurityProvider.cpp
 )
 add_library(GPlatform::Level1::EventBus ALIAS GPlatformLevel1EventBus)
 add_library(GPlatformEvents ALIAS GPlatformLevel1EventBus)
