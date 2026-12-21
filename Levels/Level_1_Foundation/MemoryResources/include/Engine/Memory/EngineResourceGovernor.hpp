@@ -103,13 +103,16 @@ public:
 
     bool set_global_limit(std::size_t limit) noexcept {
         std::lock_guard lock(state_->mutex);
-        std::size_t reserved_total = 0;
+        if (limit < state_->global_used) return false;
+        const auto available_after_limit = limit - state_->global_used;
+        std::size_t protected_total = 0;
         for (const auto& [name, category] : state_->categories) {
             (void)name;
-            if (category.reserved > limit - reserved_total) return false;
-            reserved_total += category.reserved;
+            const auto unconsumed = category.reserved > category.used
+                ? category.reserved - category.used : 0;
+            if (unconsumed > available_after_limit - protected_total) return false;
+            protected_total += unconsumed;
         }
-        if (limit < state_->global_used || limit < reserved_total) return false;
         state_->global_limit = limit;
         return true;
     }
@@ -134,13 +137,14 @@ public:
         std::lock_guard lock(state_->mutex);
         auto it = state_->categories.find(category);
         if (it == state_->categories.end() || bytes > it->second.limit) return false;
-        std::size_t other_reserved = 0;
+        const auto available = state_->global_limit - state_->global_used;
+        std::size_t protected_total = 0;
         for (const auto& [name, current] : state_->categories) {
-            if (name == category) continue;
-            if (current.reserved > state_->global_limit - other_reserved) return false;
-            other_reserved += current.reserved;
+            const auto requested = name == category ? bytes : current.reserved;
+            const auto unconsumed = requested > current.used ? requested - current.used : 0;
+            if (unconsumed > available - protected_total) return false;
+            protected_total += unconsumed;
         }
-        if (bytes > state_->global_limit - other_reserved) return false;
         it->second.reserved = bytes;
         return true;
     }
@@ -169,6 +173,7 @@ public:
         const auto global_available = state_->global_limit - state_->global_used;
         if (it == state_->categories.end() ||
             bytes > global_available ||
+            protected_for_others > global_available ||
             bytes > global_available - protected_for_others ||
             bytes > it->second.limit - it->second.used) {
             increment_saturated(state_->total_rejections);
