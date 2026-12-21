@@ -342,6 +342,7 @@ public:
 
     void OnLifecycleDestroy() noexcept {
         if (stopped_) return;
+        backend_.SetForeground(false);
         backend_.DestroyAll();
         for (auto& pair : units_) pair.second.state = AndroidAdState::Destroyed;
         stopped_ = true;
