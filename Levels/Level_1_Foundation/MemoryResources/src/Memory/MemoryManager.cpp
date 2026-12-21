@@ -63,42 +63,39 @@ MemoryManager::MemoryManager(const MemoryConfig& config)
   throw std::logic_error("Failed to initialize general memory quota");
 }
 bool MemoryManager::begin_operation() noexcept {
- if(state_.load(std::memory_order_acquire)!=State::Running)return false;
  auto active=active_operations_.load(std::memory_order_relaxed);
  for(;;){
-  if(active==std::numeric_limits<std::uint64_t>::max())return false;
+  if((active&OperationClosedBit)!=0 || (active&OperationCountMask)==OperationCountMask)
+   return false;
   if(active_operations_.compare_exchange_weak(active,active+1,
-      std::memory_order_acq_rel,std::memory_order_relaxed))break;
+      std::memory_order_acq_rel,std::memory_order_relaxed))return true;
  }
- if(state_.load(std::memory_order_acquire)==State::Running)return true;
- end_operation();
- return false;
 }
 bool MemoryManager::begin_cleanup_operation() noexcept {
+ std::lock_guard lifecycleLock(lifecycle_mutex_);
  if(state_.load(std::memory_order_acquire)==State::Stopped)return false;
  auto active=active_operations_.load(std::memory_order_relaxed);
  for(;;){
-  if(active==std::numeric_limits<std::uint64_t>::max())return false;
+  if((active&OperationCountMask)==OperationCountMask)return false;
   if(active_operations_.compare_exchange_weak(active,active+1,
-      std::memory_order_acq_rel,std::memory_order_relaxed))break;
+      std::memory_order_acq_rel,std::memory_order_relaxed))return true;
  }
- if(state_.load(std::memory_order_acquire)!=State::Stopped)return true;
- end_operation();
- return false;
 }
 void MemoryManager::end_operation() noexcept {
- if(active_operations_.fetch_sub(1,std::memory_order_acq_rel)==1){
+ const auto previous=active_operations_.fetch_sub(1,std::memory_order_acq_rel);
+ if((previous&OperationCountMask)==1){
   std::lock_guard lock(lifecycle_mutex_);
   lifecycle_cv_.notify_all();
  }
 }
 bool MemoryManager::Shutdown() noexcept {
+ active_operations_.fetch_or(OperationClosedBit,std::memory_order_acq_rel);
  State expected=State::Running;
  if(state_.compare_exchange_strong(expected,State::Stopping,
       std::memory_order_acq_rel,std::memory_order_acquire)){
   std::unique_lock lock(lifecycle_mutex_);
   lifecycle_cv_.wait(lock,[this]{
-   return active_operations_.load(std::memory_order_acquire)==0;
+   return (active_operations_.load(std::memory_order_acquire)&OperationCountMask)==0;
   });
   state_.store(State::Stopped,std::memory_order_release);
   lock.unlock();
