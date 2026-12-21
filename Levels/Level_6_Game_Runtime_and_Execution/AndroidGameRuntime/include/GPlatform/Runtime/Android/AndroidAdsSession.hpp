@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -83,16 +84,18 @@ public:
                     if (const auto* item = shader_manifest_detail::String(*reward, "item"))
                         unit.rewardItem = *item;
                     const auto amount = shader_manifest_detail::Unsigned(*reward, "amount");
-                    if (amount && *amount <= static_cast<std::uint64_t>(INT32_MAX))
+                    if (amount && *amount <= static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max()))
                         unit.rewardAmount = static_cast<std::int32_t>(*amount);
                     else { error = "Reward amount is outside the supported range."; return false; }
                 }
-                if (const auto cap = shader_manifest_detail::Unsigned(value, "maxPresentationsPerSession")) {
-                    if (*cap > 1000) { error = "Ad presentation cap exceeds the export contract."; return false; }
+                if (shader_manifest_detail::Member(value, "maxPresentationsPerSession")) {
+                    const auto cap = shader_manifest_detail::Unsigned(value, "maxPresentationsPerSession");
+                    if (!cap || *cap > 1000) { error = "Ad presentation cap is invalid or exceeds the export contract."; return false; }
                     unit.maxPresentationsPerSession = static_cast<std::uint32_t>(*cap);
                 }
-                if (const auto interval = shader_manifest_detail::Unsigned(value, "minimumPresentationIntervalMs")) {
-                    if (*interval > 86400000) { error = "Ad presentation interval exceeds the export contract."; return false; }
+                if (shader_manifest_detail::Member(value, "minimumPresentationIntervalMs")) {
+                    const auto interval = shader_manifest_detail::Unsigned(value, "minimumPresentationIntervalMs");
+                    if (!interval || *interval > 86400000) { error = "Ad presentation interval is invalid or exceeds the export contract."; return false; }
                     unit.minimumPresentationIntervalMs = *interval;
                 }
                 if (unit.format == AndroidAdFormat::Interstitial) {
@@ -123,6 +126,8 @@ public:
         if (host.struct_size < offsetof(GpAndroidRuntimeHostV1, ads_api) +
                                sizeof(host.ads_api) ||
             !host.asset_api || !host.runtime_manifest_asset_path ||
+            host.asset_api->abi_version != GPLATFORM_ANDROID_ASSET_API_V1 ||
+            host.asset_api->struct_size < sizeof(GpAndroidAssetApiV1) ||
             !host.asset_api->open || !host.asset_api->size || !host.asset_api->read ||
             !host.asset_api->close) {
             error = "Android runtime host does not expose the manifest asset provider.";
