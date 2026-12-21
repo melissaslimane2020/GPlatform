@@ -309,6 +309,10 @@ add_executable(GPlatform WIN32
     ${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/src/WindowsEditorHost.cpp
 )
 
+target_include_directories(GPlatform PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost/include"
+)
+
 target_compile_definitions(GPlatform PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
     GPLATFORM_VERSION=L"${PROJECT_VERSION}"
