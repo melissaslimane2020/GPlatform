@@ -931,7 +931,12 @@
           "then": {
             "required": [
               "trigger"
-            ]
+            ],
+            "properties": {
+              "trigger": {
+                "enum": ["cold-start", "foreground-resume", "both"]
+              }
+            }
           }
         },
         {
