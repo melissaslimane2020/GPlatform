@@ -207,8 +207,8 @@ if(GPLATFORM_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_BUILD_FUZZERS)
-    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        message(FATAL_ERROR "GPLATFORM_BUILD_FUZZERS requires Clang with libFuzzer support")
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        message(FATAL_ERROR "GPLATFORM_BUILD_FUZZERS requires Clang with the GNU frontend and libFuzzer support")
     endif()
     if(GPLATFORM_MEMORY_SANITIZER STREQUAL "THREAD")
         message(FATAL_ERROR "libFuzzer target cannot be combined with the ThreadSanitizer configuration")
@@ -216,10 +216,18 @@ if(GPLATFORM_BUILD_FUZZERS)
     add_executable(GPlatformMemoryResourcesFuzz Tests/Fuzz/MemoryResourcesFuzz.cpp)
     target_link_libraries(GPlatformMemoryResourcesFuzz PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemoryResourcesFuzz PRIVATE cxx_std_20)
+    target_compile_options(GPlatformLevel1MemoryResources PRIVATE
+        -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_compile_options(GPlatformMemoryResourcesFuzz PRIVATE
         -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
     target_link_options(GPlatformMemoryResourcesFuzz PRIVATE
         -fsanitize=fuzzer,address,undefined)
+    if(GPLATFORM_BUILD_TESTS)
+        add_test(NAME GPlatform.MemoryResourcesFuzzSmoke
+            COMMAND GPlatformMemoryResourcesFuzz -runs=1000)
+        set_tests_properties(GPlatform.MemoryResourcesFuzzSmoke PROPERTIES
+            LABELS "memory;fuzz;sanitizer")
+    endif()
 endif()
 
 if(GPLATFORM_BUILD_BENCHMARKS)
