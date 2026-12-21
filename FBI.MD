@@ -95,16 +95,16 @@
 
 ### 4.3 واجهات C++ العامة خارج Levels/
 
-- `include/GPlatform/Input/InputSystem.hpp`
-- `include/GPlatform/Project/AssetReference.hpp`
+- `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Input/InputSystem.hpp`
+- `Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp`
 - `include/GPlatform/Runtime/FixedTimestepLoop.hpp`
-- `include/GPlatform/Runtime/FrameExecutionPipeline.hpp`
-- `include/GPlatform/Runtime/GameRuntime.hpp`
-- `include/GPlatform/Scene/MultiWorldManager.hpp`
-- `include/GPlatform/Scene/WorldLifecycleManager.hpp`
-- `include/GPlatform/Scene/WorldPartitioningSystem.hpp`
-- `include/GPlatform/Scene/WorldRuntimeIsolation.hpp`
-- `include/GPlatform/Scene/WorldTimeManagement.hpp`
+- `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp`
+- `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldLifecycleManager.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldPartitioningSystem.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldRuntimeIsolation.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldTimeManagement.hpp`
 
 ### 4.4 ملفات التنفيذ والبناء خارج Levels/
 
@@ -146,8 +146,8 @@
 ### الدليل A — وجود Runtime عام خارج مالكه المعماري
 
 **المسارات:**
-- خارج Levels: `include/GPlatform/Runtime/GameRuntime.hpp`
-- خارج Levels: `include/GPlatform/Runtime/FrameExecutionPipeline.hpp`
+- خارج Levels: `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp`
+- خارج Levels: `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp`
 - داخل Levels: `Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/`
 - داخل Levels: `Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/`
 
@@ -160,19 +160,19 @@
 **التقييم:** تضارب ملكية عالي الخطورة. لا يمكن ترك `GameRuntime` الخارجي باعتباره مالكاً مستقلاً لدورة التشغيل بالتوازي مع EngineRuntime وGameSessionController. يجب تحديد العقد النهائي: هل هذه الواجهات واجهات توافق/SDK فقط، أم تنفيذ قديم، أم جزء فعلي من Runtime؟ الشجرة الحالية لا تقدم فصلاً واضحاً يثبت ذلك.
 
 روابط الإثبات:
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Runtime/GameRuntime.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Runtime/FrameExecutionPipeline.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp
 - https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/README.md
 - https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/README.md
 
 ### الدليل B — طبقة Scene/World موازية خارج Level 3
 
 **المسارات الخارجية:**
-- `include/GPlatform/Scene/MultiWorldManager.hpp`
-- `include/GPlatform/Scene/WorldLifecycleManager.hpp`
-- `include/GPlatform/Scene/WorldPartitioningSystem.hpp`
-- `include/GPlatform/Scene/WorldRuntimeIsolation.hpp`
-- `include/GPlatform/Scene/WorldTimeManagement.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldLifecycleManager.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldPartitioningSystem.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldRuntimeIsolation.hpp`
+- `Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldTimeManagement.hpp`
 
 **المسارات الرسمية ذات الصلة:**
 - `Levels/Level_3_3D_World_and_Scenes/ECSWorld/`
@@ -193,17 +193,17 @@
 **التقييم:** تداخل وظيفي مرتفع مع نطاق Level 3. هذا دليل على وجود طبقة World/Scene مستقلة خارج مستويات الملكية، لكنه لا يكفي وحده للقول إن كل صنف له نسخة مطابقة داخل Level 3. المطلوب فحص عقد-بعقد وتحديد ما إذا كان التنفيذ الخارجي هو التنفيذ الفعلي أم نموذجاً قديماً. وجود خمس واجهات مترابطة في مسار عام خارج المالك الرسمي غير مقبول دون قرار معماري موثق.
 
 روابط الإثبات:
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Scene/MultiWorldManager.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Scene/WorldLifecycleManager.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Scene/WorldPartitioningSystem.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Scene/WorldRuntimeIsolation.hpp
-- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/include/GPlatform/Scene/WorldTimeManagement.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/MultiWorldManager.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldLifecycleManager.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldPartitioningSystem.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldRuntimeIsolation.hpp
+- https://github.com/melissaslimane2020/GPlatform/blob/47ed002e9d73c6f0f535074f0ff1e228566812ef/Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement/include/GPlatform/Scene/WorldTimeManagement.hpp
 
 ### الدليل C — Input وAssetReference خارج الملكية الرسمية
 
 **المسارات الخارجية:**
-- `include/GPlatform/Input/InputSystem.hpp`
-- `include/GPlatform/Project/AssetReference.hpp`
+- `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Input/InputSystem.hpp`
+- `Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp`
 
 **المسارات الرسمية ذات الصلة:**
 - أنظمة الإدخال التابعة لتكامل Runtime/Studio داخل المستويات.
@@ -365,12 +365,12 @@
 
 | المسار الخارجي | القرار المقترح |
 |---|---|
-| `include/GPlatform/Runtime/GameRuntime.hpp` | ترحيل/Facade توافق مؤقتة ثم إزالة التنفيذ الموازي |
-| `include/GPlatform/Runtime/FrameExecutionPipeline.hpp` | توحيد عقد التنفيذ مع Level 6 |
+| `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp` | ترحيل/Facade توافق مؤقتة ثم إزالة التنفيذ الموازي |
+| `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/FrameExecutionPipeline.hpp` | توحيد عقد التنفيذ مع Level 6 |
 | `include/GPlatform/Runtime/FixedTimestepLoop.hpp` | تحديد مالكه وربطه بعقد زمن Runtime الرسمي |
 | `include/GPlatform/Scene/*.hpp` | مراجعة كل صنف مقابل Level 3 وتحديد مالك واحد |
-| `include/GPlatform/Input/InputSystem.hpp` | إعلان مالك رسمي ونقل/توحيد العقد |
-| `include/GPlatform/Project/AssetReference.hpp` | ربط ملكية AssetReference بـ Level 2 أو Foundation وفق قرار موثق |
+| `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Input/InputSystem.hpp` | إعلان مالك رسمي ونقل/توحيد العقد |
+| `Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include/GPlatform/Project/AssetReference.hpp` | ربط ملكية AssetReference بـ Level 2 أو Foundation وفق قرار موثق |
 | `src/Platform/Windows/WinMain.cpp` | إبقاؤه كنقطة دخول رقيقة بعد تفكيك التركيب |
 | `src/CMakeLists.txt` | إبقاؤه فقط إذا كان يركّب أهداف Levels ولا يملك مصادر موازية |
 | `tests/Core/*` | تصنيفها ونقل الاختبارات المتخصصة، والإبقاء على اختبارات التكامل العليا |
@@ -386,7 +386,7 @@
 المستودع يملك خريطة تنظيمية معلنة داخل `Levels/`، لكنه يحتفظ أيضاً بواجهات وتنفيذات خارجها، ويستمر البناء في استهلاكها. كما أن بعض مراجع CMake لا تطابق ملفات موجودة في Git tree. بالتالي لا توجد حتى الآن حدود ملكية نظيفة يمكن من خلالها القول إن كل نظام له مالك واحد ومصدر حقيقة واحد.
 
 **أقوى دليلين حاسمين:**
-1. `include/GPlatform/Runtime/GameRuntime.hpp` وواجهات `include/GPlatform/Scene/` تحتوي منطقاً فعلياً خارج مستويات الملكية، بينما Level 6 وLevel 3 يعلنان مسؤوليات مقابلة داخل المسار الرسمي.
+1. `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include/GPlatform/Runtime/Internal/GameRuntime.hpp` وواجهات `include/GPlatform/Scene/` تحتوي منطقاً فعلياً خارج مستويات الملكية، بينما Level 6 وLevel 3 يعلنان مسؤوليات مقابلة داخل المسار الرسمي.
 2. `CMakeLists.txt` يستدعي `add_subdirectory(src)`، و`src/CMakeLists.txt` ينشئ `GPlatformRuntime` من مصادر خارج Levels ومصادر مأخوذة من مستويات متعددة. أي أن البنية الخارجية متصلة بمسار بناء المنتج.
 
 **القرار الهندسي:** لا ينبغي إضافة أنظمة جديدة قبل اعتماد خريطة ملكية واحدة، وإزالة/تحويل التنفيذات الموازية، وتصحيح مراجع البناء. يجب أن تكون `Levels/` مالك الأنظمة، بينما يقتصر الجذر على إدارة المستودع والبناء والتبعيات ونقطة تركيب التطبيق والاختبارات العابرة للمستويات.
