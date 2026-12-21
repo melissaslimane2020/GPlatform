@@ -1,38 +1,23 @@
 # Add the editor-independent runtime as a separately buildable and installable library.
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-add_library(GPlatformRuntime STATIC
-    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/src/Scene/World.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/src/Scene/SceneSerializer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManifest.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectManager.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectDocument.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectFileTransactionStore.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement/src/Project/ProjectRecoveryService.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/src/AssetRegistry.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution/src/AssetReferenceResolver.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/ResourceRuntimeCache.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/SnapshotAssetLoader.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/SnapshotAssetDependencyGraph.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/src/MediaFoundationDecoder.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackScheduler.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineVisualEffectsEngine.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer/src/Timeline/TimelineOfflineRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/src/Timeline/TimelineSerializer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetPipeline.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIR.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIRBinarySerializer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/CIRImportService.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/AssetImportFileWatcher.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImporterRegistry.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ContentAddressedStore.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/DependencyAwareArtifactStore.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImageDecoder.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/ImportSession.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/src/SecureAssetPathResolver.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/src/RuntimePluginManager.cpp
-)
+# Product archive: system owners compile their implementation objects.
+add_library(GPlatformRuntime STATIC)
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
+
+# Shared compile contract for owner-local runtime implementation targets.
+function(gplatform_configure_runtime_object target)
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    target_include_directories(${target} PRIVATE
+        "$<TARGET_PROPERTY:GPlatformRuntime,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+        if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    endif()
+endfunction()
 
 # System 105 owns the sole Command Scheduling implementation and test target.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/CommandScheduling
@@ -91,6 +76,20 @@ target_compile_definitions(GPlatformRuntime PRIVATE GPLATFORM_HAS_ASSIMP=1)
 # stb_image is the portable image-decoding backend used by AssetImportPipeline.
 find_path(GPLATFORM_STB_IMAGE_INCLUDE_DIR NAMES stb_image.h REQUIRED)
 target_include_directories(GPlatformRuntime PRIVATE ${GPLATFORM_STB_IMAGE_INCLUDE_DIR})
+
+
+# Each implementation target is declared by its domain owner. RuntimeBuild only
+# schedules those owner directories and collects their object outputs.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ProjectManagement ${CMAKE_CURRENT_BINARY_DIR}/ProjectManagement)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry ${CMAKE_CURRENT_BINARY_DIR}/AssetRegistry)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution ${CMAKE_CURRENT_BINARY_DIR}/AssetReferenceResolution)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline ${CMAKE_CURRENT_BINARY_DIR}/ResourceManagementPipeline)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline ${CMAKE_CURRENT_BINARY_DIR}/AssetImportPipeline)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld ${CMAKE_CURRENT_BINARY_DIR}/ECSWorld)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence ${CMAKE_CURRENT_BINARY_DIR}/WorldPersistence)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform ${CMAKE_CURRENT_BINARY_DIR}/RuntimePluginArchitecture)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips ${CMAKE_CURRENT_BINARY_DIR}/TimelineClips)
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer ${CMAKE_CURRENT_BINARY_DIR}/TimelineOfflineRenderer)
 
 # System 104 owns conditional directive parsing and scene-state evaluation.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/ConditionalCommandExecution
