@@ -41,6 +41,7 @@ public:
     // Installs or rotates a peer key. Activating a new key leaves older,
     // unexpired keys available for inbound verification during a rotation window.
     bool InstallPeerKey(std::string peer, PeerKey key, bool makeActive, std::string& error);
+    bool RetirePeerKey(std::string_view peer, std::string_view keyId);
     bool RevokePeer(std::string_view peer);
     bool SetPeerAuthorization(std::string_view peer, std::vector<std::string> allowedTopics);
 
