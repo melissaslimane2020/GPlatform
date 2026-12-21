@@ -179,7 +179,7 @@ namespace
             });
 
         Require(ConfigurationProfileManager::Load(ConfigurationProfile::Editor,
-            std::filesystem::path("Config") / "Profiles", configuration),
+            std::filesystem::path("Levels") / "Level_1_Foundation" / "Configuration" / "Profiles", configuration),
             "profile manager could not load the shipped Editor profile");
 
         const auto projectPath = root / "Project.cfg";
