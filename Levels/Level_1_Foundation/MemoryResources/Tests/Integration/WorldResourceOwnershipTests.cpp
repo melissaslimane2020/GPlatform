@@ -29,6 +29,7 @@ namespace
     {
         World owner;
         World borrower;
+        World duplicateClaimant;
         WorldResourceOwnership ownership;
         int destroyed = 0;
         auto texture = std::make_shared<TextureResource>(&destroyed);
@@ -37,6 +38,10 @@ namespace
             "World could not adopt a resource.");
         Require(!ownership.Acquire<TextureResource>(borrower, "textures/hero/albedo"),
             "An unregistered borrower world was allowed to acquire a resource.");
+        Require(!ownership.RegisterOwner(duplicateClaimant, "textures/hero/albedo", texture),
+            "A second world adopted an existing resource key.");
+        Require(!ownership.Acquire<TextureResource>(duplicateClaimant, "textures/hero/albedo"),
+            "A failed duplicate owner registration authorized the claimant as a borrower.");
         Require(ownership.RegisterWorld(borrower), "Borrower world identity could not be registered.");
         Require(!ownership.RegisterOwner(owner, "textures/hero/albedo", texture),
             "Duplicate resource identity was accepted.");
