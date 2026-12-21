@@ -11,8 +11,9 @@ It does not reimplement or take ownership of composed systems:
 - Level 2 provides project and asset services.
 - Level 10 owns editor application composition and UI integration.
 
-The Windows process entry point registers concrete owner callbacks and delegates
-lifecycle execution to this module. System implementation remains in its owning level.
+The Level 10 Windows editor host registers concrete owner callbacks and delegates
+lifecycle execution to this module. The process entry point remains limited to COM
+setup/teardown and invoking the host. System implementation remains in its owning level.
 
 ## Lifecycle contract
 
