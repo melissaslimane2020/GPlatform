@@ -26,7 +26,8 @@ enum class AndroidAdState : std::uint8_t {
 };
 
 enum class AndroidAdEventType : std::uint8_t {
-    Loaded, LoadFailed, Shown, Impression, Clicked, Dismissed, ShowFailed, RewardEarned
+    Loaded, LoadFailed, Shown, Impression, Clicked, Dismissed, ShowFailed, RewardEarned,
+    Cancelled = 16 // Local Level 6 cancellation; never accepted from the Java host ABI.
 };
 
 enum class AndroidAdsInitializationState : std::uint8_t {
@@ -197,6 +198,24 @@ public:
         } else {
             entry->state = AndroidAdState::Showing;
         }
+        return true;
+    }
+
+    /** Cancels an outstanding load or loaded inventory and invalidates its callbacks. */
+    [[nodiscard]] bool Cancel(std::string_view key) noexcept {
+        Entry* entry = Find(key);
+        if (!entry || stopped_ || entry->state == AndroidAdState::Idle ||
+            entry->state == AndroidAdState::Unconfigured ||
+            entry->state == AndroidAdState::Destroyed ||
+            entry->state == AndroidAdState::Showing) return false;
+        const auto cancelledRequestId = entry->requestId;
+        backend_.Destroy(key);
+        entry->state = AndroidAdState::Idle;
+        entry->pendingSafeShow = false;
+        entry->pendingSafeShowDeadlineMs = 0;
+        entry->rewardDelivered = false;
+        events_.OnAdEvent(AndroidAdEvent{entry->unit.key, cancelledRequestId,
+            AndroidAdEventType::Cancelled, 0, "Ad request cancelled by the game.", {}, 0});
         return true;
     }
 
