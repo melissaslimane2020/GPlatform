@@ -474,7 +474,7 @@ public:
 
     [[nodiscard]] bool RequestPrivacyOptions() noexcept override {
         constexpr auto requiredSize = offsetof(GpAndroidAdsApiV1, request_privacy_options) +
-                                      sizeof(GpAndroidAdsApiV1::request_privacy_options);
+                                      sizeof(((GpAndroidAdsApiV1*)nullptr)->request_privacy_options);
         return api_ && api_->abi_version == GPLATFORM_ANDROID_ADS_API_V1 &&
                api_->struct_size >= requiredSize && api_->request_privacy_options &&
                api_->request_privacy_options(api_->user_data) != 0;
