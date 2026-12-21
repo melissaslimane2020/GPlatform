@@ -159,7 +159,7 @@ bool RunSync(std::size_t count, std::size_t producers, std::size_t consumers,
                     accepted.fetch_add(1, std::memory_order_relaxed);
                 samples.push_back(static_cast<std::uint64_t>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count()));
-                if (!burst && (i % 64u) == 0u) std::this_thread::yield();
+                if (!burst && (i % 64u) == 0u) std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         });
     }
