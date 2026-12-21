@@ -23,9 +23,16 @@ class StackArena final {
     mutable std::mutex mutex_;
 
     static std::uint64_t NextIdentity() {
-        const auto identity = next_identity_.fetch_add(1, std::memory_order_relaxed);
-        if (identity == 0) throw std::overflow_error("StackArena identity space exhausted");
-        return identity;
+        auto identity = next_identity_.load(std::memory_order_relaxed);
+        for (;;) {
+            if (identity == 0)
+                throw std::overflow_error("StackArena identity space exhausted");
+            const auto next = identity == std::numeric_limits<std::uint64_t>::max()
+                ? 0 : identity + 1;
+            if (next_identity_.compare_exchange_weak(identity, next,
+                std::memory_order_relaxed, std::memory_order_relaxed))
+                return identity;
+        }
     }
 
 public:
@@ -81,7 +88,8 @@ public:
 
     bool rewind(Marker marker) noexcept {
         std::lock_guard lock(mutex_);
-        if (marker.arena_identity != identity_ || marker.generation == 0 || marker.generation != generation_ || marker.offset > offset_) return false;
+        if (marker.arena_identity != identity_ || marker.generation == 0 ||
+            marker.generation != generation_ || marker.offset > offset_) return false;
         offset_ = marker.offset;
         return true;
     }
