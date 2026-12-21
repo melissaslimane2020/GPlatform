@@ -19,6 +19,11 @@ cmake_policy(SET CMP0091 NEW)
 
 project(GPlatform VERSION 0.1.0 LANGUAGES CXX)
 
+if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
+    message(FATAL_ERROR
+        "GPlatform requires an out-of-source build; generated files must never create a repository-root Config directory.")
+endif()
+
 # Android builds compile only the native game-side modules. The Windows editor/player
 # remains a separate product and must never be pulled into the Android NDK build graph.
 if(GPLATFORM_ANDROID_NATIVE_BUILD)
@@ -118,6 +123,7 @@ if(GPLATFORM_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND}
             "-DPROFILE_DIRECTORY=${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Profiles"
             "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+            "-DBINARY_ROOT=${PROJECT_BINARY_DIR}"
             -P "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/Configuration/Tests/VerifyProfileSourceOfTruth.cmake")
 
     add_test(NAME GPlatform.DomainPublicInterfaceOwnership
