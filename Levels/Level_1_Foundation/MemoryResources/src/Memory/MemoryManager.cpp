@@ -159,6 +159,8 @@ MemoryResult MemoryManager::create_arena(std::string name, std::size_t bytes) {
 }
 
 LinearArena* MemoryManager::arena(std::string_view name) noexcept {
+ OperationGuard operation(*this);
+ if(!operation)return nullptr;
  std::lock_guard lock(mutex_);
  auto it = arenas_.find(name);
  return it == arenas_.end() ? nullptr : it->second.get();
@@ -208,7 +210,13 @@ MemoryManager::pool_snapshot(std::string_view name) const {
   stats.peak_in_use_blocks, stats.in_use_bytes, stats.peak_in_use_bytes,
   stats.acquire_failures};
 }
-PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{std::lock_guard l(mutex_);auto i=pools_.find(name);return i==pools_.end()?nullptr:i->second.allocator.get();}
+PoolAllocator* MemoryManager::pool(std::string_view name)noexcept{
+ OperationGuard operation(*this);
+ if(!operation)return nullptr;
+ std::lock_guard l(mutex_);
+ auto i=pools_.find(name);
+ return i==pools_.end()?nullptr:i->second.allocator.get();
+}
 void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std::size_t a)noexcept{
  OperationGuard operation(*this);
  if(!operation)return nullptr;
@@ -218,7 +226,9 @@ void* MemoryManager::allocate_from_pool(std::string_view name,std::size_t n,std:
 }
 void MemoryManager::deallocate_to_pool(std::string_view name,void* p)noexcept{
  const bool guarded=begin_cleanup_operation();
- if(auto* allocator=pool(name))allocator->deallocate(p);
+ PoolAllocator* allocator=nullptr;
+ {std::lock_guard l(mutex_);auto i=pools_.find(name);if(i!=pools_.end())allocator=i->second.allocator.get();}
+ if(allocator)allocator->deallocate(p);
  if(guarded)end_operation();
 }
 }
