@@ -72,7 +72,7 @@ Example:
     "testDeviceHashedIds": ["33BE2250B43518CCDA7DE426D04EE231"],
     "debugGeography": "EEA",
     "resetStateBeforeRequest": true,
-    "tagForUnderAgeOfConsent": false
+    "tagForUnderAgeOfConsent": true
   },
   "audience": {
     "ageTreatment": "child",
