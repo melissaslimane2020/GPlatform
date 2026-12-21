@@ -30,6 +30,7 @@ set(_profiles Development Editor Player Production)
 # emulator/profiler profiles, which are independently owned by Level 2.
 foreach(_profile IN LISTS _profiles)
     file(GLOB_RECURSE _candidates LIST_DIRECTORIES FALSE
+        "${_repository_root}/${_profile}.cfg"
         "${_repository_root}/*/${_profile}.cfg")
     foreach(_candidate IN LISTS _candidates)
         file(REAL_PATH "${_candidate}" _candidate_real)
@@ -44,7 +45,7 @@ foreach(_profile IN LISTS _profiles)
     endforeach()
 endforeach()
 
-# Reject source-code consumers that hard-code the retired Config/Profiles path.
+# Reject source-code consumers that hard-code any path below a Config directory.
 file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/*.cpp"
     "${_repository_root}/*.cc"
@@ -52,6 +53,20 @@ file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/*.h"
     "${_repository_root}/*.hpp"
     "${_repository_root}/*.cmake"
+    "${_repository_root}/*.py"
+    "${_repository_root}/*.ps1"
+    "${_repository_root}/*.bat"
+    "${_repository_root}/*.cmd"
+    "${_repository_root}/*.sh"
+    "${_repository_root}/*.json"
+    "${_repository_root}/*.xml"
+    "${_repository_root}/*.cs"
+    "${_repository_root}/*.js"
+    "${_repository_root}/*.ts"
+    "${_repository_root}/*.java"
+    "${_repository_root}/*.yml"
+    "${_repository_root}/*.yaml"
+    "${_repository_root}/*.txt"
     "${_repository_root}/CMakeLists.txt")
 foreach(_source_file IN LISTS _source_files)
     if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE)
@@ -63,7 +78,7 @@ foreach(_source_file IN LISTS _source_files)
         continue()
     endif()
     file(STRINGS "${_source_file}" _legacy_path_references
-        REGEX "Config/Profiles|Config\\\\Profiles")
+        REGEX "Config[/\\\\]")
     if(_legacy_path_references)
         message(FATAL_ERROR
             "A source consumer still references the retired Config/Profiles path in ${_source_file}: ${_legacy_path_references}")
