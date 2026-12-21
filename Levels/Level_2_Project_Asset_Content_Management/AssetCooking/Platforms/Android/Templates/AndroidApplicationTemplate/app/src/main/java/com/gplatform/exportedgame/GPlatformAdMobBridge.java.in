@@ -1182,9 +1182,9 @@ public final class GPlatformAdMobBridge {
                     }
                     RewardedInterstitialAd ad = (RewardedInterstitialAd) state.ad;
                     ad.setAdEventCallback(new RewardedInterstitialAdEventCallback() {
-                        @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
-                        @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
-                        @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+                        @Override public void onAdShowedFullScreenContent() { if (state.requestId == requestId) emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+                        @Override public void onAdImpression() { if (state.requestId == requestId) emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+                        @Override public void onAdClicked() { if (state.requestId == requestId) emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
                         @Override public void onAdDismissedFullScreenContent() {
                             if (state.requestId != requestId) return;
                             emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
@@ -1205,9 +1205,9 @@ public final class GPlatformAdMobBridge {
         state.automaticAppOpen = false;
         AppOpenAd ad = (AppOpenAd) state.ad;
         ad.setAdEventCallback(new AppOpenAdEventCallback() {
-            @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
-            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
-            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdShowedFullScreenContent() { if (state.requestId == requestId) emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
+            @Override public void onAdImpression() { if (state.requestId == requestId) emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
+            @Override public void onAdClicked() { if (state.requestId == requestId) emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
             @Override public void onAdDismissedFullScreenContent() {
                 if (state.requestId != requestId) return;
                             emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
