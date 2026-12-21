@@ -55,6 +55,13 @@ struct AndroidAdUnit final {
     std::uint32_t maxInterstitialPresentationsPerSession{8};
     std::uint64_t interstitialMinimumIntervalMs{120000};
     bool autoReloadInterstitial{true};
+    std::int32_t preloadPriority{0};
+    std::uint32_t maxLoadRequestsPerSession{24};
+    std::uint32_t maxLoadAttempts{5};
+    std::uint64_t retryBaseDelayMs{1000};
+    std::uint64_t retryMaxDelayMs{60000};
+    std::uint64_t loadedAdTtlMs{3600000};
+    std::uint64_t minimumRequestIntervalMs{0};
 };
 
 struct AndroidAdEvent final {
@@ -243,12 +250,44 @@ public:
     }
 
     void TickInterstitialPolicy(std::uint64_t nowMs) noexcept {
-        lastObservedTimeMs_ = std::max(lastObservedTimeMs_, nowMs);
+        TickInventory(nowMs);
         for (auto& pair : units_) {
             auto& entry = pair.second;
             if (entry.unit.format == AndroidAdFormat::Interstitial && entry.pendingSafeShow &&
                 nowMs > entry.pendingSafeShowDeadlineMs) entry.pendingSafeShow = false;
         }
+    }
+
+    /** Preloads and replenishes inventory in priority order using a monotonic clock. */
+    void TickInventory(std::uint64_t nowMs, std::size_t maxNewRequests = 2) noexcept {
+        nowMs = std::max(nowMs, lastInventoryTickMs_);
+        lastInventoryTickMs_ = nowMs;
+        lastObservedTimeMs_ = std::max(lastObservedTimeMs_, nowMs);
+        if (!CanRequestAds() || !foreground_ || stopped_ || maxNewRequests == 0) return;
+        std::vector<Entry*> candidates;
+        candidates.reserve(units_.size());
+        for (auto& pair : units_) {
+            auto& entry = pair.second;
+            if (entry.state == AndroidAdState::Loaded && entry.unit.loadedAdTtlMs > 0 &&
+                nowMs >= entry.loadedAtMs && nowMs - entry.loadedAtMs >= entry.unit.loadedAdTtlMs) {
+                backend_.Destroy(pair.first);
+                entry.state = AndroidAdState::Idle;
+                entry.loadedAtMs = 0;
+            }
+            if ((entry.state == AndroidAdState::Idle || entry.state == AndroidAdState::Failed) &&
+                entry.loadRequestsThisSession < entry.unit.maxLoadRequestsPerSession &&
+                entry.consecutiveLoadFailures < entry.unit.maxLoadAttempts &&
+                nowMs >= entry.nextRetryAtMs &&
+                (entry.lastRequestAtMs == 0 || nowMs - entry.lastRequestAtMs >= entry.unit.minimumRequestIntervalMs))
+                candidates.push_back(&entry);
+        }
+        std::stable_sort(candidates.begin(), candidates.end(), [](const Entry* a, const Entry* b) {
+            if (a->unit.preloadPriority != b->unit.preloadPriority)
+                return a->unit.preloadPriority > b->unit.preloadPriority;
+            return a->lastRequestAtMs < b->lastRequestAtMs;
+        });
+        for (std::size_t i = 0; i < std::min(maxNewRequests, candidates.size()); ++i)
+            (void)LoadEntry(*candidates[i], nowMs);
     }
     void OnLifecycleResume() noexcept {
         if (stopped_) return;
@@ -299,6 +338,9 @@ public:
         case AndroidAdEventType::Loaded:
             if (entry->state != AndroidAdState::Loading || !CanRequestAds()) return;
             entry->state = AndroidAdState::Loaded;
+            entry->loadedAtMs = lastInventoryTickMs_;
+            entry->consecutiveLoadFailures = 0;
+            entry->nextRetryAtMs = 0;
             if (IsPersistent(entry->unit.format)) backend_.SetPersistentAdVisible(event.key, foreground_);
             else if (entry->unit.format == AndroidAdFormat::Interstitial && entry->pendingSafeShow &&
                      foreground_ && lastObservedTimeMs_ <= entry->pendingSafeShowDeadlineMs &&
@@ -310,6 +352,7 @@ public:
         case AndroidAdEventType::LoadFailed:
             if (entry->state != AndroidAdState::Loading) return;
             entry->state = AndroidAdState::Failed;
+            ScheduleRetry(*entry, lastInventoryTickMs_);
             break;
         case AndroidAdEventType::Shown:
             if (entry->state != AndroidAdState::Showing) return;
@@ -332,11 +375,17 @@ public:
             } else {
                 entry->state = AndroidAdState::Idle;
                 backend_.Destroy(event.key);
+                entry->loadedAtMs = 0;
                 entry->pendingSafeShow = false;
-                if (entry->unit.format == AndroidAdFormat::Interstitial &&
-                    event.type == AndroidAdEventType::Dismissed && entry->unit.autoReloadInterstitial &&
-                    CanRequestAds() && foreground_ && entry->interstitialPresentationsThisSession <
-                        entry->unit.maxInterstitialPresentationsPerSession) (void)LoadEntry(*entry);
+                const bool mayReload = event.type == AndroidAdEventType::Dismissed &&
+                    (entry->unit.format != AndroidAdFormat::Interstitial || entry->unit.autoReloadInterstitial) &&
+                    CanRequestAds() && foreground_ &&
+                    (entry->unit.format != AndroidAdFormat::Interstitial ||
+                     entry->interstitialPresentationsThisSession < entry->unit.maxInterstitialPresentationsPerSession);
+                if (mayReload) {
+                    entry->nextRetryAtMs = lastInventoryTickMs_;
+                    (void)LoadEntry(*entry, lastInventoryTickMs_);
+                }
             }
             break;
         case AndroidAdEventType::RewardEarned:
@@ -488,15 +537,32 @@ private:
         return !hasInterstitialPresentation_ ||
                (nowMs >= lastInterstitialPresentationMs_ && nowMs - lastInterstitialPresentationMs_ >= interval);
     }
-    [[nodiscard]] bool LoadEntry(Entry& entry) noexcept {
+    void ScheduleRetry(Entry& entry, std::uint64_t nowMs) noexcept {
+        if (entry.consecutiveLoadFailures < std::numeric_limits<std::uint32_t>::max())
+            ++entry.consecutiveLoadFailures;
+        const auto shift = std::min<std::uint32_t>(entry.consecutiveLoadFailures - 1, 20);
+        const auto base = std::max<std::uint64_t>(1, entry.unit.retryBaseDelayMs);
+        const auto cap = std::max(base, entry.unit.retryMaxDelayMs);
+        const auto delay = base > (cap >> shift) ? cap : std::min(cap, base << shift);
+        entry.nextRetryAtMs = nowMs > std::numeric_limits<std::uint64_t>::max() - delay
+            ? std::numeric_limits<std::uint64_t>::max() : nowMs + delay;
+    }
+    [[nodiscard]] bool LoadEntry(Entry& entry, std::uint64_t nowMs = 0) noexcept {
         if (!CanRequestAds() || !foreground_ || entry.state == AndroidAdState::Loading ||
             entry.state == AndroidAdState::Loaded || entry.state == AndroidAdState::Showing ||
+            entry.loadRequestsThisSession >= entry.unit.maxLoadRequestsPerSession ||
+            entry.consecutiveLoadFailures >= entry.unit.maxLoadAttempts ||
             nextRequestId_ >= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+        if (nowMs == 0) nowMs = lastInventoryTickMs_;
         const auto requestId = ++nextRequestId_;
         entry.requestId = requestId; entry.rewardDelivered = false; entry.state = AndroidAdState::Loading;
+        ++entry.loadRequestsThisSession;
+        entry.lastRequestAtMs = nowMs;
         if (!backend_.Load(entry.unit.key, entry.unit.format, requestId)) {
             entry.state = AndroidAdState::Failed; entry.pendingSafeShow = false;
-            Emit(entry, AndroidAdEventType::LoadFailed, -1, "Android ad backend rejected load."); return false;
+            ScheduleRetry(entry, nowMs);
+            Emit(entry, AndroidAdEventType::LoadFailed, -1, "Android ad backend rejected load.");
+            return false;
         }
         return true;
     }
@@ -528,6 +594,11 @@ private:
         bool pendingSafeShow{};
         std::uint64_t pendingSafeShowDeadlineMs{};
         std::uint32_t interstitialPresentationsThisSession{};
+        std::uint32_t loadRequestsThisSession{};
+        std::uint32_t consecutiveLoadFailures{};
+        std::uint64_t nextRetryAtMs{};
+        std::uint64_t loadedAtMs{};
+        std::uint64_t lastRequestAtMs{};
     };
 
     [[nodiscard]] Entry* Find(std::string_view key) noexcept {
@@ -554,6 +625,7 @@ private:
     AndroidAdsInitializationState sdkInitializationState_{AndroidAdsInitializationState::Unknown};
     std::uint64_t nextRequestId_{};
     std::uint64_t lastObservedTimeMs_{};
+    std::uint64_t lastInventoryTickMs_{};
     std::uint64_t lastInterstitialPresentationMs_{};
     bool hasInterstitialPresentation_{};
     bool consentAllowed_{};
