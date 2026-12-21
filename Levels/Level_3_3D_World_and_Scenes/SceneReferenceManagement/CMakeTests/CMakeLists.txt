@@ -13,6 +13,3 @@
     target_link_libraries(GPlatformSceneReferenceManagementTests PRIVATE GPlatformRuntime ole32)
     add_test(NAME GPlatform.SceneReferenceManagement COMMAND GPlatformSceneReferenceManagementTests)
 endif()
-
-
-if(GPLATFORM_BUILD_TESTS)
