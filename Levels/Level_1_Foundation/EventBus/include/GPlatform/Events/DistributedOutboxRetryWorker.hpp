@@ -1,5 +1,6 @@
 #pragma once
 #include "EventOutbox.hpp"
+#include "EventMetrics.hpp"
 #include "EventRetryPolicy.hpp"
 #include <atomic>
 #include <chrono>
