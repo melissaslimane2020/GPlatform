@@ -111,7 +111,20 @@ GuardedAllocator::~GuardedAllocator(){
 }
 bool GuardedAllocator::guards_intact(const Block& b)const noexcept{for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard||b.user[b.bytes+i]!=kRightGuard)return false;return true;}
 bool GuardedAllocator::freed_pattern_intact(const Block& b)const noexcept{for(std::size_t i=0;i<b.bytes;++i)if(b.user[i]!=kFreedPattern)return false;return true;}
-void GuardedAllocator::record_violation(MemoryViolation v)noexcept{stats_.last_violation=v;switch(v){case MemoryViolation::BufferUnderflow:++stats_.buffer_underflows;break;case MemoryViolation::BufferOverflow:++stats_.buffer_overflows;break;case MemoryViolation::UseAfterFree:++stats_.use_after_free;break;case MemoryViolation::DoubleFree:++stats_.double_frees;break;case MemoryViolation::InvalidFree:++stats_.invalid_frees;break;default:break;}}
+void GuardedAllocator::record_violation(MemoryViolation v)noexcept{
+ stats_.last_violation=v;
+ auto increment=[](std::uint64_t& value)noexcept{
+  if(value!=std::numeric_limits<std::uint64_t>::max())++value;
+ };
+ switch(v){
+  case MemoryViolation::BufferUnderflow:increment(stats_.buffer_underflows);break;
+  case MemoryViolation::BufferOverflow:increment(stats_.buffer_overflows);break;
+  case MemoryViolation::UseAfterFree:increment(stats_.use_after_free);break;
+  case MemoryViolation::DoubleFree:increment(stats_.double_frees);break;
+  case MemoryViolation::InvalidFree:increment(stats_.invalid_frees);break;
+  default:break;
+ }
+}
 GuardedAllocator::Block GuardedAllocator::take_oldest()noexcept{
  if(quarantine_.empty())return {};
  Block block=quarantine_.front();
