@@ -244,16 +244,21 @@ public final class GPlatformAdMobBridge {
                                             adapter.getLatency() + "; " + adapter.getDescription();
                                     emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, failed ? 1 : 0,
                                             adapter.getLatency(), entry.getKey(), detail);
-                                    if (failed) Log.e(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
-                                    else Log.i(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
+                                    if (failed) {
+                                        lastError = "GMA adapter " + entry.getKey() + ": " + detail;
+                                        Log.e(TAG, lastError);
+                                    } else {
+                                        Log.i(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
+                                    }
                                 }
                             } catch (RuntimeException diagnosticException) {
                                 emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, 1, 0,
                                         "GMA/InitializationStatus",
                                         "Unable to inspect adapter initialization status: " +
                                                 diagnosticException.getMessage());
-                                Log.e(TAG, "Unable to inspect GMA adapter initialization status.",
-                                        diagnosticException);
+                                lastError = "Unable to inspect GMA adapter initialization status: " +
+                                        diagnosticException.getMessage();
+                                Log.e(TAG, lastError, diagnosticException);
                             }
                         } else {
                             emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, 1, 0,
