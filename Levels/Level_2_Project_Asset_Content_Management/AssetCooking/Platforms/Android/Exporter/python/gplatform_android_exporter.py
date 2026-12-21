@@ -69,7 +69,6 @@ def validate_admob_configuration(ads, build_variant=None):
     require("tagForUnderAgeOfConsent" in consent and
             type(consent["tagForUnderAgeOfConsent"]) is bool,
             "ads.consent.tagForUnderAgeOfConsent must be explicitly set to a boolean")
-    under_age = consent["tagForUnderAgeOfConsent"]
     require(type(reset_consent) is bool,
             "ads.consent.resetStateBeforeRequest must be boolean")
     has_test_consent_settings = bool(debug_ids) or debug_geography != "disabled" or reset_consent
