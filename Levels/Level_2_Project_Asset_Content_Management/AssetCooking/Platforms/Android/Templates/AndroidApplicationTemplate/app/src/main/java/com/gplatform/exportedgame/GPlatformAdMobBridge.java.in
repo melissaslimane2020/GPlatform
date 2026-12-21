@@ -224,19 +224,31 @@ public final class GPlatformAdMobBridge {
                         sdkInitialized = true;
                         int totalLatency = status == null ? 0 : Math.max(0, status.getTotalLatency());
                         if (status != null) {
-                            for (Map.Entry<String, AdapterStatus> entry :
-                                    status.getAdapterStatusMap().entrySet()) {
-                                AdapterStatus adapter = entry.getValue();
-                                AdapterStatus.InitializationState state = adapter.getInitializationState();
-                                boolean failed = state == AdapterStatus.InitializationState.FAILED ||
-                                        state == AdapterStatus.InitializationState.TIMED_OUT;
-                                String detail = "state=" + state.name() + "; latency_ms=" +
-                                        adapter.getLatency() + "; " + adapter.getDescription();
-                                emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, failed ? 1 : 0,
-                                        adapter.getLatency(), entry.getKey(), detail);
-                                if (failed) Log.e(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
-                                else Log.i(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
+                            try {
+                                for (Map.Entry<String, AdapterStatus> entry :
+                                        status.getAdapterStatusMap().entrySet()) {
+                                    AdapterStatus adapter = entry.getValue();
+                                    AdapterStatus.InitializationState state = adapter.getInitializationState();
+                                    boolean failed = state == AdapterStatus.InitializationState.FAILED ||
+                                            state == AdapterStatus.InitializationState.TIMED_OUT;
+                                    String detail = "state=" + state.name() + "; latency_ms=" +
+                                            adapter.getLatency() + "; " + adapter.getDescription();
+                                    emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, failed ? 1 : 0,
+                                            adapter.getLatency(), entry.getKey(), detail);
+                                    if (failed) Log.e(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
+                                    else Log.i(TAG, "GMA adapter " + entry.getKey() + ": " + detail);
+                                }
+                            } catch (RuntimeException diagnosticException) {
+                                emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, 1, 0,
+                                        "GMA/InitializationStatus",
+                                        "Unable to inspect adapter initialization status: " +
+                                                diagnosticException.getMessage());
+                                Log.e(TAG, "Unable to inspect GMA adapter initialization status.",
+                                        diagnosticException);
                             }
+                        } else {
+                            emitSdkDiagnostic(SDK_ADAPTER_STATUS, attempt, 1, 0,
+                                    "GMA/InitializationStatus", "SDK returned a null initialization status.");
                         }
                         emitSdkDiagnostic(SDK_INIT_COMPLETED, attempt, 0, totalLatency, "GMA",
                                 "Initialization callback completed; total_latency_ms=" + totalLatency);
