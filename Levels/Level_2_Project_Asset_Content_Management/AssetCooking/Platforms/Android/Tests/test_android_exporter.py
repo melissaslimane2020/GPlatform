@@ -262,6 +262,20 @@ class AndroidExporterTests(unittest.TestCase):
         with self.assertRaisesRegex(exporter.ExportError, "ads.audience is required"):
             exporter.validate(self.manifest, self.manifest_path)
 
+    def test_accepts_each_supported_audience_age_treatment_and_content_rating(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        for age in ("unspecified", "child", "teen"):
+            self.manifest["ads"]["audience"]["ageTreatment"] = age
+            exporter.validate(self.manifest, self.manifest_path)
+        for rating in ("G", "PG", "T", "MA"):
+            self.manifest["ads"]["audience"]["maxAdContentRating"] = rating
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_accepts_not_eea_ump_debug_geography(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["debugGeography"] = "NOT_EEA"
+        exporter.validate(self.manifest, self.manifest_path)
+
     def test_rejects_unknown_audience_age_treatment(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["audience"]["ageTreatment"] = "adult"
