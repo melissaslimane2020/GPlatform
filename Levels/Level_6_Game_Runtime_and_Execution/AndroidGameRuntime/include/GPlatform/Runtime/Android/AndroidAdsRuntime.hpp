@@ -113,9 +113,12 @@ public:
             if (!unit.enabled) continue;
             const bool rewarded = unit.format == AndroidAdFormat::Rewarded ||
                                   unit.format == AndroidAdFormat::RewardedInterstitial;
+            const bool invalidInterstitial = unit.format == AndroidAdFormat::Interstitial &&
+                (!IsSafeInterstitialTransition(unit.trigger) ||
+                 unit.maxInterstitialPresentationsPerSession == 0);
             if (unit.key.empty() || unit.key.size() > 96 ||
                 (rewarded && (unit.rewardItem.empty() || unit.rewardAmount <= 0)) ||
-                staged.find(unit.key) != staged.end()) return false;
+                invalidInterstitial || staged.find(unit.key) != staged.end()) return false;
             Entry entry;
             entry.unit = std::move(unit);
             entry.state = AndroidAdState::Idle;
