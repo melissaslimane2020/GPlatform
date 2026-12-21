@@ -180,7 +180,7 @@ bool OpenSslSecurityProvider::CreateAuthenticationProof(
     prefix.insert(prefix.end(), nonce.begin(), nonce.end());
     const auto input = ProofMacInput(peer, prefix);
     std::array<unsigned char, MacBytes> mac{};
-    if (!HmacSha256(key, input, mac)) return false;
+    if (!HmacSha256(key, input, mac)) { OPENSSL_cleanse(mac.data(), mac.size()); return false; }
     proof = std::move(prefix);
     for (auto value : mac) proof.push_back(static_cast<std::byte>(value));
     OPENSSL_cleanse(mac.data(), mac.size());
@@ -197,7 +197,10 @@ bool OpenSslSecurityProvider::Authenticate(std::string_view peer,
     const std::string keyId(reinterpret_cast<const char*>(proof.data() + 2), keyLength);
     if (!IsValidKeyId(keyId)) return false;
     const auto issuedSeconds = ReadU64(proof, 2 + keyLength);
-    if (issuedSeconds > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return false;
+    const auto maximumSeconds = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::time_point::max().time_since_epoch()).count();
+    if (maximumSeconds <= clockSkew_.count() ||
+        issuedSeconds > static_cast<std::uint64_t>(maximumSeconds - clockSkew_.count())) return false;
     const auto issued = std::chrono::system_clock::time_point{
         std::chrono::seconds(static_cast<std::int64_t>(issuedSeconds))};
     const auto now = std::chrono::system_clock::now();
@@ -281,7 +284,9 @@ bool OpenSslSecurityProvider::ProtectFrame(
     {
         std::scoped_lock lock(mutex_);
         auto p = peers_.find(peer);
-        if (p == peers_.end() || p->second.revoked || p->second.activeKeyId.empty() ||
+        if (p == peers_.end() || p->second.revoked ||
+            std::find(p->second.allowedTopics.begin(), p->second.allowedTopics.end(), topic) == p->second.allowedTopics.end() ||
+            p->second.activeKeyId.empty() ||
             !FindUsableKeyLocked(peer, p->second.activeKeyId, std::chrono::system_clock::now(), credential)) {
             error = "No active, valid encryption key for peer";
             return false;
@@ -371,7 +376,10 @@ bool OpenSslSecurityProvider::UnprotectFrame(
     PeerKey credential;
     {
         std::scoped_lock lock(mutex_);
-        if (!FindUsableKeyLocked(peer, keyId, std::chrono::system_clock::now(), credential)) {
+        auto peerRecord = peers_.find(peer);
+        if (peerRecord == peers_.end() || peerRecord->second.revoked ||
+            std::find(peerRecord->second.allowedTopics.begin(), peerRecord->second.allowedTopics.end(), topic) == peerRecord->second.allowedTopics.end() ||
+            !FindUsableKeyLocked(peer, keyId, std::chrono::system_clock::now(), credential)) {
             error = "Frame key is expired, revoked, or unknown";
             return false;
         }
@@ -407,6 +415,11 @@ bool OpenSslSecurityProvider::UnprotectFrame(
         return false;
     }
     plaintext.resize(static_cast<std::size_t>(written + finalWritten));
+    if (!Authorize(peer, topic)) {
+        OPENSSL_cleanse(plaintext.data(), plaintext.size());
+        error = "Peer authorization changed during frame verification";
+        return false;
+    }
     const auto embeddedProof = input.subspan(proofOffset, proofLength);
     if (!Authenticate(peer, embeddedProof)) {
         OPENSSL_cleanse(plaintext.data(), plaintext.size());
