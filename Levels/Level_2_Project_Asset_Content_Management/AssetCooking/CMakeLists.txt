@@ -10,6 +10,9 @@ add_library(GPlatformAssetCookingObjects OBJECT
     src/AssetCooker.cpp
     src/ProjectExportService.cpp
 )
+
+# 3D material artifacts are cooked by the Level 2-owned MaterialCooker.
+add_subdirectory(3D/MaterialCooker)
 gplatform_configure_runtime_object(GPlatformAssetCookingObjects)
 target_include_directories(GPlatformAssetCookingObjects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_sources(GPlatformRuntime PRIVATE $<TARGET_OBJECTS:GPlatformAssetCookingObjects>)
