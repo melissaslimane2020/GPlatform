@@ -15,6 +15,48 @@
 
 using namespace GPlatform;
 
+namespace GPlatform::Renderer
+{
+    struct D3D11SceneRendererTestAccess
+    {
+        struct VertexProbe { float position[3]; float color[3]; float texcoord[2]; };
+
+        static bool ReadFirstVertex(ID3D11Buffer* source, D3D11RenderCore& core,
+            std::array<float, 3>& position) noexcept
+        {
+            if (!source || !core.Device() || !core.Context()) return false;
+            D3D11_BUFFER_DESC stagingDescription{};
+            stagingDescription.ByteWidth = sizeof(VertexProbe);
+            stagingDescription.Usage = D3D11_USAGE_STAGING;
+            stagingDescription.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            Microsoft::WRL::ComPtr<ID3D11Buffer> staging;
+            if (FAILED(core.Device()->CreateBuffer(&stagingDescription, nullptr, &staging))) return false;
+            const D3D11_BOX firstVertex{0, 0, 0, sizeof(VertexProbe), 1, 1};
+            core.Context()->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, source, 0, &firstVertex);
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (FAILED(core.Context()->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+            const auto* vertex = static_cast<const VertexProbe*>(mapped.pData);
+            position = {vertex->position[0], vertex->position[1], vertex->position[2]};
+            core.Context()->Unmap(staging.Get(), 0);
+            return true;
+        }
+
+        static bool ReadPreviewFirstVertex(D3D11SceneRenderer& renderer, D3D11RenderCore& core,
+            std::array<float, 3>& position) noexcept
+        {
+            return ReadFirstVertex(renderer.m_previewVertexBuffer.Get(), core, position);
+        }
+
+        static bool ReadModelFirstVertex(D3D11SceneRenderer& renderer, D3D11RenderCore& core,
+            const std::string& id, std::array<float, 3>& position) noexcept
+        {
+            const auto model = renderer.m_gpuModels.find(id);
+            return model != renderer.m_gpuModels.end() &&
+                ReadFirstVertex(model->second.vertexBuffer.Get(), core, position);
+        }
+    };
+}
+
 namespace
 {
     Project::MeshAsset MakeMesh(const float offset)
@@ -53,6 +95,56 @@ namespace
         for (std::size_t i = 3; i < texture->rgba8.size(); i += 4)
             texture->rgba8[i] = 255;
         return texture;
+    }
+
+    void TestGpuUploadPreservesAssetSpaceCoordinates()
+    {
+        constexpr wchar_t className[] = L"GPlatformD3D11SceneRendererCoordinateWindow";
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.lpszClassName = className;
+        const ATOM atom = RegisterClassW(&windowClass);
+        assert(atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS);
+
+        HWND window = CreateWindowExW(0, className, L"GPlatform mesh coordinate test",
+            WS_OVERLAPPEDWINDOW, 0, 0, 160, 120, nullptr, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(window != nullptr);
+
+        Renderer::D3D11RenderCore core;
+        assert(core.Initialize(window, 160, 120));
+        Renderer::D3D11SceneRenderer renderer(core);
+        assert(renderer.Initialize());
+
+        auto mesh = std::make_shared<Project::MeshAsset>();
+        mesh->vertices = {
+            {{10.0f, -4.0f, 2.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+            {{14.0f, -4.0f, 2.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+            {{10.0f,  2.0f, 8.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}}
+        };
+        mesh->indices = {0, 1, 2};
+
+        assert(renderer.SetModelAsset("non-unit-model", mesh));
+        assert(renderer.SetPreviewMesh(mesh));
+
+        std::array<float, 3> runtimePosition{};
+        std::array<float, 3> previewPosition{};
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadModelFirstVertex(
+            renderer, core, "non-unit-model", runtimePosition));
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadPreviewFirstVertex(
+            renderer, core, previewPosition));
+        constexpr float expected[]{10.0f, -4.0f, 2.0f};
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            assert(std::abs(runtimePosition[axis] - expected[axis]) < 1.0e-5f);
+            assert(std::abs(previewPosition[axis] - expected[axis]) < 1.0e-5f);
+        }
+
+        renderer.Shutdown();
+        core.Shutdown();
+        DestroyWindow(window);
+        UnregisterClassW(className, GetModuleHandleW(nullptr));
     }
 
     void TestConcurrentAssetReplacementAndSceneLifecycle()
@@ -168,6 +260,7 @@ namespace
 
 int main()
 {
+    TestGpuUploadPreservesAssetSpaceCoordinates();
     TestConcurrentAssetReplacementAndSceneLifecycle();
     return 0;
 }
