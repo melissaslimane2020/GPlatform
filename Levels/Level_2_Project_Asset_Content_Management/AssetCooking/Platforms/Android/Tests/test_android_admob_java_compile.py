@@ -53,6 +53,8 @@ class AndroidAdMobJavaCompilationTests(unittest.TestCase):
                 "--console=plain",
                 "--stacktrace",
             ]
+            if os.name == "nt":
+                command = ["cmd.exe", "/d", "/c", *command]
             completed = subprocess.run(
                 command,
                 cwd=output,
