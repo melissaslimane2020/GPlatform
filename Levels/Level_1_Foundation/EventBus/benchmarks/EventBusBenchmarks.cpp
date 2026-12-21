@@ -356,7 +356,7 @@ int main(int argc, char** argv) {
               << " latency_scope=publish_to_delivery_completion\n";
     bool success = true;
     success = RunRetry(count, 1024) && success;
-    success = RunBackpressure(std::min<std::size_t>(count, 8192)) && success;
+    success = RunBackpressure(8192) && success;
     constexpr std::size_t payloads[] = {64, 1024, 16384};
     constexpr std::size_t producerCounts[] = {1, 4};
     constexpr std::size_t consumerCounts[] = {1, 4};
