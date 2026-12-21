@@ -932,6 +932,70 @@
         "notes": {
           "type": "string",
           "maxLength": 1024
+        },
+        "privacyOptions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "entryPoint": {
+              "enum": [
+                "floating_button",
+                "game_menu",
+                "both"
+              ]
+            },
+            "position": {
+              "enum": [
+                "top_start",
+                "top_end",
+                "bottom_start",
+                "bottom_end"
+              ]
+            },
+            "style": {
+              "enum": [
+                "text",
+                "filled",
+                "outlined",
+                "icon"
+              ]
+            },
+            "marginDp": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "backgroundColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+            },
+            "textColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"
+            },
+            "labels": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "contentDescriptions": {
+              "type": "object",
+              "propertyNames": {
+                "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          }
         }
       }
     }
