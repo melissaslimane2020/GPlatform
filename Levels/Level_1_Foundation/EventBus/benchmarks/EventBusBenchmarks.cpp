@@ -278,7 +278,7 @@ bool RunRetry(std::size_t count, std::size_t payloadBytes) {
 bool RunAsync(std::size_t count, std::size_t producers, std::size_t consumers,
               std::size_t payloadBytes, bool burst) {
     EventBusConfig config;
-    config.workerCount = std::max<std::size_t>(2, std::thread::hardware_concurrency());
+    config.workerCount = std::min<std::size_t>(8, std::max<std::size_t>(2, std::thread::hardware_concurrency()));
     config.queue.capacity = std::max<std::size_t>(8192, count);
     EventBus bus(config);
     std::atomic<std::uint64_t> delivered{0};
