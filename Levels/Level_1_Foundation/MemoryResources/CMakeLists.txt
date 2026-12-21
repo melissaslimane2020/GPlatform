@@ -102,6 +102,23 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.MemoryIntegration COMMAND GPlatformMemoryIntegrationTests)
     set_tests_properties(GPlatform.MemoryIntegration PROPERTIES LABELS "memory;integration;pmr;pool")
 
+    add_executable(GPlatformWorldResourceOwnershipTests
+        Tests/Integration/WorldResourceOwnershipTests.cpp
+    )
+    target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_compile_features(GPlatformWorldResourceOwnershipTests PRIVATE cxx_std_20)
+    target_link_libraries(GPlatformWorldResourceOwnershipTests PRIVATE GPlatformLevel1MemoryResources Threads::Threads)
+    if(MSVC)
+        target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformWorldResourceOwnershipTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.WorldResourceOwnership COMMAND GPlatformWorldResourceOwnershipTests)
+    set_tests_properties(GPlatform.WorldResourceOwnership PROPERTIES
+        LABELS "memory;integration;ownership;lifecycle;concurrency")
+
     add_executable(GPlatformMemorySecurityTests Tests/Security/MemorySecurityTests.cpp)
     target_link_libraries(GPlatformMemorySecurityTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemorySecurityTests PRIVATE cxx_std_20)
