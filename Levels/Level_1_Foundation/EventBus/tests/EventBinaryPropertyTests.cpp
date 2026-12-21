@@ -177,6 +177,26 @@ void TestEnvelopeAndAcknowledgementProperties(Generator& random) {
         ProcessingAcknowledgement oversizedAck;
         assert(!DecodeAcknowledgement(ackBytes, oversizedAck, ackBytes.size() - 1));
     }
+
+    EventEnvelope maximumEnvelope;
+    maximumEnvelope.id = EventId{900001};
+    maximumEnvelope.sequence = 1;
+    maximumEnvelope.type = std::string(4096, 'e');
+    std::vector<std::byte> maximumEnvelopeBytes;
+    assert(EncodeEventEnvelope(maximumEnvelope, maximumEnvelopeBytes, 65536));
+    maximumEnvelope.type.push_back('x');
+    assert(!EncodeEventEnvelope(maximumEnvelope, maximumEnvelopeBytes, 65536));
+
+    ProcessingAcknowledgement maximumAck;
+    maximumAck.eventId = EventId{900002};
+    maximumAck.sequence = 1;
+    maximumAck.peerId = std::string(4096, 'p');
+    maximumAck.partitionKey = std::string(4096, 'k');
+    maximumAck.consumerId = std::string(4096, 'c');
+    std::vector<std::byte> maximumAckBytes;
+    assert(EncodeAcknowledgement(maximumAck, maximumAckBytes, 65536));
+    maximumAck.consumerId.push_back('x');
+    assert(!EncodeAcknowledgement(maximumAck, maximumAckBytes, 65536));
 }
 
 void TestJournalTruncationAndChecksum() {
