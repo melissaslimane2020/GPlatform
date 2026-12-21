@@ -1126,12 +1126,19 @@ public final class GPlatformAdMobBridge {
         final long requestId = state.requestId;
         RewardedAd ad = (RewardedAd) state.ad;
         ad.setAdEventCallback(new RewardedAdEventCallback() {
-            @Override public void onAdShowedFullScreenContent() { emit(unit.key, requestId, SHOWN, 0, 0, "", ""); }
-            @Override public void onAdImpression() { emit(unit.key, requestId, IMPRESSION, 0, 0, "", ""); }
-            @Override public void onAdClicked() { emit(unit.key, requestId, CLICKED, 0, 0, "", ""); }
+            @Override public void onAdShowedFullScreenContent() {
+                if (state.requestId == requestId) emit(unit.key, requestId, SHOWN, 0, 0, "", "");
+            }
+            @Override public void onAdImpression() {
+                if (state.requestId == requestId) emit(unit.key, requestId, IMPRESSION, 0, 0, "", "");
+            }
+            @Override public void onAdClicked() {
+                if (state.requestId == requestId) emit(unit.key, requestId, CLICKED, 0, 0, "", "");
+            }
             @Override public void onAdDismissedFullScreenContent() {
                 if (state.requestId != requestId) return;
-                            emit(unit.key, requestId, DISMISSED, 0, 0, "", ""); destroyState(state);
+                emit(unit.key, requestId, DISMISSED, 0, 0, "", "");
+                destroyState(state);
             }
             @Override public void onAdFailedToShowFullScreenContent(
                     com.google.android.libraries.ads.mobile.sdk.common.FullScreenContentError error) {
@@ -1387,6 +1394,7 @@ public final class GPlatformAdMobBridge {
         state.loadedAt = 0;
         state.requestId = 0;
         state.rewardSent = false;
+        state.automaticAppOpen = false;
     }
 
     private static void disableAdsAndDestroyInventory() {
@@ -1501,7 +1509,9 @@ public final class GPlatformAdMobBridge {
             if (state == null) return;
             if (state.ad != null && state.loadedAt > 0 &&
                     System.currentTimeMillis() - state.loadedAt <= APP_OPEN_TTL_MS) {
-                showOnMain(activityRef.get(), unit.key, state.requestId);
+                Activity current = activityRef.get();
+                if (current != null && !current.isFinishing())
+                    showOnMain(current, unit.key, state.requestId);
                 return;
             }
             if (state.ad != null) destroyState(state);
