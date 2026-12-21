@@ -703,6 +703,9 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
             }
             const XMVECTOR determinant = XMMatrixDeterminant(world);
             const float determinantValue = XMVectorGetX(determinant);
+            // HLSL constant-buffer matrices are column-major by default. Supplying
+            // inverse(world) makes the shader see transpose(inverse(world)), the
+            // correct normal transform for its row-vector mul(normal, matrix).
             const XMMATRIX normalMatrix = std::isfinite(determinantValue) &&
                 std::abs(determinantValue) > 1.0e-8f
                 ? XMMatrixInverse(nullptr, world)
