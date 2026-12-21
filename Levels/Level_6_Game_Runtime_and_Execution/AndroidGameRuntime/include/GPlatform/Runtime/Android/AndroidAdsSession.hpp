@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -171,8 +172,7 @@ public:
     void OnDestroy() noexcept { runtime_.OnLifecycleDestroy(); }
 
     [[nodiscard]] bool SetCurrentGameScreen(std::string_view screen) noexcept {
-        return gameAds_.CanRequestAds() ? runtime_.SetCurrentGameScreen(screen)
-                                        : runtime_.SetCurrentGameScreen(screen);
+        return runtime_.SetCurrentGameScreen(screen);
     }
     [[nodiscard]] bool DispatchGameTrigger(std::string_view trigger,
                                            std::uint64_t monotonicNowMs) noexcept {
