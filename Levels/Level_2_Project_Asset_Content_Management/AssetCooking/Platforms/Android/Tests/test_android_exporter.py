@@ -183,6 +183,9 @@ class AndroidExporterTests(unittest.TestCase):
         banner["banner"] = {"reserveContentSpace": "yes"}
         with self.assertRaisesRegex(exporter.ExportError, "reserveContentSpace"):
             exporter.validate(self.manifest, self.manifest_path)
+        banner["banner"] = {"visibleOnScreens": ["القائمة"]}
+        with self.assertRaisesRegex(exporter.ExportError, "visibleOnScreens"):
+            exporter.validate(self.manifest, self.manifest_path)
         self.manifest["ads"]["adUnits"][4]["banner"] = {"size": "adaptive"}
         with self.assertRaisesRegex(exporter.ExportError, "only valid for banner"):
             exporter.validate(self.manifest, self.manifest_path)
@@ -767,6 +770,10 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("restoreBannerReservation", bridge)
         self.assertIn("resizeBannerForCurrentWindow", bridge)
         self.assertIn("getLargeAnchoredAdaptiveBannerAdSize", bridge)
+        self.assertIn("getRootWindowInsets", bridge)
+        self.assertIn("manuallyHidden", bridge)
+        self.assertIn("Long.MIN_VALUE", bridge)
+        self.assertIn("setCurrentGameScreen", bridge)
         level6_ads_api = (Path(__file__).parents[6] / "Levels" / "Level_6_Game_Runtime_and_Execution" /
                           "AndroidGameRuntime" / "include" / "GPlatform" / "Runtime" /
                           "Android" / "AndroidGameSessionApi.h").read_text(encoding="utf-8")
