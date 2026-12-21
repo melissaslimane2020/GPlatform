@@ -1275,7 +1275,10 @@ public final class GPlatformAdMobBridge {
             nativeView.setCallToActionView(cta);
         }
 
-        nativeView.setAdvertiserView(advertiserText == null || advertiserText.trim().isEmpty() ? null : advertiser);
+        if (style.optBoolean("showAdvertiser", true) &&
+                advertiserText != null && !advertiserText.trim().isEmpty()) {
+            nativeView.setAdvertiserView(advertiser);
+        }
         nativeView.addView(content);
         nativeView.registerNativeAd(ad, media);
         FrameLayout root = activity.findViewById(android.R.id.content);
