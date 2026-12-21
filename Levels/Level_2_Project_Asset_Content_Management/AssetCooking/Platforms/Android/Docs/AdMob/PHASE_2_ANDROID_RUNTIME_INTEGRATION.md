@@ -22,7 +22,41 @@ For an AdMob-enabled export:
 
 At each process launch, the bridge requests a fresh UMP consent-information update, displays any required consent form, and only then checks `canRequestAds()`. A failed update may use the previous decision only when UMP itself still reports that ads may be requested. GMA initialization runs once on a dedicated background executor and receives the same App ID through `InitializationConfig`.
 
-The bridge exposes `canRequestAds()`, `isSdkInitialized()`, `isPrivacyOptionsRequired()`, and `showPrivacyOptionsForm(...)`. A future Level 6 ad loader must require both `canRequestAds()` and `isSdkInitialized()` before any ad request. When UMP requires a privacy-options entry point, the application must expose a visible and interactive control that calls `showPrivacyOptionsForm(...)`.
+The bridge exposes `canRequestAds()`, `isSdkInitialized()`, `isPrivacyOptionsRequired()`, and `showPrivacyOptionsForm(...)`. The Level 6 `AndroidAdsRuntime::ShowPrivacyOptionsForm()` entry point is available to the game's Settings / Privacy menu through the appended `GpAndroidAdsApiV1.request_privacy_options` callback. The request is marshalled to the Activity main thread; completion/failure is returned through event types 14/15 and `IAndroidAdsEvents::OnPrivacyOptionsResult`. The Java bridge rejects requests when UMP does not currently require privacy options or the Activity is unavailable.
+
+### Privacy entry-point configuration
+
+The optional `ads.privacyOptions` object is validated by the exporter and copied unchanged into the generated runtime manifest and Java bridge configuration:
+
+```json
+{
+  "privacyOptions": {
+    "entryPoint": "both",
+    "position": "bottom_start",
+    "style": "outlined",
+    "marginDp": 12,
+    "backgroundColor": "#263238",
+    "textColor": "#FFFFFF",
+    "labels": {
+      "en": "Privacy options",
+      "ar": "خيارات الخصوصية",
+      "fr": "Options de confidentialité"
+    },
+    "contentDescriptions": {
+      "en": "Open privacy and consent options",
+      "ar": "فتح خيارات الخصوصية والموافقة"
+    }
+  }
+}
+```
+
+- `entryPoint`: `floating_button` (default), `game_menu` (no overlay button; game menu calls the Level 6 API), or `both`.
+- `position`: `top_start`, `top_end`, `bottom_start`, or `bottom_end`; safe-area insets and window relayout are applied.
+- `style`: `text`, `filled`, `outlined`, or `icon`.
+- `marginDp`: 0-64 dp. Color values are #RRGGBB or #AARRGGBB.
+- `labels` and `contentDescriptions`: localized values keyed by BCP-47 language tags. Missing translations fall back to English and then the built-in accessible English label.
+
+The generated Activity notifies the bridge on configuration changes and destruction. The bridge detaches the old window view, avoids stale Activity callbacks removing a newer Activity's control, and recalculates position after root layout changes. The button is keyboard-focusable, clickable, explicitly included in accessibility, has a localized content description, and enforces a 48 dp minimum touch target. Projects using `entryPoint: game_menu` do not receive a floating button and are expected to call the Level 6 API from their own privacy menu.
 
 ## Non-AdMob exports
 
@@ -30,7 +64,7 @@ When `ads` is absent, generated projects contain no AdMob/UMP Gradle dependencie
 
 ## Verification boundary
 
-Exporter tests cover conditional dependencies, Manifest metadata, bridge generation, and UMP-before-GMA ordering. A device build and consent-flow test still need to be run on an Android SDK-equipped machine. Until that verification is complete, this bootstrap is not a claim that ad-format support is ready.
+Exporter tests cover conditional dependencies, Manifest metadata, bridge generation, UMP-before-GMA ordering, privacy configuration validation, and generation of Android instrumentation tests for accessibility, resize, and Activity recreation. A device build and consent-flow test still need to be run on an Android SDK-equipped machine. Until that verification is complete, this bootstrap is not a claim that ad-format support is ready.
 
 ## Phase 3 runtime hand-off
 
