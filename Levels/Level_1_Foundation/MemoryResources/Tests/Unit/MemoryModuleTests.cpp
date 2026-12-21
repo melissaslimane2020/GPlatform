@@ -137,6 +137,25 @@ int main(){
  assert(thread_arena.used()>=16);
 
 
+ // Reserved quotas protect capacity for critical categories from unrelated
+ // consumers while allowing the owning category to consume its own reservation.
+ Engine::EngineResourceGovernor reserved_governor(100);
+ assert(reserved_governor.set_category_limit("critical", 100));
+ assert(reserved_governor.set_category_limit("general", 100));
+ assert(reserved_governor.set_category_reserved_quota("critical", 60));
+ auto general_forty = reserved_governor.try_reserve("general", 40);
+ assert(general_forty);
+ assert(!reserved_governor.try_reserve("general", 1));
+ auto critical_sixty = reserved_governor.try_reserve("critical", 60);
+ assert(critical_sixty);
+ const auto reserved_snapshot = reserved_governor.snapshot();
+ assert(reserved_snapshot.categories.at("critical").reserved == 60);
+ assert(reserved_snapshot.global_used == 100);
+ assert(!reserved_governor.set_global_limit(99));
+ general_forty.reset();
+ critical_sixty.reset();
+ assert(reserved_governor.snapshot().global_used == 0);
+
  // Reservations own the governor's accounting control block and may safely
  // outlive the facade that originally issued them.
  Engine::EngineResourceGovernor::Reservation detached_reservation;
