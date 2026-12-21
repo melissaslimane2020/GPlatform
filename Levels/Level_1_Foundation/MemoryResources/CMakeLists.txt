@@ -148,7 +148,7 @@ if(GPLATFORM_BUILD_TESTS)
     )
     target_include_directories(GPlatformWorldResourceOwnershipTests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/include
+        
         ${CMAKE_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include
         ${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include
         ${CMAKE_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include
