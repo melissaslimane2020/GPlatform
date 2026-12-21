@@ -240,8 +240,8 @@ class AndroidExporterTests(unittest.TestCase):
     def test_rejects_ump_debug_settings_in_release_export(self):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["build"]["variant"] = "release"
-        self.manifest["build"]["signingPolicy"] = "debug"
-        self.manifest["build"].pop("expectedSigningCertificateSha256", None)
+        self.manifest["build"]["signingPolicy"] = "external"
+        self.manifest["build"]["expectedSigningCertificateSha256"] = "b" * 64
         self.manifest["sourceRevision"] = "a" * 40
         self.manifest["ads"]["consent"]["debugGeography"] = "EEA"
         with self.assertRaisesRegex(exporter.ExportError, "forbidden in release"):
