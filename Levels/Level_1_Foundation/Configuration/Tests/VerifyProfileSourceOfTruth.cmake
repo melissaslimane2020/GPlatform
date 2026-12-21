@@ -2,11 +2,12 @@ cmake_minimum_required(VERSION 3.20)
 
 # Enforce one canonical owner for the four legacy runtime-profile migration
 # fixtures. Android exporter/device profiles are a separate Level 2 domain.
-if(NOT DEFINED PROFILE_DIRECTORY OR NOT DEFINED REPOSITORY_ROOT)
-    message(FATAL_ERROR "PROFILE_DIRECTORY and REPOSITORY_ROOT are required")
+if(NOT DEFINED PROFILE_DIRECTORY OR NOT DEFINED REPOSITORY_ROOT OR NOT DEFINED BINARY_ROOT)
+    message(FATAL_ERROR "PROFILE_DIRECTORY, REPOSITORY_ROOT and BINARY_ROOT are required")
 endif()
 
 file(REAL_PATH "${REPOSITORY_ROOT}" _repository_root)
+file(REAL_PATH "${BINARY_ROOT}" _binary_root)
 file(REAL_PATH "${PROFILE_DIRECTORY}" _profile_directory)
 set(_canonical_profile_directory
     "${_repository_root}/Levels/Level_1_Foundation/Configuration/Profiles")
@@ -32,6 +33,10 @@ foreach(_profile IN LISTS _profiles)
         "${_repository_root}/*/${_profile}.cfg")
     foreach(_candidate IN LISTS _candidates)
         file(REAL_PATH "${_candidate}" _candidate_real)
+        cmake_path(IS_PREFIX _binary_root "${_candidate_real}" NORMALIZE _candidate_is_generated)
+        if(_candidate_is_generated)
+            continue()
+        endif()
         if(NOT _candidate_real STREQUAL "${_profile_directory}/${_profile}.cfg")
             message(FATAL_ERROR
                 "Duplicate runtime profile '${_profile}.cfg' outside Level 1: ${_candidate_real}")
@@ -50,6 +55,11 @@ file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/CMakeLists.txt")
 foreach(_source_file IN LISTS _source_files)
     if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE)
+        continue()
+    endif()
+    file(REAL_PATH "${_source_file}" _source_file_real)
+    cmake_path(IS_PREFIX _binary_root "${_source_file_real}" NORMALIZE _source_is_generated)
+    if(_source_is_generated)
         continue()
     endif()
     file(STRINGS "${_source_file}" _legacy_path_references
