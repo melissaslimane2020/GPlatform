@@ -325,3 +325,8 @@
 - **`CMakeLists.txt`**  
   **الحالة:** هدف WorldResourceOwnership مشروط بوجود وحدات ECSWorld/SystemScheduler/EventBus في المستودع.  
   **المشكلة المعالجة:** كسر بناء حزمة MemoryResources المستقلة بسبب اعتماد اختبار تكامل على وحدات خارج الحزمة.
+
+- **`src/Memory/MemoryManager.cpp`، `Tests/Unit/MemoryModuleTests.cpp`**  
+  **الحالة:** تم إغلاق واجهات الحصول على المؤشرات الجديدة بعد Shutdown، مع إبقاء إعادة الكتل مسموحة.  
+  **المشكلة المعالجة:** الحصول على borrowed pool/arena pointer جديد بعد توقف المدير.  
+  **التغيير:** `pool()` و`arena()` يرفضان الطلب بعد بدء الإغلاق، و`deallocate_to_pool()` يبحث عن pool داخلياً حتى يسمح بإرجاع block بعد Shutdown. الاختبار يغطي رفض lookup/allocation مع نجاح إعادة block. المؤشرات الخام التي سبق تسليمها لا يمكن إبطالها بأمان، ويظل التزام المستهلك بالتوقف عن استخدامها قبل التدمير قيداً موثقاً.
