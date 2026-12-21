@@ -449,13 +449,15 @@ public final class GPlatformAdMobBridge {
     }
 
     private static void applyPrivacyOptionsButtonAppearance(Activity activity, Button button) {
-        String language = activity.getResources().getConfiguration().getLocales().isEmpty()
-                ? java.util.Locale.getDefault().getLanguage()
-                : activity.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        java.util.Locale locale = activity.getResources().getConfiguration().getLocales().isEmpty()
+                ? java.util.Locale.getDefault()
+                : activity.getResources().getConfiguration().getLocales().get(0);
+        String localeTag = locale.toLanguageTag();
+        String language = locale.getLanguage();
         JSONObject labels = privacyOptionsConfig.optJSONObject("labels");
         JSONObject descriptions = privacyOptionsConfig.optJSONObject("contentDescriptions");
-        String label = localizedPrivacyText(labels, language, "Privacy options");
-        String description = localizedPrivacyText(descriptions, language,
+        String label = localizedPrivacyText(labels, localeTag, language, "Privacy options");
+        String description = localizedPrivacyText(descriptions, localeTag, language,
                 "Open privacy and consent options");
         String style = privacyOptionsConfig.optString("style", "filled");
         int background = privacyColor("backgroundColor", "#263238");
@@ -488,9 +490,11 @@ public final class GPlatformAdMobBridge {
         }
     }
 
-    private static String localizedPrivacyText(JSONObject translations, String language, String fallback) {
+    private static String localizedPrivacyText(JSONObject translations, String localeTag,
+                                                String language, String fallback) {
         if (translations == null) return fallback;
-        String value = translations.optString(language, "");
+        String value = translations.optString(localeTag, "");
+        if (value.isEmpty()) value = translations.optString(language, "");
         if (value.isEmpty()) value = translations.optString("en", "");
         return value.isEmpty() ? fallback : value;
     }
