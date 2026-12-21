@@ -66,9 +66,12 @@ def validate_admob_configuration(ads, build_variant=None):
     require(debug_geography in ("disabled", "EEA", "NOT_EEA"),
             "ads.consent.debugGeography must be disabled, EEA, or NOT_EEA")
     reset_consent = consent.get("resetStateBeforeRequest", False)
-    under_age = consent.get("tagForUnderAgeOfConsent", False)
-    require(type(reset_consent) is bool and type(under_age) is bool,
-            "ads.consent resetStateBeforeRequest and tagForUnderAgeOfConsent must be boolean")
+    require("tagForUnderAgeOfConsent" in consent and
+            type(consent["tagForUnderAgeOfConsent"]) is bool,
+            "ads.consent.tagForUnderAgeOfConsent must be explicitly set to a boolean")
+    under_age = consent["tagForUnderAgeOfConsent"]
+    require(type(reset_consent) is bool,
+            "ads.consent.resetStateBeforeRequest must be boolean")
     has_test_consent_settings = bool(debug_ids) or debug_geography != "disabled" or reset_consent
     require(not has_test_consent_settings or ads.get("testMode") is True,
             "UMP debug settings require ads.testMode=true")
