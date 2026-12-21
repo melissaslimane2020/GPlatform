@@ -166,7 +166,9 @@ namespace GPlatform::Core
             if (order.empty()) return result;
             auto last = order.front();
             for (const auto id : order)
-                if (distance[id] > distance[last]) last = id;
+                if (distance[id] > distance[last] ||
+                    (distance[id] == distance[last] && previous[id] != m_nodes.size()))
+                    last = id;
             result.estimatedDuration = distance[last];
             for (auto id = last; id != m_nodes.size(); id = previous[id])
                 result.taskNames.push_back(m_nodes[id].name);
