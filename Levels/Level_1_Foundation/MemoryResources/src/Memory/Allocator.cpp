@@ -6,7 +6,11 @@
 namespace Engine {
 void* HeapAllocator::allocate(std::size_t n,std::size_t a){if(!n||!a||(a&(a-1)))return nullptr;a=std::max(a,alignof(std::max_align_t));try{return ::operator new(n,std::align_val_t(a));}catch(...){return nullptr;}}
 void HeapAllocator::deallocate(void* p,std::size_t,std::size_t a)noexcept{if(p){a=std::max(a,alignof(std::max_align_t));::operator delete(p,std::align_val_t(a));}}
-TrackingAllocator::~TrackingAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();live_bytes_=0;}
+TrackingAllocator::~TrackingAllocator(){
+ std::unordered_map<void*,AllocationRecord> retired;
+ {std::lock_guard l(mutex_);retired.swap(live_);live_bytes_=0;}
+ for(const auto& [p,r]:retired)upstream_.deallocate(p,r.bytes,r.alignment);
+}
 void* TrackingAllocator::allocate(std::size_t n,std::size_t a){void* p=nullptr;try{p=upstream_.allocate(n,a);}catch(...){return nullptr;}if(!p)return nullptr;try{std::lock_guard l(mutex_);auto [it,inserted]=live_.emplace(p,AllocationRecord{n,a});if(!inserted){upstream_.deallocate(p,n,a);return nullptr;}live_bytes_+=n;peak_bytes_=std::max(peak_bytes_,live_bytes_);}catch(...){upstream_.deallocate(p,n,a);return nullptr;}return p;}
 void TrackingAllocator::deallocate(void* p,std::size_t,std::size_t)noexcept{if(!p)return;AllocationRecord r;{std::lock_guard l(mutex_);auto i=live_.find(p);if(i==live_.end())return;r=i->second;live_bytes_-=r.bytes;live_.erase(i);}upstream_.deallocate(p,r.bytes,r.alignment);}
 std::vector<std::pair<void*,AllocationRecord>> TrackingAllocator::leaks()const{std::lock_guard l(mutex_);return {live_.begin(),live_.end()};}
@@ -15,9 +19,9 @@ std::size_t TrackingAllocator::live_bytes()const{std::lock_guard l(mutex_);retur
 std::size_t TrackingAllocator::peak_bytes()const{std::lock_guard l(mutex_);return peak_bytes_;}
 
 BudgetAllocator::~BudgetAllocator(){
- std::lock_guard l(mutex_);
- for(const auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);
- live_.clear();live_bytes_=0;reserved_bytes_=0;
+ std::unordered_map<void*,AllocationRecord> retired;
+ {std::lock_guard l(mutex_);retired.swap(live_);live_bytes_=0;reserved_bytes_=0;}
+ for(const auto& [p,r]:retired)upstream_.deallocate(p,r.bytes,r.alignment);
 }
 void* BudgetAllocator::allocate(std::size_t n,std::size_t a){
  if(!n||!a||(a&(a-1)))return nullptr;
@@ -67,7 +71,11 @@ std::size_t BudgetAllocator::live_bytes()const noexcept{std::lock_guard l(mutex_
 std::size_t BudgetAllocator::peak_bytes()const noexcept{std::lock_guard l(mutex_);return peak_bytes_;}
 std::size_t BudgetAllocator::live_allocations()const noexcept{std::lock_guard l(mutex_);return live_.size();}
 
-GovernedAllocator::~GovernedAllocator(){std::lock_guard l(mutex_);for(auto& [p,r]:live_)upstream_.deallocate(p,r.bytes,r.alignment);live_.clear();}
+GovernedAllocator::~GovernedAllocator(){
+ std::unordered_map<void*,Record> retired;
+ {std::lock_guard l(mutex_);retired.swap(live_);}
+ for(const auto& [p,r]:retired)upstream_.deallocate(p,r.bytes,r.alignment);
+}
 void* GovernedAllocator::allocate(std::size_t n,std::size_t a){
  if(!n)return nullptr;
  auto reservation=governor_.try_reserve(category_,n);if(!reservation)return nullptr;
@@ -84,7 +92,20 @@ std::size_t GovernedAllocator::live_allocations()const noexcept{std::lock_guard 
 
 namespace { constexpr std::byte kLeftGuard{0xA7},kRightGuard{0xD3},kFreedPattern{0xDD}; bool power2(std::size_t n)noexcept{return n&&(n&(n-1))==0;} }
 GuardedAllocator::GuardedAllocator(IAllocator& a,std::size_t n)noexcept:upstream_(a),quarantine_limit_(n){}
-GuardedAllocator::~GuardedAllocator(){drain_quarantine();std::lock_guard l(mutex_);for(const auto& [_,b]:live_)upstream_.deallocate(b.raw,b.total,b.alignment);live_.clear();freed_.clear();live_bytes_=0;}
+GuardedAllocator::~GuardedAllocator(){
+ std::unordered_map<void*,Block> retired_live;
+ std::deque<Block> retired_quarantine;
+ {
+  std::lock_guard l(mutex_);
+  retired_live.swap(live_);
+  retired_quarantine.swap(quarantine_);
+  freed_.clear();
+  live_bytes_=0;
+  quarantine_bytes_=0;
+ }
+ for(const auto& [_,b]:retired_live)upstream_.deallocate(b.raw,b.total,b.alignment);
+ for(const auto& b:retired_quarantine)upstream_.deallocate(b.raw,b.total,b.alignment);
+}
 bool GuardedAllocator::guards_intact(const Block& b)const noexcept{for(std::size_t i=0;i<GuardSize;++i)if(b.user[-static_cast<std::ptrdiff_t>(GuardSize)+static_cast<std::ptrdiff_t>(i)]!=kLeftGuard||b.user[b.bytes+i]!=kRightGuard)return false;return true;}
 bool GuardedAllocator::freed_pattern_intact(const Block& b)const noexcept{for(std::size_t i=0;i<b.bytes;++i)if(b.user[i]!=kFreedPattern)return false;return true;}
 void GuardedAllocator::record_violation(MemoryViolation v)noexcept{stats_.last_violation=v;switch(v){case MemoryViolation::BufferUnderflow:++stats_.buffer_underflows;break;case MemoryViolation::BufferOverflow:++stats_.buffer_overflows;break;case MemoryViolation::UseAfterFree:++stats_.use_after_free;break;case MemoryViolation::DoubleFree:++stats_.double_frees;break;case MemoryViolation::InvalidFree:++stats_.invalid_frees;break;default:break;}}
