@@ -647,6 +647,13 @@ class AndroidExporterTests(unittest.TestCase):
 
     def test_admob_export_generates_sdk_dependencies_manifest_and_java_bridge(self):
         self.manifest["ads"] = self._valid_admob_config()
+        units_by_id = {unit["id"]: unit for unit in self.manifest["ads"]["adUnits"]}
+        self.assertEqual(units_by_id["banner-main"]["testUnitId"],
+                         "ca-app-pub-3940256099942544/6300978111")
+        self.assertEqual(units_by_id["adaptive-main"]["testUnitId"],
+                         "ca-app-pub-3940256099942544/9214589741")
+        self.assertNotEqual(units_by_id["banner-main"]["testUnitId"],
+                            units_by_id["adaptive-main"]["testUnitId"])
         self.save()
         output = self.root / "generated-admob"
         exporter.generate(self.manifest_path, output)
@@ -769,7 +776,12 @@ class AndroidExporterTests(unittest.TestCase):
         self.assertIn("reserveBannerSpace", bridge)
         self.assertIn("restoreBannerReservation", bridge)
         self.assertIn("resizeBannerForCurrentWindow", bridge)
+        self.assertIn("availableBannerWidthDp", bridge)
+        self.assertIn("postDelayed(state.bannerResizeRunnable, 180L)", bridge)
+        self.assertIn("loadBanner(activity, unit, state)", bridge)
+        self.assertIn("destroyState(state)", bridge)
         self.assertIn("getLargeAnchoredAdaptiveBannerAdSize", bridge)
+        self.assertNotIn("state.bannerView.resize(", bridge)
         self.assertIn("getRootWindowInsets", bridge)
         self.assertIn("manuallyHidden", bridge)
         self.assertIn("Long.MIN_VALUE", bridge)
