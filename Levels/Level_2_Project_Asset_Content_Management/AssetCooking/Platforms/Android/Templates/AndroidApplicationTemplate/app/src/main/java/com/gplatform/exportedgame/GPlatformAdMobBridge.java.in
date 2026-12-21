@@ -224,6 +224,8 @@ public final class GPlatformAdMobBridge {
         } catch (Exception exception) {
             lastError = "Invalid generated AdMob configuration: " + exception.getMessage();
             Log.e(TAG, lastError, exception);
+            emitSdkDiagnostic(SDK_ADAPTER_STATUS, Math.max(1, SDK_INITIALIZATION_ATTEMPT.get()),
+                    1001, 0, "Exporter/Configuration", lastError);
         }
     }
 
