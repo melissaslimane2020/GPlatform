@@ -113,7 +113,8 @@ class AndroidExporterTests(unittest.TestCase):
             "sdkLine": "next-gen",
             "appId": "ca-app-pub-1234567890123456~1234567890",
             "testMode": True,
-            "consent": {"required": True, "provider": "ump"},
+            "consent": {"required": True, "provider": "ump", "testDeviceHashedIds": [], "debugGeography": "disabled", "resetStateBeforeRequest": False, "tagForUnderAgeOfConsent": False},
+            "audience": {"ageTreatment": "unspecified", "maxAdContentRating": "G"},
             "privacyOptions": {
                 "entryPoint": "both",
                 "position": "bottom_start",
@@ -205,6 +206,50 @@ class AndroidExporterTests(unittest.TestCase):
         self.manifest["ads"] = self._valid_admob_config()
         self.manifest["ads"]["privacyOptions"]["labels"]["../../en"] = "Privacy"
         with self.assertRaisesRegex(exporter.ExportError, "invalid locale"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_accepts_ump_test_device_and_forced_eea_debug_configuration(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["33BE2250B43518CCDA7DE426D04EE231"]
+        self.manifest["ads"]["consent"]["debugGeography"] = "EEA"
+        self.manifest["ads"]["consent"]["resetStateBeforeRequest"] = True
+        exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_malformed_ump_test_device_hash(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["consent"]["testDeviceHashedIds"] = ["not-a-device-hash"]
+        with self.assertRaisesRegex(exporter.ExportError, "32-character hexadecimal"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_ump_debug_settings_in_release_export(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["build"]["variant"] = "release"
+        self.manifest["build"]["signingPolicy"] = "debug"
+        self.manifest["build"].pop("expectedSigningCertificateSha256", None)
+        self.manifest["sourceRevision"] = "a" * 40
+        self.manifest["ads"]["consent"]["debugGeography"] = "EEA"
+        with self.assertRaisesRegex(exporter.ExportError, "forbidden in release"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_release_export_rejects_test_mode(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["build"]["variant"] = "release"
+        self.manifest["build"]["signingPolicy"] = "debug"
+        self.manifest["build"].pop("expectedSigningCertificateSha256", None)
+        self.manifest["sourceRevision"] = "a" * 40
+        with self.assertRaisesRegex(exporter.ExportError, "testMode must be false"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_requires_explicit_audience_policy(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        del self.manifest["ads"]["audience"]
+        with self.assertRaisesRegex(exporter.ExportError, "ads.audience is required"):
+            exporter.validate(self.manifest, self.manifest_path)
+
+    def test_rejects_unknown_audience_age_treatment(self):
+        self.manifest["ads"] = self._valid_admob_config()
+        self.manifest["ads"]["audience"]["ageTreatment"] = "adult"
+        with self.assertRaisesRegex(exporter.ExportError, "ageTreatment"):
             exporter.validate(self.manifest, self.manifest_path)
 
     def test_rejects_admob_without_ump_consent_gate(self):
