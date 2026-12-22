@@ -1,3 +1,5 @@
+include(GNUInstallDirs)
+
 # Level 1 owns the complete implementation of each foundation subsystem.
 add_library(GPlatformLevel1Foundation INTERFACE)
 add_library(GPlatform::Level1::Foundation ALIAS GPlatformLevel1Foundation)
