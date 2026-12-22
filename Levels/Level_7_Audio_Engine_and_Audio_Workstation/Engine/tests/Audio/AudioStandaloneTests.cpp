@@ -207,6 +207,13 @@ int main()
 
         assert(!AudioFrameToTime(1, 0, frameTime));
         assert(!frameTime.IsValid());
+        frameTime = {(std::numeric_limits<std::uint64_t>::max)(), 0, 1, true};
+        assert(!frameTime.ToNanoseconds(frameTimeNanoseconds));
+        assert(frameTimeNanoseconds == 0);
+        const auto exactClockTime =
+            AudioClockPosition{AudioClockDomain::WorkstationTimeline, 1, 3, true}.Time();
+        assert(exactClockTime.IsValid() && exactClockTime.fractionalFrames == 1 &&
+            exactClockTime.sampleRate == 3);
         assert(!ConvertAudioFrameDelta(1, 0, 48000, mapped));
     }
 
