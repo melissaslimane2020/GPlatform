@@ -7,6 +7,7 @@ extern "C" {
 #endif
 
 typedef struct GpAudioPlaybackEngine GpAudioPlaybackEngine;
+// Opaque process-wide generation token. Never reused after release or engine destruction.
 typedef uint64_t GpAudioVoiceId;
 
 typedef enum GpAudioPlaybackState {
@@ -99,6 +100,7 @@ int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float v
 int32_t gp_audio_engine_set_listener(GpAudioPlaybackEngine* engine,
     const float position[3], const float direction[3], const float world_up[3], const float velocity[3]);
 
+// Returns a process-unique generation token; released tokens never identify later voices.
 int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* utf8_path,
     const GpAudioPlayOptions* options, GpAudioVoiceId* out_voice);
 int32_t gp_audio_voice_release(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice);
