@@ -205,8 +205,8 @@ GLESSceneRenderer::~GLESSceneRenderer() { Shutdown(); }
 
 bool GLESSceneRenderer::Initialize() noexcept {
     if(!m_impl) return false;
-    if(glGetString(GL_VERSION)==nullptr) { m_impl->Fail("A current OpenGL ES 3 context is required."); return false; }
     std::lock_guard lock(m_impl->mutex);
+    if(glGetString(GL_VERSION)==nullptr) { m_impl->Fail("A current OpenGL ES 3 context is required."); return false; }
     if(m_impl->initialized) return true;
     GLuint vs=Compile(GL_VERTEX_SHADER,kVs),fs=Compile(GL_FRAGMENT_SHADER,kFs);
     if(!vs||!fs) {
@@ -263,6 +263,25 @@ bool GLESSceneRenderer::SetMeshData(const std::string& id,
     std::lock_guard lock(m_impl->mutex);
     try {
         Impl::MeshCpu cpu{std::move(vertices),std::move(indices),std::move(ranges)};
+        if(cpu.vertices.empty()||cpu.indices.empty()||
+           cpu.vertices.size()>kMaxUploadBytes/sizeof(GLESVertex)||
+           cpu.indices.size()>kMaxUploadBytes/sizeof(std::uint32_t)||
+           cpu.indices.size()>static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+            m_impl->Fail("Mesh is empty or exceeds GLES upload limits."); return false;
+        }
+        for(const auto& vertex:cpu.vertices) {
+            for(float value:vertex.position) if(!std::isfinite(value)) return false;
+            for(float value:vertex.normal) if(!std::isfinite(value)) return false;
+            for(float value:vertex.texcoord) if(!std::isfinite(value)) return false;
+        }
+        for(const auto index:cpu.indices) if(index>=cpu.vertices.size()) {
+            m_impl->Fail("Mesh index is outside its vertex array."); return false;
+        }
+        for(const auto& range:cpu.ranges)
+            if(!range.indexCount||range.firstIndex>cpu.indices.size()||
+               range.indexCount>cpu.indices.size()-range.firstIndex) {
+                m_impl->Fail("Mesh material range exceeds the index array."); return false;
+            }
         if(!m_impl->initialized) { m_impl->meshAssets.insert_or_assign(id,std::move(cpu)); return true; }
         Impl::MeshGpu gpu; if(!m_impl->UploadMesh(cpu,gpu)) return false;
         m_impl->meshAssets.insert_or_assign(id,std::move(cpu));
@@ -277,6 +296,10 @@ bool GLESSceneRenderer::SetTextureData(const std::string& id,std::uint32_t width
     if(!m_impl||id.empty()) return false;
     std::lock_guard lock(m_impl->mutex);
     try {
+        std::size_t requiredBytes=0;
+        if(!TextureSize(width,height,requiredBytes)||rgba8.size()!=requiredBytes) {
+            m_impl->Fail("Texture dimensions or RGBA8 payload are invalid."); return false;
+        }
         Impl::TextureCpu cpu{width,height,rgba8};
         if(!m_impl->initialized) { m_impl->textureAssets.insert_or_assign(id,std::move(cpu)); return true; }
         GLuint gpu=0; if(!m_impl->UploadTexture(cpu,gpu)) return false;
