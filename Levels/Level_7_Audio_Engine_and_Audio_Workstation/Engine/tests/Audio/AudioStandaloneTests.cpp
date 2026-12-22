@@ -2807,13 +2807,17 @@ int main()
         budgetConfig.noDevice = true;
         budgetConfig.maxBuses = 1;
         budgetConfig.timelineBufferFrames = 256;
-        budgetConfig.memoryBudgetBytes = 4096;
+        budgetConfig.memoryBudgetBytes = 8192;
+        budgetConfig.maxEffectsPerBus = 0;
         budgetConfig.streamVoiceReservationBytes = 1024;
-        budgetConfig.decodedVoiceReservationBytes = 2048;
+        budgetConfig.decodedVoiceReservationBytes = 7000;
         assert(budgetEngine.Initialize(budgetConfig));
         auto budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.budgetBytes == 4096);
-        assert(budget.engineOwnedBytes == 256u * 2u * sizeof(float) + 64u);
+        assert(budget.timelineBufferBytes == 256u * 2u * sizeof(float));
+        assert(budget.dspScratchBytes == 64u);
+        assert(budget.dspEffectCapacityBytes == 0);
+        assert(budget.engineOwnedBytes == budget.timelineBufferBytes + budget.dspScratchBytes);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         AudioPlaybackOptions budgetPlayback{};
         budgetPlayback.stream = true;
@@ -2822,8 +2826,12 @@ int main()
         budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.currentVoiceReservations == 1);
         assert(budget.streamVoiceReservations == 1);
-        assert(budget.reservedVoiceBytes == 1024);
-        assert(budget.committedBytes == budget.engineOwnedBytes + 1024);
+        assert(budget.decoderReservationBytes == 1024);
+        assert(budget.voiceStateReservationBytes > 0);
+        assert(budget.spatialStateReservationBytes == 0);
+        assert(budget.reservedVoiceBytes ==
+            budget.decoderReservationBytes + budget.voiceStateReservationBytes);
+        assert(budget.committedBytes == budget.engineOwnedBytes + budget.reservedVoiceBytes);
         // A second decoded voice cannot fit and is rejected before native allocation.
         assert(!budgetEngine.PlayFile(wavePath));
         budget = budgetEngine.GetMemoryBudgetStats();
@@ -2833,12 +2841,37 @@ int main()
         budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.currentVoiceReservations == 0);
         assert(budget.reservedVoiceBytes == 0);
+        assert(budget.decoderReservationBytes == 0);
+        assert(budget.voiceStateReservationBytes == 0);
+        assert(budget.spatialStateReservationBytes == 0);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         budgetEngine.Shutdown();
         budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.engineOwnedBytes == 0);
         assert(budget.committedBytes == 0);
         assert(budget.currentVoiceReservations == 0);
+    }
+
+    // DSP effect slots contain fixed reverb/echo delay lines and limiter history.
+    // Admission reserves the configured effect capacity before any bus can publish it.
+    {
+        AudioEngine dspBudgetEngine;
+        AudioEngineConfig dspBudgetConfig{};
+        dspBudgetConfig.noDevice = true;
+        dspBudgetConfig.maxBuses = 1;
+        dspBudgetConfig.maxEffectsPerBus = 2;
+        dspBudgetConfig.timelineBufferFrames = 256;
+        dspBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
+        assert(dspBudgetEngine.Initialize(dspBudgetConfig));
+        const auto dspBudget = dspBudgetEngine.GetMemoryBudgetStats();
+        assert(dspBudget.dspEffectCapacityBytes ==
+            2u * AudioDspChain::EffectSlotMemoryBytes());
+        assert(dspBudget.reverbStateCapacityBytes ==
+            2u * AudioDspChain::ReverbStateMemoryBytes());
+        assert(dspBudget.engineOwnedBytes == dspBudget.timelineBufferBytes +
+            dspBudget.dspScratchBytes + dspBudget.dspEffectCapacityBytes);
+        assert(dspBudget.committedBytes == dspBudget.engineOwnedBytes);
+        dspBudgetEngine.Shutdown();
     }
 
     // Performance profiling reports live voice states, callback CPU timing and
