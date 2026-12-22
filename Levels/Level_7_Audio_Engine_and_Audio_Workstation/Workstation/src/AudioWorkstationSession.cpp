@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioWorkstationSession.hpp"
+#include "GPlatform/Audio/AudioFrameQuantization.hpp"
 
 #include <algorithm>
 #include <array>
@@ -259,7 +260,8 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
         if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || (clip.sourceAssetId.empty() && !ValidProjectUri(clip.sourceUri)) ||
             clip.sourceAssetId.size() > 512 || clip.sourceFingerprint.size() > 256 ||
             clip.sourceSampleRate < 8000 || clip.sourceSampleRate > 384000 || clip.sourceFrameRemainder >= sampleRate ||
-            clip.durationFrames == 0 ||
+            !IsValidAudioFrameRange(clip.timelineStartFrame, clip.timelineStartFrame + clip.durationFrames) ||
+            !IsValidAudioFrameRange(clip.sourceStartFrame, clip.sourceStartFrame + sourceDurationFrames) ||
             !ConvertAudioFrameDeltaWithRemainder(clip.durationFrames, sampleRate, clip.sourceSampleRate, clip.sourceFrameRemainder, sourceDurationFrames, ignoredRemainder) || sourceDurationFrames == 0 ||
             clip.timelineStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
             clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - sourceDurationFrames ||
