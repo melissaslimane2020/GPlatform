@@ -6,7 +6,9 @@ add_library(GPlatform::Visibility ALIAS GPlatformVisibility)
 target_include_directories(GPlatformVisibility
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
 )
-target_link_libraries(GPlatformVisibility PUBLIC GPlatformSceneRendering)
+# Visibility consumes Level 3's CPU spatial candidate contract; it never owns
+# or queries graphics-device resources through this dependency.
+target_link_libraries(GPlatformVisibility PUBLIC GPlatformSceneRendering GPlatform::WorldStreaming)
 target_compile_features(GPlatformVisibility PUBLIC cxx_std_20)
 
 if(MSVC)
@@ -29,7 +31,7 @@ if(GPLATFORM_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.FrustumCulling COMMAND GPlatformFrustumCullingTests)
     set_tests_properties(GPlatform.FrustumCulling PROPERTIES
-        LABELS "renderer;visibility;frustum-culling;bounds"
+        LABELS "renderer;visibility;frustum-culling;bounds;spatial-index"
         TIMEOUT 30
     )
 endif()
