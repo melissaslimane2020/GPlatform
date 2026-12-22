@@ -28,3 +28,7 @@ Level 6 is the sole owner of EngineRuntime, game execution, play-session lifecyc
 Level 6 consumes Level 1 foundational services, Level 2 project/asset contracts, Level 3 World/Scene contracts, Level 5 rendering contracts and Level 7 audio contracts. It must not duplicate those owners' public interfaces or internal state models.
 
 Only the six system directories listed above are declared as Level 6 systems in this snapshot.
+
+## Audio integration boundary
+
+Level 6 owns engine-wide and game/session lifecycle, frame execution and input. Level 7 owns audio engine internals, device streams, voices, mixing, audio clock and recovery. Level 6 orchestrates the audio service through its public contract and must not duplicate audio state or block the frame loop on audio work. See [Level 7 cross-level integration contracts](../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
