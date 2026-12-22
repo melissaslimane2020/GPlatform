@@ -467,3 +467,14 @@ Foundation ليست عادةً الجزء الأكثر ظهوراً للمستخ
 **القاعدة النهائية:** كل خدمة أساسية يجب أن تكون ذات مسؤولية واحدة واضحة، وعقد معلن، ودورة حياة منضبطة، وفشل مفهوم، وأداء قابل للقياس، وتكامل قابل للاختبار. وكل مستوى أعلى يجب أن يستطيع الاعتماد على هذه الخدمات دون معرفة تفاصيلها الداخلية أو إعادة تنفيذها.
 
 بهذا المعنى، Foundation ليست مجرد بداية المستويات؛ إنها الأساس الهندسي الذي يجعل GPlatform منصة إنتاج احترافية متكاملة وقابلة للنمو والثقة والتوزيع التجاري.
+
+
+## CoreEngineRuntime — Foundation lifecycle owner
+
+Level 1 includes CoreEngineRuntime as the platform/application lifecycle host. It coordinates the Foundation service graph through FoundationComposition and exposes a single lifecycle boundary, health probe, snapshots, diagnostics and metrics to applications.
+
+This module is intentionally not the Level 6 game/simulation runtime. Frame scheduling, deterministic simulation, worlds, rendering and gameplay remain Level 6 responsibilities. Level 6 consumes Foundation services; Level 1 must never depend on Level 6.
+
+Public target: GPlatform::CoreEngineRuntime. Public header: GPlatform/CoreEngineRuntime/Engine.hpp. The runtime owns service registration and application lifecycle transitions while delegating dependency resolution, rollback and service-level lifecycle state to the existing LifecycleOrchestrator.
+
+The module is part of the Level 1 aggregate and FoundationSDK consumer graph. Its lifecycle and failure integration tests are registered as GPlatform.CoreEngineRuntime.Lifecycle.
