@@ -31,6 +31,9 @@ public:
     explicit D3D12Backend(bool forceWarp = false) noexcept : m_forceWarp(forceWarp) {}
     ~D3D12Backend() override { Shutdown(); }
     [[nodiscard]] bool Initialize() noexcept override;
+    [[nodiscard]] bool RecoverDevice() noexcept;
+    [[nodiscard]] bool IsRenderThread() const noexcept;
+    [[nodiscard]] HRESULT DeviceRemovedReason() const noexcept;
     [[nodiscard]] bool CreateBuffer(const BackendBufferDesc&, const void*, BackendResourceHandle*) noexcept override;
     [[nodiscard]] bool CreateTexture(const D3D12TextureDesc&, BackendResourceHandle*) noexcept;
     [[nodiscard]] bool CreateDescriptorHeap(const D3D12DescriptorHeapDesc&, BackendResourceHandle*) noexcept;
@@ -69,6 +72,7 @@ private:
     void CollectRetired() noexcept;
     static void ReleaseBuffer(BufferRecord&) noexcept;
     bool m_forceWarp=false,m_initialized=false;
+    HRESULT m_deviceFailureReason=S_OK;
     std::thread::id m_renderThread{};
     Microsoft::WRL::ComPtr<ID3D12Device> m_device;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_queue;

@@ -639,3 +639,36 @@ caching, upload/readback staging workflows, cross-queue ownership transfers,
 swap-chain presentation, device-loss reconstruction, and a general GPU memory
 allocator remain separate work. Callers must not assume those services are supplied
 by these entry points.
+
+
+---
+
+## 18. Implemented DXGI presentation path
+
+The D3D12 backend now includes `D3D12Swapchain` in
+`include/GPlatform/Renderer/D3D12Swapchain.hpp` and
+`src/D3D12Swapchain.cpp`. The presentation owner creates a flip-discard
+DXGI swap chain for an application-owned HWND, allocates one RTV-backed
+backbuffer and one D32 depth target per frame, and exposes the current
+resources and CPU descriptor handles to the render thread.
+
+The frame protocol is explicit: call `PrepareFrame` before recording work,
+record rendering (or `RecordClear` for a basic validated clear path), submit
+the command list through `D3D12Backend::Execute`, then call `Present`.
+A presentation fence value is recorded per backbuffer and waited before that
+backbuffer is reused. Resize drains those frame fences, releases all buffer
+references before `ResizeBuffers`, and rebuilds RTV/depth resources. A zero
+width or height suspends presentation without destroying the chain.
+
+Tearing is enabled only when DXGI reports support and the caller requests
+non-vsynced presentation. Device-removed/reset/hung failures are surfaced
+through `IsDeviceLost` and `DeviceFailureReason`; the backend exposes
+`RecoverDevice` to recreate its device/queue/fence generation, after which
+the swap chain can be rebuilt with `RecreateAfterDeviceRecovery`. Resource
+handles from the old backend generation are invalid after recovery.
+
+The WARP-backed D3D12 backend test now creates a hidden Win32 window and
+exercises backbuffer/depth creation, command-list clear/submit/present,
+fence draining, resize, minimized suspension, and restoration. Hardware
+device-loss recovery still depends on an actual DXGI device-removal event and
+is not simulated by this deterministic WARP presentation test.

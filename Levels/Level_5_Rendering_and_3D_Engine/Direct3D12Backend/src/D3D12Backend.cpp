@@ -8,6 +8,7 @@
 namespace GPlatform::Renderer {
 bool D3D12Backend::Initialize() noexcept {
     if (m_initialized) return CheckRenderThread();
+    m_deviceFailureReason = S_OK;
     Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return false;
     if (m_forceWarp) {
@@ -221,13 +222,23 @@ bool D3D12Backend::Execute(ID3D12CommandList* const* lists, UINT count) noexcept
 }
 bool D3D12Backend::SignalFence() noexcept {
     const auto value = m_nextFenceValue++;
-    if (FAILED(m_queue->Signal(m_fence.Get(), value))) return false;
+    const HRESULT hr = m_queue->Signal(m_fence.Get(), value);
+    if (FAILED(hr)) { m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : hr; return false; }
     m_lastSignaledValue = value; return true;
 }
 bool D3D12Backend::WaitForFence(std::uint64_t value, std::uint32_t timeout) noexcept {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
-    while (m_fence->GetCompletedValue() < value) {
-        if (FAILED(m_fence->SetEventOnCompletion(value, m_fenceEvent))) return false;
+    while (true) {
+        const auto completed = m_fence->GetCompletedValue();
+        if (completed == (std::numeric_limits<std::uint64_t>::max)()) {
+            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : DXGI_ERROR_DEVICE_REMOVED;
+            return false;
+        }
+        if (completed >= value) return true;
+        if (FAILED(m_fence->SetEventOnCompletion(value, m_fenceEvent))) {
+            m_deviceFailureReason = m_device ? m_device->GetDeviceRemovedReason() : E_FAIL;
+            return false;
+        }
         const auto now = std::chrono::steady_clock::now();
         if (now >= deadline) return false;
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
@@ -235,7 +246,6 @@ bool D3D12Backend::WaitForFence(std::uint64_t value, std::uint32_t timeout) noex
             ? (std::numeric_limits<DWORD>::max)() : remaining);
         if (WaitForSingleObject(m_fenceEvent, wait) != WAIT_OBJECT_0) return false;
     }
-    return true;
 }
 bool D3D12Backend::WaitIdle(std::uint32_t timeout) noexcept {
     if (!IsReady() || !CheckRenderThread() || !SignalFence()) return false;
@@ -272,6 +282,13 @@ void D3D12Backend::Shutdown() noexcept {
     m_initialized = false; m_renderThread = {}; m_lastSignaledValue = 0; m_nextFenceValue = 1;
 }
 bool D3D12Backend::CheckRenderThread() const noexcept { return m_renderThread == std::this_thread::get_id(); }
+bool D3D12Backend::IsRenderThread() const noexcept { return CheckRenderThread(); }
+HRESULT D3D12Backend::DeviceRemovedReason() const noexcept { return m_device ? m_device->GetDeviceRemovedReason() : m_deviceFailureReason; }
+bool D3D12Backend::RecoverDevice() noexcept {
+    if (m_initialized && !CheckRenderThread()) return false;
+    Shutdown();
+    return Initialize();
+}
 bool D3D12Backend::IsReady() const noexcept { return m_initialized && m_device && m_queue && m_fence && m_fenceEvent; }
 void* D3D12Backend::MappedData(BackendResourceHandle h) const noexcept {
     if (!IsReady() || !CheckRenderThread() || h.generation != m_generation) return nullptr;

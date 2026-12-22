@@ -1,6 +1,7 @@
 add_library(GPlatformRenderingBackend STATIC
     src/D3D11BackendAdapter.cpp
     src/D3D12Backend.cpp
+    src/D3D12Swapchain.cpp
 )
 target_include_directories(GPlatformRenderingBackend PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
