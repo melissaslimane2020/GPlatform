@@ -57,6 +57,11 @@ void Multiply(const float* a,const float* b,float* out) noexcept {
         for(int k=0;k<4;++k) r[c*4+row]+=a[k*4+row]*b[c*4+k];
     std::memcpy(out,r,sizeof(r));
 }
+void ToColumnMajor(const std::array<float,16>& source,float* destination) noexcept {
+    for(int row=0;row<4;++row)
+        for(int column=0;column<4;++column)
+            destination[column*4+row]=source[row*4+column];
+}
 GLuint Compile(GLenum type,const char* source) noexcept {
     GLuint s=glCreateShader(type); if(!s) return 0;
     glShaderSource(s,1,&source,nullptr); glCompileShader(s);
@@ -344,7 +349,7 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
             auto mat=m_impl->materials.find(item.materialAssetGuid);
             bool blend=mat!=m_impl->materials.end()&&mat->second.transparent;
             const float x=item.worldMatrix[3],y=item.worldMatrix[7],z=item.worldMatrix[11];
-            const float vz=view[2]*x+view[6]*y+view[10]*z+view[14];
+            const float vz=view[8]*x+view[9]*y+view[10]*z+view[11];
             Entry e{i,std::isfinite(vz)?std::abs(vz):0.0f,blend};
             (blend?transparent:opaque).push_back(e);
         }
@@ -378,8 +383,8 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
         Impl::MaterialGpu fallback;auto mat=m_impl->materials.find(item.materialAssetGuid);
         const auto& material=mat==m_impl->materials.end()?fallback:mat->second;
         float world[16]{},v[16]{},p[16]{},vp[16]{},mvp[16]{};
-        std::copy(item.worldMatrix.begin(),item.worldMatrix.end(),world);
-        std::copy(view.begin(),view.end(),v);std::copy(projection.begin(),projection.end(),p);
+        ToColumnMajor(item.worldMatrix,world);
+        ToColumnMajor(view,v);ToColumnMajor(projection,p);
         Multiply(p,v,vp);Multiply(vp,world,mvp);
         glUniformMatrix4fv(m_impl->modelLoc,1,GL_FALSE,world);
         glUniformMatrix4fv(m_impl->mvpLoc,1,GL_FALSE,mvp);
