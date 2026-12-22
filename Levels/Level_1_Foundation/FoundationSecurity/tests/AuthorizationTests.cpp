@@ -1,6 +1,9 @@
 #include <GPlatform/FoundationSecurity/Authorization.hpp>
+#include <GPlatform/FoundationSecurity/AuditTrail.hpp>
 
 #include <cassert>
+#include <thread>
+#include <vector>
 
 using namespace GPlatform::FoundationSecurity;
 
@@ -48,4 +51,37 @@ int main() {
     principal.authenticated = false;
     decision = policy.Evaluate(principal, request, sessions);
     assert(decision.reason == DecisionReason::Unauthenticated);
+
+    // Audit buffer is bounded, ordered, and safe for concurrent writers.
+    AuditTrail audit(256);
+    std::vector<std::thread> writers;
+    for (int worker = 0; worker < 4; ++worker) {
+        writers.emplace_back([&, worker] {
+            for (int item = 0; item < 100; ++item) {
+                AuditRecord record;
+                record.category = "authorization";
+                record.subject = "worker-" + std::to_string(worker);
+                record.tenant = "tenant-1";
+                record.action = "asset.read";
+                record.resource = "project/42/assets/model";
+                record.outcome = AuditOutcome::Denied;
+                record.reason = "concurrency-test";
+                assert(audit.Append(std::move(record)));
+            }
+        });
+    }
+    for (auto& writer : writers) writer.join();
+    const auto records = audit.Snapshot();
+    assert(records.size() == 256);
+    for (std::size_t i = 1; i < records.size(); ++i)
+        assert(records[i - 1].sequence < records[i].sequence);
+    assert(audit.NextSequence() == 401);
+    assert(!audit.Append(AuditRecord{}));
+
+    // A zero-capacity audit sink fails closed to its caller.
+    AuditTrail disabled_audit(0);
+    AuditRecord rejected;
+    rejected.category = "authentication";
+    rejected.action = "login";
+    assert(!disabled_audit.Append(std::move(rejected)));
 }
