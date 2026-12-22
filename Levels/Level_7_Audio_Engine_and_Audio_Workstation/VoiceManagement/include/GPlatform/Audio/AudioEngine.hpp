@@ -619,6 +619,8 @@ public:
     // Multiple independent interruption causes are reference-counted as reason bits.
     // Audio resumes only after every active cause has been cleared.
     [[nodiscard]] bool SetInterruptionActive(AudioInterruptionReason reason, bool active) noexcept;
+    // Host permission bridge: denial suspends retries; a later grant schedules endpoint recovery.
+    [[nodiscard]] bool SetDeviceAccessGranted(bool granted) noexcept;
     [[nodiscard]] AudioInterruptionStats GetInterruptionStats() const noexcept;
     // Background monitor retries the native output device after an unexpected stop.
     [[nodiscard]] AudioDeviceRecoveryStats GetDeviceRecoveryStats() const noexcept;
