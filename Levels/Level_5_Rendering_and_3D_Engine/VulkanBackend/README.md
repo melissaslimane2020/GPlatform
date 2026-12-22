@@ -921,3 +921,36 @@
 
 **GPlatform — Vulkan Backend**  
 **المعيار النهائي: تنفيذ رسومي احترافي يمكن الوثوق به، وقياسه، وتطويره، وتسويقه كجزء من منصة إنتاج عالمية.**
+
+
+---
+
+## Android Vulkan Mesh Resource Path
+
+The Android Vulkan backend now owns a concrete indexed-mesh resource path in
+`VulkanMeshResources.cpp` and its private manager contract
+`VulkanMeshResources.hpp`.
+
+- `AndroidGraphicsBackend::CreateVulkanMesh` validates vertex/index pointers,
+  counts, stride, index element width, byte-count arithmetic, and the bounded
+  upload size before creating GPU resources.
+- Vertex and index payloads are packed into one host-visible staging buffer.
+  Non-coherent host memory is explicitly flushed before transfer submission.
+- Separate device-local vertex and index buffers are allocated, bound to Vulkan
+  memory, and populated with `vkCmdCopyBuffer`.
+- A transfer-to-vertex-input memory dependency makes the uploaded data visible
+  to vertex-attribute and index reads.
+- Upload commands use a dedicated transient command pool, a reusable command
+  buffer, a signaled/recycled fence, and queue submission serialized against
+  the backend's presentation queue.
+- `RecordVulkanMeshDraw` binds both buffers and records an indexed draw into a
+  caller-owned recording command buffer with a compatible graphics pipeline.
+- `DestroyVulkanMesh` waits for submitted device work before releasing buffer
+  objects and their memory. Callers must serialize destruction against any
+  command buffers that have recorded the mesh but have not yet been submitted.
+  Backend shutdown retires all remaining mesh resources before destroying the
+  Vulkan device.
+
+The public C++ mesh API is available only when the Android backend is initialized
+with Vulkan. The OpenGL ES fallback intentionally reports that Vulkan mesh
+creation/drawing is unavailable rather than manufacturing a non-Vulkan handle.
