@@ -36,6 +36,28 @@ int main() {
     assert(graph.Execute(compiled));
     assert((executed == std::vector<int>{1, 2, 3}));
 
+    RenderGraph invalidImported;
+    assert(!invalidImported.CreateResource({"InvalidExternal", true}));
+    const auto external = invalidImported.CreateResource(
+        {"External", true, RenderResourceState::Present});
+    const auto externalReader = invalidImported.AddPass("ExternalReader");
+    assert(external && externalReader);
+    assert(invalidImported.Read(externalReader, external));
+    assert(invalidImported.Compile(&compiled, &error));
+
+    // A later writer must wait for every earlier reader (WAR dependency).
+    RenderGraph writeAfterRead;
+    const auto shared = writeAfterRead.CreateResource(
+        {"Shared", true, RenderResourceState::ShaderRead});
+    const auto readPass = writeAfterRead.AddPass("Read");
+    const auto writePass = writeAfterRead.AddPass("Write");
+    assert(writeAfterRead.Read(readPass, shared));
+    assert(writeAfterRead.Write(writePass, shared, RenderResourceState::RenderTarget));
+    assert(writeAfterRead.Compile(&compiled, &error));
+    assert(compiled.passes[0].pass == readPass);
+    assert(compiled.passes[1].pass == writePass);
+    assert(!compiled.passes[1].barriersBefore.empty());
+
     RenderGraph invalidRead;
     const auto transient = invalidRead.CreateResource({"Transient", false});
     const auto consumer = invalidRead.AddPass("Consumer");
