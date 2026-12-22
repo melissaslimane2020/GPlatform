@@ -21,7 +21,12 @@ constexpr std::uint32_t MaxClips = 100000;
 constexpr std::uint32_t MaxStringBytes = 4096;
 
 void SetError(std::string* error, std::string message) { if (error) *error = std::move(message); }
-bool ValidId(const std::string& id) { return !id.empty() && id.size() <= 256; }
+bool ValidId(const std::string& id) {
+    return !id.empty() && id.size() <= 128 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '-';
+    });
+}
 bool ValidProjectUri(const std::string& uri) {
     if (uri.empty() || uri.size() > 2048 || uri.find('\0') != std::string::npos) return false;
     if (uri.size() >= 2 && ((uri[0] >= 'A' && uri[0] <= 'Z') || (uri[0] >= 'a' && uri[0] <= 'z')) && uri[1] == ':') return false;
@@ -116,6 +121,8 @@ std::vector<std::uint8_t> Encode(const AudioWorkstationSession& session) {
     for (const auto& clip : session.clips) {
         writer.String(clip.id);
         writer.String(clip.trackId);
+        writer.String(clip.sourceAssetId);
+        writer.String(clip.sourceFingerprint);
         writer.String(clip.sourceUri);
         writer.Integer(clip.timelineStartFrame);
         writer.Integer(clip.sourceStartFrame);
@@ -185,7 +192,8 @@ bool Decode(const std::vector<std::uint8_t>& bytes, AudioWorkstationSession& ses
     for (std::uint32_t i = 0; i < clipCount; ++i) {
         AudioWorkstationClip clip;
         std::uint8_t muted{};
-        if (!reader.String(clip.id) || !reader.String(clip.trackId) || !reader.String(clip.sourceUri) ||
+        if (!reader.String(clip.id) || !reader.String(clip.trackId) || !reader.String(clip.sourceAssetId) ||
+            !reader.String(clip.sourceFingerprint) || !reader.String(clip.sourceUri) ||
             !reader.Integer(clip.timelineStartFrame) || !reader.Integer(clip.sourceStartFrame) ||
             !reader.Integer(clip.durationFrames) || !reader.Float(clip.gain) ||
             !reader.Float(clip.pan) || !reader.Integer(muted) || muted > 1) {
@@ -243,7 +251,8 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
         }
     }
     for (const auto& clip : clips) {
-        if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || !ValidProjectUri(clip.sourceUri) ||
+        if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || (clip.sourceAssetId.empty() && !ValidProjectUri(clip.sourceUri)) ||
+            clip.sourceAssetId.size() > 512 || clip.sourceFingerprint.size() > 256 ||
             clip.durationFrames == 0 ||
             clip.timelineStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
             clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
@@ -357,15 +366,20 @@ bool AudioWorkstationSession::RemoveTrack(const std::string& id) {
     return true;
 }
 
-std::filesystem::path AudioWorkstationSessionStore::SessionPath(const std::filesystem::path& root) {
-    return root / ".gplatform" / "audio" / "workstation.session";
+std::filesystem::path AudioWorkstationSessionStore::SessionPath(const std::filesystem::path& root, const std::string& sessionId) {
+    if (!ValidId(sessionId)) return {};
+    return root / ".gplatform" / "audio" / "sessions" / (sessionId + ".gpaudio");
 }
 
 bool AudioWorkstationSessionStore::Save(const std::filesystem::path& root,
     const AudioWorkstationSession& session, std::string* error) {
     if (root.empty() || !session.IsValid(error)) return false;
     std::error_code ec;
-    const auto destination = SessionPath(root);
+    const auto destination = SessionPath(root, session.sessionId);
+    if (destination.empty()) {
+        SetError(error, "Audio session ID is not a safe persistent identifier.");
+        return false;
+    }
     std::filesystem::create_directories(destination.parent_path(), ec);
     if (ec) {
         SetError(error, "Could not create the project audio-session directory: " + ec.message());
@@ -402,12 +416,13 @@ bool AudioWorkstationSessionStore::Save(const std::filesystem::path& root,
 }
 
 bool AudioWorkstationSessionStore::Load(const std::filesystem::path& root,
-    const std::string& expectedProjectId, AudioWorkstationSession& out, std::string* error) {
-    if (root.empty() || !ValidId(expectedProjectId)) {
-        SetError(error, "Project root or expected project ID is invalid.");
+    const std::string& expectedProjectId, const std::string& sessionId,
+    AudioWorkstationSession& out, std::string* error) {
+    if (root.empty() || !ValidId(expectedProjectId) || !ValidId(sessionId)) {
+        SetError(error, "Project root or expected project/session ID is invalid.");
         return false;
     }
-    const auto primaryPath = SessionPath(root);
+    const auto primaryPath = SessionPath(root, sessionId);
     auto readCandidate = [&](const std::filesystem::path& path,
         AudioWorkstationSession& candidate, std::string& failure) {
         std::ifstream stream(path, std::ios::binary | std::ios::ate);
@@ -433,7 +448,7 @@ bool AudioWorkstationSessionStore::Load(const std::filesystem::path& root,
     AudioWorkstationSession candidate;
     std::string primaryError;
     if (readCandidate(primaryPath, candidate, primaryError)) {
-        if (candidate.projectId != expectedProjectId) {
+        if (candidate.projectId != expectedProjectId || candidate.sessionId != sessionId) {
             SetError(error, "Audio session belongs to a different project; refusing cross-project load.");
             return false;
         }
@@ -444,7 +459,7 @@ bool AudioWorkstationSessionStore::Load(const std::filesystem::path& root,
     AudioWorkstationSession recovered;
     std::string backupError;
     if (readCandidate(std::filesystem::path(primaryPath.string() + ".bak"), recovered, backupError) &&
-        recovered.projectId == expectedProjectId) {
+        recovered.projectId == expectedProjectId && recovered.sessionId == sessionId) {
         out = std::move(recovered);
         return true;
     }
