@@ -354,6 +354,7 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
 
     GLint oldViewport[4]{},oldProgram=0,oldVao=0,oldArray=0,oldActive=GL_TEXTURE0,oldTexture0=0,oldDepthFunc=GL_LESS;
     GLint oldBlendSrcRgb=GL_ONE,oldBlendDstRgb=GL_ZERO,oldBlendSrcAlpha=GL_ONE,oldBlendDstAlpha=GL_ZERO;
+    GLfloat oldClearDepth=1.0f;
     GLboolean oldDepth=glIsEnabled(GL_DEPTH_TEST),oldBlend=glIsEnabled(GL_BLEND),oldDepthMask=GL_TRUE;
     glGetIntegerv(GL_VIEWPORT,oldViewport);glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldArray);
@@ -362,10 +363,12 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
     glGetIntegerv(GL_DEPTH_FUNC,&oldDepthFunc);
     glGetIntegerv(GL_BLEND_SRC_RGB,&oldBlendSrcRgb);glGetIntegerv(GL_BLEND_DST_RGB,&oldBlendDstRgb);
     glGetIntegerv(GL_BLEND_SRC_ALPHA,&oldBlendSrcAlpha);glGetIntegerv(GL_BLEND_DST_ALPHA,&oldBlendDstAlpha);
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE,&oldClearDepth);
     glGetBooleanv(GL_DEPTH_WRITEMASK,&oldDepthMask);
     glBindVertexArray(m_impl->vao);
     glViewport(0,0,static_cast<GLsizei>(width),static_cast<GLsizei>(height));
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);glDepthMask(GL_TRUE);
+    glClearDepthf(1.0f);
     GLbitfield clear=clearDepth?GL_DEPTH_BUFFER_BIT:0;if(clearColor)clear|=GL_COLOR_BUFFER_BIT;if(clear)glClear(clear);
     glUseProgram(m_impl->program);glUniform1i(m_impl->textureLoc,0);
 
@@ -399,7 +402,7 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
     for(const auto& e:opaque)submit(e);
     if(!transparent.empty()){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);for(const auto&e:transparent)submit(e);}
     GLenum error=glGetError();
-    glDepthMask(oldDepthMask);glDepthFunc(static_cast<GLenum>(oldDepthFunc));
+    glDepthMask(oldDepthMask);glDepthFunc(static_cast<GLenum>(oldDepthFunc));glClearDepthf(oldClearDepth);
     if(oldDepth)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
     glBlendFuncSeparate(static_cast<GLenum>(oldBlendSrcRgb),static_cast<GLenum>(oldBlendDstRgb),
         static_cast<GLenum>(oldBlendSrcAlpha),static_cast<GLenum>(oldBlendDstAlpha));
