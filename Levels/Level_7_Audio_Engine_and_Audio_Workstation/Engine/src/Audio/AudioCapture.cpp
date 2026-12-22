@@ -299,7 +299,8 @@ AudioCaptureReadResult AudioCaptureStream::Read(
     }
     std::size_t sampleCount = 0, byteCount = 0;
     const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
-    if (!TryGetAudioPcmBufferSize(
+    if (frames > MaxCapturePacketFrames ||
+        !TryGetAudioPcmBufferSize(
             AudioPcmFormat{m_impl->format.sampleRate, m_impl->format.channelLayout},
             frames, sampleCount, byteCount) ||
         m_impl->format.channels != AudioPcmFormat::ChannelCount(
