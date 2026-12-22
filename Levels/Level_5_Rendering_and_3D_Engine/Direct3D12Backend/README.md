@@ -73,7 +73,7 @@
 - التحقق من Feature Levels والامتدادات والخصائص الاختيارية.
 - تهيئة DXGI Factory وإدارة العلاقة بين DXGI وD3D12.
 - توفير معلومات قدرات الجهاز للأنظمة العليا.
-- دعم WARP كخيار اختبار وتشخيص، لا كبديل صامت عن العتاد عند فشل التشغيل.
+- دعم WARP كخيار اختبار وتشخيص صريح، ولا يجوز استبدال جهاز العتاد به بصمت عند فشل التشغيل.
 - تسجيل معلومات المحول والتعريف والقدرات ذات الصلة بالتشخيص.
 
 يجب أن يكون اختيار المحول قابلاً للفهم والتشخيص، وألا يؤدي إلى اختيار جهاز غير مناسب بصمت.
@@ -609,7 +609,7 @@ The current backend implementation exposes concrete Direct3D 12 operations throu
 `D3D12Backend`:
 
 - `CreateTexture` creates 2D textures and texture arrays with explicit dimensions,
-  format, mip count, flags, heap type, and initial state. Upload and readback heaps
+  format, mip count, flags, and initial state on a default GPU heap. Upload and readback heaps
   are restricted to the D3D12-required states and cannot be used with resource flags.
 - `CreateDescriptorHeap` creates typed CBV/SRV/UAV, sampler, RTV, or DSV heaps.
   `GetDescriptor` validates heap generation and descriptor index and returns CPU
