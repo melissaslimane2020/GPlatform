@@ -6,12 +6,15 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 namespace GPlatform::Audio {
 
 // Fixed-capacity, frame-oriented effect rack. Configure it on a control thread,
 // then keep it immutable while ProcessBlock/ProcessFrame is running.
 class AudioEffectProcessingChain final {
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free, "Audio DSP counters must be lock-free");
 public:
     static constexpr std::size_t MaxEffects = 8;
     static constexpr std::size_t MaxChannels = 8;
@@ -67,17 +70,20 @@ public:
 
     [[nodiscard]] bool AddEffect(const EffectConfig& config, std::size_t& index) noexcept {
         if (!IsValid() || m_count == MaxEffects || !Valid(config)) return false;
-        Slot& slot = m_slots[m_count];
-        slot.config = config;
-        slot.delayWritePosition = 0;
-        for (auto& frame : slot.dryDelay) frame.fill(0.0f);
-        index = m_count++;
-        return true;
+        try {
+            auto slot = std::make_unique<Slot>();
+            slot->config = config;
+            index = m_count;
+            m_slots[m_count++] = std::move(slot);
+            return true;
+        } catch (...) {
+            return false;
+        }
     }
 
     [[nodiscard]] bool SetEffect(std::size_t index, const EffectConfig& config) noexcept {
         if (index >= m_count || !Valid(config)) return false;
-        Slot& slot = m_slots[index];
+        Slot& slot = *m_slots[index];
         slot.config = config;
         slot.delayWritePosition = 0;
         for (auto& frame : slot.dryDelay) frame.fill(0.0f);
@@ -86,14 +92,14 @@ public:
 
     [[nodiscard]] bool SetBypassed(std::size_t index, bool bypassed) noexcept {
         if (index >= m_count) return false;
-        m_slots[index].config.bypassed = bypassed;
+        m_slots[index]->config.bypassed = bypassed;
         return true;
     }
 
     [[nodiscard]] bool MoveEffect(std::size_t from, std::size_t to) noexcept {
         if (from >= m_count || to >= m_count) return false;
         if (from == to) return true;
-        Slot moving = std::move(m_slots[from]);
+        auto moving = std::move(m_slots[from]);
         if (from < to) {
             for (std::size_t i = from; i < to; ++i) m_slots[i] = std::move(m_slots[i + 1]);
         } else {
@@ -103,10 +109,18 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool RemoveEffect(std::size_t index) noexcept {
+        if (index >= m_count) return false;
+        for (std::size_t i = index + 1; i < m_count; ++i)
+            m_slots[i - 1] = std::move(m_slots[i]);
+        m_slots[--m_count].reset();
+        return true;
+    }
+
     [[nodiscard]] std::uint64_t TotalLatencyFrames() const noexcept {
         std::uint64_t total = 0;
         for (std::size_t i = 0; i < m_count; ++i)
-            total += m_slots[i].config.latencyFrames;
+            total += m_slots[i]->config.latencyFrames;
         return total;
     }
 
@@ -180,7 +194,7 @@ private:
 
     void ProcessPosition(float* frame, Position position, std::uint64_t& invalid) noexcept {
         for (std::size_t index = 0; index < m_count; ++index) {
-            Slot& slot = m_slots[index];
+            Slot& slot = *m_slots[index];
             EffectConfig& config = slot.config;
             if (config.position != position) continue;
 
@@ -235,7 +249,7 @@ private:
     }
 
     std::uint32_t m_channels = 2;
-    std::array<Slot, MaxEffects> m_slots{};
+    std::array<std::unique_ptr<Slot>, MaxEffects> m_slots{};
     std::size_t m_count = 0;
     std::atomic<std::uint64_t> m_processedFrames{0};
     std::atomic<std::uint64_t> m_processedBlocks{0};
