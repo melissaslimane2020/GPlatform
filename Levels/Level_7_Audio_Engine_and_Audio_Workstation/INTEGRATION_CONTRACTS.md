@@ -71,6 +71,22 @@ Queue-full behavior is defined per command class, not left to caller convention:
 - Cross-level messages must carry stable correlation/session identifiers and generation information where stale messages could otherwise affect a new session.
 - Source files and project assets remain immutable during playback, preview, analysis and recording unless an explicit Level 2-owned edit/import transaction says otherwise.
 
+### 2.3 Callback context and runtime-object lifetime
+
+Every object reachable from a real-time callback must remain alive until the callback has completed its final access. This includes the callback owner/context, engine state, device user data, graph nodes, DSP chains and transition descriptors, scratch/sample buffers, and any voice or bus state reachable through callback-owned pointers.
+
+The implementation follows these rules:
+
+- A callback context is published as one logical generation. Replacing or clearing it first closes callback admission, drains callbacks that already acquired a reader lease, updates the context/function pair while no reader can observe either value, and only then reopens admission. A standalone reader counter is not sufficient: a control thread could observe zero immediately before a new callback increments it.
+- Callback admission and reader ownership use one lock-free atomic gate. The closed bit prevents new readers from entering while the remaining bits count callbacks already admitted. The real-time callback never waits; if admission is closed, it emits a silent block and returns.
+- The control thread may wait for admitted readers to drain. It must never hold a lock that an admitted callback could need while waiting for that drain.
+- Device callback pUserData remains owned by the engine state until the native device has been stopped and uninitialized. Device and notification callbacks must be quiescent before their user data, device context, or engine state is destroyed.
+- Graph nodes and their referenced buffers/chains are detached or made unreachable only after device callback execution has stopped. DSP chain replacement retains retired chains until the callback reader set is quiescent and no transition descriptor references them.
+- Shutdown closes producer/callback admission before teardown, drains admitted producers/readers, stops and joins the native device callback, uninitializes graph nodes, and only then releases graph buffers, DSP chains, buses, voices, and engine state.
+- Device recovery is serialized with shutdown and reinitialization. A device generation change invalidates stale device-scoped observations; it does not invalidate the engine-owned graph or callback context unless the engine itself is shut down.
+- Concurrent public control operations are serialized by the engine lifecycle/control mutex. No operation may publish a new device, callback context, or graph generation after shutdown has closed admission. Reinitialization resets admission only after the prior generation has been fully retired.
+
+The verification contract must include both the ordering of these transitions and a concurrent callback-context replacement test that proves the previous context is not destroyed while a callback still holds it. Static source checks complement, but do not replace, runtime stress/sanitizer testing on supported device backends.
 ## 3. Level 7 ↔ Level 2 — Projects, assets and content management
 
 ### 3.1 Ownership
