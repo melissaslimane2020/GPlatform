@@ -285,3 +285,8 @@ AssetCooking ليس أداة ضغط ملفات؛ إنه عقد الثقة بين
 ## Skeleton cooking artifact
 
 The Level 2-owned `3D/SkeletonCooker` converts a selected CIR mesh's bone list, scene-node ancestry, inverse-bind matrices, and four-slot per-vertex joint influences into the versioned `GPlatform.SkeletonArtifact` schema. Schema version 1 is defined by `3D/SkeletonCooker/schema/gplatform-skeleton-artifact.v1.schema.json`; the C++ validator additionally enforces cross-record hierarchy and weight-sum constraints. The cooked artifact is renderer-neutral and does not own animation playback or GPU skinning.
+
+
+## LOD cooking artifact
+
+The Level 2-owned `3D/LODCooker` generates a renderer-neutral, versioned `GPlatform.LODArtifact` from a selected CIR mesh. The artifact contains an unchanged source level plus deterministic lower-detail mesh levels, strictly descending screen-coverage thresholds, requested and actual triangle ratios, cooked bounds, skinning/morph attributes, and measured maximum/RMS vertex displacement metadata. Its schema is installed under `share/GPlatform/LODCooking/schema`. LOD selection and GPU resource ownership remain outside Level 2.
