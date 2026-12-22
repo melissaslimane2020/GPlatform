@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 using namespace GPlatform::Scene;
 
@@ -68,10 +69,12 @@ namespace
         config.loadRadius = 0;
         config.unloadRadius = 0;
         WorldStreamingSystem streaming(
-            [](WorldRegionKey, World& payload, std::string&)
+            [](WorldRegionKey key, World& payload, std::string&)
             {
                 const EntityId id = payload.CreateEntity("indexed-region");
                 TransformComponent transform;
+                transform.position[0] = static_cast<float>(key.x * 100 + 1);
+                transform.position[2] = static_cast<float>(key.z * 100 + 1);
                 payload.AddComponent<TransformComponent>(id, transform);
                 return true;
             },
