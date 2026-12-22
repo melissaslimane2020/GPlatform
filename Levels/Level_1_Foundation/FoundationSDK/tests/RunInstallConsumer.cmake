@@ -20,7 +20,11 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -S "${TEST_SOURCE_DIRECTORY}" -B "${T
 if(NOT _configure_result EQUAL 0)
     message(FATAL_ERROR "External SDK consumer configure failed (${_configure_result}).\n${_configure_out}\n${_configure_err}")
 endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" --build "${TEST_BINARY_DIRECTORY}/build" --config "${CONFIGURATION}"
+set(_build_command "${CMAKE_COMMAND}" --build "${TEST_BINARY_DIRECTORY}/build")
+if(DEFINED CONFIGURATION AND NOT CONFIGURATION STREQUAL "")
+    list(APPEND _build_command --config "${CONFIGURATION}")
+endif()
+execute_process(COMMAND ${_build_command}
     RESULT_VARIABLE _build_result OUTPUT_VARIABLE _build_out ERROR_VARIABLE _build_err)
 if(NOT _build_result EQUAL 0)
     message(FATAL_ERROR "External SDK consumer build failed (${_build_result}).\n${_build_out}\n${_build_err}")
