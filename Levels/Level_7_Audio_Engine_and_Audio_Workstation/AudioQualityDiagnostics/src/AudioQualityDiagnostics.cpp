@@ -65,7 +65,7 @@ void AudioQualityDiagnostics::RecordCallbackTiming(
     if (deadlineNanoseconds == 0) return;
     const std::uint64_t utilization = elapsedNanoseconds > (std::numeric_limits<std::uint64_t>::max)() / 1000u
         ? 65535u : (elapsedNanoseconds * 1000u) / deadlineNanoseconds;
-    const std::size_t bucket = static_cast<std::size_t>((std::min)(utilization, 1001ull));
+    const std::size_t bucket = static_cast<std::size_t>((std::min<std::uint64_t>)(utilization, 1001u));
     m_utilizationHistogram[bucket].fetch_add(1, std::memory_order_relaxed);
     m_timedCallbacks.fetch_add(1, std::memory_order_relaxed);
     if (elapsedNanoseconds > deadlineNanoseconds)
