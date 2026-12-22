@@ -14,7 +14,6 @@ struct GpAudioPlaybackEngine {
     GPlatform::AudioEngine engine;
     std::mutex mutex;
     std::unordered_map<GpAudioVoiceId, GPlatform::AudioVoice> voices;
-    GpAudioVoiceId nextVoiceId = 1;
 };
 
 namespace {
@@ -169,9 +168,24 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
         }
         AudioVoice voice = engine->engine.PlayFile(path, native);
         if (!voice) return false;
-        const auto id = engine->nextVoiceId++;
-        if (id == 0) return false;
-        engine->voices.emplace(id, std::move(voice));
+        // Use the same process-wide generation token as the native C++ handle.
+        // A separate per-engine counter could alias stale IDs after wraparound.
+        const auto id = voice.GetId();
+        if (id == 0) {
+            (void)voice.Release();
+            return false;
+        }
+        try {
+            const auto [it, inserted] = engine->voices.emplace(id, voice);
+            (void)it;
+            if (!inserted) {
+                (void)voice.Release();
+                return false;
+            }
+        } catch (...) {
+            (void)voice.Release();
+            throw;
+        }
         *out = id;
         return true;
     });
