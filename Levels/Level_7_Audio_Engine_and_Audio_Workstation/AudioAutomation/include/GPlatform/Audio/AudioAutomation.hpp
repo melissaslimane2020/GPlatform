@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Audio/AudioFrameQuantization.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +34,17 @@ namespace GPlatform::Audio
             if (it != m_keys.end() && it->frame == frame) it->value = value;
             else m_keys.insert(it, AudioAutomationKey{frame, value});
             return true;
+        }
+
+        // Time-based authoring is quantized once to an absolute frame using
+        // the shared nearest-ties-up policy. Stored keys remain integer frames.
+        [[nodiscard]] bool InsertAtTime(std::uint64_t timeUnits, std::uint32_t unitsPerSecond,
+            std::uint32_t sampleRate, float value, float minimum = 0.0f, float maximum = 4.0f)
+        {
+            std::uint64_t frame = 0;
+            if (!AudioTimeToFrame(timeUnits, unitsPerSecond, sampleRate, frame,
+                    AudioFrameRounding::NearestTiesUp)) return false;
+            return Insert(frame, value, minimum, maximum);
         }
 
         [[nodiscard]] bool Erase(std::uint64_t frame) noexcept
