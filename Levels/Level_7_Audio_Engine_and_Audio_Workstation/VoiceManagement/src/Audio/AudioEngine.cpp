@@ -141,6 +141,7 @@ struct AudioTimelineSourceNode
     std::atomic<std::uint64_t> producerContentionEvents{0};
     std::atomic<std::uint64_t> overflowEvents{0}, overflowFrames{0};
     std::atomic<std::uint64_t> peakOccupancyFrames{0};
+    AudioQualityDiagnostics stutterDiagnostics;
     std::uint32_t sampleRate = 48000;
     bool initialized = false;
 };
@@ -200,6 +201,7 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
         *outputFrames = frames;
         return;
     }
+    const auto callbackStart = std::chrono::steady_clock::now();
     const std::uint64_t firstMixFrame = source->mixFrames.fetch_add(frames, std::memory_order_relaxed);
     const auto callback = source->callback.load(std::memory_order_acquire);
     void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
@@ -236,11 +238,15 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
         if (consumed < frames) {
             source->underflowEvents.fetch_add(1, std::memory_order_relaxed);
             source->underflowFrames.fetch_add(frames - consumed, std::memory_order_relaxed);
+            source->stutterDiagnostics.RecordUnderrun(frames - consumed);
         }
     } else {
         std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
     }
     LeaveTimelineSourceCallback(*source);
+    const auto callbackElapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - callbackStart).count());
+    const auto callbackDeadline = source->sampleRate == 0 ? 0ull : (static_cast<std::uint64_t>(frames) * 1000000000ull) / source->sampleRate;
+    source->stutterDiagnostics.RecordCallbackTiming(callbackElapsed, callbackDeadline);
     if (inputFrames != nullptr) *inputFrames = 0;
     *outputFrames = frames;
 }
@@ -1644,6 +1650,7 @@ bool AudioEngine::WriteTimelinePcmFrames(const float* input, std::uint64_t frame
     if (framesWritten < frameCount) {
         source.overflowEvents.fetch_add(1, std::memory_order_relaxed);
         source.overflowFrames.fetch_add(frameCount - framesWritten, std::memory_order_relaxed);
+        source.stutterDiagnostics.RecordOverrun(frameCount - framesWritten);
     }
     return framesWritten == frameCount;
 }
@@ -2812,6 +2819,17 @@ AudioDspRuntimeStats AudioEngine::GetBusDspRuntimeStats(const std::string& name)
     result.peakLevel = qualityStats.peakLevel;
     result.rmsLevel = qualityStats.rmsLevel;
     return result;
+}
+AudioStutterStats AudioEngine::GetTimelineStutterStats() const noexcept {
+    if (!m_state) return {};
+    return m_state->timelineSourceNode.stutterDiagnostics.GetStutterStats();
+}
+AudioStutterStats AudioEngine::GetBusStutterStats(const std::string& name) const noexcept {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mutex);
+    const auto it = m_state->buses.find(name);
+    if (!m_state->initialized || it == m_state->buses.end()) return {};
+    return it->second->dspNode.qualityDiagnostics.GetStutterStats();
 }
 AudioQualityDiagnosticsStats AudioEngine::GetBusQualityDiagnosticsStats(const std::string& name) const noexcept {
     if (!m_state) return {};
