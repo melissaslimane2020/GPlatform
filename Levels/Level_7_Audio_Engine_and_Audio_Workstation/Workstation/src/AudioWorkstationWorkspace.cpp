@@ -354,6 +354,13 @@ bool AudioWorkstationWorkspace::AddAutomationLane(AudioWorkstationAutomationLane
         Error(error, "Invalid or duplicate automation lane.");
         return false;
     }
+    const auto targetTrack = std::any_of(session.tracks.begin(), session.tracks.end(),
+        [&](const auto& track) { return track.id == lane.targetId; })
+        ? lane.targetId : ClipTrack(*this, lane.targetId);
+    if (targetTrack.empty() || TrackIsLocked(*this, targetTrack)) {
+        Error(error, "Automation target is missing or belongs to a locked layer.");
+        return false;
+    }
     automation.push_back(std::move(lane));
     if (!IsValid(error)) { automation.pop_back(); return false; }
     ++session.revision;
@@ -365,6 +372,10 @@ bool AudioWorkstationWorkspace::SetAutomationPoint(const std::string& laneId, st
     auto lane = std::find_if(automation.begin(), automation.end(),
         [&](const auto& item) { return item.id == laneId; });
     if (lane == automation.end()) return false;
+    const auto targetTrack = std::any_of(session.tracks.begin(), session.tracks.end(),
+        [&](const auto& track) { return track.id == lane->targetId; })
+        ? lane->targetId : ClipTrack(*this, lane->targetId);
+    if (targetTrack.empty() || TrackIsLocked(*this, targetTrack)) return false;
     auto point = std::lower_bound(lane->points.begin(), lane->points.end(), frame,
         [](const auto& item, std::uint64_t at) { return item.frame < at; });
     if (point != lane->points.end() && point->frame == frame) point->value = value;
