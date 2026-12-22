@@ -1145,6 +1145,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (!m_state->criticalVoiceCommandQueue.Initialize(config.commandQueueCapacity)) {
         m_state->commandQueue.Reset();
         m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     m_state->acceptingVoiceCommands.store(false, std::memory_order_release);
@@ -1232,6 +1233,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (!m_state->audioScratchPool.Initialize(AudioDspChain::MaxChannels * sizeof(float), config.maxBuses, 64)) {
         m_state->commandQueue.Reset();
         m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         m_state->lastError = "Unable to initialize the fixed audio scratch pool.";
         return false;
     }
@@ -1242,7 +1244,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     nativeConfig.noDevice = MA_TRUE;
     nativeConfig.listenerCount = config.maxListeners;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
-    if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
+    if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
     m_state->lastError.clear(); m_state->lastErrorInfo = {};
     m_state->initialized = true; m_state->noDevice = config.noDevice;
     m_state->outputSampleRate = config.sampleRate;
@@ -1260,6 +1263,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             (void)m_state->audioScratchPool.Reset();
             m_state->commandQueue.Reset();
             m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
             return false;
         }
     }
