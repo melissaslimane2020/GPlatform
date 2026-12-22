@@ -53,6 +53,16 @@ The audio callback and other real-time audio execution paths must not perform fi
 
 Cross-level requests enter through a bounded, non-blocking control/data handoff. Graph changes, device changes, resource loading and expensive diagnostics are prepared on non-real-time threads and published through a safe handoff. Queue-full behavior must be explicit and observable; it must never corrupt the stream or silently claim that a command was applied.
 
+Queue-full behavior is defined per command class, not left to caller convention:
+
+- Normal voice-control updates (play, pause, volume, pitch and position) use the bounded normal lane. A full lane returns `QueueFull`; producer CAS contention returns `QueueContended`. Neither result is an accepted command, and callers must not report success or assume eventual application.
+- Voice `Stop` requests use a separately bounded reserved lane with the same configured capacity. Saturation of normal traffic therefore cannot consume the Stop reserve. Both lanes are merged by the engine-assigned monotonic command sequence, preserving submission order across the lanes. If the reserved lane itself is full, submission returns `QueueFull` and increments both the aggregate queue-full counter and `criticalQueueFull`; this is an explicit failure, never a silent drop.
+- Accepted commands are deferred, not discarded, when a consumer batch reaches its configured processing limit. `deferredBatches` records this condition. Accepted means queued, not executed.
+- Bus and voice-group mute operations are synchronous control-plane operations protected by the engine control mutex; they do not enter either bounded voice-command queue and therefore do not have a queue-overflow path. Their boolean result must be checked by the caller.
+- Shutdown closes producer admission and waits for active producers/consumers before resetting either queue. Any accepted but unprocessed commands are counted in `cancelledOnShutdown`; shutdown cancellation is not reported as execution.
+
+`GetVoiceCommandQueueStats()` exposes aggregate depth/capacity, queue-full and contention counts, rejected/executed counts, deferred batches, shutdown cancellations, high-water occupancy, plus the reserved Stop lane's submitted/full/depth/capacity values. Queue depth is an approximate diagnostic snapshot only and must not be used as an admission or correctness check.
+
 ### 2.2 Resource and reference semantics
 
 - Persistent project asset identity is not an audio-engine handle.
