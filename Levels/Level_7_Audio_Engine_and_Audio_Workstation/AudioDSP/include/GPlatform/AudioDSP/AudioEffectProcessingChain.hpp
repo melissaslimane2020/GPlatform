@@ -259,6 +259,31 @@ private:
     std::atomic<std::uint64_t> m_nonFiniteSamples{0};
 };
 
+// Move built-in effects that expose their own wet/dry controls to a fully-wet
+// state before putting their chain behind the rack's generic per-slot mix.
+[[nodiscard]] inline bool PrepareAudioDspChainForRackMix(AudioDspChain& chain) noexcept {
+    if (!chain.IsValid()) return false;
+    for (std::size_t index = 0; index < chain.EffectCount(); ++index) {
+        AudioDspChain::EffectConfig config;
+        if (!chain.GetEffectConfig(index, config)) return false;
+        switch (config.type) {
+        case AudioDspChain::EffectType::Reverb:
+        case AudioDspChain::EffectType::Delay:
+        case AudioDspChain::EffectType::RoomReverb:
+            config.dry = 0.0f;
+            config.wet = 1.0f;
+            break;
+        case AudioDspChain::EffectType::Saturation:
+            config.wet = 1.0f;
+            break;
+        default:
+            break;
+        }
+        if (!chain.SetEffect(index, config)) return false;
+    }
+    return true;
+}
+
 // Adapter for the existing built-in AudioDspChain implementation. The wrapped
 // chain must outlive the rack and have exactly the declared processing channel
 // count. It lets each rack slot host the existing DSP algorithms without

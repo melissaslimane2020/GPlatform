@@ -161,4 +161,7 @@ The rack exposes `ProcessAudioDspChainAdapter` to host the existing built-in
 `AudioDspChain` implementation in an insert slot. The adapter validates the
 wrapped chain's channel count before processing and returns a dry-fallback
 failure for mismatches. The wrapped chain is non-owned and must outlive the
-rack; its own effect configuration must be prepared before audio processing.
+rack. Call `PrepareAudioDspChainForRackMix()` on the control thread before
+processing when the rack owns the dry/wet blend; it sets built-in Reverb, Delay,
+RoomReverb and Saturation stages to fully wet so their internal mix is not
+applied a second time.

@@ -139,6 +139,15 @@ int main() {
     assert(integrated.ProcessFrame(&integratedSample));
     assert(std::abs(integratedSample - 0.25f) < 1.0e-5f);
 
+    AudioDspChain wetOnlyDsp(48000, 1);
+    AudioDspChain::EffectConfig reverb;
+    reverb.type = AudioDspChain::EffectType::Reverb;
+    assert(wetOnlyDsp.AddEffect(reverb, dspIndex));
+    assert(GPlatform::Audio::PrepareAudioDspChainForRackMix(wetOnlyDsp));
+    AudioDspChain::EffectConfig preparedReverb;
+    assert(wetOnlyDsp.GetEffectConfig(0, preparedReverb));
+    assert(preparedReverb.dry == 0.0f && preparedReverb.wet == 1.0f);
+
     AudioDspChain mismatchedDsp(48000, 1);
     AudioEffectProcessingChain mismatchedRack(2);
     builtIn.userData = &mismatchedDsp;
