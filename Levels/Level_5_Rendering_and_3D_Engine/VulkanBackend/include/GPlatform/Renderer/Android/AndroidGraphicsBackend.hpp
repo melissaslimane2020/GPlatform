@@ -58,6 +58,16 @@ public:
      const char* targetEnvironment, const char* expectedSha256, std::uint64_t* moduleHandle, char* diagnostic,
      std::uint32_t diagnosticCapacity, std::uint32_t* requiredBytes) noexcept;
  void DestroyVulkanShaderModule(std::uint64_t moduleHandle) noexcept;
+ // Mesh upload copies CPU data into device-local Vulkan vertex/index buffers via a host-visible staging allocation.
+ // indexElementSize must be 2 (uint16) or 4 (uint32); vertexBytes must equal vertexCount * vertexStride.
+ [[nodiscard]] bool CreateVulkanMesh(const void* vertices, std::size_t vertexBytes,
+     std::uint32_t vertexCount, std::uint32_t vertexStride, const void* indices,
+     std::size_t indexBytes, std::uint32_t indexCount, std::uint32_t indexElementSize,
+     std::uint64_t* meshHandle) noexcept;
+ // commandBuffer must be recording and have a compatible graphics pipeline bound.
+ [[nodiscard]] bool RecordVulkanMeshDraw(void* commandBuffer, std::uint64_t meshHandle,
+     std::uint32_t instanceCount = 1) noexcept;
+ void DestroyVulkanMesh(std::uint64_t meshHandle) noexcept;
  void Shutdown() noexcept;
  [[nodiscard]] GraphicsApi Api() const noexcept;
  [[nodiscard]] GraphicsCapabilities Capabilities() const noexcept;
