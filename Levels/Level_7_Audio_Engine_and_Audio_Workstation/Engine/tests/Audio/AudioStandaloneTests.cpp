@@ -399,6 +399,7 @@ int main()
     config.sampleRate = 48000;
     config.channels = 2;
     config.maxVoices = 1;
+    config.maxEffectsPerBus = 2;
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
     {
