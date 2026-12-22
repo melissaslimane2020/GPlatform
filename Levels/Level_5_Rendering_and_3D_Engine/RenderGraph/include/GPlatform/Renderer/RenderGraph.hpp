@@ -101,65 +101,92 @@ public:
     [[nodiscard]] bool Compile(CompiledRenderGraph* output, std::string* error = nullptr) const {
         if (!output) return Fail(error, "Output graph pointer is null.");
         output->passes.clear();
+
         const std::size_t count = m_passes.size();
         std::vector<std::vector<std::uint32_t>> edges(count);
-        std::vector<std::uint32_t> indegree(count, 0);
         auto addEdge = [&](std::uint32_t from, std::uint32_t to) {
             auto& list = edges[from];
-            if (std::find(list.begin(), list.end(), to) == list.end()) {
+            if (std::find(list.begin(), list.end(), to) == list.end())
                 list.push_back(to);
-                ++indegree[to];
-            }
         };
 
-        struct History { bool initialized; std::uint32_t writer; std::vector<std::uint32_t> readers; };
+        // Resolve explicit constraints first. This lets callers register a consumer
+        // before its producer while still declaring the intended execution order.
+        for (std::uint32_t pass = 0; pass < count; ++pass)
+            for (const auto prerequisite : m_passes[pass].dependencies)
+                addEdge(prerequisite, pass);
+
+        auto sortPasses = [&](std::vector<std::uint32_t>& order) {
+            std::vector<std::uint32_t> indegree(count, 0);
+            for (const auto& outgoing : edges)
+                for (const auto next : outgoing) ++indegree[next];
+
+            std::vector<std::uint32_t> ready;
+            for (std::uint32_t pass = 0; pass < count; ++pass)
+                if (indegree[pass] == 0) ready.push_back(pass);
+
+            order.clear();
+            order.reserve(count);
+            while (!ready.empty()) {
+                const auto current = ready.front();
+                ready.erase(ready.begin());
+                order.push_back(current);
+                for (const auto next : edges[current]) {
+                    if (--indegree[next] == 0) {
+                        const auto position = std::lower_bound(ready.begin(), ready.end(), next);
+                        ready.insert(position, next);
+                    }
+                }
+            }
+            return order.size() == count;
+        };
+
+        std::vector<std::uint32_t> order;
+        if (!sortPasses(order))
+            return Fail(error, "Render graph contains an explicit dependency cycle.");
+
+        struct History {
+            bool initialized;
+            std::uint32_t writer;
+            std::vector<std::uint32_t> readers;
+        };
         std::vector<History> history;
         history.reserve(m_resources.size());
         for (const auto& resource : m_resources)
             history.push_back({resource.desc.imported, InvalidIndex, {}});
 
-        for (std::uint32_t p = 0; p < count; ++p) {
-            const auto& pass = m_passes[p];
-            for (const auto prerequisite : pass.dependencies) addEdge(prerequisite, p);
-            for (const auto& access : pass.accesses) {
+        // Derive RAW, WAR and WAW dependencies in the order already constrained
+        // by explicit dependencies. Registration order breaks otherwise-free ties.
+        for (const auto passIndex : order) {
+            for (const auto& access : m_passes[passIndex].accesses) {
                 if (access.resource >= m_resources.size())
                     return Fail(error, "Pass references an invalid resource.");
-                auto& h = history[access.resource];
+
+                auto& resource = history[access.resource];
                 if (access.write) {
-                    if (h.writer != InvalidIndex) addEdge(h.writer, p);
-                    for (const auto reader : h.readers) addEdge(reader, p);
-                    h.readers.clear();
-                    h.writer = p;
-                    h.initialized = true;
+                    if (resource.writer != InvalidIndex) addEdge(resource.writer, passIndex);
+                    for (const auto reader : resource.readers) addEdge(reader, passIndex);
+                    resource.readers.clear();
+                    resource.writer = passIndex;
+                    resource.initialized = true;
                 } else {
-                    if (!h.initialized)
+                    if (!resource.initialized)
                         return Fail(error, "Resource '" + m_resources[access.resource].desc.name +
                                            "' is read before its first write.");
-                    if (h.writer != InvalidIndex) addEdge(h.writer, p);
-                    h.readers.push_back(p);
+                    if (resource.writer != InvalidIndex) addEdge(resource.writer, passIndex);
+                    resource.readers.push_back(passIndex);
                 }
             }
         }
 
-        // Stable Kahn ordering keeps independent passes deterministic.
-        std::vector<std::uint32_t> ready;
-        for (std::uint32_t i = 0; i < count; ++i)
-            if (indegree[i] == 0) ready.push_back(i);
-        std::vector<std::uint32_t> order;
-        order.reserve(count);
-        while (!ready.empty()) {
-            const auto current = ready.front();
-            ready.erase(ready.begin());
-            order.push_back(current);
-            for (const auto next : edges[current])
-                if (--indegree[next] == 0) {
-                    const auto position = std::lower_bound(ready.begin(), ready.end(), next);
-                    ready.insert(position, next);
-                }
-        }
-        if (order.size() != count) return Fail(error, "Render graph contains a dependency cycle.");
+        if (!sortPasses(order))
+            return Fail(error, "Render graph contains a resource dependency cycle.");
 
-        struct StateHistory { RenderResourceState state; bool wasWrite; bool seen; };
+        struct StateHistory {
+            RenderResourceState state;
+            bool wasWrite;
+            bool seen;
+        };
         std::vector<StateHistory> states;
         states.reserve(m_resources.size());
         for (const auto& resource : m_resources)
@@ -189,6 +216,7 @@ public:
             }
             output->passes.push_back(std::move(compiled));
         }
+
         if (error) error->clear();
         return true;
     }
