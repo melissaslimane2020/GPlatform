@@ -62,7 +62,6 @@ install(DIRECTORY ../LoggingDiagnostics/integrations/include/ DESTINATION ${CMAK
 install(DIRECTORY ../TracingProfiling/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY ../TracingProfiling/Engine/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY ../DependencyGraph/Subsystems/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(DIRECTORY ../DependencyGraph/Subsystems/../include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY ../FoundationComposition/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY ../FoundationSecurity/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY ../FoundationHealth/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
