@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace GPlatform::Audio {
 
@@ -27,7 +28,7 @@ public:
                 if (!chain->AddEffect(effect, ignored)) return nullptr;
             }
             return std::unique_ptr<PreparedAudioDspGraph>(
-                new PreparedAudioDspGraph(std::move(chain)));
+                new PreparedAudioDspGraph(std::move(chain), sampleRate, channels));
         } catch (...) {
             return nullptr;
         }
@@ -38,14 +39,15 @@ public:
     PreparedAudioDspGraph(PreparedAudioDspGraph&&) = delete;
     PreparedAudioDspGraph& operator=(PreparedAudioDspGraph&&) = delete;
 
-    [[nodiscard]] std::uint32_t SampleRate() const noexcept { return m_chain->SampleRate(); }
-    [[nodiscard]] std::uint32_t Channels() const noexcept { return m_chain->Channels(); }
+    [[nodiscard]] std::uint32_t SampleRate() const noexcept { return m_sampleRate; }
+    [[nodiscard]] std::uint32_t Channels() const noexcept { return m_channels; }
     [[nodiscard]] std::size_t EffectCount() const noexcept { return m_chain->EffectCount(); }
 
 private:
     friend class AudioDspGraphExchange;
-    explicit PreparedAudioDspGraph(std::unique_ptr<AudioDspChain> chain) noexcept
-        : m_chain(std::move(chain)) {}
+    explicit PreparedAudioDspGraph(std::unique_ptr<AudioDspChain> chain,
+                                    std::uint32_t sampleRate, std::uint32_t channels) noexcept
+        : m_chain(std::move(chain)), m_sampleRate(sampleRate), m_channels(channels) {}
 
     void ProcessFrame(float* frame, float* scratch) noexcept {
         m_chain->ProcessFrame(frame, scratch);
@@ -53,6 +55,8 @@ private:
     void RecordProcessedBuffer() noexcept { m_chain->RecordProcessedBuffer(); }
 
     std::unique_ptr<AudioDspChain> m_chain;
+    const std::uint32_t m_sampleRate;
+    const std::uint32_t m_channels;
 };
 
 // Single audio-callback consumer and single control-thread producer.
