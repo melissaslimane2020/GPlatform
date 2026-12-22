@@ -21,8 +21,6 @@ std::chrono::milliseconds NextRetryDelay(std::chrono::milliseconds current,
 }
 }
 
-AudioInterruptionController::~AudioInterruptionController() = default;
-
 bool AudioInterruptionController::SetActive(AudioInterruptionReason reason, bool active,
     Transition transition) noexcept {
     const auto bit = static_cast<std::uint8_t>(reason);
