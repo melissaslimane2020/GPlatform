@@ -20,6 +20,15 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
         target_compile_options(GPlatformAudioDspTests PRIVATE -UNDEBUG)
     endif()
     add_test(NAME GPlatform.AudioDSP COMMAND GPlatformAudioDspTests)
+
+    add_executable(GPlatformAudioDspGraphExchangeTests tests/AudioDspGraphExchangeTests.cpp)
+    target_link_libraries(GPlatformAudioDspGraphExchangeTests PRIVATE GPlatformAudioDSP)
+    if(MSVC)
+        target_compile_options(GPlatformAudioDspGraphExchangeTests PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioDspGraphExchangeTests PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioDSP.GraphExchange COMMAND GPlatformAudioDspGraphExchangeTests)
 endif()
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/AudioDSP/"
