@@ -2,6 +2,7 @@
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeChangeDispatcher.hpp"
 #include "GPlatform/Audio/AudioPreviewController.hpp"
+#include "GPlatform/Audio/AudioWorkstationWorkspace.hpp"
 #include "GPlatform/Audio/AudioWaveform.hpp"
 #include "GPlatform/Audio/AudioWaveformEditor.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
@@ -96,6 +97,135 @@ namespace
     std::unordered_map<std::string,Audio::AudioAutomationLane> g_volumeAutomation;
     std::filesystem::path g_loadedMixerStateProject;
     std::size_t g_selected = std::numeric_limits<std::size_t>::max();
+    Audio::AudioWorkstationWorkspace g_workstationWorkspace;
+    std::string g_workstationProjectId;
+    bool g_workstationWorkspaceLoaded = false;
+
+    std::string WorkstationObjectId(const char* prefix, const std::string& assetId)
+    {
+        // Asset GUIDs can contain punctuation outside the Workstation model's
+        // portable ID alphabet. Derive stable, bounded IDs without persisting paths.
+        std::uint64_t hash = 1469598103934665603ull;
+        for (const unsigned char byte : assetId)
+        {
+            hash ^= byte;
+            hash *= 1099511628211ull;
+        }
+        return std::string(prefix) + "-" + std::to_string(hash);
+    }
+
+    bool LoadWorkstationWorkspace()
+    {
+        if (!g_assets || g_projectRoot.empty()) return false;
+        const auto snapshot = g_assets->CaptureSnapshot();
+        if (!snapshot || !snapshot->registryNamespace.IsValid()) return false;
+
+        const std::string projectId = snapshot->registryNamespace.projectId.value;
+        constexpr char SessionId[] = "audio-editor";
+        Audio::AudioWorkstationWorkspace candidate;
+        const auto sessionPath = Audio::AudioWorkstationSessionStore::SessionPath(g_projectRoot, SessionId);
+        const auto workspacePath = Audio::AudioWorkstationWorkspaceStore::WorkspacePath(g_projectRoot, SessionId);
+        std::error_code ec;
+        const bool hasSession = std::filesystem::exists(sessionPath, ec) && !ec;
+        ec.clear();
+        const bool hasWorkspace = std::filesystem::exists(workspacePath, ec) && !ec;
+
+        if (hasSession || hasWorkspace)
+        {
+            std::string error;
+            if (!Audio::AudioWorkstationWorkspaceStore::Load(
+                    g_projectRoot, projectId, SessionId, candidate, &error))
+            {
+                SetStatus(L"Workstation session could not be loaded: " +
+                    std::wstring(error.begin(), error.end()));
+                return false;
+            }
+        }
+        else
+        {
+            candidate.session.projectId = projectId;
+            candidate.session.sessionId = SessionId;
+            candidate.session.sampleRate = 48000;
+        }
+
+        g_workstationWorkspace = std::move(candidate);
+        g_workstationProjectId = projectId;
+        g_workstationWorkspaceLoaded = true;
+        return true;
+    }
+
+    bool SaveWorkstationWorkspace()
+    {
+        if (!g_workstationWorkspaceLoaded || g_projectRoot.empty()) return false;
+        std::string error;
+        if (!Audio::AudioWorkstationWorkspaceStore::Save(
+                g_projectRoot, g_workstationWorkspace, &error))
+        {
+            SetStatus(L"Workstation save failed: " + std::wstring(error.begin(), error.end()));
+            return false;
+        }
+        return true;
+    }
+
+    bool BindSelectedAssetToWorkstation(const AudioAssetRow& row,
+        std::uint32_t sampleRate, double durationSeconds)
+    {
+        if (!g_workstationWorkspaceLoaded || row.guid.empty() ||
+            !std::isfinite(durationSeconds) || durationSeconds <= 0.0 ||
+            sampleRate < 8000 || sampleRate > 384000) return false;
+
+        auto& workspace = g_workstationWorkspace;
+        const std::string trackId = WorkstationObjectId("asset-track", row.guid);
+        const std::string clipId = WorkstationObjectId("asset-clip", row.guid);
+        const auto track = std::find_if(workspace.session.tracks.begin(),
+            workspace.session.tracks.end(), [&](const auto& item) { return item.id == trackId; });
+        if (track == workspace.session.tracks.end())
+        {
+            Audio::AudioWorkstationTrack newTrack;
+            newTrack.id = trackId;
+            newTrack.name = row.relativePath.filename().string();
+            if (!workspace.session.AddTrack(std::move(newTrack))) return false;
+        }
+
+        auto layer = std::find_if(workspace.layers.begin(), workspace.layers.end(),
+            [](const auto& item) { return item.id == "audio-assets"; });
+        if (layer == workspace.layers.end())
+        {
+            Audio::AudioWorkstationLayer newLayer;
+            newLayer.id = "audio-assets";
+            newLayer.name = "Audio Assets";
+            if (!workspace.AddLayer(std::move(newLayer))) return false;
+        }
+        const auto assignedLayer = std::find_if(workspace.layers.begin(), workspace.layers.end(),
+            [](const auto& item) { return item.id == "audio-assets"; });
+        if (assignedLayer != workspace.layers.end() &&
+            std::find(assignedLayer->trackIds.begin(), assignedLayer->trackIds.end(), trackId) ==
+                assignedLayer->trackIds.end() &&
+            !workspace.AssignTrackToLayer(trackId, "audio-assets")) return false;
+
+        const auto clip = std::find_if(workspace.session.clips.begin(),
+            workspace.session.clips.end(), [&](const auto& item) { return item.id == clipId; });
+        if (clip == workspace.session.clips.end())
+        {
+            const long double frameCount = static_cast<long double>(durationSeconds) * sampleRate;
+            if (frameCount < 1.0L ||
+                frameCount > static_cast<long double>(std::numeric_limits<std::uint64_t>::max()))
+                return false;
+            Audio::AudioWorkstationClip newClip;
+            newClip.id = clipId;
+            newClip.trackId = trackId;
+            newClip.sourceAssetId = row.guid;
+            newClip.sourceUri = row.relativePath.generic_string();
+            newClip.durationFrames = static_cast<std::uint64_t>(std::llround(frameCount));
+            if (!workspace.session.AddClip(std::move(newClip))) return false;
+        }
+
+        workspace.session.sampleRate = sampleRate;
+        workspace.editor.selectedTrackId = trackId;
+        workspace.editor.selectedClipId = clipId;
+        workspace.editor.playheadFrame = 0;
+        return SaveWorkstationWorkspace();
+    }
 
     std::uint16_t ReadU16(const std::vector<std::uint8_t>& bytes, std::size_t offset)
     {
@@ -681,6 +811,8 @@ namespace
             details += L"  |  Waveform metadata unavailable (supported here: PCM WAV up to 64 MiB).";
             SetStatus(details);
         }
+        if (hasWaveform && !BindSelectedAssetToWorkstation(row, sampleRate, duration))
+            SetStatus(details + L"  |  Workstation session update failed.");
         if (g_window) InvalidateRect(g_window, nullptr, TRUE);
     }
 
@@ -1305,6 +1437,7 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
     g_assets = &assets;
     g_projectRoot = projectRoot;
     (void)runtime.InitializeAudio();
+    if (!LoadWorkstationWorkspace()) return false;
     LoadMixerState();
 
     if (!g_window)
@@ -1364,12 +1497,16 @@ void StopAudioEditorPreview() noexcept
 void CloseAudioEditorWindow() noexcept
 {
     if(g_window&&!ResolvePendingWaveEdits())return;
+    if (g_workstationWorkspaceLoaded && !SaveWorkstationWorkspace()) return;
     StopPreviewInternal();
     g_audioHistory.Clear();
     if (g_window) DestroyWindow(g_window);
     g_runtime = nullptr;
     g_assets = nullptr;
     g_projectRoot.clear();
+    g_workstationWorkspace = {};
+    g_workstationProjectId.clear();
+    g_workstationWorkspaceLoaded = false;
     g_creatorWorld = nullptr;
     g_creatorEntity = 0;
     g_creatorSourceId.clear();
