@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioPlaybackC.h"
+#include "GPlatform/Audio/AudioEngine.hpp"
 #include "GPlatform/Audio/Detail/AudioIdentity.hpp"
 
 #include <atomic>
@@ -76,6 +77,15 @@ int main() {
     assert(AllocateMonotonicAudioIdentity(boundary) == 0);
     assert(AllocateMonotonicAudioIdentity(boundary) == 0);
 
+    // The mutex-protected allocator used by public request handles has the
+    // same no-wrap boundary behavior.
+    std::uint64_t lockedBoundary = (std::numeric_limits<std::uint64_t>::max)() - 1;
+    assert(AllocateMonotonicAudioIdentity(lockedBoundary) ==
+        (std::numeric_limits<std::uint64_t>::max)() - 1);
+    assert(AllocateMonotonicAudioIdentity(lockedBoundary) ==
+        (std::numeric_limits<std::uint64_t>::max)());
+    assert(AllocateMonotonicAudioIdentity(lockedBoundary) == 0);
+
     const auto wavePath = CreateSilentWaveFile();
     const auto encodedPath = wavePath.u8string();
     const std::string utf8Path(
@@ -123,6 +133,33 @@ int main() {
     assert(gp_audio_voice_release(secondEngine, otherEngineId) == 1);
     gp_audio_engine_destroy(firstEngine);
     gp_audio_engine_destroy(secondEngine);
+
+    // Request IDs and bus-command generations must survive shutdown/reinitialize.
+    GPlatform::AudioEngine nativeEngine;
+    GPlatform::AudioEngineConfig nativeConfig{};
+    nativeConfig.noDevice = true;
+    assert(nativeEngine.Initialize(nativeConfig));
+    const auto oldBusHandle = nativeEngine.GetBusCommandHandle("Master");
+    const auto oldRequestId = nativeEngine.QueueVoicePlayback(wavePath);
+    assert(oldBusHandle);
+    assert(oldRequestId != 0);
+    nativeEngine.Shutdown();
+
+    assert(nativeEngine.Initialize(nativeConfig));
+    const auto newBusHandle = nativeEngine.GetBusCommandHandle("Master");
+    const auto newRequestId = nativeEngine.QueueVoicePlayback(wavePath);
+    assert(newBusHandle);
+    assert(newRequestId != 0);
+    assert(newRequestId != oldRequestId);
+    assert(newBusHandle.generation != oldBusHandle.generation);
+    assert(!nativeEngine.CancelVoicePlaybackRequest(oldRequestId));
+    assert(nativeEngine.CancelVoicePlaybackRequest(newRequestId));
+    assert(nativeEngine.SubmitBusDspGainCommand(oldBusHandle, 0.25f) ==
+        GPlatform::Audio::AudioCommandSubmissionResult::InvalidTarget);
+    assert(nativeEngine.SubmitBusDspGainCommand(newBusHandle, 0.75f) ==
+        GPlatform::Audio::AudioCommandSubmissionResult::Accepted);
+    nativeEngine.Shutdown();
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
     return 0;
