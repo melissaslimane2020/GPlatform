@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <span>
 
@@ -54,7 +55,8 @@ public:
         std::size_t sourceFrames, std::span<float> destination,
         std::size_t& destinationFrames) const noexcept {
         destinationFrames = 0;
-        if (!m_valid || sourceFrames == 0) return sourceFrames == 0;
+        if (!m_valid) return false;
+        if (sourceFrames == 0) return true;
         if (sourceFrames > source.size() / m_sourceChannels) return false;
         const std::size_t outputFrames = RequiredDestinationFrames(sourceFrames);
         if (outputFrames == 0 || outputFrames > destination.size() / m_destinationChannels) return false;
@@ -111,7 +113,7 @@ public:
         case AudioPcmNativeSampleType::Unsigned8:
             return (static_cast<float>(*static_cast<const std::uint8_t*>(bytes)) - 128.0f) / 128.0f;
         case AudioPcmNativeSampleType::Signed16:
-            return static_cast<float>(*static_cast<const std::int16_t*>(bytes)) / 32768.0f;
+            { std::int16_t value{}; std::memcpy(&value, bytes, sizeof(value)); return static_cast<float>(value) / 32768.0f; }
         case AudioPcmNativeSampleType::Signed24: {
             const auto* b = static_cast<const std::uint8_t*>(bytes);
             std::int32_t v = static_cast<std::int32_t>(b[0]) |
@@ -121,14 +123,13 @@ public:
             return static_cast<float>(v) / 8388608.0f;
         }
         case AudioPcmNativeSampleType::Signed32:
-            return static_cast<float>(static_cast<double>(
-                *static_cast<const std::int32_t*>(bytes)) / 2147483648.0);
+            { std::int32_t value{}; std::memcpy(&value, bytes, sizeof(value)); return static_cast<float>(static_cast<double>(value) / 2147483648.0); }
         case AudioPcmNativeSampleType::Float32: {
-            const float value = *static_cast<const float*>(bytes);
+            float value{}; std::memcpy(&value, bytes, sizeof(value));
             return std::isfinite(value) ? value : 0.0f;
         }
         case AudioPcmNativeSampleType::Float64: {
-            const double value = *static_cast<const double*>(bytes);
+            double value{}; std::memcpy(&value, bytes, sizeof(value));
             return std::isfinite(value) ? static_cast<float>(value) : 0.0f;
         }
         }
@@ -145,8 +146,9 @@ public:
                 (std::clamp)(static_cast<int>(std::lrint(value * 127.5f + 127.5f)), 0, 255));
             break;
         case AudioPcmNativeSampleType::Signed16:
-            *static_cast<std::int16_t*>(bytes) = static_cast<std::int16_t>(
+            { const auto encoded = static_cast<std::int16_t>(
                 (std::clamp)(std::lrint(value * 32767.0f), -32768l, 32767l));
+              std::memcpy(bytes, &encoded, sizeof(encoded)); }
             break;
         case AudioPcmNativeSampleType::Signed24: {
             const auto v = static_cast<std::int32_t>(
@@ -159,15 +161,16 @@ public:
             break;
         }
         case AudioPcmNativeSampleType::Signed32:
-            *static_cast<std::int32_t*>(bytes) = static_cast<std::int32_t>(
+            { const auto encoded = static_cast<std::int32_t>(
                 (std::clamp)(std::llround(static_cast<double>(value) * 2147483647.0),
                     -2147483648ll, 2147483647ll));
+              std::memcpy(bytes, &encoded, sizeof(encoded)); }
             break;
         case AudioPcmNativeSampleType::Float32:
-            *static_cast<float*>(bytes) = value;
+            std::memcpy(bytes, &value, sizeof(value));
             break;
         case AudioPcmNativeSampleType::Float64:
-            *static_cast<double*>(bytes) = static_cast<double>(value);
+            { const double encoded = static_cast<double>(value); std::memcpy(bytes, &encoded, sizeof(encoded)); }
             break;
         }
     }
