@@ -50,6 +50,15 @@ int32_t gplatform_android_renderer_create_vulkan_shader_module(GpAndroidRenderer
     uint64_t* module_handle,
     char* diagnostic, uint32_t diagnostic_capacity, uint32_t* required_bytes);
 void gplatform_android_renderer_destroy_vulkan_shader_module(GpAndroidRendererHandle handle, uint64_t module_handle);
+/* Mesh handles are opaque backend tokens. index_element_size is 2 (uint16) or 4 (uint32). */
+int32_t gplatform_android_renderer_create_vulkan_mesh(GpAndroidRendererHandle handle,
+    const void* vertices, uint32_t vertex_bytes, uint32_t vertex_count, uint32_t vertex_stride,
+    const void* indices, uint32_t index_bytes, uint32_t index_count, uint32_t index_element_size,
+    uint64_t* mesh_handle);
+/* command_buffer must be a recording VkCommandBuffer with a compatible graphics pipeline bound. */
+int32_t gplatform_android_renderer_record_vulkan_mesh_draw(GpAndroidRendererHandle handle,
+    void* command_buffer, uint64_t mesh_handle, uint32_t instance_count);
+void gplatform_android_renderer_destroy_vulkan_mesh(GpAndroidRendererHandle handle, uint64_t mesh_handle);
 int32_t gplatform_android_renderer_present_clear(GpAndroidRendererHandle handle, float red, float green, float blue, float alpha);
 int32_t gplatform_android_renderer_resize(GpAndroidRendererHandle handle, ANativeWindow* window);
 uint32_t gplatform_android_renderer_api(GpAndroidRendererHandle handle);
