@@ -21,8 +21,16 @@ public:
                               std::uint32_t indexCount, std::uint32_t indexElementSize,
                               std::uint64_t* handle, const char** error) noexcept;
     void Destroy(std::uint64_t handle) noexcept;
+    [[nodiscard]] bool CreateInstanceBuffer(const void* data, std::size_t byteCount,
+                                            std::uint64_t* handle, const char** error) noexcept;
+    void DestroyInstanceBuffer(std::uint64_t handle) noexcept;
     [[nodiscard]] bool RecordDraw(VkCommandBuffer commandBuffer, std::uint64_t handle,
                                   std::uint32_t instanceCount, const char** error) noexcept;
+    [[nodiscard]] bool RecordInstancedDraw(VkCommandBuffer commandBuffer,
+        std::uint64_t meshHandle, std::uint64_t instanceBufferHandle,
+        std::uint32_t firstIndex, std::uint32_t indexCount,
+        std::uint32_t firstInstance, std::uint32_t instanceCount,
+        const char** error) noexcept;
     void Shutdown() noexcept;
 
 private:
@@ -60,6 +68,7 @@ private:
     std::mutex& m_queueMutex;
     mutable std::mutex m_mutex;
     std::unordered_map<std::uint64_t, Mesh> m_meshes;
+    std::unordered_map<std::uint64_t, BufferAllocation> m_instanceBuffers;
     std::uint64_t m_nextHandle{1};
     bool m_ready{false};
 };
