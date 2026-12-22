@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <stop_token>
@@ -24,6 +25,14 @@ struct HealthReport {
  std::chrono::system_clock::time_point evaluatedAt{}; std::vector<HealthCheckReport> checks;
  std::size_t healthy{0},degraded{0},unhealthy{0},unknown{0}; bool cancelled{false};
 };
+HealthCheck MakeFilesystemHealthCheck(
+    std::string id,
+    std::string component,
+    std::filesystem::path directory,
+    std::uintmax_t minimumAvailableBytes,
+    std::chrono::milliseconds timeout = std::chrono::milliseconds{2000},
+    bool critical = true);
+
 class HealthRegistry final {
 public:
  bool Register(HealthCheck check);
