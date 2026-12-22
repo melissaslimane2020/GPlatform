@@ -1193,9 +1193,10 @@ float CalculateVoiceBusPathGain(const Detail::AudioEngineState& engine,
         if (entry.second && entry.second->solo) { anySolo = true; break; }
     }
     bool underSolo = false;
-    std::string currentName = voice.busName;
-    for (std::size_t depth = 0; depth < engine.buses.size() && !currentName.empty(); ++depth) {
-        const auto it = engine.buses.find(currentName);
+    const std::string* currentName = &voice.busName;
+    for (std::size_t depth = 0; depth < engine.buses.size(); ++depth) {
+        if (currentName == nullptr || currentName->empty()) break;
+        const auto it = engine.buses.find(*currentName);
         if (it == engine.buses.end() || !it->second || !it->second->initialized) return 0.0f;
         const auto& bus = *it->second;
         if (bus.muted) return 0.0f;
@@ -1203,11 +1204,14 @@ float CalculateVoiceBusPathGain(const Detail::AudioEngineState& engine,
         if (!std::isfinite(bus.baseVolume) || bus.baseVolume < 0.0f) return 0.0f;
         gain *= bus.baseVolume;
         if (!std::isfinite(gain)) return 4.0f;
-        if (bus.parentName.empty() || bus.parentName == currentName) break;
-        currentName = bus.parentName;
+        if (bus.parentName.empty() || bus.parentName == *currentName) {
+            if (anySolo && !underSolo) return 0.0f;
+            return std::clamp(gain, 0.0f, 4.0f);
+        }
+        currentName = &bus.parentName;
     }
-    if (anySolo && !underSolo) return 0.0f;
-    return std::clamp(gain, 0.0f, 4.0f);
+    // A cycle or a path longer than the registered bus count is not audible.
+    return 0.0f;
 }
 float EstimateVoiceAudibility(const Detail::AudioEngineState& engine,
     const Detail::AudioVoiceState& voice) noexcept {
