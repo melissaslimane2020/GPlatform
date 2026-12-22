@@ -340,3 +340,16 @@ finished voices cannot be resurrected by `RecoverDecoder()`. The recovery-monito
 regression verifies that Unavailable and Interrupted probes do not start recovery. Run the
 Level 7 audio-only configure/build/CTest commands in the Level 7 README. Do not
 trigger GitHub Actions or any other workflow as part of this verification.
+
+
+## 6. Source-file failure and mutation
+
+The detailed admission, corruption/truncation, unsupported-format, file-mutation,
+recovery, diagnostic, and deterministic-test contract is defined in
+[`AUDIO_SOURCE_FILE_FAILURE_POLICY.md`](AUDIO_SOURCE_FILE_FAILURE_POLICY.md).
+That policy is normative for source-file behavior and must be read together with
+this voice lifecycle state machine. Initial source rejection remains a pre-creation
+error (empty voice); a read/decode failure after publication transitions only the
+affected live voice to `Failed`. Source-file failures never imply output-device
+failure. Do not claim the full source-version policy is implemented until the gap
+section and verification matrix in that document have been closed.
