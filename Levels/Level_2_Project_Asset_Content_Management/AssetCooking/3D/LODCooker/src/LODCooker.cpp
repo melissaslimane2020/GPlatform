@@ -108,6 +108,11 @@ namespace
 
     bool ValidateSource(const AssetImport::CIRMesh& mesh, std::string* error)
     {
+        if (mesh.name.empty() || mesh.name.find('\\0') != std::string::npos)
+        {
+            SetError(error, "LOD source mesh must have a non-empty, NUL-free name.");
+            return false;
+        }
         if (mesh.vertices.size() < 3 || mesh.indices.size() < 3 ||
             mesh.indices.size() % 3 != 0)
         {
