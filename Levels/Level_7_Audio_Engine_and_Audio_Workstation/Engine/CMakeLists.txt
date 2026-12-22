@@ -188,6 +188,19 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
 
     # Link against the shared scripting target to prove that the C ABI symbols
     # are provided by the shared library, not duplicated in GPlatformAudio STATIC.
+    add_executable(GPlatformAudioDeviceBackendContractTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioDeviceBackendContractTests.cpp"
+    )
+    target_link_libraries(GPlatformAudioDeviceBackendContractTests PRIVATE GPlatformAudio)
+    if(MSVC)
+        target_compile_options(GPlatformAudioDeviceBackendContractTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioDeviceBackendContractTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioDeviceBackendContract COMMAND GPlatformAudioDeviceBackendContractTests)
+    set_tests_properties(GPlatform.AudioDeviceBackendContract PROPERTIES
+        LABELS "audio;device;backend;contract;unit")
+
     add_executable(GPlatformAudioCAbiLinkTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioPlaybackCAbiLinkTests.cpp"
     )
