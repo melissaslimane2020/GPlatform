@@ -21,6 +21,7 @@ add_subdirectory(DependencyGraph)
 add_subdirectory(FoundationComposition)
 add_subdirectory(FoundationSecurity)
 add_subdirectory(FoundationHealth)
+add_subdirectory(CoreEngineRuntime)
 
 target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformFoundationContracts
@@ -35,11 +36,11 @@ target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformLevel1DependencyGraph
     GPlatformLevel1FoundationSecurity
     GPlatform::FoundationHealth
+    GPlatform::CoreEngineRuntime
 )
 
 # One supported entry point for downstream tools, editors, players and plugins.
 add_subdirectory(FoundationSDK)
-
 
 # The real editor/player/tool executables consume the foundation composition.
 foreach(_consumer IN ITEMS GPlatform GPlatformPlayer GPlatformCooker)
