@@ -88,6 +88,7 @@ struct GLESSceneRenderer::Impl final
     mutable std::mutex mutex;
     bool initialized=false;
     GLuint program=0;
+    GLuint vao=0;
     GLint modelLoc=-1,mvpLoc=-1,colorLoc=-1,textureLoc=-1,hasTextureLoc=-1;
     std::unordered_map<std::string,MeshGpu> meshes;
     std::unordered_map<std::string,GLuint> textures;
@@ -110,11 +111,13 @@ struct GLESSceneRenderer::Impl final
         if(!TextureSize(src.width,src.height,bytes)||src.rgba8.size()!=bytes) {
             Fail("Texture dimensions or RGBA8 payload are invalid."); return false;
         }
-        GLint oldBinding=0,oldAlignment=4;
+        GLint oldActive=GL_TEXTURE0,oldBinding=0,oldAlignment=4;
+        glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);
+        glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldBinding);
         glGetIntegerv(GL_UNPACK_ALIGNMENT,&oldAlignment);
         GLuint t=0; glGenTextures(1,&t);
-        if(!t) { Fail("Could not allocate GLES texture."); return false; }
+        if(!t) { glActiveTexture(static_cast<GLenum>(oldActive)); Fail("Could not allocate GLES texture."); return false; }
         glBindTexture(GL_TEXTURE_2D,t); glPixelStorei(GL_UNPACK_ALIGNMENT,1);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
@@ -126,6 +129,7 @@ struct GLESSceneRenderer::Impl final
         GLenum e=glGetError();
         glPixelStorei(GL_UNPACK_ALIGNMENT,oldAlignment);
         glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(oldBinding));
+        glActiveTexture(static_cast<GLenum>(oldActive));
         if(e!=GL_NO_ERROR) { glDeleteTextures(1,&t); Fail("GLES texture upload failed."); return false; }
         out=t; return true;
     }
@@ -150,16 +154,24 @@ struct GLESSceneRenderer::Impl final
                r.indexCount>src.indices.size()-r.firstIndex) {
                 Fail("Mesh material range exceeds the index array."); return false;
             }
+        GLint oldVao=0,oldArray=0;
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldArray);
+        glBindVertexArray(vao);
         GLuint ids[2]{}; glGenBuffers(2,ids);
         if(!ids[0]||!ids[1]) {
             if(ids[0]||ids[1]) glDeleteBuffers(2,ids);
+            glBindVertexArray(static_cast<GLuint>(oldVao));
+            glBindBuffer(GL_ARRAY_BUFFER,static_cast<GLuint>(oldArray));
             Fail("Could not allocate GLES mesh buffers."); return false;
         }
         glBindBuffer(GL_ARRAY_BUFFER,ids[0]);
-        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(src.vertices.size()*sizeof(Project::MeshVertex)),src.vertices.data(),GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(src.vertices.size()*sizeof(GLESVertex)),src.vertices.data(),GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ids[1]);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(src.indices.size()*sizeof(std::uint32_t)),src.indices.data(),GL_STATIC_DRAW);
-        GLenum e=glGetError(); glBindBuffer(GL_ARRAY_BUFFER,0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+        GLenum e=glGetError();
+        glBindVertexArray(static_cast<GLuint>(oldVao));
+        glBindBuffer(GL_ARRAY_BUFFER,static_cast<GLuint>(oldArray));
         if(e!=GL_NO_ERROR) { glDeleteBuffers(2,ids); Fail("GLES mesh buffer upload failed."); return false; }
         out.vbo=ids[0]; out.ibo=ids[1]; out.indexCount=static_cast<GLsizei>(src.indices.size());
         try { out.ranges=src.materialRanges; } catch(...) { DeleteMesh(out); return false; }
@@ -179,6 +191,7 @@ struct GLESSceneRenderer::Impl final
         for(auto& x:meshes) DeleteMesh(x.second); meshes.clear();
         for(auto& x:textures) DeleteTexture(x.second); textures.clear();
         for(auto& x:materials) DeleteTexture(x.second.embeddedTexture); materials.clear();
+        if(vao) glDeleteVertexArrays(1,&vao); vao=0;
         if(program) glDeleteProgram(program); program=0; initialized=false;
     }
 };
@@ -211,6 +224,8 @@ bool GLESSceneRenderer::Initialize() noexcept {
        m_impl->textureLoc<0||m_impl->hasTextureLoc<0) {
         m_impl->ReleaseGpu(); m_impl->Fail("GLES shader is missing a required uniform."); return false;
     }
+    glGenVertexArrays(1,&m_impl->vao);
+    if(!m_impl->vao) { m_impl->ReleaseGpu(); m_impl->Fail("Could not allocate GLES vertex array."); return false; }
 
     // Upload assets registered before a context/program became available. Keep
     // CPU assets intact if a GPU upload fails so Initialize can be retried.
@@ -330,12 +345,18 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
         std::stable_sort(transparent.begin(),transparent.end(),[](const Entry&a,const Entry&b){return a.depth>b.depth;});
     } catch(...) {m_impl->Fail("Could not construct GLES draw queues.");return false;}
 
-    GLint oldViewport[4]{},oldProgram=0,oldArray=0,oldElement=0,oldActive=GL_TEXTURE0,oldTexture=0;
+    GLint oldViewport[4]{},oldProgram=0,oldVao=0,oldArray=0,oldActive=GL_TEXTURE0,oldTexture0=0,oldDepthFunc=GL_LESS;
+    GLint oldBlendSrcRgb=GL_ONE,oldBlendDstRgb=GL_ZERO,oldBlendSrcAlpha=GL_ONE,oldBlendDstAlpha=GL_ZERO;
     GLboolean oldDepth=glIsEnabled(GL_DEPTH_TEST),oldBlend=glIsEnabled(GL_BLEND),oldDepthMask=GL_TRUE;
     glGetIntegerv(GL_VIEWPORT,oldViewport);glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldArray);glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&oldElement);
-    glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING,&oldVao);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldArray);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture0);
+    glGetIntegerv(GL_DEPTH_FUNC,&oldDepthFunc);
+    glGetIntegerv(GL_BLEND_SRC_RGB,&oldBlendSrcRgb);glGetIntegerv(GL_BLEND_DST_RGB,&oldBlendDstRgb);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA,&oldBlendSrcAlpha);glGetIntegerv(GL_BLEND_DST_ALPHA,&oldBlendDstAlpha);
     glGetBooleanv(GL_DEPTH_WRITEMASK,&oldDepthMask);
+    glBindVertexArray(m_impl->vao);
     glViewport(0,0,static_cast<GLsizei>(width),static_cast<GLsizei>(height));
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);glDepthMask(GL_TRUE);
     GLbitfield clear=clearDepth?GL_DEPTH_BUFFER_BIT:0;if(clearColor)clear|=GL_COLOR_BUFFER_BIT;if(clear)glClear(clear);
@@ -359,9 +380,9 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
         const auto& mesh=mi->second;
         glBindBuffer(GL_ARRAY_BUFFER,mesh.vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,mesh.ibo);
         glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(2);
-        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,position)));
-        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,normal)));
-        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,texcoord)));
+        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(GLESVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,position)));
+        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(GLESVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,normal)));
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(GLESVertex),reinterpret_cast<const void*>(offsetof(GLESVertex,texcoord)));
         if(mesh.ranges.empty())glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
         else for(const auto& range:mesh.ranges) {
             auto offset=static_cast<std::uintptr_t>(range.firstIndex)*sizeof(std::uint32_t);
@@ -371,12 +392,16 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
     for(const auto& e:opaque)submit(e);
     if(!transparent.empty()){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);for(const auto&e:transparent)submit(e);}
     GLenum error=glGetError();
-    glDepthMask(oldDepthMask);if(oldDepth)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
+    glDepthMask(oldDepthMask);glDepthFunc(static_cast<GLenum>(oldDepthFunc));
+    if(oldDepth)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
+    glBlendFuncSeparate(static_cast<GLenum>(oldBlendSrcRgb),static_cast<GLenum>(oldBlendDstRgb),
+        static_cast<GLenum>(oldBlendSrcAlpha),static_cast<GLenum>(oldBlendDstAlpha));
     if(oldBlend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
     glViewport(oldViewport[0],oldViewport[1],oldViewport[2],oldViewport[3]);
-    glUseProgram(static_cast<GLuint>(oldProgram));glBindBuffer(GL_ARRAY_BUFFER,static_cast<GLuint>(oldArray));
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLuint>(oldElement));
-    glActiveTexture(static_cast<GLenum>(oldActive));glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(oldTexture));
+    glUseProgram(static_cast<GLuint>(oldProgram));glBindVertexArray(static_cast<GLuint>(oldVao));
+    glBindBuffer(GL_ARRAY_BUFFER,static_cast<GLuint>(oldArray));
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(oldTexture0));
+    glActiveTexture(static_cast<GLenum>(oldActive));
     if(error!=GL_NO_ERROR){m_impl->Fail("GLES reported an error while rendering the batch.");return false;}
     m_impl->error.clear();return true;
 }
