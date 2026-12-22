@@ -1,7 +1,7 @@
 # Canonical internal PCM format
 
-**Owner:** Level 7, Audio Engine and Audio Workstation  
-**Public contract:** `Engine/include/GPlatform/Audio/AudioPcmFormat.hpp`
+**Owner:** Level 7, Audio DSP system (shared PCM contract)  
+**Public contract:** `AudioDSP/include/GPlatform/AudioDSP/AudioPcmFormat.hpp`
 
 ## Normative format
 

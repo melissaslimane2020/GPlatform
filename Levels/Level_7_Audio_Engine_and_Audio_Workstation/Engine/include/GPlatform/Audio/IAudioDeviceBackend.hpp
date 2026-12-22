@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPlatform/Audio/AudioPcmFormat.hpp"
+#include "GPlatform/AudioDSP/AudioPcmFormat.hpp"
 
 #include <cstdint>
 #include <string>

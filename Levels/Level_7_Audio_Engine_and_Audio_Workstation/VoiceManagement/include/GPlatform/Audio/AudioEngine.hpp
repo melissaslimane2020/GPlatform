@@ -1,6 +1,6 @@
 #pragma once
 #include "GPlatform/Audio/AudioClock.hpp"
-#include "GPlatform/Audio/AudioPcmFormat.hpp"
+#include "GPlatform/AudioDSP/AudioPcmFormat.hpp"
 #include "GPlatform/Audio/AudioDeviceRecovery.hpp"
 #include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
