@@ -3,6 +3,21 @@
 
 > **هذه الوثيقة عقد منتج ومعمارية مستهدفة طويلة الأمد.** تحدد ما يجب أن يكون عليه Voice Management عند اكتماله كمنظومة احترافية جاهزة للإنتاج والتوزيع والترخيص والدمج التجاري. وهي لا تصف حالة الشيفرة أو الملفات أو الاختبارات أو نسبة الإنجاز في أي وقت. لا يُعد وجود أي تنفيذ دليلاً على استيفاء المتطلبات. جميع المتطلبات الواردة هنا ملزمة للتصميم والتنفيذ والتحقق والقبول.
 
+
+## Public AudioEngine header location
+
+The canonical public declaration of the audio engine is maintained by **VoiceManagement**, at this repository-relative path:
+
+`Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp`
+
+The path below the repository's `Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/` directory is `include/GPlatform/Audio/AudioEngine.hpp`. Consumers include it through the VoiceManagement-owned public include root using:
+
+```cpp
+#include <GPlatform/Audio/AudioEngine.hpp>
+```
+
+This is the public header for `GPlatform::Audio::AudioEngine` and its associated public audio/voice contracts. The physical header is owned here even though the engine implementation is compiled into the `GPlatformAudio` target; the implementation translation unit is `VoiceManagement/src/Audio/AudioEngine.cpp`. Do not create or maintain a duplicate under a repository-root `include/` directory, another level, or a consumer system. Keep the header's include root exported by the owning Level 7 build configuration, and make consumers link the documented audio target rather than compiling or copying this implementation themselves.
+
 ---
 
 ## 1. الهوية والغاية
