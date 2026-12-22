@@ -9,10 +9,10 @@ namespace {
 struct Probe { std::string name; std::vector<std::string>* events; };
 Foundation::FoundationServiceLifecycle<Probe> bind(const std::shared_ptr<Probe>& p) {
     Foundation::FoundationServiceLifecycle<Probe> l;
-    l.initialize=[p](Probe& s){s.events->push_back("init:"+s.name);return Subsystems::Result<void>::Success();};
-    l.start=[p](Probe& s){s.events->push_back("start:"+s.name);return Subsystems::Result<void>::Success();};
-    l.stop=[p](Probe& s){s.events->push_back("stop:"+s.name);return Subsystems::Result<void>::Success();};
-    l.shutdown=[p](Probe& s){s.events->push_back("shutdown:"+s.name);return Subsystems::Result<void>::Success();};
+    l.initialize=[](Probe& s){s.events->push_back("init:"+s.name);return Subsystems::Result<void>::Success();};
+    l.start=[](Probe& s){s.events->push_back("start:"+s.name);return Subsystems::Result<void>::Success();};
+    l.stop=[](Probe& s){s.events->push_back("stop:"+s.name);return Subsystems::Result<void>::Success();};
+    l.shutdown=[](Probe& s){s.events->push_back("shutdown:"+s.name);return Subsystems::Result<void>::Success();};
     return l;
 }
 Subsystems::SubsystemDependency dep(const char* id) {
