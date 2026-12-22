@@ -938,6 +938,7 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
                 // Animated/skinned bounds need pose-aware expansion. Until that
                 // exists, retain those objects rather than risk popping them.
                 if (resource != m_gpuModels.end() && resource->second.hasLocalBounds &&
+                    m_skinningBindings.find(model->assetGuid) == m_skinningBindings.end() &&
                     !resource->second.gpuSkinningEnabled)
                 {
                     const auto worldBounds = FrustumCulling::TransformBounds(

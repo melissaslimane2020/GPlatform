@@ -73,7 +73,7 @@ namespace GPlatform::Renderer
             // Direct3D clip depth is 0..w. The near plane is therefore row 2,
             // while the far plane is row 3 - row 2. Side planes use row 3 +/- row.
             const Matrix clip = Multiply(projection, view);
-            const auto row = [&clip](const std::size_t index, const float sign,
+            const auto row = [&clip](const float sign,
                 const std::size_t other) noexcept
             {
                 return Plane{
@@ -84,12 +84,12 @@ namespace GPlatform::Renderer
                 };
             };
 
-            planes[0] = row(3, 1.0f, 0);  // left
-            planes[1] = row(3, -1.0f, 0); // right
-            planes[2] = row(3, 1.0f, 4);  // bottom
-            planes[3] = row(3, -1.0f, 4); // top
+            planes[0] = row(1.0f, 0);  // left
+            planes[1] = row(-1.0f, 0); // right
+            planes[2] = row(1.0f, 4);  // bottom
+            planes[3] = row(-1.0f, 4); // top
             planes[4] = {clip[8], clip[9], clip[10], clip[11]}; // near
-            planes[5] = row(3, -1.0f, 8); // far
+            planes[5] = row(-1.0f, 8); // far
 
             for (auto& plane : planes)
                 if (!NormalizePlane(plane)) return false;

@@ -3,6 +3,7 @@
 #include "GPlatform/Renderer/SkinningPass.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Renderer/D3D11RenderCore.hpp"
+#include "GPlatform/Scene/RenderSnapshot.hpp"
 #include <DirectXMath.h>
 #include <d3d11.h>
 #include <wrl/client.h>
