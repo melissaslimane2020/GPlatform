@@ -126,6 +126,23 @@ int main() {
     AudioPcmConverter::EncodeSample(nan, &encoded, AudioPcmNativeSampleType::Float32);
     assert(encoded == 0.0f);
 
+    // Allocation sizing rejects malformed formats and unsafe frame/byte budgets.
+    std::size_t checkedSamples = 99, checkedBytes = 99;
+    assert(TryGetAudioPcmBufferSize(source48, 256, checkedSamples, checkedBytes));
+    assert(checkedSamples == 512 && checkedBytes == 512 * sizeof(float));
+    assert(!TryGetAudioPcmBufferSize(source48, 0, checkedSamples, checkedBytes));
+    assert(checkedSamples == 0 && checkedBytes == 0);
+    assert(!TryGetAudioPcmBufferSize(source48, MaxAudioPcmBufferFrames + 1,
+        checkedSamples, checkedBytes));
+    assert(!TryGetAudioPcmBufferSize(7999, 2, 256, checkedSamples, checkedBytes));
+    assert(!TryGetAudioPcmBufferSize(48000, 9, 256, checkedSamples, checkedBytes));
+    assert(!TryGetAudioPcmBufferSize(
+        AudioPcmFormat{48000, AudioPcmChannelLayout::Unknown}, 256,
+        checkedSamples, checkedBytes));
+    assert(!TryGetAudioPcmBufferSize(
+        AudioPcmFormat{48000, static_cast<AudioPcmChannelLayout>(255)}, 256,
+        checkedSamples, checkedBytes));
+
     // Invalid layouts, undersized input and undersized output fail without writes.
     AudioPcmConverter invalid(
         AudioPcmFormat{48000, AudioPcmChannelLayout::Unknown}, source48);
