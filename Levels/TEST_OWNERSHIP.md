@@ -21,7 +21,7 @@ Every active test lives beside the Level/system whose behavior it verifies and l
 - Level 6 CoreEngineRuntime's active runtime lifecycle/fault tests are its `Tests/Runtime` and `Tests/Integration` suites. Former root-Core runtime facade tests remain archived with replacement mappings in `CoreEngineRuntime/Tests/Legacy/README.md`.
 - `SceneCommandProcessor.cpp` is compiled once by `GPlatformSceneCommandProcessorTestSupport` and shared by its parser/command integration tests.
 - Level 7 audio unit/contract tests live with their owning system under `Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio`; `AudioCaptureContractTests.cpp` is registered as `GPlatform.AudioCaptureContract` and links `GPlatform::Audio`.
-- Cross-level ScreenRecorder↔AudioCapture behavior is an integration concern owned by Level 9's recording orchestration. Its real-device end-to-end test belongs under `Level_9_Screen_Recording_and_Content_Creation/tests/Integration` and must link both `GPlatform::ScreenRecorder` and `GPlatform::Audio`; the hardware-dependent integration test is not yet present.
+- Cross-level ScreenRecorder↔AudioCapture behavior is an integration concern owned by Level 9's recording orchestration. `tests/Integration/ScreenRecorderAudioCaptureIntegrationTests.cpp` is registered as `GPlatform.ScreenRecorderAudioCaptureIntegration`, links both `GPlatform::ScreenRecorder` and `GPlatform::Audio`, and is opt-in via `GPLATFORM_RUN_HARDWARE_AUDIO_INTEGRATION_TESTS=1`.
 
 ## Regression gates
 
