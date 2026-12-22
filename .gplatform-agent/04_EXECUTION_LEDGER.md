@@ -120,3 +120,12 @@ For each task append:
 - GPlatform CTest and install-consumer tests were NOT RUN.
 - The isolated CMake fixture verifies alias and export-name semantics only; it does not prove GPlatform's complete build graph or runtime behavior.
 - No GitHub Actions workflow was triggered.
+
+
+## 2026-12-22 — Phase 1 continuation: Engine CMake paths and test ownership
+
+Re-read the current `main` tree at `7ee215b5ce2b6ae8d85584469605b0360a8d7283`. Audited the root desktop graph, FoundationSDK, EventBus, MemoryResources, LoggingDiagnostics, TracingProfiling, Engine/StandaloneEngine, RuntimeBuild, RuntimeExecution, and Android native CMake entry points. Corrected invalid Level 1 relative paths in StandaloneEngine, corrected ContinuousPerformance test source ownership to TracingProfiling, removed five duplicate Engine-side compilations of MemoryResources-owned test sources, and moved the MemoryResources benchmark behind `ENGINE_BUILD_BENCHMARKS`. Confirmed distinct EngineResourceGovernance integration coverage remains linked to Engine.
+
+Static package audit found unresolved imported-target closure gaps: Engine package dependencies on Diagnostics/Configuration are not fully declared; Runtime package does not resolve Engine::Engine; and Audio/EventBus public target closures need a coordinated export strategy. Android native graph still has only interface lifecycle/host coordination and no concrete `libgplatform_runtime.so` producer. These are recorded as open findings; no speculative package export rewrite was applied.
+
+Validation: recursive-tree existence checks for corrected source paths and target/source ownership comparison only. No full Windows/MSVC configure/build/CTest/install consumer, no Android NDK build, and no GitHub Actions workflow was run. Phase 1 remains PARTIAL.

@@ -154,3 +154,30 @@ The isolated CMake fixture validates CMake alias/export semantics only. It does 
 6. Resolve remaining static findings from the Phase 1 report, including the suspicious StandaloneEngine include path and duplicated JobSystem/StandaloneEngine test sources after confirming owner contracts.
 
 **Status: PARTIAL.** The CoreEngineRuntime alias/export collision is corrected in source and the CMake namespace/export behavior is isolated-tested. The complete per-target dependency/test audit and full platform validation remain open.
+
+
+## 2026-12-22 — Target/link, test ownership, package closure and Android follow-up
+
+### Confirmed target/link and test-registration findings
+
+- The root desktop graph configures Level 6 `EngineRuntime/StandaloneEngine` after Level 1 Foundation and before the Level 6 `CoreEngineRuntime`; the Level 6 runtime lifecycle target publicly links `Engine::Engine`. The Engine support target publicly links `EngineMemory::EngineMemory`, `Threads::Threads`, and `GPlatformDiagnostics`, and on Windows/Android also links `GPlatform::Configuration`.
+- `StandaloneEngine/CMakeLists.txt` contained invalid relative references to Level 1 from its nested directory. The diagnostics Engine include path and external test source paths resolved under `Level_6.../EngineRuntime/Levels`, which does not exist. The ContinuousPerformance source was additionally assigned to the wrong owner path: the actual file is under Level 1 `TracingProfiling/tests/Engine`, not `LoggingDiagnostics/tests/Engine`.
+- The Engine test graph compiled five Level 1 MemoryResources unit/security/integration sources a second time as Engine-owned test executables, although the MemoryResources owner CMake already registers those same sources against `GPlatformLevel1MemoryResources`. Those duplicate Engine-side test targets were removed; the distinct `EngineResourceGovernanceTests.cpp` cross-module integration executable remains linked to `Engine::Engine`.
+- The MemoryResources benchmark source was being added inside the Engine test block. It is now gated by the explicit `ENGINE_BUILD_BENCHMARKS` option, not by the correctness-test switch.
+
+### Package export closure findings — still open
+
+- `EngineConfig.cmake.in` currently resolves only Threads and EngineMemory. The Engine exported target has additional public dependencies on Diagnostics and, for Windows/Android configurations, Configuration. The installed Engine package must resolve those targets before consumers use `Engine::Engine`.
+- `GPlatformRuntimeConfig.cmake.in` currently resolves Assimp, nlohmann_json and Threads, but the runtime export set includes the Level 6 CoreEngineRuntime target whose public interface references `Engine::Engine`. The Engine package is not currently found by the runtime package config.
+- The RuntimeBuild export set installs `GPlatformAudio` and `GPlatformLevel1EventBus` while their public interfaces depend on module-owned targets exported by their own packages. The complete imported-target closure must be reconciled as a single coherent package strategy; simply adding `find_dependency` without eliminating duplicate imported target names can cause collisions. No speculative package-config change was made in this pass.
+
+### Android native graph findings — still open
+
+- The Android root returns before the Windows desktop/editor graph and configures JobSystem, Level 7 audio, Vulkan, OpenGLES, LocalizationRuntime, AndroidGameRuntime, and the Level 2 Android asset provider. `GPlatformAndroidNative` is an interface aggregation target over those native components.
+- `AndroidGameRuntime/CMakeLists.txt` currently defines only interface targets for lifecycle/host coordination; it does not compile a concrete game-session host or produce `libgplatform_runtime.so`. The readiness workflow's APK/emulator gate explicitly requires that shared object, so native-library compilation alone cannot prove an Android application runtime is complete.
+- The Android workflow remains manual-only. No workflow was executed.
+
+### Validation limits
+
+- The source-path corrections were checked against the recursive `main` tree and every corrected Level 1 source path exists at its owner location. The duplicate MemoryResources source registrations were removed from the Engine test list.
+- This is static path/ownership validation only. Full Windows/MSVC configure, build, CTest, install and external consumer validation remain unrun in this environment. The package export closure and full 173-file CMake target graph remain incomplete; Phase 1 remains PARTIAL.
