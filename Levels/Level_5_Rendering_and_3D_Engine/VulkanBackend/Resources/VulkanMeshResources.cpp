@@ -314,8 +314,7 @@ bool VulkanMeshResources::CreateInstanceBuffer(const void* data, std::size_t byt
         if (error) *error = kNoDevice;
         return false;
     }
-    if (!data || byteCount == 0 || byteCount > kMaximumMeshUploadBytes ||
-        byteCount > std::numeric_limits<VkDeviceSize>::max()) return false;
+    if (!data || byteCount == 0 || byteCount > kMaximumMeshUploadBytes) return false;
 
     std::lock_guard<std::mutex> lock(m_mutex);
     BufferAllocation allocation;
