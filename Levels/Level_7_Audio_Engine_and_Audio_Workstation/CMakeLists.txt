@@ -10,8 +10,6 @@ add_subdirectory(AudioDeviceRecovery)
 add_subdirectory(AudioQualityDiagnostics)
 add_subdirectory(Engine)
 
-# System 90 workstation playback-control contracts are owned by Level 7.
-# The editor presentation adapter remains in Level 10 and consumes this target.
-if(NOT GPLATFORM_AUDIO_ONLY_BUILD)
-    add_subdirectory(Workstation)
-endif()
+# System 90 owns the platform-independent, project-bound workstation session model.
+# It remains available in audio-only builds; Level 10 consumes it for editor presentation.
+add_subdirectory(Workstation)
