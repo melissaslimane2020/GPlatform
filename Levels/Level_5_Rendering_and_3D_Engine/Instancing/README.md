@@ -41,11 +41,13 @@ The CPU batch is deliberately graphics-API neutral. The D3D11 adapter in
 buffer, invokes the caller's per-group state binder, binds the matrix stream at
 input slot 1, and issues `DrawIndexedInstanced`. The caller's D3D11 input layout
 must declare the four matrix float4 attributes as per-instance data with step
-rate 1. The Vulkan mesh-resource owner exposes matching instance-buffer
-allocation/upload and `vkCmdDrawIndexed` recording with first-instance and
-index-range arguments. GLES 3 and D3D12 still require their renderer submission
-paths to be wired to this shared contract; no backend support is claimed for
-them by the CPU builder alone.
+rate 1. The D3D12 adapter creates an upload-heap instance buffer through the backend,
+updates its mapped contents, binds it at vertex slot 1 and issues
+`DrawIndexedInstanced` with each group's first-instance offset. The Vulkan
+mesh-resource owner exposes host-visible instance-buffer allocation/upload
+and `vkCmdDrawIndexed` recording with first-instance and index-range arguments.
+GLES 3 still requires its renderer submission path to be wired to this shared
+contract; no GLES support is claimed by the CPU builder alone.
 
 ## Verification
 
