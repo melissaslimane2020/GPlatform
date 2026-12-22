@@ -38,4 +38,18 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.RenderSnapshot COMMAND GPlatformRenderSnapshotTests)
     set_tests_properties(GPlatform.RenderSnapshot PROPERTIES
         LABELS "scene;runtime;render;snapshot" TIMEOUT 60)
+
+    add_executable(GPlatformRenderSnapshotIntegrationTests
+        tests/RenderSnapshotIntegrationTests.cpp
+    )
+    target_include_directories(GPlatformRenderSnapshotIntegrationTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include
+    )
+    target_compile_definitions(GPlatformRenderSnapshotIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformRenderSnapshotIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformRenderSnapshotIntegrationTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.RenderSnapshotIntegration
+        COMMAND GPlatformRenderSnapshotIntegrationTests)
+    set_tests_properties(GPlatform.RenderSnapshotIntegration PROPERTIES
+        LABELS "scene;runtime;render;snapshot;integration" TIMEOUT 60)
 endif()
