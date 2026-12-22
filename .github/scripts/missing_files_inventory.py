@@ -92,4 +92,25 @@ def run():
         except Exception as e: errors.append(f"report write {n}: {e}")
     print(f"files={len(files)} levels={len(levels)} systems={len(systems)} confirmed={len(missing)} inferred={len(inferred)} errors={len(errors)}")
     return 0
-if __name__=="__main__": raise SystemExit(run())
+def self_test():
+    import tempfile
+    global ROOT
+    previous=ROOT
+    try:
+        with tempfile.TemporaryDirectory() as temp:
+            ROOT=Path(temp)
+            source=ROOT/"Levels/Level_1_Foundation/Sample/src"
+            source.mkdir(parents=True)
+            (source/"Sample.cpp").write_text('#include "MissingContract.hpp"\\n',encoding="utf-8")
+            (ROOT/"CMakeLists.txt").write_text('add_subdirectory("Levels/Level_1_Foundation/Sample")\\n',encoding="utf-8")
+            run()
+            md=(ROOT/"missing-files-report.md").read_text(encoding="utf-8")
+            assert "MissingContract.hpp" in md, "explicit missing include was not reported"
+            assert "Sample/ARCHITECTURE.md" in md, "inferred documentation gap was not reported"
+            assert "Level_1_Foundation" in md, "Level discovery failed"
+        print("SELF-TEST PASS: reference detection, Level/system discovery, inference and report generation")
+    finally:
+        ROOT=previous
+
+if __name__=="__main__":
+    raise SystemExit(self_test() if "--self-test" in sys.argv else run())
