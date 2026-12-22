@@ -1585,7 +1585,7 @@ int main()
     assert(virtualVoice.GetCursorInPcmFrames(virtualFrames) && virtualFrames == 200);
     AudioSourceClockSnapshot virtualClock{};
     assert(virtualVoice.GetSourceClockSnapshot(virtualClock));
-    assert(virtualClock.source.frame == 200);
+    assert(virtualClock.source.framePosition == 200);
     (void)engine.UpdateVoiceEnvelopes(0.1f);
     AudioVoiceEnvelopeState frozenEnvelope{};
     assert(virtualVoice.GetEnvelopeState(frozenEnvelope));
