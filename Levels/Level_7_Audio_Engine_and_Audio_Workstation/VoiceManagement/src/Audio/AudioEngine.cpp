@@ -799,6 +799,8 @@ struct AudioEngineState {
         memoryBudgetStats.dspBusStateBytes = 0;
         memoryBudgetStats.dspEffectCapacityBytes = 0;
         memoryBudgetStats.reverbStateCapacityBytes = 0;
+        memoryBudgetStats.voicePoolCapacityBytes = 0;
+        memoryBudgetStats.spatialStateCapacityBytes = 0;
         memoryBudgetStats.committedBytes = 0;
         memoryBudgetStats.reservedVoiceBytes = 0;
         memoryBudgetStats.decoderReservationBytes = 0;
@@ -1353,15 +1355,19 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         static_cast<std::uint64_t>(AudioDspChain::ReverbStateMemoryBytes());
     const std::uint64_t dspBusStateBytes = static_cast<std::uint64_t>(config.maxBuses) *
         static_cast<std::uint64_t>(sizeof(Detail::AudioBusState) + sizeof(AudioDspChain));
-    if (timelineBytes > config.memoryBudgetBytes ||
-        scratchBytes > config.memoryBudgetBytes - timelineBytes ||
-        dspBusStateBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes ||
-        dspCapacityBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes - dspBusStateBytes) {
-        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP bus state, scratch, crossfade and reverb effect capacity.";
+    const std::uint64_t pooledVoiceCount = static_cast<std::uint64_t>(config.maxPooledVoices);
+    const std::uint64_t voicePoolCapacityBytes = pooledVoiceCount *
+        static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState) +
+            sizeof(std::shared_ptr<Detail::AudioVoiceState>));
+    const std::uint64_t spatialStateCapacityBytes = pooledVoiceCount *
+        static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState));
+    const std::uint64_t fixedBytes = timelineBytes + scratchBytes + dspBusStateBytes + dspCapacityBytes;
+    if (fixedBytes > config.memoryBudgetBytes ||
+        voicePoolCapacityBytes > config.memoryBudgetBytes - fixedBytes) {
+        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP state/crossfade capacity and the bounded voice pool.";
         return false;
     }
-    const std::uint64_t engineOwnedBytes =
-        timelineBytes + scratchBytes + dspBusStateBytes + dspCapacityBytes;
+    const std::uint64_t engineOwnedBytes = fixedBytes + voicePoolCapacityBytes;
     m_state->memoryBudgetStats = {};
     m_state->memoryBudgetStats.budgetBytes = config.memoryBudgetBytes;
     m_state->memoryBudgetStats.timelineBufferBytes = timelineBytes;
@@ -1369,6 +1375,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->memoryBudgetStats.dspBusStateBytes = dspBusStateBytes;
     m_state->memoryBudgetStats.dspEffectCapacityBytes = dspCapacityBytes;
     m_state->memoryBudgetStats.reverbStateCapacityBytes = reverbCapacityBytes;
+    m_state->memoryBudgetStats.voicePoolCapacityBytes = voicePoolCapacityBytes;
+    m_state->memoryBudgetStats.spatialStateCapacityBytes = spatialStateCapacityBytes;
     m_state->memoryBudgetStats.engineOwnedBytes = engineOwnedBytes;
     m_state->memoryBudgetStats.committedBytes = engineOwnedBytes;
     m_state->memoryBudgetStats.peakCommittedBytes = engineOwnedBytes;
@@ -1933,11 +1941,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     } allocationRequest(m_state->voiceAllocationStats);
     std::shared_ptr<Detail::AudioVoiceState> voice;
     bool reusedVoiceSlot = false;
+    bool voiceStatePooled = false;
     for (const auto& slot : m_state->voicePool) {
         if (slot.use_count() == 1 && !slot->initialized.load(std::memory_order_acquire) &&
             !slot->lifecycleRegistered) {
             voice = slot;
             reusedVoiceSlot = true;
+            voiceStatePooled = true;
             break;
         }
     }
@@ -1946,6 +1956,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             voice = std::make_shared<Detail::AudioVoiceState>();
             if (m_state->voicePool.size() < m_state->maxPooledVoices) {
                 m_state->voicePool.emplace_back(voice);
+                voiceStatePooled = true;
                 ++m_state->voicePoolStats.newlyAllocatedVoices;
                 m_state->voicePoolStats.pooledSlots = m_state->voicePool.size();
                 m_state->voicePoolStats.peakPooledSlots = (std::max)(
@@ -2180,10 +2191,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         return {};
     }
     const std::uint64_t decoderReservationBytes = perDecoderReservationBytes * 2u;
-    const std::uint64_t voiceStateReservationBytes =
-        static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState));
+    // Pooled objects and their shared_ptr index storage are pre-reserved in
+    // engineOwnedBytes. Only an overflow voice outside that bounded pool needs
+    // a per-admission state charge.
+    const std::uint64_t voiceStateReservationBytes = voiceStatePooled
+        ? 0 : static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState));
     const std::uint64_t spatialStateReservationBytes =
-        (options.spatialized || options.spatialBlend > 0.0f)
+        (!voiceStatePooled && (options.spatialized || options.spatialBlend > 0.0f))
         ? static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState)) : 0;
     if (decoderReservationBytes > (std::numeric_limits<std::uint64_t>::max)() -
         voiceStateReservationBytes) {
