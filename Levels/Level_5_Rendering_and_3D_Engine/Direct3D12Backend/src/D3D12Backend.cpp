@@ -152,8 +152,9 @@ bool D3D12Backend::CreateSampler(BackendResourceHandle heap, std::uint32_t index
 bool D3D12Backend::TransitionResource(ID3D12GraphicsCommandList* list, BackendResourceHandle h,
     D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after, UINT subresource) const noexcept {
     if (!IsReady() || !CheckRenderThread() || !list || before == after || h.generation != m_generation) return false;
+    // CreateBuffer currently allocates upload-heap resources, which must remain in
+    // GENERIC_READ and cannot legally participate in transition barriers.
     ID3D12Resource* resource = GetTexture(h);
-    if (!resource) resource = GetBuffer(h);
     if (!resource) return false;
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
