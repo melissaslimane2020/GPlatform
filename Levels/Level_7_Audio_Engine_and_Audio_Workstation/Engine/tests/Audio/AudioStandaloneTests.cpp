@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioEngine.hpp"
+#include "GPlatform/Audio/AudioVoicePriorityPolicy.hpp"
 #include "GPlatform/Audio/AudioPlaybackC.h"
 #include "GPlatform/Audio/AudioPlaybackQueue.hpp"
 #include "GPlatform/AudioDSP/AudioDspChain.hpp"
@@ -765,6 +766,32 @@ int main()
 
     const auto wavePath = std::filesystem::temp_directory_path() / "gplatform-audio-voice-transport.wav";
     WriteTestWave(wavePath);
+
+    // The policy is a total, deterministic ordering: priority, audibility,
+    // age, then immutable voice identity. Incoming priority must be strictly higher.
+    {
+        using GPlatform::Audio::Detail::AudioVoiceStealCandidate;
+        using GPlatform::Audio::Detail::IsBetterVoiceStealVictim;
+        using GPlatform::Audio::Detail::CanStealForIncomingPriority;
+        using GPlatform::Audio::Detail::CalculateVoiceAudibility;
+        const AudioVoiceStealCandidate lowPriority{0.2f, 1.0f, 200, 8};
+        const AudioVoiceStealCandidate highPriorityQuiet{0.5f, 0.01f, 100, 3};
+        assert(IsBetterVoiceStealVictim(lowPriority, highPriorityQuiet));
+        const AudioVoiceStealCandidate quiet{0.5f, 0.1f, 200, 8};
+        const AudioVoiceStealCandidate loud{0.5f, 0.8f, 100, 1};
+        assert(IsBetterVoiceStealVictim(quiet, loud));
+        const AudioVoiceStealCandidate older{0.5f, 0.1f, 100, 9};
+        const AudioVoiceStealCandidate newer{0.5f, 0.1f, 200, 1};
+        assert(IsBetterVoiceStealVictim(older, newer));
+        const AudioVoiceStealCandidate stableId{0.5f, 0.1f, 100, 2};
+        assert(IsBetterVoiceStealVictim(stableId, older));
+        assert(CanStealForIncomingPriority(0.6f, 0.5f));
+        assert(!CanStealForIncomingPriority(0.5f, 0.5f));
+        assert(!CanStealForIncomingPriority(0.4f, 0.5f));
+        assert(CalculateVoiceAudibility(1.0f, 0.5f, 0.5f, 0.8f, 1.0f, 0.5f, false) == 0.1f);
+        assert(CalculateVoiceAudibility(1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true) == 0.0f);
+        assert(CalculateVoiceAudibility(1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, false) == 1.0f);
+    }
 
     // Intelligent stealing compares eligible voices at equal priority and
     // selects the quietest victim while preserving the louder voice.
