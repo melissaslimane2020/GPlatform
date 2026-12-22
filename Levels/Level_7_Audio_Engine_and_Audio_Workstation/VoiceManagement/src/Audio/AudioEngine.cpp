@@ -1319,7 +1319,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     constexpr std::uint64_t scratchStrideBytes = 64; // 32-byte max-channel block aligned to 64.
     const std::uint64_t scratchBytes = scratchStrideBytes * config.maxBuses;
     const std::uint64_t dspSlotBytes = static_cast<std::uint64_t>(AudioDspChain::EffectSlotMemoryBytes());
-    const std::uint64_t dspSlotCount = static_cast<std::uint64_t>(config.maxBuses) * config.maxEffectsPerBus;
+    // DSP chain replacement keeps the old chain alive during the callback
+    // crossfade, so peak admission must cover two complete configured chains.
+    const std::uint64_t dspSlotCount = static_cast<std::uint64_t>(config.maxBuses) *
+        config.maxEffectsPerBus * 2u;
     if (dspSlotCount != 0 && dspSlotBytes >
         (std::numeric_limits<std::uint64_t>::max)() / dspSlotCount) {
         m_state->lastError = "Audio DSP memory capacity calculation overflowed.";
@@ -1328,17 +1331,22 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     const std::uint64_t dspCapacityBytes = dspSlotCount * dspSlotBytes;
     const std::uint64_t reverbCapacityBytes = dspSlotCount *
         static_cast<std::uint64_t>(AudioDspChain::ReverbStateMemoryBytes());
+    const std::uint64_t dspBusStateBytes = static_cast<std::uint64_t>(config.maxBuses) *
+        static_cast<std::uint64_t>(sizeof(Detail::AudioBusState) + sizeof(AudioDspChain));
     if (timelineBytes > config.memoryBudgetBytes ||
         scratchBytes > config.memoryBudgetBytes - timelineBytes ||
-        dspCapacityBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes) {
-        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP scratch and configured DSP/reverb effect capacity.";
+        dspBusStateBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes ||
+        dspCapacityBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes - dspBusStateBytes) {
+        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP bus state, scratch, crossfade and reverb effect capacity.";
         return false;
     }
-    const std::uint64_t engineOwnedBytes = timelineBytes + scratchBytes + dspCapacityBytes;
+    const std::uint64_t engineOwnedBytes =
+        timelineBytes + scratchBytes + dspBusStateBytes + dspCapacityBytes;
     m_state->memoryBudgetStats = {};
     m_state->memoryBudgetStats.budgetBytes = config.memoryBudgetBytes;
     m_state->memoryBudgetStats.timelineBufferBytes = timelineBytes;
     m_state->memoryBudgetStats.dspScratchBytes = scratchBytes;
+    m_state->memoryBudgetStats.dspBusStateBytes = dspBusStateBytes;
     m_state->memoryBudgetStats.dspEffectCapacityBytes = dspCapacityBytes;
     m_state->memoryBudgetStats.reverbStateCapacityBytes = reverbCapacityBytes;
     m_state->memoryBudgetStats.engineOwnedBytes = engineOwnedBytes;
