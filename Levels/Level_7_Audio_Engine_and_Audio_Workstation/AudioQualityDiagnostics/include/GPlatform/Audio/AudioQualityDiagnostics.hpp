@@ -41,6 +41,7 @@ public:
     void RecordUnderrun(std::uint64_t missingFrames) noexcept;
     void RecordOverrun(std::uint64_t droppedFrames) noexcept;
     [[nodiscard]] AudioStutterStats GetStutterStats() const noexcept;
+    void ResetStutterStats() noexcept;
 
 private:
     static void UpdateMaximum(std::atomic<float>& target, float value) noexcept;
