@@ -34,7 +34,12 @@ int main() {
     assert(compiled.passes[0].barriersBefore.size() == 2); // Undefined -> first-use states.
     assert(compiled.passes[1].pass == lighting);
     assert(!compiled.passes[1].barriersBefore.empty());
-    assert(graph.Execute(compiled));
+    std::size_t appliedBarriers = 0;
+    assert(graph.Execute(compiled, [&](const RenderBarrier&) {
+        ++appliedBarriers;
+        return true;
+    }));
+    assert(appliedBarriers == 4);
     assert((executed == std::vector<int>{1, 2, 3}));
 
     RenderGraph invalidImported;
