@@ -450,6 +450,7 @@ bool AudioWorkstationWorkspaceStore::Load(const std::filesystem::path& root,
     std::string primaryError;
     if (!ReadWorkspace(path, candidate, &primaryError)) {
         AudioWorkstationWorkspace recovered;
+        recovered.session = candidate.session; // Keep canonical track/clip data while recovering editor metadata.
         std::string backupError;
         if (!ReadWorkspace(std::filesystem::path(path.string() + ".bak"), recovered, &backupError) ||
             recovered.session.projectId != projectId || recovered.session.sessionId != sessionId) {
