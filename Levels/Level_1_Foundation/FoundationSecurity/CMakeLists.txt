@@ -2,6 +2,7 @@ find_package(Threads REQUIRED)
 
 add_library(GPlatformLevel1FoundationSecurity INTERFACE)
 add_library(GPlatform::Level1::FoundationSecurity ALIAS GPlatformLevel1FoundationSecurity)
+target_link_libraries(GPlatformLevel1FoundationSecurity INTERFACE Threads::Threads)
 
 target_compile_features(GPlatformLevel1FoundationSecurity INTERFACE cxx_std_20)
 target_include_directories(GPlatformLevel1FoundationSecurity INTERFACE
