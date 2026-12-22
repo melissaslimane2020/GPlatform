@@ -152,7 +152,7 @@ endif()
 # Its tests (when enabled) must inherit the same MSVC runtime as every later target.
 add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/CommandHistoryStore)
 
-if(GPLATFORM_BUILD_TESTS)
+if(GPLATFORM_BUILD_TESTS OR GPLATFORM_AUDIO_BUILD_TESTS)
     enable_testing()
 endif()
 
