@@ -30,6 +30,7 @@ private:
         VkBuffer buffer{VK_NULL_HANDLE};
         VkDeviceMemory memory{VK_NULL_HANDLE};
         VkDeviceSize allocationSize{0};
+        VkMemoryPropertyFlags memoryProperties{0};
     };
     struct Mesh {
         BufferAllocation vertex;
@@ -61,6 +62,5 @@ private:
     std::unordered_map<std::uint64_t, Mesh> m_meshes;
     std::uint64_t m_nextHandle{1};
     bool m_ready{false};
-    const char* m_lastError{"Vulkan mesh resources are not initialized."};
 };
 } // namespace GPlatform::Renderer::Android::Detail
