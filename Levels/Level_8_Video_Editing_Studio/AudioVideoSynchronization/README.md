@@ -631,3 +631,7 @@
 ## 29. قاعدة تفسير هذه المواصفة
 
 هذه الوثيقة تصف **المنتج النهائي المطلوب** حصراً. لا تُستخدم لتقرير حالة التنفيذ، ولا لإثبات اكتمال أي مكوّن. يجب تحويل كل متطلب إلى عقد واضح واختبار قابل للتكرار ومعيار قبول يمكن قياسه. لا يجوز خفض متطلبات الدقة أو الاستقرار أو سلامة البيانات بصمت بسبب قيد تنفيذي؛ يجب توثيق القيد ومعالجته هندسياً أو تحديد نطاق دعم صريح قبل تقديم المنتج على أنه جاهز للإنتاج.
+
+## Level 7 audio ownership boundary
+
+This system owns the video-editing timeline's audio/video synchronization policy and project-time mapping. Level 7 owns audio sample execution, mixing, device streams and the audio sample clock. Use Level 7's public audio contracts for timestamped PCM and clock anchors; do not introduce a second audio engine, mixer or device manager. Offline export must use deterministic project-time conversion. See [Level 7 cross-level integration contracts](../../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
