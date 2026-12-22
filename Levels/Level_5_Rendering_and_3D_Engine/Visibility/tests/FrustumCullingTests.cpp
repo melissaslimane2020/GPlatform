@@ -95,7 +95,7 @@ int main()
     // Level 5 visibility consumes Level 3's CPU broad-phase index directly.
     GPlatform::Scene::WorldSpatialIndex spatialIndex({10.0, 64, 64});
     const GPlatform::Scene::WorldSpatialBounds spatialBounds{
-        {{-2.0, -2.0, -2.0}}, {{2.0, 2.0, 2.0}}
+        {-2.0, -2.0, -2.0}, {2.0, 2.0, 2.0}
     };
     if (!spatialIndex.Upsert(77, {0, 0}, spatialBounds)) return 8;
     const auto spatialCandidates = FrustumCulling::QuerySpatialCandidates(
