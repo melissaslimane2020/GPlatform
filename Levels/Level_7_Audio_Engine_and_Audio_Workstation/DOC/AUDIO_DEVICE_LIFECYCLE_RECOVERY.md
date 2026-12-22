@@ -20,10 +20,10 @@ context/device, then reconnects it to the same engine graph.
 
 | Condition | Detection / entry point | Control-plane response |
 | --- | --- | --- |
-| Physical disconnect | miniaudio stopped notification, stopped/uninitialized device state, or failed endpoint-info query | Mark recovery pending; stop and uninitialize the old endpoint; recreate context and default playback device; restart |
+| Physical disconnect | miniaudio stopped notification or stopped/uninitialized device state | Mark recovery pending; stop and uninitialize the old endpoint; recreate context and default playback device; restart |
 | Reconnect / default endpoint change | Recovery polling and rerouted notification | Recreate the context/device pair; retry with bounded exponential backoff |
 | Device invalidation | Stopped/rerouted notification or endpoint query failure | Never reuse the invalid native handle; destroy it and open a new endpoint |
-| Driver reset | Device leaves started state or endpoint query fails | Recreate both context and device, not merely call start on the stale device |
+| Driver reset | Device leaves the started state | Recreate both context and device, not merely call start on the stale device |
 | Format / route change | Rerouted notification; new endpoint opened using the engine's stable float32 mix contract | Reopen endpoint; miniaudio converts native rate/channel layout to the engine mix format without changing live mixer state |
 | Application focus loss | Host calls \`SetInterruptionActive(ApplicationFocusLost, true)\` | Stop output while retaining voices and graph state |
 | Application focus regain | Host clears the focus-loss reason | Restart current endpoint; if it is stale, recreate it before clearing the interruption |
@@ -72,10 +72,8 @@ granted again. A permission denial is not treated as a transient unplug event.
 ## Backend limits and verification boundary
 
 miniaudio documents that not every backend reports every reroute or unplug event.
-The implementation therefore combines notifications with periodic device-state
-and endpoint-info checks, then rebuilds the context/device pair. A backend that
-continues reporting a started device and returns stale-success endpoint metadata
-after physical removal cannot be detected reliably by a generic cross-platform
+The implementation therefore combines notifications with periodic device-state checks, then rebuilds the context/device pair. A backend that
+continues reporting a started device after physical removal cannot be detected reliably by a generic cross-platform
 poller; that case requires a platform-specific device-change watcher.
 
 The engine's mix rate and channel count remain stable across endpoint changes.
