@@ -1219,6 +1219,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     std::scoped_lock lifecycleLock(m_state->lifecycleMutex);
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
+    if (m_state->commandGeneration == (std::numeric_limits<std::uint64_t>::max)()) {
+        m_state->lastError = "Audio bus command generation space is exhausted.";
+        return false;
+    }
     const std::uint64_t timelineBytes = static_cast<std::uint64_t>(timelineBytesSize);
     constexpr std::uint64_t scratchStrideBytes = 64; // 32-byte max-channel block aligned to 64.
     const std::uint64_t scratchBytes = scratchStrideBytes * config.maxBuses;
@@ -1305,8 +1309,6 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxQueuedVoiceRequests = config.maxQueuedVoiceRequests;
     m_state->pendingVoiceRequests.clear();
     m_state->voicePrioritySchedulerStats = {};
-    m_state->nextVoiceRequestId = 1;
-    m_state->nextVoiceRequestSequence = 1;
     m_state->voicePoolStats = {};
     m_state->voiceAllocationStats = {};
     try { m_state->voicePool.reserve(config.maxPooledVoices); }
@@ -1324,7 +1326,6 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->listenerPosition = {0.0f, 0.0f, 0.0f};
     m_state->nextCommandSlot = 0;
     ++m_state->commandGeneration;
-    if (m_state->commandGeneration == 0) ++m_state->commandGeneration;
     m_state->commandsSubmitted.store(0, std::memory_order_relaxed);
     m_state->commandsExecuted.store(0, std::memory_order_relaxed);
     m_state->commandsRejected.store(0, std::memory_order_relaxed);
@@ -2248,10 +2249,14 @@ std::uint64_t AudioEngine::QueueVoicePlayback(const std::filesystem::path& path,
         ++stats.queueFullRejections;
         return 0;
     }
-    const std::uint64_t id = m_state->nextVoiceRequestId++;
-    if (id == 0) return 0;
+    const std::uint64_t id = AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestId);
+    const std::uint64_t sequence = AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestSequence);
+    if (id == 0 || sequence == 0) {
+        ++stats.requestsRejected;
+        return 0;
+    }
     try {
-        m_state->pendingVoiceRequests.push_back({id, m_state->nextVoiceRequestSequence++, path, options});
+        m_state->pendingVoiceRequests.push_back({id, sequence, path, options});
     } catch (...) {
         ++stats.requestsRejected;
         return 0;
