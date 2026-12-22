@@ -5386,6 +5386,7 @@ bool AudioVoice::SetLoopRegionInPcmFrames(std::uint64_t beginFrame, std::uint64_
     }
     ma_sound_set_looping(&m_state->sound, MA_TRUE);
     ma_sound_set_looping(&m_state->nonSpatialSound, MA_TRUE);
+    m_state->looping = true;
     return true;
 }
 bool AudioVoice::GetLoopRegionInPcmFrames(std::uint64_t& beginFrame, std::uint64_t& endFrame) const noexcept {
