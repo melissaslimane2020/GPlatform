@@ -32,7 +32,7 @@ target_include_directories(GPlatformModelRendering
 target_compile_definitions(GPlatformModelRendering PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformModelRendering
     PUBLIC GPlatformRuntime
-    PRIVATE GPlatformD3D11RenderCore d3dcompiler windowscodecs
+    PRIVATE GPlatformD3D11RenderCore GPlatformVisibility d3dcompiler windowscodecs
 )
 
 if(MSVC)

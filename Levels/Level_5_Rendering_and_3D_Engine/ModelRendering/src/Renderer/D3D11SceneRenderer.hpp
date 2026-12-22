@@ -44,6 +44,8 @@ namespace GPlatform::Renderer
    Microsoft::WRL::ComPtr<ID3D11Buffer> vertexBuffer,indexBuffer;
    struct Batch { UINT firstIndex=0,indexCount=0; float diffuse[4]{1,1,1,1}; std::string materialAssetId,textureAssetId; Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> texture; };
    UINT indexCount=0;
+   Scene::RenderBounds localBounds{};
+   bool hasLocalBounds=false;
    std::vector<Batch> batches;
    std::vector<SkinningVertex> baseSkinningVertices;
    std::vector<std::array<float,16>> bonePalette;

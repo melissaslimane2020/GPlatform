@@ -1,6 +1,7 @@
 #include "D3D11SceneRenderer.hpp"
 #include "PBRVertexShaderSource.hpp"
 #include "GPlatform/Renderer/SkinningPass.hpp"
+#include "GPlatform/Renderer/FrustumCulling.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -13,6 +14,7 @@
 #include <limits>
 #include <string>
 #include <vector>
+#include <unordered_set>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -554,6 +556,28 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
             indexBytes > (std::numeric_limits<UINT>::max)() ||
             mesh.indices.size() > (std::numeric_limits<UINT>::max)()) return false;
 
+        output.hasLocalBounds = false;
+        Scene::RenderBounds localBounds{};
+        localBounds.minimum.fill((std::numeric_limits<float>::max)());
+        localBounds.maximum.fill((std::numeric_limits<float>::lowest)());
+        bool validBounds = true;
+        for (const auto& vertex : mesh.vertices)
+        {
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                const float value = vertex.position[axis];
+                if (!std::isfinite(value)) { validBounds = false; break; }
+                localBounds.minimum[axis] = (std::min)(localBounds.minimum[axis], value);
+                localBounds.maximum[axis] = (std::max)(localBounds.maximum[axis], value);
+            }
+            if (!validBounds) break;
+        }
+        if (validBounds)
+        {
+            output.localBounds = localBounds;
+            output.hasLocalBounds = true;
+        }
+
         try
         {
             // GPU upload is a lossless representation step: mesh coordinates are
@@ -878,12 +902,77 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
             }
         };
 
+        std::unordered_set<Scene::EntityId> visibleEntityIds;
+        if (scene && !editorModelingActive)
+        {
+            RenderItemBatch renderItems;
+            const auto appendItem = [&](const Scene::Entity& entity)
+            {
+                const auto* transform = scene->world.GetComponent<Scene::TransformComponent>(entity.id);
+                const auto* model = scene->world.GetComponent<Scene::ModelComponent>(entity.id);
+                if (!transform || !model || model->assetGuid.empty()) return;
+
+                const auto* runtimeTransform = scene->world.GetComponent<Runtime::RuntimeTransformComponent>(entity.id);
+                XMMATRIX world;
+                if (runtimeTransform && runtimeTransform->valid)
+                {
+                    const auto& matrix = runtimeTransform->world.matrix;
+                    world = XMMatrixTranspose(XMMatrixSet(matrix[0],matrix[1],matrix[2],matrix[3],
+                        matrix[4],matrix[5],matrix[6],matrix[7],matrix[8],matrix[9],matrix[10],matrix[11],
+                        matrix[12],matrix[13],matrix[14],matrix[15]));
+                }
+                else
+                {
+                    world = XMMatrixScaling(transform->scale[0], transform->scale[1], transform->scale[2]) *
+                        XMMatrixRotationRollPitchYaw(transform->rotation[0], transform->rotation[1], transform->rotation[2]) *
+                        XMMatrixTranslation(transform->position[0], transform->position[1], transform->position[2]);
+                }
+
+                RenderItem item;
+                item.entity.id = entity.id;
+                XMFLOAT4X4 worldStorage{};
+                XMStoreFloat4x4(&worldStorage, XMMatrixTranspose(world));
+                std::memcpy(item.worldMatrix.data(), &worldStorage, sizeof(worldStorage));
+
+                const auto resource = m_gpuModels.find(model->assetGuid);
+                // Animated/skinned bounds need pose-aware expansion. Until that
+                // exists, retain those objects rather than risk popping them.
+                if (resource != m_gpuModels.end() && resource->second.hasLocalBounds &&
+                    !resource->second.gpuSkinningEnabled)
+                {
+                    const auto worldBounds = FrustumCulling::TransformBounds(
+                        resource->second.localBounds, item.worldMatrix);
+                    if (worldBounds)
+                    {
+                        item.worldBounds = *worldBounds;
+                        item.hasWorldBounds = true;
+                    }
+                }
+                renderItems.items.push_back(std::move(item));
+            };
+
+            for (const auto& entity : scene->world.GetEntities())
+                if (entity.enabled) appendItem(entity);
+
+            XMFLOAT4X4 viewStorage{}, projectionStorage{};
+            FrustumCulling::Matrix4 viewMatrix{}, projectionMatrix{};
+            XMStoreFloat4x4(&viewStorage, XMMatrixTranspose(view));
+            XMStoreFloat4x4(&projectionStorage, XMMatrixTranspose(projection));
+            std::memcpy(viewMatrix.data(), &viewStorage, sizeof(viewStorage));
+            std::memcpy(projectionMatrix.data(), &projectionStorage, sizeof(projectionStorage));
+            const RenderItemBatch visibleItems = FrustumCulling::Cull(renderItems, viewMatrix, projectionMatrix);
+            visibleEntityIds.reserve(visibleItems.items.size());
+            for (const RenderItem& item : visibleItems.items)
+                visibleEntityIds.insert(item.entity.id);
+        }
+
         bool renderedEntity = false;
         if (scene && !editorModelingActive)
         {
             for (const auto& entity : scene->world.GetEntities())
             {
                 if (!entity.enabled) continue;
+                if (visibleEntityIds.find(entity.id) == visibleEntityIds.end()) continue;
                 const auto* transform = scene->world.GetComponent<Scene::TransformComponent>(entity.id);
                 if (!transform) continue;
                 const auto* runtimeTransform = scene->world.GetComponent<Runtime::RuntimeTransformComponent>(entity.id);
