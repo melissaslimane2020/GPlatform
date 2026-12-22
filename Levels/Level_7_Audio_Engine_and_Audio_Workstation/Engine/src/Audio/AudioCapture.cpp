@@ -24,18 +24,28 @@
 namespace GPlatform::Audio {
 namespace {
 
-void SetError(AudioCaptureError* error, std::int32_t nativeCode, std::wstring message) noexcept {
+void SetError(AudioCaptureError* error, std::int32_t nativeCode, const wchar_t* message) noexcept {
     if (!error) return;
     error->nativeCode = nativeCode;
-    error->message = std::move(message);
+    try {
+        error->message = message ? message : L"Audio capture operation failed.";
+    } catch (...) {
+        error->message.clear();
+    }
 }
 
 #if defined(_WIN32)
 using Microsoft::WRL::ComPtr;
 
-std::wstring HResultText(const wchar_t* operation, HRESULT result) {
-    return std::wstring(operation) + L" failed (HRESULT " +
-        std::to_wstring(static_cast<unsigned long>(result)) + L").";
+void SetHResultError(AudioCaptureError* error, const wchar_t* operation, HRESULT result) noexcept {
+    if (!error) return;
+    error->nativeCode = result;
+    try {
+        error->message = std::wstring(operation) + L" failed (HRESULT " +
+            std::to_wstring(static_cast<unsigned long>(result)) + L").";
+    } catch (...) {
+        error->message.clear();
+    }
 }
 
 struct ComApartment final {
@@ -150,7 +160,7 @@ bool AudioCaptureStream::Start(
     try {
         const HRESULT comResult = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         if (FAILED(comResult) && comResult != RPC_E_CHANGED_MODE) {
-            SetError(error, comResult, HResultText(L"COM initialization for audio capture", comResult));
+            SetHResultError(error, L"COM initialization for audio capture", comResult);
             return false;
         }
         m_impl->comInitialized = SUCCEEDED(comResult);
@@ -159,7 +169,7 @@ bool AudioCaptureStream::Start(
         HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
             IID_PPV_ARGS(&m_impl->enumerator));
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Creating the audio device enumerator", hr));
+            SetHResultError(error, L"Creating the audio device enumerator", hr);
             Stop();
             return false;
         }
@@ -171,7 +181,7 @@ bool AudioCaptureStream::Start(
             hr = m_impl->enumerator->GetDevice(deviceId.c_str(), &m_impl->device);
         }
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Resolving the selected audio capture device", hr));
+            SetHResultError(error, L"Resolving the selected audio capture device", hr);
             Stop();
             return false;
         }
@@ -179,7 +189,7 @@ bool AudioCaptureStream::Start(
         hr = m_impl->device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr,
             reinterpret_cast<void**>(m_impl->client.GetAddressOf()));
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Activating the audio capture client", hr));
+            SetHResultError(error, L"Activating the audio capture client", hr);
             Stop();
             return false;
         }
@@ -201,14 +211,14 @@ bool AudioCaptureStream::Start(
         hr = m_impl->client->Initialize(AUDCLNT_SHAREMODE_SHARED, streamFlags,
             1'000'000, 0, &waveFormat, nullptr);
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Initializing the audio capture stream", hr));
+            SetHResultError(error, L"Initializing the audio capture stream", hr);
             Stop();
             return false;
         }
 
         hr = m_impl->client->GetService(IID_PPV_ARGS(&m_impl->capture));
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Acquiring the audio capture packet interface", hr));
+            SetHResultError(error, L"Acquiring the audio capture packet interface", hr);
             Stop();
             return false;
         }
@@ -217,7 +227,7 @@ bool AudioCaptureStream::Start(
         m_impl->format = format;
         hr = m_impl->client->Start();
         if (FAILED(hr)) {
-            SetError(error, hr, HResultText(L"Starting the audio capture stream", hr));
+            SetHResultError(error, L"Starting the audio capture stream", hr);
             Stop();
             return false;
         }
@@ -255,7 +265,7 @@ AudioCaptureReadResult AudioCaptureStream::Read(
     UINT32 nextPacketFrames = 0;
     HRESULT hr = m_impl->capture->GetNextPacketSize(&nextPacketFrames);
     if (FAILED(hr)) {
-        SetError(error, hr, HResultText(L"Querying the next audio capture packet", hr));
+        SetHResultError(error, L"Querying the next audio capture packet", hr);
         return AudioCaptureReadResult::Error;
     }
     if (nextPacketFrames == 0) return AudioCaptureReadResult::NoData;
@@ -267,7 +277,7 @@ AudioCaptureReadResult AudioCaptureStream::Read(
     UINT64 qpcPosition = 0;
     hr = m_impl->capture->GetBuffer(&data, &frames, &flags, &devicePosition, &qpcPosition);
     if (FAILED(hr)) {
-        SetError(error, hr, HResultText(L"Reading an audio capture packet", hr));
+        SetHResultError(error, L"Reading an audio capture packet", hr);
         return AudioCaptureReadResult::Error;
     }
 
@@ -293,11 +303,11 @@ AudioCaptureReadResult AudioCaptureStream::Read(
 
     const HRESULT releaseResult = m_impl->capture->ReleaseBuffer(frames);
     if (FAILED(copyResult)) {
-        SetError(error, copyResult, HResultText(L"Copying an audio capture packet", copyResult));
+        SetHResultError(error, L"Copying an audio capture packet", copyResult);
         return AudioCaptureReadResult::Error;
     }
     if (FAILED(releaseResult)) {
-        SetError(error, releaseResult, HResultText(L"Releasing an audio capture packet", releaseResult));
+        SetHResultError(error, L"Releasing an audio capture packet", releaseResult);
         return AudioCaptureReadResult::Error;
     }
 
