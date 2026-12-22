@@ -58,6 +58,17 @@ int main() {
     assert(compiled.passes[1].pass == writePass);
     assert(!compiled.passes[1].barriersBefore.empty());
 
+    RenderGraph uavHazard;
+    const auto uavResource = uavHazard.CreateResource({"UAV", false});
+    const auto uavWriter = uavHazard.AddPass("UAVWriter");
+    const auto uavReader = uavHazard.AddPass("UAVReader");
+    assert(uavHazard.Write(uavWriter, uavResource, RenderResourceState::UnorderedAccess));
+    assert(uavHazard.Read(uavReader, uavResource, RenderResourceState::UnorderedAccess));
+    assert(uavHazard.Compile(&compiled, &error));
+    assert(compiled.passes.size() == 2);
+    assert(compiled.passes[1].barriersBefore.size() == 1);
+    assert(compiled.passes[1].barriersBefore[0].kind == RenderBarrierKind::UnorderedAccess);
+
     RenderGraph invalidRead;
     const auto transient = invalidRead.CreateResource({"Transient", false});
     const auto consumer = invalidRead.AddPass("Consumer");
