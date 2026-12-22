@@ -1,4 +1,12 @@
 cmake_minimum_required(VERSION 3.25)
+
+# GPlatform's supported MSVC package is built with the static CRT; the
+# standalone consumer must select the same runtime before project() creates targets.
+if(MSVC)
+    cmake_policy(SET CMP0091 NEW)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 project(GPlatformFoundationSDKExternalConsumer LANGUAGES CXX)
 find_package(GPlatformFoundationSDK 1 CONFIG REQUIRED)
 if(NOT TARGET GPlatform::FoundationSDK)
