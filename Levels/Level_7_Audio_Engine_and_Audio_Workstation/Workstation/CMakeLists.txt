@@ -1,10 +1,28 @@
-# System 90 — Audio Workstation playback-control contract.
-# Presentation stays in Level 10; this target owns the reusable audio-facing API.
-add_library(GPlatformAudioWorkstation INTERFACE)
-add_library(GPlatform::AudioWorkstation ALIAS GPlatformAudioWorkstation)
+# System 90 — Audio Workstation project-bound, non-destructive session model.
+include(GNUInstallDirs)
 
-target_include_directories(GPlatformAudioWorkstation
-    INTERFACE
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+add_library(GPlatformAudioWorkstation STATIC
+    src/AudioWorkstationSession.cpp
 )
-target_compile_features(GPlatformAudioWorkstation INTERFACE cxx_std_20)
+add_library(GPlatform::AudioWorkstation ALIAS GPlatformAudioWorkstation)
+target_include_directories(GPlatformAudioWorkstation
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_compile_features(GPlatformAudioWorkstation PUBLIC cxx_std_20)
+
+if(GPLATFORM_AUDIO_BUILD_TESTS)
+    add_executable(GPlatformAudioWorkstationSessionTests tests/AudioWorkstationSessionTests.cpp)
+    target_link_libraries(GPlatformAudioWorkstationSessionTests PRIVATE GPlatform::AudioWorkstation)
+    if(MSVC)
+        target_compile_options(GPlatformAudioWorkstationSessionTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioWorkstationSessionTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioWorkstationSession COMMAND GPlatformAudioWorkstationSessionTests)
+    set_tests_properties(GPlatform.AudioWorkstationSession PROPERTIES LABELS "audio;workstation;session;unit")
+endif()
+
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
