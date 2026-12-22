@@ -935,6 +935,15 @@ int main()
             assert(sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
             assert(sourceFormat.sampleRate == 48000);
             assert(sourceFormat.channels == 1);
+            AudioVoiceFormatSnapshot formatSnapshot{};
+            assert(conformanceVoice.GetFormatSnapshot(formatSnapshot));
+            assert(formatSnapshot.IsValid());
+            assert(formatSnapshot.sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
+            assert(formatSnapshot.sourceFormat.sampleRate == 48000);
+            assert(formatSnapshot.sourceFormat.channels == 1);
+            assert(formatSnapshot.mixFormat.sampleFormat == AudioSampleFormat::Float32);
+            assert(formatSnapshot.mixFormat.sampleRate == sampleRate);
+            assert(formatSnapshot.mixFormat.channels == channels);
             assert(conformanceVoice.GetPlaybackState() == AudioPlaybackState::Playing);
 
             std::vector<float> conformancePcm(128u * channels, 0.0f);
@@ -957,6 +966,12 @@ int main()
             assert(conformanceFrames == 128);
             for (float sample : conformancePcm) assert(std::isfinite(sample));
             assert(conformanceVoice.Stop());
+            assert(conformanceVoice.Release());
+            AudioFormatInfo retainedSourceFormat{};
+            assert(conformanceVoice.GetSourceFormat(retainedSourceFormat));
+            assert(retainedSourceFormat.sampleFormat == AudioSampleFormat::Signed16);
+            assert(retainedSourceFormat.sampleRate == 48000);
+            assert(retainedSourceFormat.channels == 1);
             conformanceVoice = {};
             assert(conformanceEngine.GetResourceOwnershipStats().activeNativeSounds == 0);
             conformanceEngine.Shutdown();
@@ -996,6 +1011,12 @@ int main()
         assert(gp_audio_voice_get_source_format(apiEngine, apiVoice, &sourceFormat) == 1);
         assert(sourceFormat.sample_format == static_cast<std::uint32_t>(AudioSampleFormat::Signed16));
         assert(sourceFormat.sample_rate == 48000 && sourceFormat.channels == 1);
+        GpAudioVoiceFormatInfo apiFormatInfo{};
+        assert(gp_audio_voice_get_format_info(apiEngine, apiVoice, &apiFormatInfo) == 1);
+        assert(apiFormatInfo.source_format.sample_format == static_cast<std::uint32_t>(AudioSampleFormat::Signed16));
+        assert(apiFormatInfo.source_format.sample_rate == 48000 && apiFormatInfo.source_format.channels == 1);
+        assert(apiFormatInfo.mix_format.sample_format == static_cast<std::uint32_t>(AudioSampleFormat::Float32));
+        assert(apiFormatInfo.mix_format.sample_rate == 48000 && apiFormatInfo.mix_format.channels == 2);
         GpAudioPlaybackState apiState = GP_AUDIO_INVALIDATED;
         assert(gp_audio_voice_get_state(apiEngine, apiVoice, &apiState) == 1);
         assert(apiState == GP_AUDIO_PLAYING);
