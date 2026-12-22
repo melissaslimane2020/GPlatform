@@ -159,6 +159,14 @@ int main() {
     gp_audio_engine_destroy(racingEngine);
     assert(gp_audio_engine_is_initialized(racingEngine) == 0);
     assert(gp_audio_voice_play(racingEngine, racingVoice) == 0);
+    GpAudioPlaybackEngine* successorEngine = nullptr;
+    assert(gp_audio_engine_create(&config, &successorEngine) == 1);
+    assert(successorEngine != nullptr && successorEngine != racingEngine);
+    assert(gp_audio_engine_is_initialized(racingEngine) == 0);
+    assert(gp_audio_engine_is_initialized(successorEngine) == 1);
+    GpAudioPlaybackState successorState = GP_AUDIO_INVALIDATED;
+    assert(gp_audio_voice_get_state(successorEngine, racingVoice, &successorState) == 0);
+    gp_audio_engine_destroy(successorEngine);
     gp_audio_engine_destroy(racingEngine);
     keepCalling.store(false, std::memory_order_release);
     for (auto& caller : callers) caller.join();
