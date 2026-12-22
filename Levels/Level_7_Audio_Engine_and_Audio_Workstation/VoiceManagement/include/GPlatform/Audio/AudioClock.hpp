@@ -1,7 +1,70 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <limits>
 namespace GPlatform::Audio {
+// A monotonic, engine-owned frame counter. UINT64_MAX is reserved as the
+// terminal exhausted state, so valid positions are [0, UINT64_MAX - 1].
+// An advance that cannot fit is rejected in full and permanently exhausts
+// this clock until Reset() is called after its producer has been quiesced.
+class AudioFrameClock final {
+public:
+    static constexpr std::uint64_t ExhaustedValue =
+        (std::numeric_limits<std::uint64_t>::max)();
+    static constexpr std::uint64_t MaxPosition = ExhaustedValue - 1;
+
+    AudioFrameClock() noexcept = default;
+    AudioFrameClock(const AudioFrameClock&) = delete;
+    AudioFrameClock& operator=(const AudioFrameClock&) = delete;
+
+    [[nodiscard]] bool TryAdvance(std::uint64_t frameCount,
+        std::uint64_t& firstFrame) noexcept {
+        firstFrame = 0;
+        auto current = m_position.load(std::memory_order_acquire);
+        for (;;) {
+            if (current == ExhaustedValue) return false;
+            if (frameCount > MaxPosition - current) {
+                if (m_position.compare_exchange_weak(current, ExhaustedValue,
+                        std::memory_order_acq_rel, std::memory_order_acquire))
+                    return false;
+                continue;
+            }
+            const auto next = current + frameCount;
+            if (m_position.compare_exchange_weak(current, next,
+                    std::memory_order_acq_rel, std::memory_order_acquire)) {
+                firstFrame = current;
+                return true;
+            }
+        }
+    }
+
+    [[nodiscard]] bool TryGetPosition(std::uint64_t& position) const noexcept {
+        const auto current = m_position.load(std::memory_order_acquire);
+        if (current == ExhaustedValue) {
+            position = 0;
+            return false;
+        }
+        position = current;
+        return true;
+    }
+
+    [[nodiscard]] std::uint64_t GetPositionOrExhausted() const noexcept {
+        return m_position.load(std::memory_order_acquire);
+    }
+
+    [[nodiscard]] bool IsExhausted() const noexcept {
+        return GetPositionOrExhausted() == ExhaustedValue;
+    }
+
+    // Reset is a lifecycle operation: callers must first stop the producer and
+    // wait for all in-flight frame advances to finish.
+    void Reset() noexcept {
+        m_position.store(0, std::memory_order_release);
+    }
+
+private:
+    std::atomic<std::uint64_t> m_position{0};
+};
 enum class AudioClockDomain : std::uint8_t { DeviceOutput, EngineMix, AudioSource, WorkstationTimeline };
 // Exact frame-derived time. The represented value is
 // wholeSeconds + fractionalFrames / sampleRate; no per-block rounding is
