@@ -1963,6 +1963,13 @@ int main()
             [static_cast<std::size_t>(AudioPlaybackState::Playing)] == 1);
         assert(transitions.transitions[static_cast<std::size_t>(AudioPlaybackState::Playing)]
             [static_cast<std::size_t>(AudioPlaybackState::Stopped)] == 1);
+        assert(stateMachineVoice.Release());
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        // Invalidation is terminal: a retained stale handle must not resurrect
+        // native decoder resources or alter the terminal state.
+        assert(!stateMachineVoice.RecoverDecoder());
+        assert(stateMachineVoice.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        assert(stateMachineEngine.GetVoiceStateMachineStats().rejectedTransitions == 0);
         stateMachineVoice = {};
         stateMachineEngine.Shutdown();
     }
