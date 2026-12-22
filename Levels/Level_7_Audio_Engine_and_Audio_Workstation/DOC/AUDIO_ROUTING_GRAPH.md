@@ -156,3 +156,9 @@ Verification is registered as `GPlatform.AudioDSP.EffectProcessingChain`.
 It covers pre/post-fader nonlinear behavior, per-effect dry/wet, bypass,
 deterministic reordering, stereo-to-mono-to-stereo matrix mapping, declared
 latency alignment, and invalid configurations.
+
+The rack exposes `ProcessAudioDspChainAdapter` to host the existing built-in
+`AudioDspChain` implementation in an insert slot. The adapter validates the
+wrapped chain's channel count before processing and returns a dry-fallback
+failure for mismatches. The wrapped chain is non-owned and must outlive the
+rack; its own effect configuration must be prepared before audio processing.
