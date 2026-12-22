@@ -63,6 +63,7 @@ namespace GPlatform::Creator
         bool hardwareVideoEncoder = false;
         VideoEncoderKind videoEncoderKind = VideoEncoderKind::Unknown;
         bool systemAudioCaptured = false, microphoneCaptured = false;
+        std::uint64_t systemAudioDiscontinuities = 0, microphoneAudioDiscontinuities = 0;
         bool mp4Validated = false;
         std::wstring mp4ValidationSummary;
     };
