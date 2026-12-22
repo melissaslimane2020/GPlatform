@@ -19,6 +19,7 @@ target_link_libraries(GPlatformScreenRecorder
     PUBLIC
         GPlatformFrameTiming
         GPlatformMP4Validation
+        GPlatform::Audio
         d3d11
         dxgi
         mfplat
