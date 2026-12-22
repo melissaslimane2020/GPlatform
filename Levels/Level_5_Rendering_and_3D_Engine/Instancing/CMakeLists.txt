@@ -56,3 +56,23 @@ if(WIN32)
         endif()
     endif()
 endif()
+
+if(WIN32)
+    add_library(GPlatformD3D12Instancing STATIC
+        Backends/D3D12InstancedDrawExecutor.cpp
+    )
+    add_library(GPlatform::D3D12Instancing ALIAS GPlatformD3D12Instancing)
+    target_include_directories(GPlatformD3D12Instancing
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_link_libraries(GPlatformD3D12Instancing
+        PUBLIC GPlatformInstancing GPlatformRenderingBackend
+    )
+    target_compile_features(GPlatformD3D12Instancing PUBLIC cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformD3D12Instancing PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+        if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+            target_compile_options(GPlatformD3D12Instancing PRIVATE /WX)
+        endif()
+    endif()
+endif()
