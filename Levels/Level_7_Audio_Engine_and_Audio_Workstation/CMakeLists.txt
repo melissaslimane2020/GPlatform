@@ -77,15 +77,57 @@ install(FILES
     DESTINATION "${_gplatform_audio_cmake_install_dir}"
 )
 
-# Exercise the actual install tree in an isolated consumer project. The test is
-# enabled for audio-only configurations so it never attempts to install unrelated
-# editor/runtime products as part of this package contract.
-if(GPLATFORM_AUDIO_ONLY_BUILD AND GPLATFORM_AUDIO_BUILD_TESTS)
-    add_test(NAME GPlatform.AudioInstallExport
+# Desktop: rebuild the standalone audio package with every host generator whose
+# build tool is installed, then install and compile/run a genuinely external consumer.
+if(GPLATFORM_AUDIO_BUILD_TESTS AND NOT ANDROID)
+    add_test(NAME GPlatform.AudioCMakeGeneratorMatrix
         COMMAND "${CMAKE_COMMAND}"
-            "-DGPLATFORM_AUDIO_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}"
             "-DGPLATFORM_AUDIO_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
-            "-DGPLATFORM_AUDIO_TEST_CONFIG=$<CONFIG>"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/Engine/CMakeTests/VerifyInstallExport.cmake"
+            "-DGPLATFORM_AUDIO_MATRIX_BINARY_DIR=${PROJECT_BINARY_DIR}/GPlatformAudioCMakeGeneratorMatrix"
+            "-DGPLATFORM_AUDIO_MINIAUDIO_INCLUDE_DIR=${GPLATFORM_MINIAUDIO_INCLUDE_DIR}"
+            "-DGPLATFORM_AUDIO_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DGPLATFORM_AUDIO_CXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+            "-DGPLATFORM_AUDIO_PARENT_GENERATOR=${CMAKE_GENERATOR}"
+            "-DGPLATFORM_AUDIO_PARENT_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DGPLATFORM_AUDIO_PARENT_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DGPLATFORM_AUDIO_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/Engine/CMakeTests/VerifyCMakeGeneratorMatrix.cmake"
+    )
+    set_tests_properties(GPlatform.AudioCMakeGeneratorMatrix PROPERTIES
+        LABELS "audio;cmake;configure;build;install;consumer;generator-matrix"
+        TIMEOUT 1800
+    )
+endif()
+
+# Android: reconfigure/build the native graph with every NDK-compatible host
+# generator whose build tool is installed, then install and consume the package.
+if(ANDROID AND GPLATFORM_BUILD_TESTS)
+    set(_gplatform_audio_android_abi "${ANDROID_ABI}")
+    if(NOT _gplatform_audio_android_abi)
+        set(_gplatform_audio_android_abi "${CMAKE_ANDROID_ARCH_ABI}")
+    endif()
+    set(_gplatform_audio_android_platform "${ANDROID_PLATFORM}")
+    if(NOT _gplatform_audio_android_platform)
+        set(_gplatform_audio_android_platform "${CMAKE_SYSTEM_VERSION}")
+    endif()
+    add_test(NAME GPlatform.AudioAndroidCMakeGeneratorMatrix
+        COMMAND "${CMAKE_COMMAND}"
+            "-DGPLATFORM_AUDIO_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DGPLATFORM_AUDIO_ANDROID_MATRIX_BINARY_DIR=${PROJECT_BINARY_DIR}/GPlatformAudioAndroidCMakeGeneratorMatrix"
+            "-DGPLATFORM_AUDIO_ANDROID_NDK=${CMAKE_ANDROID_NDK}"
+            "-DGPLATFORM_AUDIO_ANDROID_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+            "-DGPLATFORM_AUDIO_ANDROID_ABI=${_gplatform_audio_android_abi}"
+            "-DGPLATFORM_AUDIO_ANDROID_PLATFORM=${_gplatform_audio_android_platform}"
+            "-DGPLATFORM_AUDIO_ANDROID_VCPKG_CHAINLOAD_TOOLCHAIN_FILE=${VCPKG_CHAINLOAD_TOOLCHAIN_FILE}"
+            "-DGPLATFORM_AUDIO_ANDROID_VCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET}"
+            "-DGPLATFORM_AUDIO_ANDROID_VCPKG_HOST_TRIPLET=${VCPKG_HOST_TRIPLET}"
+            "-DGPLATFORM_AUDIO_ANDROID_PARENT_GENERATOR=${CMAKE_GENERATOR}"
+            "-DGPLATFORM_AUDIO_ANDROID_PARENT_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DGPLATFORM_AUDIO_ANDROID_PARENT_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/Engine/CMakeTests/VerifyAndroidCMakeGeneratorMatrix.cmake"
+    )
+    set_tests_properties(GPlatform.AudioAndroidCMakeGeneratorMatrix PROPERTIES
+        LABELS "audio;android;ndk;cmake;configure;build;install;consumer;generator-matrix"
+        TIMEOUT 1800
     )
 endif()
