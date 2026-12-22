@@ -66,6 +66,22 @@ if(NOT "${_engine}" MATCHES "processed[ \t]*<[ \t]*processingLimit")
     message(FATAL_ERROR "Audio callback command consumption is not explicitly bounded.")
 endif()
 
+if(NOT "${_engine}" MATCHES "std::min\\(frameCount, state->maxCallbackFrames\\)" OR
+        NOT "${_engine}" MATCHES "periodSizeInFrames = state.maxCallbackFrames")
+    message(FATAL_ERROR "Native audio callback frame processing is not capped by maxCallbackFrames.")
+endif()
+if(NOT "${_engine}" MATCHES "config.maxCallbackFrames < 64" OR
+        NOT "${_engine}" MATCHES "config.maxCallbackFrames > 8192")
+    message(FATAL_ERROR "Audio callback frame limit is not validated against the supported range.")
+endif()
+if(NOT "${_engine}" MATCHES "chain.EffectCount\\(\\) < m_state->maxEffectsPerBus" OR
+        NOT "${_engine}" MATCHES "config.maxEffectsPerBus > AudioDspChain::MaxEffects")
+    message(FATAL_ERROR "Per-bus effect count is not constrained by the configured and hard limits.")
+endif()
+if(NOT "${_dsp}" MATCHES "MaxEffects = 8" OR NOT "${_dsp}" MATCHES "MaxChannels = 8")
+    message(FATAL_ERROR "Audio DSP hard effect/channel limits are missing.")
+endif()
+
 extract_block("${_engine}" "bool AudioEngine::WriteTimelinePcmFrames" "AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats" _timeline_writer)
 if("${_timeline_writer}" MATCHES "scoped_lock|lock_guard|unique_lock|std::mutex|while[ \\t\\r\\n]*\\(|yield[ \\t]*\\(")
     message(FATAL_ERROR "Timeline PCM producer must not lock, wait, or retry without a bound.")
