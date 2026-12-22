@@ -581,3 +581,19 @@
 **المعيار الحاسم:** لا تُقاس قيمة Shader Pipeline بعدد الملفات أو الأسطر أو الواجهات، بل بقدرته المثبتة على تحويل مصادر Shader إلى مخرجات صحيحة وعالية الجودة، وإدارتها وتشغيلها وتشخيصها وتوزيعها باستقرار في مشاريع إنتاجية حقيقية.
 
 هذه المواصفة تصف الوجهة النهائية المطلوبة. وهي لا تفترض أن أي جزء منها منفذ حالياً، ولا تمنح أي ميزة صفة الاكتمال قبل إثباتها بالاختبارات ومعايير القبول المذكورة.
+
+
+## Material runtime ABI integration
+
+The Level 5 Material System owns runtime PBR values and the 64-byte GPU
+material layout. ShaderPipeline owns reflection production and exposes the
+backend-neutral `GPlatform/ShaderPipeline/MaterialInterface.hpp` contract.
+MaterialSystem consumes that contract to reject ABI version, parameter type,
+and offset mismatches before GPU material binding. The shared ABI is versioned;
+unknown versions are rejected rather than silently reinterpreted.
+
+The current runtime contract and its tests are documented in
+`../Materials/README.md`. This reflection interface is a consumer contract:
+it does not imply that every compiler backend already produces material
+reflection until its adapter is implemented and validated against compiler
+output.
