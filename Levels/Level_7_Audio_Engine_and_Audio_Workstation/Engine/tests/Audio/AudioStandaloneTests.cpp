@@ -168,6 +168,33 @@ int main()
         assert(!invalidVoiceEngine.Initialize(invalidVoiceConfig));
     }
     {
+        // The 64-bit frame clock never wraps. The terminal sentinel is reserved
+        // for exhaustion and an overflowing block is rejected atomically.
+        AudioFrameClock frameClock;
+        std::uint64_t firstFrame = 99;
+        std::uint64_t position = 0;
+        assert(frameClock.TryAdvance(17, firstFrame) && firstFrame == 0);
+        assert(frameClock.TryGetPosition(position) && position == 17);
+        assert(frameClock.TryAdvance(AudioFrameClock::MaxPosition - 17, firstFrame));
+        assert(firstFrame == 17);
+        assert(frameClock.TryGetPosition(position) && position == AudioFrameClock::MaxPosition);
+        assert(!frameClock.TryAdvance(1, firstFrame));
+        assert(frameClock.IsExhausted());
+        assert(!frameClock.TryGetPosition(position) && position == 0);
+        assert(frameClock.GetPositionOrExhausted() == AudioFrameClock::ExhaustedValue);
+        assert(!frameClock.TryAdvance(0, firstFrame));
+        frameClock.Reset();
+        assert(!frameClock.IsExhausted());
+        assert(frameClock.TryGetPosition(position) && position == 0);
+
+        // An advance that would cross the terminal boundary rejects the entire
+        // block rather than publishing a partial frame range.
+        AudioFrameClock overflowClock;
+        assert(overflowClock.TryAdvance(AudioFrameClock::MaxPosition - 2, firstFrame));
+        assert(!overflowClock.TryAdvance(3, firstFrame));
+        assert(overflowClock.IsExhausted());
+    }
+    {
         AudioClockMapping mapping{AudioClockDomain::WorkstationTimeline, AudioClockDomain::EngineMix, 48000, 44100, 48000, 44100};
         std::uint64_t mapped = 0;
         assert(mapping.MapSourceToTarget(96000, mapped) && mapped == 88200);
@@ -505,7 +532,10 @@ int main()
         assert(engine.ReadPcmFrames(renderedClockBlock.data(), 32, clockFramesRead) && clockFramesRead == 32);
         const auto after = engine.GetClockSnapshot();
         assert(after.engineMix.framePosition >= before + 32 && after.deviceOutput.framePosition == 0);
-        assert(engine.GetTimelineMixFramePosition() >= 32);
+        std::uint64_t timelineMixFrame = 0;
+        assert(engine.TryGetTimelineMixFramePosition(timelineMixFrame));
+        assert(timelineMixFrame >= 32);
+        assert(engine.GetTimelineMixFramePosition() == timelineMixFrame);
     }
     // The timeline source has a bounded SPSC PCM ring. A full ring rejects
     // excess frames without overwriting unread audio; an empty ring is zero-filled.
