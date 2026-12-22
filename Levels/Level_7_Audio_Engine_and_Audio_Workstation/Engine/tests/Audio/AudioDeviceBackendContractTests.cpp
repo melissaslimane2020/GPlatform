@@ -198,6 +198,21 @@ int main() {
     assert(after.valid && after.framePosition == 256);
     assert(after.streamGeneration == before.streamGeneration);
 
+    float processSample = 0.0f;
+    const AudioDeviceProcessBuffer validBlock{nullptr, &processSample, 256,
+        48000, 2, AudioPcmChannelLayout::Stereo};
+    assert(validBlock.IsValid());
+    const AudioDeviceProcessBuffer missingStorage{nullptr, nullptr, 256,
+        48000, 2, AudioPcmChannelLayout::Stereo};
+    assert(!missingStorage.IsValid());
+    const AudioDeviceProcessBuffer mismatchedMap{nullptr, &processSample, 256,
+        48000, 6, AudioPcmChannelLayout::Stereo};
+    assert(!mismatchedMap.IsValid());
+    const AudioDeviceProcessBuffer oversizedBlock{nullptr, &processSample,
+        static_cast<std::uint32_t>(MaxAudioPcmBufferFrames + 1),
+        48000, 2, AudioPcmChannelLayout::Stereo};
+    assert(!oversizedBlock.IsValid());
+
     backend.Stop();
     assert(backend.IsOpen() && backend.IsConfigured() && !backend.IsRunning());
     assert(!backend.GetClockSnapshot().valid);
