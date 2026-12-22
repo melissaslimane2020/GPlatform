@@ -75,6 +75,7 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #endif
 namespace GPlatform::Audio::Detail {
 struct AudioEngineState;
+static void DestroyOutputDevice(AudioEngineState& state) noexcept;
 enum class AudioCommandType : std::uint8_t { SetBusDspGain, SetBusDspEnabled };
 struct AudioCommand {
     AudioCommandType type;
@@ -526,6 +527,14 @@ struct AudioEngineState {
     const std::uint64_t identity;
     AudioVoiceOwnershipStats ownershipStats{};
     ma_engine engine{};
+    ma_context outputContext{};
+    ma_device outputDevice{};
+    bool outputContextInitialized = false;
+    bool outputDeviceInitialized = false;
+    unsigned int outputSampleRate = 48000;
+    unsigned int outputChannels = 2;
+    std::atomic<bool> deviceRestartRequested{false};
+    std::atomic<bool> deviceAccessGranted{true};
     AudioTimelineSourceNode timelineSourceNode{};
     // Serializes all control-plane mutations/queries of engine and voice state, including
     // both native sound nodes belonging to a logical voice. Never acquire this mutex from
@@ -630,6 +639,7 @@ struct AudioEngineState {
         interruptionController.Reset();
         while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         if (initialized && !noDevice) (void)ma_engine_stop(&engine);
+        DestroyOutputDevice(*this);
         if (timelineSourceNode.initialized) {
             timelineSourceNode.callback.store(nullptr, std::memory_order_release);
             while (timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
@@ -691,6 +701,98 @@ struct AudioEngineState {
     }
     ~AudioEngineState() { Shutdown(); }
 };
+
+static void AudioEngineOutputDataCallback(ma_device* device, void* output,
+    const void*, ma_uint32 frameCount) noexcept {
+    auto* state = device != nullptr
+        ? static_cast<AudioEngineState*>(device->pUserData) : nullptr;
+    if (output == nullptr) return;
+    if (state == nullptr || !state->initialized) {
+        std::memset(output, 0, static_cast<std::size_t>(frameCount) *
+            (state != nullptr ? state->outputChannels : 2u) * sizeof(float));
+        return;
+    }
+    ma_uint64 framesRead = 0;
+    const ma_result result = ma_engine_read_pcm_frames(
+        &state->engine, output, frameCount, &framesRead);
+    if (result != MA_SUCCESS || framesRead < frameCount) {
+        auto* samples = static_cast<float*>(output);
+        const std::size_t offset = static_cast<std::size_t>(framesRead) * state->outputChannels;
+        const std::size_t total = static_cast<std::size_t>(frameCount) * state->outputChannels;
+        if (offset < total) std::fill(samples + offset, samples + total, 0.0f);
+    }
+}
+
+static void AudioEngineOutputNotificationCallback(
+    const ma_device_notification* notification) noexcept {
+    if (notification == nullptr || notification->pDevice == nullptr) return;
+    auto* state = static_cast<AudioEngineState*>(notification->pDevice->pUserData);
+    if (state == nullptr) return;
+    switch (notification->type) {
+    case ma_device_notification_type_stopped:
+    case ma_device_notification_type_rerouted:
+        state->deviceRestartRequested.store(true, std::memory_order_release);
+        break;
+    case ma_device_notification_type_interruption_began:
+    case ma_device_notification_type_interruption_ended:
+    case ma_device_notification_type_started:
+    default:
+        break;
+    }
+}
+
+// The mixer graph is intentionally independent of the native endpoint. Rebuilding
+// this endpoint preserves live ma_sound objects, buses, DSP nodes and engine time.
+static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
+    if (!state.outputContextInitialized) {
+        const ma_result contextResult = ma_context_init(nullptr, 0, nullptr, &state.outputContext);
+        if (contextResult != MA_SUCCESS) return contextResult;
+        state.outputContextInitialized = true;
+    }
+    ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
+    deviceConfig.playback.format = ma_format_f32;
+    deviceConfig.playback.channels = state.outputChannels;
+    deviceConfig.sampleRate = state.outputSampleRate;
+    deviceConfig.dataCallback = AudioEngineOutputDataCallback;
+    deviceConfig.notificationCallback = AudioEngineOutputNotificationCallback;
+    deviceConfig.pUserData = &state;
+    const ma_result result = ma_device_init(
+        &state.outputContext, &deviceConfig, &state.outputDevice);
+    if (result != MA_SUCCESS) return result;
+    state.outputDeviceInitialized = true;
+    state.engine.pDevice = &state.outputDevice;
+    state.engine.ownsDevice = MA_FALSE;
+    state.deviceRestartRequested.store(false, std::memory_order_release);
+    return MA_SUCCESS;
+}
+
+static void DestroyOutputDevice(AudioEngineState& state) noexcept {
+    if (state.outputDeviceInitialized) {
+        (void)ma_device_stop(&state.outputDevice);
+        ma_device_uninit(&state.outputDevice);
+        state.outputDeviceInitialized = false;
+    }
+    state.engine.pDevice = nullptr;
+    state.engine.ownsDevice = MA_FALSE;
+    if (state.outputContextInitialized) {
+        ma_context_uninit(&state.outputContext);
+        state.outputContextInitialized = false;
+    }
+}
+
+static ma_result RecreateOutputDevice(AudioEngineState& state) noexcept {
+    if (!state.deviceAccessGranted.load(std::memory_order_acquire)) return MA_ERROR;
+    DestroyOutputDevice(state);
+    const ma_result createResult = CreateOutputDevice(state);
+    if (createResult != MA_SUCCESS) return createResult;
+    const ma_result startResult = ma_device_start(&state.outputDevice);
+    if (startResult != MA_SUCCESS) {
+        DestroyOutputDevice(state);
+        return startResult;
+    }
+    state.deviceRestartRequested.store(false, std::memory_order_release);
+    return MA_SUCCESS;
+}
 
 static void PublishPlaybackEventLocked(AudioEngineState& engine,
     const AudioVoiceState& voice, AudioPlaybackEventType type) noexcept {
@@ -1060,11 +1162,30 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     ma_engine_config nativeConfig = ma_engine_config_init();
     nativeConfig.sampleRate = config.sampleRate;
     nativeConfig.channels = config.channels;
-    nativeConfig.noDevice = config.noDevice ? MA_TRUE : MA_FALSE;
+    // Keep the mixer graph alive independently from the replaceable OS endpoint.
+    nativeConfig.noDevice = MA_TRUE;
     nativeConfig.listenerCount = config.maxListeners;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
     if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
     m_state->lastError.clear(); m_state->initialized = true; m_state->noDevice = config.noDevice;
+    m_state->outputSampleRate = config.sampleRate;
+    m_state->outputChannels = config.channels;
+    m_state->deviceAccessGranted.store(true, std::memory_order_release);
+    m_state->deviceRestartRequested.store(false, std::memory_order_release);
+    if (!m_state->noDevice) {
+        const ma_result outputResult = Detail::CreateOutputDevice(*m_state);
+        if (outputResult != MA_SUCCESS) {
+            m_state->lastError = std::string("Audio output device initialization failed: ") +
+                ma_result_description(outputResult);
+            Detail::DestroyOutputDevice(*m_state);
+            ma_engine_uninit(&m_state->engine);
+            m_state->initialized = false;
+            (void)m_state->audioScratchPool.Reset();
+            m_state->commandQueue.Reset();
+            m_state->voiceCommandQueue.Reset();
+            return false;
+        }
+    }
     m_state->acceptingVoiceCommands.store(true, std::memory_order_release);
     m_state->listenerCount = config.maxListeners;
     for (std::uint32_t i = 0; i < m_state->listenerCount; ++i) m_state->listeners[i] = {};
@@ -1078,6 +1199,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         master->name = "Master";
     } catch (...) {
         if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
+        Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
         return false;
@@ -1085,6 +1207,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     master->scratchBuffer = static_cast<float*>(m_state->audioScratchPool.TryAcquire());
     if (master->scratchBuffer == nullptr) {
         if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
+        Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
         return false;
@@ -1095,6 +1218,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         auto inserted = m_state->buses.try_emplace(master->name);
         if (!inserted.second) {
             (void)m_state->audioScratchPool.Release(master->scratchBuffer);
+            Detail::DestroyOutputDevice(*m_state);
             ma_engine_uninit(&m_state->engine); m_state->initialized = false;
             (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
             return false;
@@ -1141,6 +1265,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         if (master->initialized) ma_sound_group_uninit(&master->group);
         (void)m_state->audioScratchPool.Release(master->scratchBuffer);
         master->scratchBuffer = nullptr;
+        Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         m_state->commandBusNodes[0].store(nullptr, std::memory_order_release);
         m_state->buses.erase(masterMapIt);
@@ -1154,13 +1279,22 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (!m_state->noDevice) {
         ma_device* outputDevice = ma_engine_get_device(&m_state->engine);
         if (outputDevice != nullptr) {
+            const ma_result initialStart = ma_engine_start(&m_state->engine);
+            if (initialStart != MA_SUCCESS) {
+                m_state->lastError = std::string("Initial audio output start failed: ") +
+                    ma_result_description(initialStart);
+                m_state->deviceRestartRequested.store(true, std::memory_order_release);
+            }
             const bool started = m_state->deviceRecoveryMonitor.Start(
                 [state = m_state.get()]() noexcept {
                     std::scoped_lock lock(state->mutex);
-                    if (!state->initialized || state->noDevice || state->interruptionController.IsInterrupted())
+                    if (!state->initialized || state->noDevice || state->interruptionController.IsInterrupted() ||
+                        !state->deviceAccessGranted.load(std::memory_order_acquire))
                         return AudioDeviceProbeResult::Interrupted;
                     ma_device* device = ma_engine_get_device(&state->engine);
-                    if (device == nullptr) return AudioDeviceProbeResult::Unavailable;
+                    if (device == nullptr || !state->outputDeviceInitialized) return AudioDeviceProbeResult::Stopped;
+                    if (state->deviceRestartRequested.load(std::memory_order_acquire))
+                        return AudioDeviceProbeResult::Stopped;
                     const auto nativeState = ma_device_get_state(device);
                     if (nativeState == ma_device_state_started || nativeState == ma_device_state_starting)
                         return AudioDeviceProbeResult::Started;
@@ -1171,7 +1305,9 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
                     std::scoped_lock lock(state->mutex);
                     if (!state->initialized || state->noDevice || state->interruptionController.IsInterrupted())
                         return "Recovery deferred while the audio engine is interrupted or unavailable.";
-                    const ma_result recovery = ma_engine_start(&state->engine);
+                    if (!state->deviceAccessGranted.load(std::memory_order_acquire))
+                        return "Audio output recovery is paused because device permission was denied.";
+                    const ma_result recovery = Detail::RecreateOutputDevice(*state);
                     if (recovery == MA_SUCCESS) {
                         state->lastError.clear();
                         return {};
@@ -1196,9 +1332,15 @@ bool AudioEngine::SetInterruptionActive(AudioInterruptionReason reason, bool act
             std::scoped_lock lock(state->mutex);
             if (!state->initialized) return false;
             if (state->noDevice) return true;
-            const ma_result result = interrupted
+            if (!state->deviceAccessGranted.load(std::memory_order_acquire) && !interrupted)
+                return false;
+            ma_result result = interrupted
                 ? ma_engine_stop(&state->engine)
                 : ma_engine_start(&state->engine);
+            if (!interrupted && result != MA_SUCCESS && !state->noDevice)
+                result = Detail::RecreateOutputDevice(*state);
+            if (result == MA_SUCCESS && !interrupted)
+                state->deviceRestartRequested.store(false, std::memory_order_release);
             if (result != MA_SUCCESS) {
                 state->lastError = std::string("Audio interruption transition failed: ") +
                     ma_result_description(result);
