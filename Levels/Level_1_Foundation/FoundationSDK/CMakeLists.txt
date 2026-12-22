@@ -7,7 +7,8 @@ target_include_directories(GPlatformLevel1FoundationSDK INTERFACE
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
     GPlatformLevel1Foundation
-    GPlatform::FoundationHealth)
+    GPlatform::FoundationHealth
+    GPlatform::CoreEngineRuntime)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 if(GPLATFORM_BUILD_TESTS)
