@@ -3237,6 +3237,177 @@ int main()
         assert(timelineContext.callbackInvocations.load(std::memory_order_relaxed) > 0);
     }
 
+
+    // Deterministic capacity-edge matrix: every runtime-configured bounded
+    // resource is driven to its exact limit, one request beyond it, then
+    // exercised again after release to prove that rejection is recoverable.
+    {
+        AudioEngine capacityEngine;
+        AudioEngineConfig capacityConfig{};
+        capacityConfig.noDevice = true;
+        capacityConfig.maxBuses = 2;                 // Master + one user bus.
+        capacityConfig.maxVoices = 2;
+        capacityConfig.commandQueueCapacity = 4;
+        capacityConfig.maxCommandsPerCallback = 1;
+        capacityConfig.maxCallbackFrames = 64;
+        capacityConfig.maxEffectsPerBus = 1;
+        capacityConfig.maxListeners = 1;
+        capacityConfig.maxPooledVoices = 2;
+        capacityConfig.maxQueuedVoiceRequests = 2;
+        capacityConfig.timelineBufferFrames = 64;
+        capacityConfig.memoryBudgetBytes = 32ull * 1024ull * 1024ull;
+        capacityConfig.streamVoiceReservationBytes = 64ull * 1024ull;
+        capacityConfig.decodedVoiceReservationBytes = 128ull * 1024ull;
+        assert(capacityEngine.Initialize(capacityConfig));
+
+        // Bus slots include Master: exactly one additional bus fits.
+        assert(capacityEngine.CreateBus(AudioBusConfig{"CapacityBus", "Master", 1.0f}) != 0);
+        assert(capacityEngine.CreateBus(AudioBusConfig{"OverCapacityBus", "Master", 1.0f}) == 0);
+        assert(capacityEngine.GetBusNames().size() == capacityConfig.maxBuses);
+
+        // Listener indices are bounded by the configured listener count.
+        assert(capacityEngine.GetListenerCount() == capacityConfig.maxListeners);
+        assert(capacityEngine.SetListener(0, {0.0f, 0.0f, 0.0f},
+            {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+        assert(!capacityEngine.SetListener(1, {0.0f, 0.0f, 0.0f},
+            {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+
+        // DSP slots accept exactly the configured count and reject the next one.
+        AudioDspChain::EffectConfig capacityEffect{};
+        capacityEffect.type = AudioDspChain::EffectType::Reverb;
+        std::size_t capacityEffectIndex = 0;
+        assert(capacityEngine.AddBusDspEffect("Master", capacityEffect, capacityEffectIndex));
+        assert(capacityEffectIndex == 0);
+        assert(!capacityEngine.AddBusDspEffect("Master", capacityEffect, capacityEffectIndex));
+        assert(capacityEngine.GetBusDspEffectCount("Master") == capacityConfig.maxEffectsPerBus);
+
+        // The priority request queue is deterministic and bounded independently
+        // from active voices. The third request is rejected without displacing either.
+        const auto queuedA = capacityEngine.QueueVoicePlayback(wavePath);
+        const auto queuedB = capacityEngine.QueueVoicePlayback(wavePath);
+        const auto queuedOverflow = capacityEngine.QueueVoicePlayback(wavePath);
+        assert(queuedA != 0 && queuedB != 0 && queuedOverflow == 0);
+        auto schedulerStats = capacityEngine.GetVoicePrioritySchedulerStats();
+        assert(schedulerStats.requestsQueued == 2);
+        assert(schedulerStats.pendingRequests == capacityConfig.maxQueuedVoiceRequests);
+        assert(schedulerStats.peakQueued == capacityConfig.maxQueuedVoiceRequests);
+        assert(schedulerStats.queueFullRejections == 1);
+        assert(capacityEngine.CancelVoicePlaybackRequest(queuedA));
+        assert(capacityEngine.CancelVoicePlaybackRequest(queuedB));
+        schedulerStats = capacityEngine.GetVoicePrioritySchedulerStats();
+        assert(schedulerStats.pendingRequests == 0);
+
+        // Voice admission reaches maxVoices exactly. An equal-priority third
+        // request cannot steal either existing voice and must be rejected.
+        AudioVoice capacityVoiceA = capacityEngine.PlayFile(wavePath);
+        AudioVoice capacityVoiceB = capacityEngine.PlayFile(wavePath);
+        assert(capacityVoiceA && capacityVoiceB);
+        assert(!capacityEngine.PlayFile(wavePath));
+        auto allocationAtLimit = capacityEngine.GetVoiceAllocationStats();
+        assert(allocationAtLimit.activeVoiceSlots == capacityConfig.maxVoices);
+        assert(allocationAtLimit.maxVoiceSlots == capacityConfig.maxVoices);
+        assert(allocationAtLimit.voiceLimitRejections == 1);
+
+        // The bus command queue accepts its exact capacity and reports the
+        // first over-capacity submission. One command per callback forces
+        // deterministic deferral while the offline mixer is advanced.
+        const auto masterCommand = capacityEngine.GetBusCommandHandle("Master");
+        assert(masterCommand);
+        for (std::uint32_t i = 0; i < capacityConfig.commandQueueCapacity; ++i) {
+            const float gain = 0.5f + 0.05f * static_cast<float>(i);
+            assert(capacityEngine.SubmitBusDspGainCommand(masterCommand, gain) ==
+                AudioCommandSubmissionResult::Accepted);
+        }
+        assert(capacityEngine.SubmitBusDspGainCommand(masterCommand, 0.9f) ==
+            AudioCommandSubmissionResult::QueueFull);
+        auto busCommandStats = capacityEngine.GetCommandQueueStats();
+        assert(busCommandStats.capacity == capacityConfig.commandQueueCapacity);
+        assert(busCommandStats.approximateDepth == capacityConfig.commandQueueCapacity);
+        assert(busCommandStats.queueFull == 1);
+        std::array<float, 128> capacityPcm{};
+        std::uint64_t capacityFramesRead = 0;
+        assert(capacityEngine.ReadPcmFrames(capacityPcm.data(), 64, capacityFramesRead));
+        assert(capacityFramesRead == 64);
+        busCommandStats = capacityEngine.GetCommandQueueStats();
+        assert(busCommandStats.executed <= capacityConfig.maxCommandsPerCallback);
+        assert(busCommandStats.deferredCallbacks > 0);
+
+        // The timeline ring accepts its exact frame capacity. The next write
+        // reports a one-frame partial write and records exactly one overflow frame.
+        std::array<float, 130> timelineInput{};
+        std::uint64_t timelineWritten = 0;
+        assert(!capacityEngine.WriteTimelinePcmFrames(timelineInput.data(), 65, timelineWritten));
+        assert(timelineWritten == capacityConfig.timelineBufferFrames);
+        const auto timelineAtLimit = capacityEngine.GetTimelinePcmBufferStats();
+        assert(timelineAtLimit.capacityFrames == capacityConfig.timelineBufferFrames);
+        assert(timelineAtLimit.currentOccupancyFrames == capacityConfig.timelineBufferFrames);
+        assert(timelineAtLimit.overflowEvents == 1 && timelineAtLimit.overflowFrames == 1);
+        assert(capacityEngine.ClearTimelinePcmBuffer());
+
+        // Releasing active voices restores admission; repeated churn cannot
+        // grow the retained state pool beyond maxPooledVoices.
+        assert(capacityVoiceA.Stop());
+        assert(capacityVoiceB.Stop());
+        capacityVoiceA = {};
+        capacityVoiceB = {};
+        for (std::uint32_t i = 0; i < 8; ++i) {
+            AudioVoice churnVoice = capacityEngine.PlayFile(wavePath);
+            assert(churnVoice);
+            assert(churnVoice.Stop());
+            churnVoice = {};
+            const auto pool = capacityEngine.GetVoicePoolStats();
+            assert(pool.pooledSlots <= capacityConfig.maxPooledVoices);
+            assert(pool.peakPooledSlots <= capacityConfig.maxPooledVoices);
+            const auto memory = capacityEngine.GetMemoryBudgetStats();
+            assert(memory.committedBytes <= memory.budgetBytes);
+        }
+        capacityEngine.Shutdown();
+        assert(capacityEngine.GetMemoryBudgetStats().committedBytes == 0);
+    }
+
+    // Exact memory-budget boundary derived from the engine's own accounting:
+    // one complete voice reservation fits exactly; the next is rejected
+    // before decoder allocation, and releasing the first restores the budget.
+    {
+        AudioEngine probeEngine;
+        AudioEngineConfig probeConfig{};
+        probeConfig.noDevice = true;
+        probeConfig.maxBuses = 1;
+        probeConfig.maxEffectsPerBus = 0;
+        probeConfig.maxVoices = 4;
+        probeConfig.timelineBufferFrames = 64;
+        probeConfig.memoryBudgetBytes = 64ull * 1024ull * 1024ull;
+        probeConfig.decodedVoiceReservationBytes = 256ull * 1024ull;
+        assert(probeEngine.Initialize(probeConfig));
+        AudioVoice probeVoice = probeEngine.PlayFile(wavePath);
+        assert(probeVoice);
+        const auto probeBudget = probeEngine.GetMemoryBudgetStats();
+        const std::uint64_t exactOneVoiceBudget = probeBudget.committedBytes;
+        assert(exactOneVoiceBudget > probeBudget.engineOwnedBytes);
+        probeVoice = {};
+        probeEngine.Shutdown();
+
+        AudioEngine exactBudgetEngine;
+        probeConfig.memoryBudgetBytes = exactOneVoiceBudget;
+        assert(exactBudgetEngine.Initialize(probeConfig));
+        AudioVoice exactFitVoice = exactBudgetEngine.PlayFile(wavePath);
+        assert(exactFitVoice);
+        auto exactFitStats = exactBudgetEngine.GetMemoryBudgetStats();
+        assert(exactFitStats.committedBytes == exactOneVoiceBudget);
+        assert(exactFitStats.withinBudget);
+        assert(!exactBudgetEngine.PlayFile(wavePath));
+        exactFitStats = exactBudgetEngine.GetMemoryBudgetStats();
+        assert(exactFitStats.rejectedVoiceRequests == 1);
+        assert(exactFitStats.committedBytes == exactOneVoiceBudget);
+        assert(exactFitStats.committedBytes <= exactFitStats.budgetBytes);
+        exactFitVoice = {};
+        exactFitStats = exactBudgetEngine.GetMemoryBudgetStats();
+        assert(exactFitStats.committedBytes == exactFitStats.engineOwnedBytes);
+        assert(exactBudgetEngine.PlayFile(wavePath));
+        exactBudgetEngine.Shutdown();
+        assert(exactBudgetEngine.GetMemoryBudgetStats().committedBytes == 0);
+    }
+
     std::error_code ignored;
     std::filesystem::remove(wavePath, ignored);
 
