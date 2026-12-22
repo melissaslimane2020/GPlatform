@@ -5,6 +5,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <unordered_set>
 #include <utility>
@@ -51,6 +52,7 @@ std::uint32_t Crc32(const std::string& value) {
 
 std::string Encode(const AudioWorkstationWorkspace& workspace) {
     std::ostringstream out;
+    out.imbue(std::locale::classic());
     out << "GPAUDIOWORKSPACE 1\n";
     out << "IDENTITY " << std::quoted(workspace.session.projectId) << ' '
         << std::quoted(workspace.session.sessionId) << '\n';
@@ -99,6 +101,7 @@ bool Decode(const std::string& bytes, AudioWorkstationWorkspace& workspace, std:
     }
 
     std::istringstream in(bytes.substr(0, checksumAt));
+    in.imbue(std::locale::classic());
     std::string token;
     unsigned version{};
     AudioWorkstationWorkspace candidate;
@@ -185,6 +188,11 @@ bool Decode(const std::string& bytes, AudioWorkstationWorkspace& workspace, std:
         return false;
     }
     e.activeTool = static_cast<AudioWorkstationTool>(tool);
+    in >> std::ws;
+    if (!in.eof()) {
+        Error(error, "Workspace contains unexpected trailing records.");
+        return false;
+    }
     if (!candidate.IsValid(error)) return false;
     workspace = std::move(candidate);
     return true;
@@ -376,6 +384,9 @@ bool AudioWorkstationWorkspace::SetAutomationPoint(const std::string& laneId, st
         [&](const auto& track) { return track.id == lane->targetId; })
         ? lane->targetId : ClipTrack(*this, lane->targetId);
     if (targetTrack.empty() || TrackIsLocked(*this, targetTrack)) return false;
+    if (lane->points.size() >= MaxPointsPerLane &&
+        std::none_of(lane->points.begin(), lane->points.end(),
+            [&](const auto& item) { return item.frame == frame; })) return false;
     auto point = std::lower_bound(lane->points.begin(), lane->points.end(), frame,
         [](const auto& item, std::uint64_t at) { return item.frame < at; });
     if (point != lane->points.end() && point->frame == frame) point->value = value;
