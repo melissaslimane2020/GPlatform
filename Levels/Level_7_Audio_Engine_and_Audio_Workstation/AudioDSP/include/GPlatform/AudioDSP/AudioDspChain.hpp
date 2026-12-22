@@ -635,6 +635,9 @@ private:
             s.limiterPeaks[(s.limiterPeakTail - 1) % cap] <= peak; ++attempt) {
             --s.limiterPeakTail;
         }
+        // Preserve the ring invariant even if stale/corrupt indices are ever
+        // observed: discard one oldest peak rather than overwrite live storage.
+        if (s.limiterPeakTail - s.limiterPeakHead >= cap) ++s.limiterPeakHead;
         s.limiterPeaks[s.limiterPeakTail % cap] = peak;
         s.limiterPeakIndices[s.limiterPeakTail % cap] = peakFrame;
         ++s.limiterPeakTail;
