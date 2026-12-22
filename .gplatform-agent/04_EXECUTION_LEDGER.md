@@ -249,4 +249,25 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `f82dad307c334e2d8e7ee95b3de70f1c94a7bb9d` (`Close Runtime tracing and conditional command exports`). Remote `main` was re-read at that SHA; ConditionalCommandExecution, TracingProfiling, RuntimeConfig, and the ledger were fetched again and the export/dependency changes confirmed.
+
+
+## 2026-12-22 — Runtime public-header installation closure
+
+### Baseline and root cause
+- Re-read remote `main`: `f82dad307c334e2d8e7ee95b3de70f1c94a7bb9d`.
+- Audited all 28 BUILD_INTERFACE include roots declared on `GPlatformRuntime` against RuntimeBuild install rules and the owner CMake files. Thirteen roots contained public headers but had no install(DIRECTORY) rule in either the Runtime composition or the owning module. The missing roots were: `Levels/Level_3_3D_World_and_Scenes/SceneReferenceManagement`, `Levels/Level_3_3D_World_and_Scenes/SceneInstancing`, `Levels/Level_2_Project_Asset_Content_Management/ProjectManagement`, `Levels/Level_8_Video_Editing_Studio/TimelineOfflineRenderer`, `Levels/Level_2_Project_Asset_Content_Management/AssetReferenceResolution`, `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI`, `Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore`, `Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend`, `Levels/Level_5_Rendering_and_3D_Engine/Viewport3D`, `Levels/Level_5_Rendering_and_3D_Engine/ModelRendering`, `Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation`, `Levels/Level_8_Video_Editing_Studio/ColorCorrection`, `Levels/Level_8_Video_Editing_Studio/ColorGrading`.
+- The exported Runtime target already advertises `${CMAKE_INSTALL_INCLUDEDIR}` to consumers; without those header trees, the installed target could configure successfully but consumers would fail to compile when including those public contracts.
+
+### Implementation
+- Added explicit installation of the thirteen missing `include/GPlatform/` trees into the Runtime package include prefix. Existing owner-specific install rules and previously installed trees were not duplicated.
+- The two other include roots with no files (`RuntimeSystemScheduler` and `WorldHierarchy`) were not given empty install rules.
+
+### Verification
+- Checked the recursive Git tree at baseline: every one of the thirteen added roots exists and contains at least one header file. Re-checked the owner CMake files for these roots; none already supplied an install rule.
+- The modified RuntimeBuild source now contains one install(DIRECTORY) rule per missing header root. This is a static repository audit; no actual GPlatform install was run.
+- Full GPlatform Windows/MSVC configure/build, CTest, and installed-consumer compile: NOT RUN (no supported native execution environment was available).
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.
