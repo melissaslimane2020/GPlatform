@@ -19,6 +19,7 @@
 #include <vector>
 #include <system_error>
 #include <atomic>
+#include <chrono>
 #include <thread>
 
 
@@ -54,6 +55,20 @@ namespace
         out.flush();
         assert(out);
     }
+    struct TimelineRaceContext
+    {
+        std::atomic<std::uint64_t> callbackInvocations{0};
+    };
+
+    void TimelineRaceCallback(void* opaque, float* output, std::uint32_t frames,
+        std::uint32_t channels, std::uint32_t, std::uint64_t) noexcept
+    {
+        auto* context = static_cast<TimelineRaceContext*>(opaque);
+        if (context == nullptr || output == nullptr) return;
+        context->callbackInvocations.fetch_add(1, std::memory_order_relaxed);
+        std::fill_n(output, static_cast<std::size_t>(frames) * channels, 0.0f);
+    }
+
     void WriteStreamingTestWave(const std::filesystem::path& path)
     {
         constexpr std::uint32_t sampleRate = 48000;
@@ -2603,6 +2618,101 @@ int main()
         const auto afterShutdown = stressEngine.GetMemoryBudgetStats();
         assert(afterShutdown.engineOwnedBytes == 0);
         assert(afterShutdown.committedBytes == 0);
+    }
+
+    // Race engine shutdown against every externally admitted control path:
+    // native-style PCM callback execution, MPSC command producers/consumer,
+    // voice release, and playback callback registration/dispatch.
+    {
+        AudioEngine raceEngine;
+        AudioEngineConfig raceConfig{};
+        raceConfig.noDevice = true;
+        raceConfig.maxBuses = 2;
+        raceConfig.timelineBufferFrames = 256;
+        raceConfig.commandQueueCapacity = 64;
+        assert(raceEngine.Initialize(raceConfig));
+        AudioVoice raceVoice = raceEngine.PlayFile(wavePath);
+        assert(raceVoice);
+
+        TimelineRaceContext timelineContext;
+        assert(raceEngine.SetTimelinePcmCallback(&TimelineRaceCallback, &timelineContext));
+
+        std::atomic<bool> running{true};
+        std::atomic<bool> begin{false};
+        std::thread renderer([&] {
+            std::array<float, 128> pcm{};
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            while (running.load(std::memory_order_acquire)) {
+                std::uint64_t frames = 0;
+                (void)raceEngine.ReadPcmFrames(pcm.data(), 64, frames);
+            }
+        });
+
+        std::vector<std::thread> producers;
+        for (unsigned int producer = 0; producer < 4; ++producer) {
+            producers.emplace_back([&, producer] {
+                while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+                std::uint64_t sequence = 0;
+                while (running.load(std::memory_order_acquire)) {
+                    AudioVoiceCommand command{};
+                    command.voiceId = raceVoice.GetId();
+                    command.type = AudioVoiceCommandType::SetVolume;
+                    command.value = 0.25f + static_cast<float>((sequence++ + producer) % 4) * 0.1f;
+                    if (raceEngine.SubmitVoiceCommand(command) ==
+                        AudioCommandSubmissionResult::EngineNotInitialized) break;
+                }
+            });
+        }
+
+        std::thread consumer([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            while (running.load(std::memory_order_acquire)) {
+                if (raceEngine.ProcessVoiceCommandQueue(16) == 0) std::this_thread::yield();
+            }
+        });
+
+        std::atomic<std::uint64_t> userCallbackInvocations{0};
+        std::thread registrar([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            while (running.load(std::memory_order_acquire)) {
+                const auto handle = raceEngine.RegisterPlaybackCallback(
+                    [&](const AudioPlaybackEvent&) {
+                        userCallbackInvocations.fetch_add(1, std::memory_order_relaxed);
+                    });
+                if (handle != 0) (void)raceEngine.UnregisterPlaybackCallback(handle);
+            }
+        });
+
+        std::thread dispatcher([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            while (running.load(std::memory_order_acquire)) {
+                if (raceEngine.DispatchPlaybackCallbacks(16) == 0) std::this_thread::yield();
+            }
+        });
+
+        AudioVoice releaseCopy = raceVoice;
+        std::thread releaser([voice = std::move(releaseCopy), &begin]() mutable {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+            (void)voice.Release();
+        });
+
+        begin.store(true, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+        raceEngine.Shutdown();
+        running.store(false, std::memory_order_release);
+
+        renderer.join();
+        for (auto& producer : producers) producer.join();
+        consumer.join();
+        registrar.join();
+        dispatcher.join();
+        releaser.join();
+
+        assert(!raceEngine.IsInitialized());
+        assert(raceEngine.GetMemoryBudgetStats().engineOwnedBytes == 0);
+        // The timeline callback is detached before its context leaves scope.
+        assert(timelineContext.callbackInvocations.load(std::memory_order_relaxed) > 0);
     }
 
     std::error_code ignored;
