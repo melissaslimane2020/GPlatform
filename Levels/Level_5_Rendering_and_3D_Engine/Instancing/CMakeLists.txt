@@ -34,3 +34,25 @@ if(GPLATFORM_BUILD_TESTS)
         TIMEOUT 60
     )
 endif()
+
+# The CPU builder remains backend-neutral. This optional executor is a separate
+# adapter so the common instancing target does not acquire a graphics API dependency.
+if(WIN32)
+    add_library(GPlatformD3D11Instancing STATIC
+        Backends/D3D11InstancedDrawExecutor.cpp
+    )
+    add_library(GPlatform::D3D11Instancing ALIAS GPlatformD3D11Instancing)
+    target_include_directories(GPlatformD3D11Instancing
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    )
+    target_link_libraries(GPlatformD3D11Instancing
+        PUBLIC GPlatformInstancing GPlatformD3D11RenderCore d3d11
+    )
+    target_compile_features(GPlatformD3D11Instancing PUBLIC cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformD3D11Instancing PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+        if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+            target_compile_options(GPlatformD3D11Instancing PRIVATE /WX)
+        endif()
+    endif()
+endif()
