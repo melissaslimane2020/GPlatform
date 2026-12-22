@@ -162,6 +162,13 @@ void AudioDeviceRecoveryMonitor::Run() noexcept {
             ++m_stats.detectionPasses;
             m_stats.lastProbeResult = probeResult;
             m_stats.deviceStarted = probeResult == AudioDeviceProbeResult::Started;
+            if (probeResult != AudioDeviceProbeResult::Stopped) {
+                // No retry is currently scheduled while the device is healthy,
+                // unavailable, or intentionally interrupted. Keep the last
+                // failure count for diagnosis unless health is confirmed.
+                m_stats.retryPending = false;
+                m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+            }
             if (probeResult == AudioDeviceProbeResult::Unavailable)
                 m_stats.state = AudioDeviceRecoveryState::DeviceUnavailable;
             else if (probeResult == AudioDeviceProbeResult::Interrupted)
@@ -169,8 +176,6 @@ void AudioDeviceRecoveryMonitor::Run() noexcept {
             else if (probeResult == AudioDeviceProbeResult::Started) {
                 m_stats.state = AudioDeviceRecoveryState::Monitoring;
                 m_stats.consecutiveFailures = 0;
-                m_stats.retryPending = false;
-                m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
                 retryDelay = m_policy.initialRetryDelay;
             }
         }
