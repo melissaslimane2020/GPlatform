@@ -47,12 +47,26 @@ Result<void>LifecycleOrchestrator::Start(){
  std::unique_lock lock(mutex_);auto finish=[&](Result<void> result){lock.unlock();DispatchNotifications();return result;};
  if(!initialized_||running_)return finish(Result<void>::Failure(err(ErrorCode::InvalidState,"Start requires initialized state")));
  StartupTransaction tx;
- for(auto&i:plan_.startup_order){auto d=registry_.Find(i);if(!d)continue;auto t=std::chrono::steady_clock::now();Result<void>r=Result<void>::Success();try{if(d->lifecycle.start)r=d->lifecycle.start();}catch(const std::exception&e){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,e.what(),i));}catch(...){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,"Start callback threw",i));}
+ for(auto&i:plan_.startup_order){
+  auto d=registry_.Find(i);if(!d)continue;auto t=std::chrono::steady_clock::now();Result<void>r=Result<void>::Success();
+  try{if(d->lifecycle.start)r=d->lifecycle.start();}catch(const std::exception&e){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,e.what(),i));}catch(...){r=Result<void>::Failure(err(ErrorCode::CallbackFailed,"Start callback threw",i));}
   metrics_.Add(i,{},std::chrono::steady_clock::now()-t,{},{},!r);
   if(!r){
-   diagnostics_.Record(i,r.Error());QueueFailure({i,r.Error(),0});auto primary=r.Error();bool recoveryFailed=false;
-   for(auto x=tx.Completed().rbegin();x!=tx.Completed().rend();++x){ChangeState(*x,LifecycleState::Stopping);bool stopped=true;if(auto q=registry_.Find(*x)){try{if(q->lifecycle.stop)q->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,std::string("Rollback stop failed: ")+e.what(),*x);diagnostics_.Record(*x,failure);QueueFailure({*x,failure,0});primary.recovery_failures.push_back(x->value+": "+failure.message);stopped=false;recoveryFailed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Rollback stop callback threw",*x);diagnostics_.Record(*x,failure);QueueFailure({*x,failure,0});primary.recovery_failures.push_back(x->value+": "+failure.message);stopped=false;recoveryFailed=true;}}ChangeState(*x,stopped?LifecycleState::Initialized:LifecycleState::Failed);}
-   ChangeState(i,LifecycleState::Failed);(void)recoveryFailed;return finish(Result<void>::Failure(std::move(primary)));
+   diagnostics_.Record(i,r.Error());QueueFailure({i,r.Error(),0});auto primary=r.Error();
+   for(auto x=tx.Completed().rbegin();x!=tx.Completed().rend();++x){
+    ChangeState(*x,LifecycleState::Stopping);bool stopped=true;
+    if(auto q=registry_.Find(*x)){
+     std::optional<SubsystemError> cleanupFailure;
+     try{
+      if(q->lifecycle.stop_result){auto result=q->lifecycle.stop_result();if(!result)cleanupFailure=result.Error();}
+      else if(q->lifecycle.stop)q->lifecycle.stop();
+     }catch(const std::exception&e){cleanupFailure=err(ErrorCode::CallbackFailed,std::string("Rollback stop failed: ")+e.what(),*x);}
+      catch(...){cleanupFailure=err(ErrorCode::CallbackFailed,"Rollback stop callback threw",*x);}
+     if(cleanupFailure){diagnostics_.Record(*x,*cleanupFailure);QueueFailure({*x,*cleanupFailure,0});primary.recovery_failures.push_back(x->value+": "+cleanupFailure->message);stopped=false;}
+    }
+    ChangeState(*x,stopped?LifecycleState::Initialized:LifecycleState::Failed);
+   }
+   ChangeState(i,LifecycleState::Failed);return finish(Result<void>::Failure(std::move(primary)));
   }
   tx.Commit(i);ChangeState(i,LifecycleState::Running);
  }
@@ -62,22 +76,52 @@ Result<void>LifecycleOrchestrator::Stop(){
  std::unique_lock lock(mutex_);auto finish=[&](Result<void> result){lock.unlock();DispatchNotifications();return result;};
  if(!running_)return finish(Result<void>::Failure(err(ErrorCode::InvalidState,"Not running")));
  std::optional<SubsystemError>first;
- for(auto&i:plan_.shutdown_order)if(auto d=registry_.Find(i)){ChangeState(i,LifecycleState::Stopping);auto t=std::chrono::steady_clock::now();bool failed=false;try{if(d->lifecycle.stop)d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}metrics_.Add(i,{},{},std::chrono::steady_clock::now()-t,{},failed);ChangeState(i,failed?LifecycleState::Failed:LifecycleState::Initialized);}
- running_=false;return finish(first?Result<void>::Failure(*first):Result<void>::Success());
+ auto record=[&](const SubsystemError&failure){if(!first)first=failure;else first->recovery_failures.push_back(failure.subsystem+": "+failure.message);};
+ for(auto&i:plan_.shutdown_order)if(auto d=registry_.Find(i)){
+  ChangeState(i,LifecycleState::Stopping);auto t=std::chrono::steady_clock::now();std::optional<SubsystemError>failure;
+  try{
+   if(d->lifecycle.stop_result){auto result=d->lifecycle.stop_result();if(!result)failure=result.Error();}
+   else if(d->lifecycle.stop)d->lifecycle.stop();
+  }catch(const std::exception&e){failure=err(ErrorCode::CallbackFailed,e.what(),i);}
+   catch(...){failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);}
+  const bool failed=failure.has_value();
+  if(failure){diagnostics_.Record(i,*failure);QueueFailure({i,*failure,0});record(*failure);}
+  metrics_.Add(i,{},{},std::chrono::steady_clock::now()-t,{},failed);
+  ChangeState(i,failed?LifecycleState::Failed:LifecycleState::Initialized);
+ }
+ running_=false;return finish(first?Result<void>::Failure(std::move(*first)):Result<void>::Success());
 }
 Result<void>LifecycleOrchestrator::Shutdown(){
  std::unique_lock lock(mutex_);auto finish=[&](Result<void> result){lock.unlock();DispatchNotifications();return result;};
  if(!initialized_&&!registry_lease_)return finish(Result<void>::Success());
  std::optional<SubsystemError>first;
+ auto record=[&](const SubsystemError&failure){if(!first)first=failure;else first->recovery_failures.push_back(failure.subsystem+": "+failure.message);};
  for(auto&i:plan_.shutdown_order)if(auto d=registry_.Find(i)){
   const auto previous=states_.find(i);bool failed=previous!=states_.end()&&previous->second==LifecycleState::Failed;
   if(previous!=states_.end()&&IsValidLifecycleTransition(previous->second,LifecycleState::Stopping))ChangeState(i,LifecycleState::Stopping);
-  if(running_&&d->lifecycle.stop){try{d->lifecycle.stop();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}}
-  try{d->lifecycle.shutdown();}catch(const std::exception&e){auto failure=err(ErrorCode::CallbackFailed,e.what(),i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}catch(...){auto failure=err(ErrorCode::CallbackFailed,"Shutdown callback threw",i);diagnostics_.Record(i,failure);QueueFailure({i,failure,0});if(!first)first=failure;failed=true;}
+  auto stopTime=std::chrono::steady_clock::now();
+  if(running_){
+   std::optional<SubsystemError>stopFailure;
+   try{
+    if(d->lifecycle.stop_result){auto result=d->lifecycle.stop_result();if(!result)stopFailure=result.Error();}
+    else if(d->lifecycle.stop)d->lifecycle.stop();
+   }catch(const std::exception&e){stopFailure=err(ErrorCode::CallbackFailed,e.what(),i);}
+    catch(...){stopFailure=err(ErrorCode::CallbackFailed,"Stop callback threw",i);}
+   if(stopFailure){diagnostics_.Record(i,*stopFailure);QueueFailure({i,*stopFailure,0});record(*stopFailure);failed=true;}
+  }
+  const auto stopElapsed=std::chrono::steady_clock::now()-stopTime;
+  auto shutdownTime=std::chrono::steady_clock::now();std::optional<SubsystemError>shutdownFailure;
+  try{
+   if(d->lifecycle.shutdown_result){auto result=d->lifecycle.shutdown_result();if(!result)shutdownFailure=result.Error();}
+   else if(d->lifecycle.shutdown)d->lifecycle.shutdown();
+  }catch(const std::exception&e){shutdownFailure=err(ErrorCode::CallbackFailed,e.what(),i);}
+   catch(...){shutdownFailure=err(ErrorCode::CallbackFailed,"Shutdown callback threw",i);}
+  if(shutdownFailure){diagnostics_.Record(i,*shutdownFailure);QueueFailure({i,*shutdownFailure,0});record(*shutdownFailure);failed=true;}
+  metrics_.Add(i,{},{},running_?stopElapsed:std::chrono::nanoseconds{},std::chrono::steady_clock::now()-shutdownTime,failed);
   ChangeState(i,failed?LifecycleState::Failed:LifecycleState::Stopped);
  }
  running_=initialized_=false;if(registry_lease_){registry_.EndLifecycle();registry_lease_=false;}
- return finish(first?Result<void>::Failure(*first):Result<void>::Success());
+ return finish(first?Result<void>::Failure(std::move(*first)):Result<void>::Success());
 }
 Result<void>LifecycleOrchestrator::Recover(const SubsystemId&i){
  std::unique_lock lock(mutex_);auto finish=[&](Result<void> result){lock.unlock();DispatchNotifications();return result;};

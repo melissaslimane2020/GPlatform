@@ -11,8 +11,16 @@ std::vector<SubsystemSnapshot>SubsystemSnapshotStore::Capture(const SubsystemReg
 std::vector<SubsystemError> RollbackManager::Rollback(const SubsystemRegistry&r,const StartupTransaction&t){
  std::vector<SubsystemError> failures;
  for(auto i=t.Completed().rbegin();i!=t.Completed().rend();++i)if(auto d=r.Find(*i)){
-  try{if(d->lifecycle.stop)d->lifecycle.stop();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Rollback stop failed: ")+e.what(),*i));}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Rollback stop callback threw",*i));}
-  try{d->lifecycle.shutdown();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Rollback shutdown failed: ")+e.what(),*i));}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Rollback shutdown callback threw",*i));}
+  try{
+   if(d->lifecycle.stop_result){auto result=d->lifecycle.stop_result();if(!result)failures.push_back(result.Error());}
+   else if(d->lifecycle.stop)d->lifecycle.stop();
+  }catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Rollback stop failed: ")+e.what(),*i));}
+   catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Rollback stop callback threw",*i));}
+  try{
+   if(d->lifecycle.shutdown_result){auto result=d->lifecycle.shutdown_result();if(!result)failures.push_back(result.Error());}
+   else if(d->lifecycle.shutdown)d->lifecycle.shutdown();
+  }catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Rollback shutdown failed: ")+e.what(),*i));}
+   catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Rollback shutdown callback threw",*i));}
  }
  return failures;
 }
@@ -20,8 +28,16 @@ std::vector<SubsystemError> ShutdownCoordinator::Shutdown(const SubsystemRegistr
  std::vector<SubsystemError> failures;
  for(const auto&id:order)if(auto descriptor=r.Find(id)){
   bool failed=false;auto state=states.find(id);if(state!=states.end()&&IsValidLifecycleTransition(state->second,LifecycleState::Stopping))state->second=LifecycleState::Stopping;
-  try{if(descriptor->lifecycle.stop)descriptor->lifecycle.stop();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown stop failed: ")+e.what(),id));failed=true;}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown stop callback threw",id));failed=true;}
-  try{descriptor->lifecycle.shutdown();}catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown cleanup failed: ")+e.what(),id));failed=true;}catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown cleanup callback threw",id));failed=true;}
+  try{
+   if(descriptor->lifecycle.stop_result){auto result=descriptor->lifecycle.stop_result();if(!result){failures.push_back(result.Error());failed=true;}}
+   else if(descriptor->lifecycle.stop)descriptor->lifecycle.stop();
+  }catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown stop failed: ")+e.what(),id));failed=true;}
+   catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown stop callback threw",id));failed=true;}
+  try{
+   if(descriptor->lifecycle.shutdown_result){auto result=descriptor->lifecycle.shutdown_result();if(!result){failures.push_back(result.Error());failed=true;}}
+   else if(descriptor->lifecycle.shutdown)descriptor->lifecycle.shutdown();
+  }catch(const std::exception&e){failures.push_back(err(ErrorCode::CallbackFailed,std::string("Shutdown cleanup failed: ")+e.what(),id));failed=true;}
+   catch(...){failures.push_back(err(ErrorCode::CallbackFailed,"Shutdown cleanup callback threw",id));failed=true;}
   states[id]=failed?LifecycleState::Failed:LifecycleState::Stopped;
  }
  return failures;

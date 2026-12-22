@@ -16,6 +16,7 @@ add_subdirectory(Configuration)
 add_subdirectory(LoggingDiagnostics)
 add_subdirectory(TracingProfiling)
 add_subdirectory(DependencyGraph)
+add_subdirectory(FoundationComposition)
 
 target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformFoundationContracts
@@ -26,6 +27,7 @@ target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformLevel1LoggingDiagnostics
     GPlatformLevel1TracingProfiling
     GPlatform::Subsystems
+    GPlatformLevel1FoundationComposition
     GPlatformLevel1DependencyGraph
 )
 
