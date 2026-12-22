@@ -105,7 +105,7 @@ namespace GPlatform::Scene
         m_entryCells.erase(found);
     }
 
-    bool WorldSpatialIndex::Remove(std::uint64_t id) noexcept
+    bool WorldSpatialIndex::Remove(std::uint64_t id)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         const auto found = m_entries.find(id);
@@ -116,7 +116,7 @@ namespace GPlatform::Scene
         return true;
     }
 
-    void WorldSpatialIndex::Clear() noexcept
+    void WorldSpatialIndex::Clear()
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_entries.clear();
@@ -170,7 +170,7 @@ namespace GPlatform::Scene
         return result;
     }
 
-    WorldSpatialIndexStats WorldSpatialIndex::Stats() const noexcept
+    WorldSpatialIndexStats WorldSpatialIndex::Stats() const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         WorldSpatialIndexStats result = m_stats;
