@@ -24,8 +24,8 @@ int main()
             vertex.position = {static_cast<float>(x), static_cast<float>(y), 0.0f};
             vertex.normal = {0.0f, 0.0f, 1.0f};
             vertex.tangent = {1.0f, 0.0f, 0.0f};
-            vertex.uv0 = {static_cast<float>(x) / (side - 1),
-                          static_cast<float>(y) / (side - 1)};
+            vertex.uv0 = {static_cast<float>(x) / static_cast<float>(side - 1),
+                          static_cast<float>(y) / static_cast<float>(side - 1)};
             vertex.joints = {0, 1, 0, 0};
             vertex.weights = (x % 2 == 0)
                 ? std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f}
