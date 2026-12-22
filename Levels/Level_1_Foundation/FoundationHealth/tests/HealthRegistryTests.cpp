@@ -16,6 +16,10 @@ int main() {
     assert(report.healthy == 1 && report.degraded == 1 && report.checks.size() == 2);
     assert(report.registryRevision == 2);
 
+    assert(registry.Register({"critical-unknown", "CriticalService", true, [] { return HealthCheckResult{HealthState::Unknown, "not probed"}; }}));
+    assert(registry.Evaluate().state == HealthState::Unhealthy);
+    assert(registry.Unregister("critical-unknown"));
+
     assert(registry.Register({"throws", "Plugin", false, []() -> HealthCheckResult { throw std::runtime_error("probe failed"); }}));
     report = registry.Evaluate();
     assert(report.state == HealthState::Unhealthy);
