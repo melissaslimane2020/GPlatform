@@ -2,6 +2,8 @@
 # This level is the sole build and source ownership boundary for audio.
 add_subdirectory(AudioAutomation)
 add_subdirectory(AudioDSP)
+# Production mixer graph, routing, sidechain, metering, mastering and offline WAV export.
+add_subdirectory(AudioMixing)
 # System 65 owns the voice-management implementation and public engine header.
 add_subdirectory(VoiceManagement)
 # System 66 must be defined before Engine links its public target.
