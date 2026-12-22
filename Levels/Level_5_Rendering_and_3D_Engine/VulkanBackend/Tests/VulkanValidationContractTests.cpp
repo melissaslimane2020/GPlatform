@@ -60,6 +60,17 @@ int main() {
         return EXIT_FAILURE;
     }
     AndroidGraphicsBackend backend;
+    const std::array<float, 9> meshVertices{
+        0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
+    const std::array<std::uint16_t, 3> meshIndices{0, 1, 2};
+    std::uint64_t meshHandle = 77;
+    if (backend.CreateVulkanMesh(meshVertices.data(), sizeof(meshVertices), 3, 3u * sizeof(float),
+            meshIndices.data(), sizeof(meshIndices), 3, sizeof(std::uint16_t), &meshHandle) ||
+        meshHandle != 0 || backend.LastError().find("initialized Vulkan backend") == std::string::npos) {
+        return EXIT_FAILURE;
+    }
+    if (backend.RecordVulkanMeshDraw(nullptr, 1) || backend.LastError().empty()) return EXIT_FAILURE;
+    backend.DestroyVulkanMesh(1); // Unknown handles are an idempotent no-op.
     auto status = backend.ValidationStatus();
     if (status.requestedMode != VulkanValidationDisabled || status.layerEnabled) return EXIT_FAILURE;
 
