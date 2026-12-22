@@ -1,5 +1,6 @@
 #include "D3D11SceneRenderer.hpp"
 #include "GPlatform/Renderer/SceneRenderer.hpp"
+#include "GPlatform/Renderer/SkinningPass.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include "TestFixtures/DebugCubeMesh.hpp"
@@ -60,6 +61,16 @@ namespace GPlatform::Renderer
             const auto model = renderer.m_gpuModels.find(id);
             return model != renderer.m_gpuModels.end() &&
                 ReadFirstVertex(model->second.vertexBuffer.Get(), core, position);
+        }
+
+        static bool ReadSkinningState(D3D11SceneRenderer& renderer, const std::string& id,
+            bool& gpuEnabled, std::array<float, 16>& palette) noexcept
+        {
+            const auto model = renderer.m_gpuModels.find(id);
+            if (model == renderer.m_gpuModels.end() || model->second.bonePalette.empty()) return false;
+            gpuEnabled = model->second.gpuSkinningEnabled;
+            palette = model->second.bonePalette.front();
+            return true;
         }
 
         static bool ReadModelFirstVertexFrame(D3D11SceneRenderer& renderer, D3D11RenderCore& core,
@@ -212,6 +223,91 @@ namespace
         UnregisterClassW(className, GetModuleHandleW(nullptr));
     }
 
+    void TestGpuSkinningAndCpuFallbackPose()
+    {
+        constexpr wchar_t className[] = L"GPlatformD3D11SkinningPoseWindow";
+        WNDCLASSW windowClass{};
+        windowClass.lpfnWndProc = DefWindowProcW;
+        windowClass.hInstance = GetModuleHandleW(nullptr);
+        windowClass.lpszClassName = className;
+        const ATOM atom = RegisterClassW(&windowClass);
+        assert(atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS);
+        HWND window = CreateWindowExW(0, className, L"GPlatform skinning pose",
+            WS_OVERLAPPEDWINDOW, 0, 0, 160, 120, nullptr, nullptr,
+            GetModuleHandleW(nullptr), nullptr);
+        assert(window != nullptr);
+
+        Renderer::D3D11RenderCore core;
+        assert(core.Initialize(window, 160, 120));
+        Renderer::D3D11SceneRenderer renderer(core);
+        assert(renderer.Initialize());
+        assert(renderer.SetModelAsset("skinned-pose",
+            std::make_shared<Project::MeshAsset>(MakeMesh(0.0f))));
+
+        const auto identity = [] {
+            return std::array<float, 16>{1, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 1, 0, 0, 0, 0, 1};
+        };
+        std::vector<Renderer::SkinningInfluence> influences(3);
+        for (auto& influence : influences)
+        {
+            influence.joints = {0, 0, 0, 0};
+            influence.weights = {1.0f, 0.0f, 0.0f, 0.0f};
+        }
+        std::vector<std::array<float, 16>> inverseBind{identity()};
+        auto joint = identity();
+        joint[12] = 1.25f;
+        std::vector<std::array<float, 16>> pose{joint};
+        assert(renderer.SetSkinningData("skinned-pose", influences, inverseBind, pose));
+
+        bool gpuEnabled = false;
+        std::array<float, 16> palette{};
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadSkinningState(
+            renderer, "skinned-pose", gpuEnabled, palette));
+        assert(gpuEnabled && std::abs(palette[12] - 1.25f) < 1.0e-5f);
+
+        joint[12] = 2.0f;
+        pose[0] = joint;
+        assert(renderer.SetSkinningPose("skinned-pose", pose));
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadSkinningState(
+            renderer, "skinned-pose", gpuEnabled, palette));
+        assert(gpuEnabled && std::abs(palette[12] - 2.0f) < 1.0e-5f);
+
+        Scene::Scene animatedScene;
+        const auto animatedEntity = animatedScene.world.CreateEntity("skinned model");
+        animatedScene.world.AddComponent<Scene::TransformComponent>(animatedEntity);
+        animatedScene.world.AddComponent<Scene::ModelComponent>(
+            animatedEntity, Scene::ModelComponent{"skinned-pose", {}});
+        const float clearColor[]{0.02f, 0.03f, 0.04f, 1.0f};
+        assert(core.BeginFrame(clearColor));
+        renderer.RenderScene(&animatedScene, DirectX::XMMatrixIdentity(),
+            DirectX::XMMatrixIdentity(), false, 0.0f);
+        core.Present(false);
+
+        // A 65-joint rig exceeds the D3D11 b2 palette budget. It must be
+        // CPU-deformed without truncating the pose or reading beyond the palette.
+        std::vector<std::array<float, 16>> largeInverse(65, identity());
+        std::vector<std::array<float, 16>> largePose(65, identity());
+        largePose[0][12] = 3.0f;
+        assert(renderer.SetSkinningData("skinned-pose", influences, largeInverse, largePose));
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadSkinningState(
+            renderer, "skinned-pose", gpuEnabled, palette));
+        assert(!gpuEnabled);
+        std::array<float, 3> deformedPosition{};
+        assert(Renderer::D3D11SceneRendererTestAccess::ReadModelFirstVertex(
+            renderer, core, "skinned-pose", deformedPosition));
+        assert(std::abs(deformedPosition[0] - 2.5f) < 1.0e-4f);
+
+        auto invalidInfluences = influences;
+        invalidInfluences[0].joints[0] = 65;
+        assert(!renderer.SetSkinningData("skinned-pose", invalidInfluences, largeInverse, largePose));
+
+        renderer.Shutdown();
+        core.Shutdown();
+        DestroyWindow(window);
+        UnregisterClassW(className, GetModuleHandleW(nullptr));
+    }
+
     void TestConcurrentAssetReplacementAndSceneLifecycle()
     {
         constexpr wchar_t className[] = L"GPlatformD3D11SceneRendererAssetLifecycleWindow";
@@ -326,6 +422,7 @@ namespace
 int main()
 {
     TestGpuUploadPreservesAssetSpaceCoordinates();
+    TestGpuSkinningAndCpuFallbackPose();
     TestConcurrentAssetReplacementAndSceneLifecycle();
     return 0;
 }

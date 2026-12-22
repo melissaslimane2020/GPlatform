@@ -13,6 +13,7 @@ configure_file(
 
 add_library(GPlatformModelRendering STATIC
     src/Renderer/D3D11SceneRenderer.cpp
+    src/Renderer/SkinningPass.cpp
     src/Renderer/PBRVertexShaderSource.hpp.in
     Shaders/PBRVertex.hlsl
 )

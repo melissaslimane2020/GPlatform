@@ -1,5 +1,6 @@
 #include "D3D11SceneRenderer.hpp"
 #include "PBRVertexShaderSource.hpp"
+#include "GPlatform/Renderer/SkinningPass.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -21,7 +22,8 @@ namespace GPlatform::Renderer
  {
   using Microsoft::WRL::ComPtr;
   using namespace DirectX;
-  struct Vertex { XMFLOAT3 position; XMFLOAT3 color; XMFLOAT3 normal; XMFLOAT4 tangent; XMFLOAT2 texcoord; };
+  struct Vertex { XMFLOAT3 position; XMFLOAT3 color; XMFLOAT3 normal; XMFLOAT4 tangent; XMFLOAT2 texcoord; UINT jointIndices[4]{}; float jointWeights[4]{}; };
+  struct SkinningConstants { XMFLOAT4X4 bonePalette[SkinningPass::MaxGpuBoneCount]{}; UINT enabled=0; float padding[3]{}; };
   struct MatrixConstants { XMMATRIX world; XMMATRIX worldViewProjection; XMMATRIX normalMatrix; XMFLOAT4 cameraPosition; };
   struct MaterialConstants { XMFLOAT4 diffuseColor{1,1,1,1}; UINT hasTexture=0; float padding[3]{}; };
   bool CompileShader(const char* source,const char* entry,const char* target,ComPtr<ID3DBlob>& bytecode) noexcept
@@ -102,7 +104,9 @@ bool D3D11SceneRenderer::Initialize() noexcept
             {"COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, color), D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, tangent), D3D11_INPUT_PER_VERTEX_DATA, 0},
-            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, texcoord), D3D11_INPUT_PER_VERTEX_DATA, 0}
+            {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, texcoord), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0, offsetof(Vertex, jointIndices), D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, jointWeights), D3D11_INPUT_PER_VERTEX_DATA, 0}
         };
         if (FAILED(m_core.Device()->CreateInputLayout(layout, static_cast<UINT>(std::size(layout)),
             vertexCode->GetBufferPointer(), vertexCode->GetBufferSize(), &m_inputLayout))) return false;
@@ -117,6 +121,11 @@ bool D3D11SceneRenderer::Initialize() noexcept
         materialDescription.Usage = D3D11_USAGE_DEFAULT;
         materialDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         if (!m_core.CreateBuffer(materialDescription, nullptr, &m_materialBuffer)) return false;
+        D3D11_BUFFER_DESC skinningDescription{};
+        skinningDescription.ByteWidth = sizeof(SkinningConstants);
+        skinningDescription.Usage = D3D11_USAGE_DEFAULT;
+        skinningDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        if (!m_core.CreateBuffer(skinningDescription, nullptr, &m_skinningConstantBuffer)) return false;
 
         D3D11_SAMPLER_DESC samplerDescription{};
         samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -161,6 +170,7 @@ void D3D11SceneRenderer::ReleaseDeviceResources() noexcept
     m_previewVertexBuffer.Reset();
     m_previewIndexCount = 0;
     m_materialSampler.Reset();
+    m_skinningConstantBuffer.Reset();
     m_materialBuffer.Reset();
     m_constantBuffer.Reset();
     m_gridVertexBuffer.Reset();
@@ -241,6 +251,9 @@ bool D3D11SceneRenderer::SetModelAsset(const std::string& assetGuid,
     {
         std::lock_guard lock(m_resourceMutex);
         if (assetGuid.empty() || !mesh) return false;
+        const auto existingSkinning = m_skinningBindings.find(assetGuid);
+        if (existingSkinning != m_skinningBindings.end() &&
+            existingSkinning->second.influences.size() != mesh->vertices.size()) return false;
         if (!m_core.Device())
         {
             try { m_modelAssets.insert_or_assign(assetGuid, std::move(mesh)); }
@@ -254,6 +267,8 @@ bool D3D11SceneRenderer::SetModelAsset(const std::string& assetGuid,
         {
             m_modelAssets.insert_or_assign(assetGuid, mesh);
             m_gpuModels.insert_or_assign(assetGuid, std::move(replacement));
+            if (existingSkinning != m_skinningBindings.end() &&
+                !ApplySkinningBinding(assetGuid, existingSkinning->second)) return false;
         }
         catch (...) { return false; }
         return true;
@@ -371,8 +386,105 @@ bool D3D11SceneRenderer::SetMaterialAsset(const std::string& guid,
     {
         std::lock_guard lock(m_resourceMutex);
         m_gpuModels.erase(assetGuid);
+        m_skinningBindings.erase(assetGuid);
         m_modelAssets.erase(assetGuid);
     }
+    bool D3D11SceneRenderer::SetSkinningData(const std::string& id,
+        std::vector<SkinningInfluence> influences,
+        std::vector<std::array<float, 16>> inverseBind,
+        std::vector<std::array<float, 16>> pose) noexcept
+    {
+        std::lock_guard lock(m_resourceMutex);
+        const auto mesh = m_modelAssets.find(id);
+        if (id.empty() || mesh == m_modelAssets.end() ||
+            !SkinningPass::ValidateInfluences(mesh->second->vertices.size(), influences, inverseBind.size()))
+            return false;
+        SkinningBinding binding;
+        binding.influences = std::move(influences);
+        binding.inverseBindMatrices = std::move(inverseBind);
+        binding.jointGlobalPose = std::move(pose);
+        if (!SkinningPass::BuildBonePalette(binding.inverseBindMatrices,
+                binding.jointGlobalPose, binding.bonePalette)) return false;
+        try
+        {
+            if (m_core.Device() && m_gpuModels.find(id) != m_gpuModels.end() &&
+                !ApplySkinningBinding(id, binding)) return false;
+            m_skinningBindings.insert_or_assign(id, std::move(binding));
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    bool D3D11SceneRenderer::SetSkinningPose(const std::string& id,
+        const std::vector<std::array<float, 16>>& pose) noexcept
+    {
+        std::lock_guard lock(m_resourceMutex);
+        const auto found = m_skinningBindings.find(id);
+        if (found == m_skinningBindings.end()) return false;
+        SkinningBinding replacement;
+        try { replacement = found->second; replacement.jointGlobalPose = pose; }
+        catch (...) { return false; }
+        if (!SkinningPass::BuildBonePalette(replacement.inverseBindMatrices,
+                replacement.jointGlobalPose, replacement.bonePalette)) return false;
+        if (m_core.Device() && m_gpuModels.find(id) != m_gpuModels.end() &&
+            !ApplySkinningBinding(id, replacement)) return false;
+        try { found->second = std::move(replacement); return true; }
+        catch (...) { return false; }
+    }
+
+    bool D3D11SceneRenderer::ApplySkinningBinding(
+        const std::string& id, const SkinningBinding& binding) noexcept
+    {
+        const auto model = m_gpuModels.find(id);
+        const auto mesh = m_modelAssets.find(id);
+        if (model == m_gpuModels.end() || mesh == m_modelAssets.end() ||
+            !model->second.vertexBuffer || !m_core.Context() ||
+            model->second.baseSkinningVertices.size() != mesh->second->vertices.size() ||
+            binding.influences.size() != mesh->second->vertices.size()) return false;
+        try
+        {
+            const bool useGpu = binding.bonePalette.size() <= SkinningPass::MaxGpuBoneCount;
+            std::vector<SkinningVertex> cpuVertices;
+            if (!useGpu && !SkinningPass::SkinCpu(model->second.baseSkinningVertices,
+                    binding.influences, binding.bonePalette, cpuVertices)) return false;
+            std::vector<Vertex> vertices;
+            vertices.reserve(mesh->second->vertices.size());
+            for (std::size_t i = 0; i < mesh->second->vertices.size(); ++i)
+            {
+                const auto& source = useGpu ? model->second.baseSkinningVertices[i] : cpuVertices[i];
+                const auto& influence = binding.influences[i];
+                Vertex vertex{};
+                vertex.position = XMFLOAT3(source.position[0], source.position[1], source.position[2]);
+                vertex.color = XMFLOAT3(1, 1, 1);
+                vertex.normal = XMFLOAT3(source.normal[0], source.normal[1], source.normal[2]);
+                vertex.tangent = XMFLOAT4(source.tangent[0], source.tangent[1], source.tangent[2], source.tangent[3]);
+                vertex.texcoord = XMFLOAT2(mesh->second->vertices[i].texcoord[0], mesh->second->vertices[i].texcoord[1]);
+                if (useGpu) for (std::size_t slot = 0; slot < 4; ++slot)
+                {
+                    vertex.jointIndices[slot] = influence.joints[slot];
+                    vertex.jointWeights[slot] = influence.weights[slot];
+                }
+                vertices.push_back(vertex);
+            }
+            m_core.Context()->UpdateSubresource(model->second.vertexBuffer.Get(), 0, nullptr, vertices.data(), 0, 0);
+            model->second.bonePalette = binding.bonePalette;
+            model->second.gpuSkinningEnabled = useGpu;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    void D3D11SceneRenderer::RemoveSkinningData(const std::string& id) noexcept
+    {
+        std::lock_guard lock(m_resourceMutex);
+        m_skinningBindings.erase(id);
+        const auto model = m_gpuModels.find(id);
+        const auto mesh = m_modelAssets.find(id);
+        if (model == m_gpuModels.end() || mesh == m_modelAssets.end() || !m_core.Context()) return;
+        GPUModelResource replacement;
+        if (UploadModel(*mesh->second, replacement)) model->second = std::move(replacement);
+    }
+
 
     void D3D11SceneRenderer::RemoveMaterialAsset(const std::string& guid) noexcept
     {
@@ -420,6 +532,7 @@ void D3D11SceneRenderer::ClearModelAssets() noexcept
     {
         std::lock_guard lock(m_resourceMutex);
         m_gpuModels.clear();
+        m_skinningBindings.clear();
         m_gpuMaterials.clear();
         m_gpuTextureAssets.clear();
         m_modelAssets.clear();
@@ -539,6 +652,16 @@ bool D3D11SceneRenderer::UploadModel(const Project::MeshAsset& mesh, GPUModelRes
             ComPtr<ID3D11Buffer> indexBuffer;
             if (!m_core.CreateBuffer(indexDescription, &indexData, &indexBuffer)) return false;
 
+            output.baseSkinningVertices.clear();
+            output.baseSkinningVertices.reserve(vertices.size());
+            for (const auto& vertex : vertices)
+            {
+                SkinningVertex base{};
+                base.position = {vertex.position.x, vertex.position.y, vertex.position.z};
+                base.normal = {vertex.normal.x, vertex.normal.y, vertex.normal.z};
+                base.tangent = {vertex.tangent.x, vertex.tangent.y, vertex.tangent.z, vertex.tangent.w};
+                output.baseSkinningVertices.push_back(base);
+            }
             output.vertexBuffer = std::move(vertexBuffer);
             output.indexBuffer = std::move(indexBuffer);
             output.indexCount = static_cast<UINT>(mesh.indices.size());
@@ -631,6 +754,8 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
         m_core.Context()->IASetInputLayout(m_inputLayout.Get());
         m_core.Context()->VSSetShader(m_vertexShader.Get(), nullptr, 0);
         m_core.Context()->VSSetConstantBuffers(0, 1, &constantBuffer);
+        ID3D11Buffer* initialSkinningBuffer = m_skinningConstantBuffer.Get();
+        m_core.Context()->VSSetConstantBuffers(2, 1, &initialSkinningBuffer);
         m_core.Context()->PSSetShader(m_pixelShader.Get(), nullptr, 0);
 
         m_core.Context()->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
@@ -698,6 +823,22 @@ void D3D11SceneRenderer::RenderScene(const Scene::Scene* scene,
             };
             m_core.Context()->IASetVertexBuffers(0, 1, &entityVertexBuffer, &stride, &offset);
             m_core.Context()->IASetIndexBuffer(entityIndexBuffer, indexFormat, 0);
+            SkinningConstants skinConstants{};
+            if (modelResource && modelResource->gpuSkinningEnabled &&
+                modelResource->bonePalette.size() <= SkinningPass::MaxGpuBoneCount)
+            {
+                skinConstants.enabled = 1;
+                for (std::size_t joint = 0; joint < modelResource->bonePalette.size(); ++joint)
+                {
+                    XMFLOAT4X4 sourcePalette{};
+                    std::memcpy(&sourcePalette, modelResource->bonePalette[joint].data(), sizeof(sourcePalette));
+                    XMStoreFloat4x4(&skinConstants.bonePalette[joint],
+                        XMMatrixTranspose(XMLoadFloat4x4(&sourcePalette)));
+                }
+            }
+            m_core.Context()->UpdateSubresource(m_skinningConstantBuffer.Get(), 0, nullptr, &skinConstants, 0, 0);
+            ID3D11Buffer* activeSkinningBuffer = m_skinningConstantBuffer.Get();
+            m_core.Context()->VSSetConstantBuffers(2, 1, &activeSkinningBuffer);
             m_core.Context()->UpdateSubresource(m_constantBuffer.Get(), 0, nullptr, &constants, 0, 0);
             const auto drawBatch = [&](const UINT firstIndex, const UINT count, const float* diffuse,
                 ID3D11ShaderResourceView* texture)
@@ -794,11 +935,11 @@ void D3D11SceneRenderer::Render(const SceneRenderRequest& request) noexcept
         }
         std::lock_guard lock(m_resourceMutex);
         if (m_core.Context()) m_core.Context()->ClearState();
-        m_gpuModels.clear(); m_gpuMaterials.clear(); m_gpuTextureAssets.clear();
+        m_gpuModels.clear(); m_skinningBindings.clear(); m_gpuMaterials.clear(); m_gpuTextureAssets.clear();
         m_modelAssets.clear(); m_materialAssets.clear(); m_textureAssets.clear();
         m_materialTextureAssetIds.clear(); m_gpuTextures.clear();
         m_previewIndexBuffer.Reset(); m_previewVertexBuffer.Reset(); m_previewMesh.reset(); m_previewIndexCount = 0;
-        m_materialSampler.Reset(); m_materialBuffer.Reset(); m_constantBuffer.Reset();
+        m_materialSampler.Reset(); m_skinningConstantBuffer.Reset(); m_materialBuffer.Reset(); m_constantBuffer.Reset();
         m_gridVertexBuffer.Reset();
         m_inputLayout.Reset(); m_pixelShader.Reset(); m_vertexShader.Reset();
         m_gridVertexCount = 0;

@@ -435,3 +435,8 @@
 لا يكفي وجود واجهة تعرض مجسماً، ولا يكفي نجاح مسار واحد في حالة مثالية. معيار الاكتمال هو اجتياز دورة حياة النموذج كاملة، بما فيها الحالات الحدية والفشل والتراجع والاستعادة والتصدير، مع الحفاظ على صحة البيانات واستقرار النظام.
 
 **هذه الوثيقة تصف الوجهة النهائية ومعايير قبولها. وهي لا تمثل تقرير تقدم، ولا تعني أن أي وظيفة أصبحت منفذة لمجرد ورودها هنا.**
+
+
+## Skeletal skinning
+
+The D3D11 scene renderer accepts four-influence vertex data and a joint-global pose through `SetSkinningData` and `SetSkinningPose`. It builds the palette as inverse-bind multiplied by current joint-global pose and uploads up to 64 matrices to vertex-shader constant buffer b2. The vertex shader applies weighted position, normal, and tangent deformation. Rigs above the 64-matrix Shader Model 4 palette budget are not truncated: `SkinningPass::SkinCpu` evaluates the same palette and uploads deformed vertices. CPU fallback is capped at 1024 joints. Invalid weights, non-finite matrices, and out-of-range joint references are rejected. The pose test exercises both the GPU-selected draw and the 65-joint CPU fallback.
