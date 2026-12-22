@@ -87,6 +87,20 @@ The implementation follows these rules:
 - Concurrent public control operations are serialized by the engine lifecycle/control mutex. No operation may publish a new device, callback context, or graph generation after shutdown has closed admission. Reinitialization resets admission only after the prior generation has been fully retired.
 
 The verification contract must include both the ordering of these transitions and a concurrent callback-context replacement test that proves the previous context is not destroyed while a callback still holds it. Static source checks complement, but do not replace, runtime stress/sanitizer testing on supported device backends.
+### 2.4 Engine frame clock, monotonicity and exhaustion
+
+The timeline-source engine frame clock is a 64-bit unsigned frame position owned by Level 7. It advances by complete callback frame counts using a checked atomic compare/exchange; callback duration is never accumulated through rounded wall-clock values.
+
+- Valid positions are 0 through UINT64_MAX - 1. UINT64_MAX is reserved as the terminal exhausted sentinel and is never exposed as a valid frame position.
+- An advance is all-or-nothing. If the complete callback block would exceed the maximum valid position, the clock atomically enters the exhausted state and rejects that block. It never wraps to zero, clamps silently, or publishes a partial range.
+- Once exhausted, all later advances fail, including zero-length advances. Timestamped PCM callbacks are not invoked with an ambiguous frame; their output is zero-filled. The clock remains exhausted for the lifetime of that engine timeline generation.
+- TryGetTimelineMixFramePosition returns false on exhaustion and clears its output. The legacy value-returning getter returns UINT64_MAX as the explicit sentinel; callers requiring a valid timestamp must use the checked getter.
+- Reset to zero is permitted only during engine/timeline initialization after callback admission is closed and in-flight callbacks have quiesced. Device recovery does not reset the engine timeline clock.
+- The clock's epoch is the lifetime of the timeline-source engine generation. It is not a wall clock, device-output clock, workstation timeline, or persistent project timestamp. Cross-domain mapping must continue to use explicit AudioClockMapping anchors and rational sample rates.
+- Overflow is a terminal, observable failure, not a supported wraparound interval. Consumers must stop timestamp-dependent scheduling and recreate the owning engine/timeline generation through its lifecycle contract; they must not infer a new epoch from a zero value.
+
+The reserved sentinel keeps the clock representation unambiguous without a second atomic flag. A frame advance that reaches the last valid position is accepted; the next positive advance exhausts the clock. No callback is allowed to observe a repeated or wrapped frame number.
+
 ## 3. Level 7 ↔ Level 2 — Projects, assets and content management
 
 ### 3.1 Ownership
