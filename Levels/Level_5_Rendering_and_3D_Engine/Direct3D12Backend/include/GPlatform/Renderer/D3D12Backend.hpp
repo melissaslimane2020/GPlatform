@@ -63,7 +63,7 @@ public:
 private:
     struct BufferRecord { Microsoft::WRL::ComPtr<ID3D12Resource> resource; void* mapped=nullptr; std::uint64_t retireFenceValue=0; bool retired=false; };
     struct TextureRecord { Microsoft::WRL::ComPtr<ID3D12Resource> resource; std::uint64_t retireFenceValue=0; bool retired=false; };
-    struct HeapRecord { Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap; D3D12_DESCRIPTOR_HEAP_TYPE type{}; UINT count=0, increment=0; bool shaderVisible=false; };
+    struct HeapRecord { Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap; D3D12_DESCRIPTOR_HEAP_TYPE type{}; UINT count=0, increment=0; std::uint64_t retireFenceValue=0; bool shaderVisible=false, retired=false; };
     [[nodiscard]] bool CheckRenderThread() const noexcept;
     [[nodiscard]] bool SignalFence() noexcept;
     [[nodiscard]] bool WaitForFence(std::uint64_t,std::uint32_t) noexcept;
