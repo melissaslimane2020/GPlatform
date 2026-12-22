@@ -2009,13 +2009,18 @@ int main()
         queued.voiceId = fullQueueVoice.GetId();
         queued.type = AudioVoiceCommandType::Pause;
         assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        queued.type = AudioVoiceCommandType::Play;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        queued.type = AudioVoiceCommandType::SetPitch;
+        queued.value = 1.1f;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::QueueFull);
         queued.type = AudioVoiceCommandType::Stop;
         assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
-        queued.type = AudioVoiceCommandType::Play;
-        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::QueueFull);
         auto stats = fullQueueEngine.GetVoiceCommandQueueStats();
-        assert(stats.queueFull == 1 && stats.approximateDepth == 2);
-        assert(fullQueueEngine.ProcessVoiceCommandQueue(2) == 2);
+        assert(stats.queueFull == 1 && stats.criticalSubmitted == 1);
+        assert(stats.criticalQueueFull == 0 && stats.criticalDepth == 1);
+        assert(stats.approximateDepth == 3 && stats.capacity == 2);
+        assert(fullQueueEngine.ProcessVoiceCommandQueue(3) == 3);
         assert(fullQueueVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
         fullQueueEngine.Shutdown();
     }
