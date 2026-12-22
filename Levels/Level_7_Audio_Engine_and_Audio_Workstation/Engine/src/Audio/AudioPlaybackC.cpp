@@ -252,6 +252,20 @@ int32_t gp_audio_voice_set_velocity(GpAudioPlaybackEngine* e, GpAudioVoiceId id,
 int32_t gp_audio_voice_get_source_format(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioFormat* out) {
     if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); AudioFormatInfo f{}; if(!v || !v->GetSourceFormat(f))return false; *out=ConvertFormat(f); return true; });
 }
+int32_t gp_audio_voice_get_format_info(GpAudioPlaybackEngine* e, GpAudioVoiceId id,
+    GpAudioVoiceFormatInfo* out) {
+    if (!e || !out) return 0;
+    *out = {};
+    return Guard([&] {
+        std::scoped_lock lock(e->mutex);
+        auto* voice = FindVoice(e, id);
+        AudioVoiceFormatSnapshot snapshot{};
+        if (!voice || !voice->GetFormatSnapshot(snapshot)) return false;
+        out->source_format = ConvertFormat(snapshot.sourceFormat);
+        out->mix_format = ConvertFormat(snapshot.mixFormat);
+        return true;
+    });
+}
 int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* e, GpAudioPlaybackEvent* out, uint32_t capacity, uint32_t* count) {
     if (!e || (!out && capacity) || !count) return 0;
     return Guard([&] {
