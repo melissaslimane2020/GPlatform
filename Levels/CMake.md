@@ -1,12 +1,16 @@
 # GPlatform CMake Audit
 
-**تاريخ التدقيق:** 2026-12-21  
+**تاريخ التدقيق الأصلي:** 2026-12-21  
 **المستودع:** https://github.com/melissaslimane2020/GPlatform  
 **الفرع:** main  
-**HEAD المدقق:** 6fa59ab715a88e95e02c033391d992ab58adddfd  
-**Tree SHA:** 684e9d41627f36e30715fa51f74d3ee3e48e8caa
+**HEAD في التدقيق الأصلي:** 6fa59ab715a88e95e02c033391d992ab58adddfd  
+**Tree SHA الأصلي:** 684e9d41627f36e30715fa51f74d3ee3e48e8caa  
+**إعادة التحقق:** 2026-12-22  
+**HEAD المعاد فحصه:** 9f17f42c49707d21593c284964ba089b60a59b64
 
 > هذا تدقيق ساكن لملفات المصدر والبناء الموجودة في Git. لا يدّعي نجاح configure أو build أو install أو CTest أو بناء Android فعلي. هذه النتائج تحتاج تشغيلًا بأدوات البناء والمنصات المدعومة.
+
+> **تنبيه حالة مهم:** الأرقام وقائمة المشاكل وخطة الإصلاح في الأقسام 1–14 تصف snapshot تاريخيًا عند HEAD الأصلي أعلاه. تمت إعادة فحص الحالة على HEAD المعاد فحصه في 2026-12-22؛ راجع القسم 15 قبل اعتبار أي صف من الجداول مشكلة حالية. لم يُنفّذ بناء Windows/MSVC أو Android NDK فعلي ضمن هذه الإعادة.
 
 ## 1. الملخص التنفيذي
 
@@ -710,3 +714,76 @@ cmake --build ..\GPlatform-build\android-arm64 --parallel
 7. إضافة presets وتشغيل مصفوفة بناء حقيقية.
 
 هذا الملف baseline لتدقيق CMake ومعالجة مشكلاته. وهو يميز بين ما تثبته الملفات في Git، وما لم يظهر في graph، وما يحتاج تشغيل أدوات البناء لإثباته. لا يعتبر هذا التقرير ادعاءً بأن المشروع يهيئ أو يبني بنجاح حاليًا.
+
+
+## 15. إعادة التحقق من الحالة الحالية — 2026-12-22
+
+**مرجع هذه الإعادة:** `main` عند `9f17f42c49707d21593c284964ba089b60a59b64`. هذه إعادة تحقق ساكنة، وليست شهادة بناء للمنصات الأصلية.
+
+### 15.1 إحصاءات الشجرة الحالية
+
+| العنصر | العدد عند HEAD المعاد فحصه |
+|---|---:|
+| عناصر Git في الشجرة recursive | 2,677 |
+| الملفات المتتبعة (blobs) | 1,680 |
+| CMakeLists.txt | 173 |
+| ملفات .cmake | 17 |
+| قوالب .cmake.in | 14 |
+| ملفات vcpkg | 2 |
+| **إجمالي ملفات إعداد البناء** | **206** |
+| أسطر CMakeLists.txt الجذري | 348 |
+| add_subdirectory في الجذر | 94 |
+| add_library في الجذر | 2 |
+| add_executable في الجذر | 0 |
+| add_test في الجذر | 3 |
+| enable_testing في الجذر | 6 |
+| option في الجذر | 10 |
+| ملفات workflows | 2، وكلاهما workflow_dispatch فقط |
+| CMakePresets.json | غير موجود |
+
+الأرقام في الأقسام 1 و3 هي أرقام التدقيق التاريخي، ولا يجوز استخدامها لوصف الشجرة الحالية.
+
+### 15.2 حالات البنود التاريخية
+
+| البند في التدقيق الأصلي | نتيجة إعادة الفحص |
+|---|---|
+| مسارات `PROJECT_SOURCE_DIR/include` المحظورة | لم تظهر نتائج في البحث الحالي عن هذا النمط داخل ملفات المشروع؛ يبقى الفاحص نفسه محتفظًا بنص النمط للتحقق منه. |
+| تكرار `GPlatformWorldResourceOwnershipTests` | لم يظهر التعريف في CMake الجذري أو CMake الخاص بـ MemoryResources اللذين تمت مراجعتهما؛ صف التكرار التاريخي غير مثبت في هذين المصدرين الحاليين. |
+| CRT بعد CommandHistoryStore | تم ضبط `CMAKE_MSVC_RUNTIME_LIBRARY` قبل إضافة CommandHistoryStore في الجذر. |
+| غياب `find_dependency(nlohmann_json)` | موجود في `cmake/GPlatformRuntimeConfig.cmake.in`. |
+| غياب LocalizationRuntime من Android native graph | المخطط الحالي يضيف LocalizationRuntime ويربطه في `GPlatformAndroidNative`. |
+| عدم تطابق LocalizationRuntime/LocalizationEditor EXPORT_NAME | عولج في commit `9f17f42c49707d21593c284964ba089b60a59b64`. |
+| عدم تثبيت LocalizationEditor | الهدف وقواعد تثبيت رؤوسه موجودة بالفعل؛ تم تصحيح EXPORT_NAME وعلاقة الاعتماد المثبتة في commit نفسه. |
+| غياب DependencyExtraction وCommandScheduling من Runtime export | تمت إضافتهما إلى Runtime export set في المصدر الحالي قبل هذه الإعادة. |
+
+### 15.3 إصلاحات Runtime package التي تم تنفيذها ورفعها
+
+تمت معالجة إغلاق التبعيات على دفعات مباشرة على `main`:
+
+1. `0791459c2882af3d1a02ea6f226490d297c9f067` — فصل Diagnostics عن Runtime export المكرر، وجعل Engine/Runtime يكتشفان الحزم المالكة قبل استيراد targets.
+2. `15559f8eae0c7876c48666d739a3c0156f60f145` — نقل Audio وEvents إلى حزمتيهما المالكتين، ومنع تصدير targets مكررة داخل Runtime.
+3. `c5c8716a46a2d27f1fafdb7f558dd112d7ab8958` — إغلاق تصدير أهداف TimelinePlaybackRuntime وMediaFoundationDecoder وVideoComposition وتثبيت رؤوسها، وإعادة تثبيت واجهة EventBus المتوافقة داخل حزمة Events.
+4. `f82dad307c334e2d8e7ee95b3de70f1c94a7bb9d` — تصدير ConditionalCommandExecution وتصحيح تبعيات TracingProfiling إلى Diagnostics وEvents وEngineMemory.
+5. `f003879e861fc3d464665c4aa1e1fdd92277232a` — تثبيت 13 جذرًا إضافيًا من رؤوس Runtime العامة كانت تظهر في BUILD_INTERFACE ولا تصل إلى install prefix.
+6. `9f17f42c49707d21593c284964ba089b60a59b64` — توحيد أسماء تصدير LocalizationRuntime وLocalizationEditor مع aliases العامة.
+
+كما أزيل اعتماد Level 5 Viewport3D المباشر على Level 6 Runtime: مصدر D3D11Viewport يستخدم `Runtime::CameraComponent` و`SelectPrimaryCamera` المعرّفين inline في عقد Level 3 SystemScheduler، لذلك أصبح يستهلك include path الخاص بـ Level 3 مباشرة ولا يربط مكتبة Level 6. هذا يحافظ على اتجاه الاعتماد من Level 6 إلى خدمات Level 3/5، لا العكس.
+
+### 15.4 فحوص package/header التي نُفذت
+
+- تم تدقيق 28 جذر include معلنًا على `GPlatformRuntime`: 26 منها تحتوي ملفات، وجميع جذور الرؤوس الموجودة لها قاعدة تثبيت في Runtime أو في CMake المالك؛ الجذران الآخران لا يحتويان ملفات headers في الشجرة الحالية.
+- لم يظهر تكرار لمسارات الملفات النسبية بين جذور التثبيت التي جرى فحصها في RuntimeBuild وTimelineClips.
+- تم تنفيذ fixture منفصل باستخدام CMake 3.31.6 وGNU C++ 14.2.0 يحاكي تثبيت واستهلاك EngineMemory وDiagnostics وEvents وAudio وEngine وRuntime، إضافة إلى أهداف Level 8 وTracingProfiling وConditionalCommandExecution وLocalization. نجح configure/install لمخطط fixture وبناء وتشغيل consumer (exit status 0).
+- تم تنفيذ إعادة إنتاج CMake صغيرة لهدف exported يعتمد على INTERFACE target غير مدرج في أي export set؛ فشل generate كما هو متوقع. بعد إدراج أهداف Level 8 في export set ضمن fixture الموسع، نجح التثبيت والاستهلاك.
+- هذه fixtures تتحقق من دلالات CMake package/export، ولا تثبت أن ملفات C++ الفعلية في GPlatform تُترجم أو ترتبط على Windows.
+
+### 15.5 ما زال غير مثبت أو مفتوحًا
+
+1. **لا يوجد CMakePresets.json** لتوحيد Windows tests OFF/ON وAudio-only وAndroid ABI configurations.
+2. `VerifyTestOwnership.cmake` لا يفحص duplicate target names عبر CMake files المتداخلة، ولا يثبت أن كل test target يعرّف لدى مالك النظام؛ فحوصه الحالية أضيق من اسمه.
+3. توجد ستة مواضع `enable_testing()` في الجذر؛ يلزم مراجعة الفروع التي تنفذها وتوحيد سياسة تفعيل CTest بدل افتراض أن التكرار ضار بذاته.
+4. Android native graph ما زال يعرّف `GPlatformAndroidNative` كـ INTERFACE ولا ينتج Level 6 runtime shared library. ملفه يصرح بذلك عمدًا؛ لا يوجد دليل على وجود EngineSession/host adapter فعلي مكتمل أو ملف `.so` للعبة.
+5. لم يتم تشغيل configure/build/install/CTest الفعلي لمشروع GPlatform على Windows/MSVC، ولم يتم بناء Android NDK. لا تُعد fixtures المعزولة بديلًا عن هذه الاختبارات.
+6. لم تُشغّل GitHub Actions؛ ملفات workflow الحالية كانت manual-dispatch فقط، وتشغيلها يظل بيد المستخدم.
+
+**الحالة:** تحسّن إغلاق CMake package/export بصورة ملموسة، لكن منظومة البناء لم تحصل بعد على تحقق أصلي كامل. لا يُعلن اكتمال CMake أو Runtime package قبل نجاح configure/build/install/consumer/CTest في البيئات المدعومة.

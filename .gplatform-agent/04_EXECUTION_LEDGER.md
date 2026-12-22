@@ -292,4 +292,26 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `9f17f42c49707d21593c284964ba089b60a59b64` (`Align localization target export names`). Remote `main` was re-read at that SHA; LocalizationRuntime, LocalizationEditor, and this ledger were fetched again, and the export names plus installed link interface were confirmed.
+
+
+## 2026-12-22 — Remove Level 5 Viewport3D dependency on Level 6 Runtime
+
+### Baseline and root cause
+- Re-read remote `main`: `9f17f42c49707d21593c284964ba089b60a59b64`.
+- `Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/CMakeLists.txt` linked `GPlatformRuntime` PUBLIC, creating a lower-level Level 5 → higher-level Level 6 dependency.
+- The only Runtime-namespaced APIs used by `D3D11Viewport.cpp` are `Runtime::CameraComponent` and `Runtime::SelectPrimaryCamera`. Their definitions are in the Level 3 `SystemScheduler/include/GPlatform/Runtime/GameplaySystems.hpp`; `SelectPrimaryCamera` is inline. No Runtime library symbol is needed by Viewport3D for this camera-selection path.
+
+### Implementation
+- Added the Level 3 SystemScheduler include root directly to the Viewport3D target.
+- Removed `GPlatformRuntime` from Viewport3D's PUBLIC link dependencies. Its remaining target dependencies are Level 5/Level 4 renderer and geometry owners plus platform system libraries.
+- Updated `Levels/CMake.md` with a revalidation addendum: the previous audit snapshot is now clearly historical, current tree/build counts are recorded, resolved package issues are listed with commit evidence, and remaining unverified build/Android/test-ownership gaps are explicit.
+
+### Verification
+- Static source review confirmed the Runtime-namespaced camera API used by D3D11Viewport is declared inline in the lower-level Level 3 header; the Viewport3D CMake target now includes that owner path and no longer links GPlatformRuntime.
+- Recomputed current CMake inventory at baseline: 2,677 tree entries, 1,680 blobs, 173 CMakeLists.txt, 17 .cmake, 14 .cmake.in, and two workflow files (both workflow_dispatch only).
+- Full Windows/MSVC configure/build and D3D11 tests: NOT RUN (no native Windows/MSVC environment available). The static dependency correction is not a runtime test result.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.
