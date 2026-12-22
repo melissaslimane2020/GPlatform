@@ -2666,7 +2666,7 @@ int main()
         assert(afterShutdown.committedBytes == 0);
     }
 
-    // Real-time callback stress: CPU contention, UI-like allocation/sort work,
+    // Real-time callback stress: CPU contention, UI-like frame preparation/sort work,
     // delayed decoder availability, and a source disappearing between disk reads.
     // All blocking filesystem and decoder work stays on the worker thread; the
     // callback only observes atomics, fills the supplied buffer, and records metrics.
@@ -2683,6 +2683,17 @@ int main()
         CallbackStressContext context;
         assert(stressCallbackEngine.SetTimelinePcmCallback(
             &CallbackStressCallback, &context));
+
+        // Keep a real miniaudio streaming decoder active during the same stress
+        // window, independently of the injected external-source delay/failure below.
+        const auto decoderPath = std::filesystem::temp_directory_path() /
+            "gplatform-audio-callback-stress-stream.wav";
+        WriteStreamingTestWave(decoderPath);
+        AudioPlaybackOptions decoderOptions{};
+        decoderOptions.stream = true;
+        decoderOptions.spatialBlend = 0.0f;
+        AudioVoice decoderVoice = stressCallbackEngine.PlayFile(decoderPath, decoderOptions);
+        assert(decoderVoice);
 
         const auto faultPath = std::filesystem::temp_directory_path() /
             "gplatform-audio-callback-disk-fault.wav";
@@ -2767,8 +2778,11 @@ int main()
         cpuWorkerB.join();
         uiLoadWorker.join();
         decoderWorker.join();
+        assert(decoderVoice.Stop());
+        decoderVoice = {};
         assert(stressCallbackEngine.SetTimelinePcmCallback(nullptr, nullptr));
         std::filesystem::remove(faultPath, faultCleanup);
+        std::filesystem::remove(decoderPath, faultCleanup);
 
         assert(cpuWork.load(std::memory_order_relaxed) != 0);
         assert(uiWork.load(std::memory_order_relaxed) != 0);
