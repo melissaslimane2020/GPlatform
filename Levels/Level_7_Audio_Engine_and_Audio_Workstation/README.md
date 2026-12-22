@@ -134,6 +134,7 @@ In particular:
 - [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
 - [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
 - [Platform-neutral audio device backend contract](DOC/AUDIO_DEVICE_BACKEND_CONTRACT.md)
+- [Complete audio lifecycle state machines, allowed transitions, invalidation and failure semantics](DOC/AUDIO_STATE_MACHINE.md)
 - [Third-party miniaudio license notice](../../ThirdPartyNotices/miniaudio-LICENSE.txt)
 
 ## Verification and change acceptance
