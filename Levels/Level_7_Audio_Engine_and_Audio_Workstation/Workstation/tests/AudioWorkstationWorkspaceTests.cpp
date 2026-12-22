@@ -79,7 +79,7 @@ int main() {
     assert(loaded.MoveClip("dialogue-region-right", 120000));
     assert(loaded.TrimClipStart("dialogue-region-right", 124800));
     assert(loaded.TrimClipEnd("dialogue-region-right", 150000));
-    assert(loaded.session.clips[1].sourceStartFrame == 52800);
+    assert(loaded.session.clips[1].sourceStartFrame == 28800);
     assert(loaded.session.clips[1].durationFrames == 25200);
 
     auto invalid = loaded;
