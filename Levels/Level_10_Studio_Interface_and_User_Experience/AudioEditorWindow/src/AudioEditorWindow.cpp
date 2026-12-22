@@ -1438,7 +1438,14 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
     g_assets = &assets;
     g_projectRoot = projectRoot;
     (void)runtime.InitializeAudio();
-    if (!LoadWorkstationWorkspace()) return false;
+    if (!LoadWorkstationWorkspace())
+    {
+        MessageBoxW(owner,
+            L"The Audio Workstation session could not be loaded or its project identity is unavailable. "
+            L"The existing session was not replaced.",
+            L"Audio Workstation", MB_OK | MB_ICONERROR);
+        return false;
+    }
     LoadMixerState();
 
     if (!g_window)
