@@ -1274,7 +1274,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             (void)m_state->audioScratchPool.Reset();
             m_state->commandQueue.Reset();
             m_state->voiceCommandQueue.Reset();
-        m_state->criticalVoiceCommandQueue.Reset();
+            m_state->criticalVoiceCommandQueue.Reset();
             return false;
         }
     }
