@@ -22,6 +22,7 @@ if(GPLATFORM_BUILD_TESTS)
   Tests/VisualRegressionTests.cpp
  )
  target_compile_features(GPlatformVisualRegressionTests PRIVATE cxx_std_20)
+ target_link_libraries(GPlatformVisualRegressionTests PRIVATE GPlatformRenderQuality)
  target_compile_definitions(GPlatformVisualRegressionTests PRIVATE
   GPLATFORM_VISUAL_REGRESSION_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Fixtures"
   GPLATFORM_VISUAL_REGRESSION_ARTIFACT_DIR="${CMAKE_CURRENT_BINARY_DIR}/VisualRegressionArtifacts"
