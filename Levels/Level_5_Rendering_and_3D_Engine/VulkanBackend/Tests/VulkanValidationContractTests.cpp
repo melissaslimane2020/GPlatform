@@ -97,6 +97,21 @@ int main() {
     if (gplatform_android_renderer_shader_runtime_abi_version() != GPLATFORM_ANDROID_SHADER_RUNTIME_ABI_V1) return EXIT_FAILURE;
     GpAndroidRendererHandle handle = gplatform_android_renderer_create();
     if (!handle) return EXIT_FAILURE;
+    meshHandle = 88;
+    if (gplatform_android_renderer_create_vulkan_mesh(handle, meshVertices.data(),
+            static_cast<std::uint32_t>(sizeof(meshVertices)), 3,
+            static_cast<std::uint32_t>(3u * sizeof(float)), meshIndices.data(),
+            static_cast<std::uint32_t>(sizeof(meshIndices)), 3,
+            static_cast<std::uint32_t>(sizeof(std::uint16_t)), &meshHandle) != 0 ||
+        meshHandle != 0) {
+        gplatform_android_renderer_destroy(handle);
+        return EXIT_FAILURE;
+    }
+    if (gplatform_android_renderer_record_vulkan_mesh_draw(handle, nullptr, 1, 1) != 0) {
+        gplatform_android_renderer_destroy(handle);
+        return EXIT_FAILURE;
+    }
+    gplatform_android_renderer_destroy_vulkan_mesh(handle, 1);
     GpAndroidVulkanValidationConfigV1 cConfig{};
     cConfig.struct_size = sizeof(cConfig);
     cConfig.abi_version = GPLATFORM_ANDROID_VULKAN_VALIDATION_ABI_V1;
