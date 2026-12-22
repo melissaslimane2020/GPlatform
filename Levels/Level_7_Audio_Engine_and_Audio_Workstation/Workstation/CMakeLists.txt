@@ -13,6 +13,7 @@ target_include_directories(GPlatformAudioWorkstation
 target_compile_features(GPlatformAudioWorkstation PUBLIC cxx_std_20)
 
 if(GPLATFORM_AUDIO_BUILD_TESTS)
+    enable_testing()
     add_executable(GPlatformAudioWorkstationSessionTests tests/AudioWorkstationSessionTests.cpp)
     target_link_libraries(GPlatformAudioWorkstationSessionTests PRIVATE GPlatform::AudioWorkstation)
     if(MSVC)
