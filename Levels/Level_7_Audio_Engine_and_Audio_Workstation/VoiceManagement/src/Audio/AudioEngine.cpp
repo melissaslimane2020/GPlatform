@@ -127,7 +127,7 @@ struct AudioTimelineSourceNode
     std::atomic<AudioPcmCallback> callback{nullptr};
     std::atomic<void*> context{nullptr};
     std::atomic<std::uint32_t> activeReaders{0};
-    std::atomic<std::uint64_t> deviceFrames{0};
+    std::atomic<std::uint64_t> mixFrames{0};
     std::vector<float> ringBuffer;
     std::uint64_t ringCapacityFrames = 0;
     std::uint32_t ringChannels = 0;
@@ -150,12 +150,12 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr) return;
     const ma_uint32 channels = ma_node_get_output_channels(node, 0);
     const ma_uint32 frames = *outputFrames;
-    const std::uint64_t firstDeviceFrame = source->deviceFrames.fetch_add(frames, std::memory_order_relaxed);
+    const std::uint64_t firstMixFrame = source->mixFrames.fetch_add(frames, std::memory_order_relaxed);
     source->activeReaders.fetch_add(1, std::memory_order_acq_rel);
     const auto callback = source->callback.load(std::memory_order_acquire);
     void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
     if (callback != nullptr && context != nullptr) {
-        callback(context, output[0], frames, channels, source->sampleRate, firstDeviceFrame);
+        callback(context, output[0], frames, channels, source->sampleRate, firstMixFrame);
     } else if (source->ringCapacityFrames != 0 && source->ringChannels == channels) {
         if (source->clearRequested.exchange(false, std::memory_order_acq_rel)) {
             const std::uint64_t latestWrite = source->ringWriteFrame.load(std::memory_order_acquire);
@@ -533,6 +533,9 @@ struct AudioEngineState {
     bool outputDeviceInitialized = false;
     unsigned int outputSampleRate = 48000;
     unsigned int outputChannels = 2;
+    std::uint32_t outputDeviceSampleRate = 0;
+    std::atomic<std::uint64_t> deviceOutputFrames{0}, deviceOutputCallbacks{0};
+    std::atomic<std::uint64_t> deviceOutputLastCallbackNanoseconds{0}, deviceOutputGeneration{0};
     std::atomic<bool> deviceRestartRequested{false};
     std::atomic<bool> deviceAccessGranted{true};
     AudioTimelineSourceNode timelineSourceNode{};
@@ -721,6 +724,11 @@ static void AudioEngineOutputDataCallback(ma_device* device, void* output,
         const std::size_t total = static_cast<std::size_t>(frameCount) * state->outputChannels;
         if (offset < total) std::fill(samples + offset, samples + total, 0.0f);
     }
+    state->deviceOutputFrames.fetch_add(frameCount, std::memory_order_relaxed);
+    state->deviceOutputCallbacks.fetch_add(1, std::memory_order_relaxed);
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    const auto nanoseconds = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+    if (nanoseconds >= 0) state->deviceOutputLastCallbackNanoseconds.store(static_cast<std::uint64_t>(nanoseconds), std::memory_order_release);
 }
 
 static void AudioEngineOutputNotificationCallback(
@@ -785,6 +793,11 @@ static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     state.lastError.clear();
     state.lastErrorInfo = {};
     state.outputDeviceInitialized = true;
+    state.outputDeviceSampleRate = state.outputDevice.sampleRate;
+    state.deviceOutputFrames.store(0, std::memory_order_relaxed);
+    state.deviceOutputCallbacks.store(0, std::memory_order_relaxed);
+    state.deviceOutputLastCallbackNanoseconds.store(0, std::memory_order_relaxed);
+    state.deviceOutputGeneration.fetch_add(1, std::memory_order_acq_rel);
     state.engine.pDevice = &state.outputDevice;
     state.engine.ownsDevice = MA_FALSE;
     state.deviceRestartRequested.store(false, std::memory_order_release);
@@ -797,6 +810,7 @@ static void DestroyOutputDevice(AudioEngineState& state) noexcept {
         ma_device_uninit(&state.outputDevice);
         state.outputDeviceInitialized = false;
     }
+    state.outputDeviceSampleRate = 0;
     state.engine.pDevice = nullptr;
     state.engine.ownsDevice = MA_FALSE;
     if (state.outputContextInitialized) {
@@ -834,12 +848,13 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
         event.playbackState = voice.playbackState;
         event.sourcePath = voice.sourcePath;
         event.metadata = voice.metadata;
-        event.engineFrame = engine.initialized
-            ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
+        event.engineFrame = engine.initialized ? ma_engine_get_time_in_pcm_frames(&engine.engine) : 0;
+        event.engineSampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : 0;
         if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
-            ma_uint64 cursor = 0;
-            if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS)
-                event.sourceFrame = static_cast<std::uint64_t>(cursor);
+            ma_uint64 cursor = 0; ma_format sourceFormat = ma_format_unknown;
+            ma_uint32 sourceChannels = 0, sourceSampleRate = 0;
+            if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS) event.sourceFrame = static_cast<std::uint64_t>(cursor);
+            if (ma_sound_get_data_format(&voice.sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) == MA_SUCCESS) event.sourceSampleRate = sourceSampleRate;
         }
         if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
         ++engine.playbackEventStats.emitted;
@@ -859,23 +874,24 @@ static void RecordPlaybackHistoryLocked(AudioEngineState& engine,
     const AudioVoiceState& voice) noexcept {
     try {
         ma_uint64 cursor = 0, length = 0;
+        if (!voice.initialized.load(std::memory_order_acquire)) return;
+        ma_uint32 sourceChannels = 0, sourceSampleRate = 0; ma_format sourceFormat = ma_format_unknown;
+        if (ma_sound_get_data_format(&voice.sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) != MA_SUCCESS || sourceSampleRate == 0) return;
         if (voice.playbackState == AudioPlaybackState::Paused) cursor = voice.pausedFrame;
-        else if (voice.initialized.load(std::memory_order_acquire) &&
-            ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) != MA_SUCCESS) return;
-        if (voice.initialized.load(std::memory_order_acquire))
-            (void)ma_sound_get_length_in_pcm_frames(&voice.sound, &length);
+        else if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) != MA_SUCCESS) return;
+        (void)ma_sound_get_length_in_pcm_frames(&voice.sound, &length);
         const auto it = std::find_if(engine.playbackHistory.begin(), engine.playbackHistory.end(),
             [&](const AudioPlaybackHistoryEntry& item) { return item.sourcePath == voice.sourcePath; });
         if (it == engine.playbackHistory.end()) {
             AudioPlaybackHistoryEntry item{};
             item.sourcePath = voice.sourcePath; item.metadata = voice.metadata;
             item.positionFrames = cursor; item.durationFrames = length;
-            item.sampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : 0;
+            item.sampleRate = sourceSampleRate;
             item.playCount = 1; item.completed = voice.playbackState == AudioPlaybackState::Finished;
             engine.playbackHistory.push_back(std::move(item));
         } else {
             it->metadata = voice.metadata; it->positionFrames = cursor; it->durationFrames = length;
-            it->sampleRate = engine.initialized ? ma_engine_get_sample_rate(&engine.engine) : it->sampleRate;
+            it->sampleRate = sourceSampleRate;
             it->completed = voice.playbackState == AudioPlaybackState::Finished;
         }
     } catch (...) {}
@@ -1126,7 +1142,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
-    m_state->timelineSourceNode.deviceFrames.store(0, std::memory_order_relaxed);
+    m_state->timelineSourceNode.mixFrames.store(0, std::memory_order_relaxed);
     auto& timelineBuffer = m_state->timelineSourceNode;
     timelineBuffer.ringBuffer.clear();
     timelineBuffer.ringCapacityFrames = config.timelineBufferFrames;
@@ -1510,9 +1526,13 @@ bool AudioEngine::ClearTimelinePcmBuffer() noexcept
     source.clearRequested.store(true, std::memory_order_release);
     return true;
 }
+std::uint64_t AudioEngine::GetTimelineMixFramePosition() const noexcept
+{
+    return m_state ? m_state->timelineSourceNode.mixFrames.load(std::memory_order_acquire) : 0;
+}
 std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
 {
-    return m_state ? m_state->timelineSourceNode.deviceFrames.load(std::memory_order_acquire) : 0;
+    return GetTimelineMixFramePosition();
 }
 bool AudioEngine::IsInitialized() const noexcept {
     if (!m_state) return false; std::scoped_lock lock(m_state->mutex); return m_state->initialized;
@@ -1538,6 +1558,21 @@ std::uint64_t AudioEngine::GetTimeInPcmFrames() const noexcept {
     if (!m_state) return 0;
     std::scoped_lock lock(m_state->mutex);
     return m_state->initialized ? ma_engine_get_time_in_pcm_frames(&m_state->engine) : 0;
+}
+AudioEngineClockSnapshot AudioEngine::GetClockSnapshot() const noexcept {
+    AudioEngineClockSnapshot snapshot{};
+    if (!m_state) return snapshot;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return snapshot;
+    const auto mixRate = ma_engine_get_sample_rate(&m_state->engine);
+    snapshot.engineMix = {AudioClockDomain::EngineMix, ma_engine_get_time_in_pcm_frames(&m_state->engine), mixRate, mixRate != 0};
+    const bool deviceStarted = !m_state->noDevice && m_state->outputDeviceInitialized && ma_device_get_state(&m_state->outputDevice) == ma_device_state_started;
+    snapshot.deviceOutputActive = deviceStarted && m_state->outputDeviceSampleRate != 0;
+    snapshot.deviceOutput = {AudioClockDomain::DeviceOutput, m_state->deviceOutputFrames.load(std::memory_order_acquire), m_state->outputDeviceSampleRate, snapshot.deviceOutputActive};
+    snapshot.deviceCallbackCount = m_state->deviceOutputCallbacks.load(std::memory_order_relaxed);
+    snapshot.observedMonotonicNanoseconds = m_state->deviceOutputLastCallbackNanoseconds.load(std::memory_order_acquire);
+    snapshot.deviceOutputGeneration = m_state->deviceOutputGeneration.load(std::memory_order_acquire);
+    return snapshot;
 }
 AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options) {
     if (!m_state || path.empty() || !std::isfinite(options.volume) || options.volume < 0.0f ||
@@ -4801,6 +4836,23 @@ bool AudioVoice::GetCursorInPcmFrames(std::uint64_t& frame) const noexcept {
     if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
     frame = cursor;
     return true;
+}
+bool AudioVoice::GetSourceClockSnapshot(AudioSourceClockSnapshot& snapshot) const noexcept {
+    snapshot = {};
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock(); if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
+    ma_uint64 sourceFrame = 0;
+    if (m_state->playbackState == AudioPlaybackState::Paused) sourceFrame = m_state->pausedFrame;
+    else if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &sourceFrame) != MA_SUCCESS) return false;
+    ma_format sourceFormat = ma_format_unknown; ma_uint32 sourceChannels = 0, sourceSampleRate = 0;
+    if (ma_sound_get_data_format(&m_state->sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) != MA_SUCCESS || sourceSampleRate == 0) return false;
+    const auto mixRate = ma_engine_get_sample_rate(&owner->engine);
+    snapshot.source = {AudioClockDomain::AudioSource, static_cast<std::uint64_t>(sourceFrame), sourceSampleRate, true};
+    snapshot.engineMixFrame = ma_engine_get_time_in_pcm_frames(&owner->engine);
+    snapshot.engineMixSampleRate = mixRate;
+    return mixRate != 0;
 }
 bool AudioVoice::GetLengthInPcmFrames(std::uint64_t& frames) const noexcept {
     frames = 0;
