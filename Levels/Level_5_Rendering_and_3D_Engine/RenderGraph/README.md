@@ -28,9 +28,10 @@ read-after-write, write-after-read, and write-after-write. Explicit dependencies
 add ordering constraints; any resulting cycle is reported by `Compile`.
 
 A read of a transient resource before its first write is invalid. Imported resources
-are considered initialized in their declared initial state. A state change emits a
-transition barrier. Consecutive unordered-access writes in the same state emit a UAV
-barrier. The graph does not silently infer a read/write alias within one pass; split
+are considered initialized in their declared initial state. A transient resource's
+first use emits an Undefined-to-use transition; subsequent state changes emit transition
+barriers. A write followed by another unordered-access access in the same state emits a
+UAV barrier, including write-to-read hazards. The graph does not silently infer a read/write alias within one pass; split
 such work into explicit passes so the dependency and synchronization boundary is clear.
 
 The compiled graph contains logical barriers, not native D3D12/Vulkan barrier objects.
