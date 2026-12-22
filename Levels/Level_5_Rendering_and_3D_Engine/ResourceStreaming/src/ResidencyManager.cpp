@@ -300,6 +300,13 @@ namespace GPlatform::Renderer
                 if (it == state->resources.end() || it->second.generation != action.generation ||
                     it->second.state != ResidencyState::Loading || state->stopping) return;
                 auto& record = it->second;
+                if (record.reloadRequested)
+                {
+                    record.state = ResidencyState::Queued;
+                    record.reloadRequested = false;
+                    state->wake.notify_all();
+                    return;
+                }
                 auto& used = state->residentBytes[Index(record.description.resourceClass)];
                 // Reserve budget before handing work to the backend, so concurrent requests cannot oversubscribe it.
                 if (record.description.gpuBytes > state->budgets[Index(record.description.resourceClass)] ||
@@ -430,8 +437,11 @@ namespace GPlatform::Renderer
             const auto it = m_state->resources.find(id);
             if (it == m_state->resources.end() || m_state->stopping) return false;
             auto& record = it->second;
+            const auto boostedPriority = std::clamp<std::int64_t>(
+                static_cast<std::int64_t>(record.description.priority) + priorityBoost,
+                std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max());
             record.requestedPriority = std::max(record.requestedPriority,
-                record.description.priority + priorityBoost);
+                static_cast<std::int32_t>(boostedPriority));
             record.lastAccess = ++m_state->clock;
             if (record.state == ResidencyState::Resident || record.state == ResidencyState::Uploading ||
                 record.state == ResidencyState::Loading || record.state == ResidencyState::Queued) return true;
@@ -470,7 +480,7 @@ namespace GPlatform::Renderer
             std::lock_guard lock(m_state->mutex);
             const auto it = m_state->resources.find(id);
             if (it == m_state->resources.end() || it->second.state != ResidencyState::Resident ||
-                m_state->stopping) return {};
+                it->second.reloadRequested || m_state->stopping) return {};
             ++it->second.activeLeases;
             it->second.lastAccess = ++m_state->clock;
         }
@@ -498,7 +508,8 @@ namespace GPlatform::Renderer
         if (!m_state) return false;
         std::lock_guard lock(m_state->mutex);
         const auto it = m_state->resources.find(id);
-        if (it == m_state->resources.end() || it->second.state != ResidencyState::Resident) return false;
+        if (it == m_state->resources.end() || it->second.state != ResidencyState::Resident ||
+            it->second.reloadRequested) return false;
         it->second.lastUseFence = std::max(it->second.lastUseFence, submissionFence);
         it->second.lastAccess = ++m_state->clock;
         return true;
