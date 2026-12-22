@@ -1,6 +1,7 @@
 #pragma once
 #include "GPlatform/Renderer/RenderItem.hpp"
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -60,6 +61,9 @@ namespace GPlatform::Renderer
             const std::shared_ptr<MaterialAssetT>& asset) noexcept
         {
             if(!asset||id.empty()) return false;
+            for(float channel:asset->diffuseColor)
+                if(!std::isfinite(channel)||channel<0.0f||channel>1.0f) return false;
+            if(!std::isfinite(asset->opacity)||asset->opacity<0.0f||asset->opacity>1.0f) return false;
             try {
                 const std::string embeddedGuid=id+".__embedded_diffuse";
                 std::string textureGuid=asset->diffuseTextureAssetId;
