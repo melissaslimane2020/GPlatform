@@ -24,6 +24,8 @@ void TestCapacityAndWraparound() {
     assert(queue.TryPush({0, 2}) == decltype(queue)::PushResult::Accepted);
     assert(queue.TryPush({0, 3}) == decltype(queue)::PushResult::Full);
     TestCommand command{};
+    assert(queue.TryPeek(command) && command.sequence == 1);
+    assert(queue.ApproximateSize() == 2);
     assert(queue.TryPop(command) && command.sequence == 1);
     assert(queue.TryPop(command) && command.sequence == 2);
     assert(!queue.TryPop(command));
