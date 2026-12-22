@@ -96,7 +96,10 @@ void AudioQualityDiagnostics::ResetStutterStats() noexcept {
 AudioStutterStats AudioQualityDiagnostics::GetStutterStats() const noexcept {
     AudioStutterStats stats{};
     stats.platform = CurrentAudioPlatformClass();
-    stats.callbacks = m_timedCallbacks.load(std::memory_order_relaxed);
+    // Derive the sample count from the same histogram snapshot used for quantiles;
+    // this avoids a transient count/histogram mismatch during concurrent callbacks.
+    for (const auto& bucket : m_utilizationHistogram)
+        stats.callbacks += bucket.load(std::memory_order_relaxed);
     stats.deadlineMisses = m_deadlineMisses.load(std::memory_order_relaxed);
     stats.underrunEvents = m_underrunEvents.load(std::memory_order_relaxed);
     stats.underrunFrames = m_underrunFrames.load(std::memory_order_relaxed);
