@@ -139,3 +139,7 @@ In particular:
 For every change, verify the owning system's unit tests, public API and CMake dependency direction. For cross-level changes, also verify the relevant integration contract: provider/consumer, data authority, public surface, lifetime, thread rules, timebase, failure/cancellation, capability/version behavior and integration tests.
 
 A documentation update is not evidence that implementation or hardware qualification is complete. Record what was actually built, executed and qualified; never convert an unrun test or an untested platform into a passing claim.
+
+## Microphone permissions and privacy
+
+The normative cross-platform policy is [DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md](DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md). It defines just-in-time user intent, OS authorization, fail-closed denial/revocation handling, visible capture state, data minimization, and the platform support gate. Current implementation status is intentionally explicit: `Engine/AudioCaptureStream` provides Windows/WASAPI capture only; macOS, iOS, Android, Linux and Web microphone providers and their native permission handshakes are not implemented. Android playback support is not microphone-capture support. `AudioCaptureStream::Start` opens a stream and does not display a permission prompt, so callers must enforce the documented authorization flow before calling it.
