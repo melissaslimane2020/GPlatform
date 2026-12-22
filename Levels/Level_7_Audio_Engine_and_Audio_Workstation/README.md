@@ -135,6 +135,7 @@ In particular:
 - [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
 - [Platform-neutral audio device backend contract](DOC/AUDIO_DEVICE_BACKEND_CONTRACT.md)
 - [Complete audio lifecycle state machines, allowed transitions, invalidation and failure semantics](DOC/AUDIO_STATE_MACHINE.md)
+- [Audio source-file failure, truncation, mutation and decoder-recovery policy](DOC/AUDIO_SOURCE_FILE_FAILURE_POLICY.md)
 - [Third-party miniaudio license notice](../../ThirdPartyNotices/miniaudio-LICENSE.txt)
 
 ## Verification and change acceptance
