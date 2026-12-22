@@ -53,10 +53,10 @@ check_realtime_callback("AudioEngineOutputNotificationCallback" "${_notification
 
 # These helpers are called transitively from the callback graph. Their work
 # must remain bounded even when producers contend or the DSP peak deque is full.
-if("${_dsp}" MATCHES "\\bwhile[ \t\r\n]*\\(")
+if("${_dsp}" MATCHES "(^|[^A-Za-z0-9_])while[ \t\r\n]*\\(")
     message(FATAL_ERROR "AudioDspChain contains an unbounded while loop.")
 endif()
-if("${_diagnostics}" MATCHES "\\bwhile[ \t\r\n]*\\(")
+if("${_diagnostics}" MATCHES "(^|[^A-Za-z0-9_])while[ \t\r\n]*\\(")
     message(FATAL_ERROR "AudioQualityDiagnostics contains an unbounded while loop.")
 endif()
 if(NOT "${_queue}" MATCHES "attempt[ \t]*<[ \t]*MaxProducerAttempts")
