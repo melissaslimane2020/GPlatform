@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Audio/AudioPcmFormat.hpp"
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -21,10 +23,11 @@ struct AudioCaptureDeviceInfo {
 struct AudioCaptureFormat {
     std::uint32_t sampleRate = 48000;
     std::uint32_t channels = 2;
+    AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Stereo;
 
     [[nodiscard]] bool IsValid() const noexcept {
-        return sampleRate >= 8000 && sampleRate <= 192000 &&
-            channels >= 1 && channels <= 8;
+        return IsSupportedAudioPcmSampleRate(sampleRate) &&
+            AudioPcmFormat::ChannelCountMatches(channels, channelLayout);
     }
 };
 

@@ -5,6 +5,20 @@
 int main() {
     using namespace GPlatform::Audio;
 
+    static_assert(CanonicalAudioPcmSampleRate == 48000);
+    static_assert(MaxAudioPcmChannels == 8);
+    static_assert(AudioPcmFormat{48000, AudioPcmChannelLayout::Mono}.IsCanonical());
+    static_assert(AudioPcmFormat{48000, AudioPcmChannelLayout::Stereo}.IsCanonical());
+    static_assert(AudioPcmFormat{48000, AudioPcmChannelLayout::Quad}.IsCanonical());
+    static_assert(AudioPcmFormat{48000, AudioPcmChannelLayout::Surround51}.IsCanonical());
+    static_assert(AudioPcmFormat{48000, AudioPcmChannelLayout::Surround71}.IsCanonical());
+    static_assert(AudioPcmFormat{44100, AudioPcmChannelLayout::Stereo}.IsValid());
+    static_assert(!AudioPcmFormat{44100, AudioPcmChannelLayout::Stereo}.IsCanonical());
+    static_assert(!AudioPcmFormat{48000, AudioPcmChannelLayout::Unknown}.IsValid());
+    static_assert(!AudioPcmFormat{192001, AudioPcmChannelLayout::Stereo}.IsValid());
+    static_assert(AudioPcmFormat::ChannelCount(AudioPcmChannelLayout::Surround71) == 8);
+    static_assert(!AudioPcmFormat::ChannelCountMatches(6, AudioPcmChannelLayout::Surround71));
+
     AudioCaptureFormat valid{};
     assert(valid.IsValid());
     AudioCaptureFormat invalidLayout{};
