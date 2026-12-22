@@ -19,6 +19,7 @@ add_subdirectory(LoggingDiagnostics)
 add_subdirectory(TracingProfiling)
 add_subdirectory(DependencyGraph)
 add_subdirectory(FoundationComposition)
+add_subdirectory(FoundationSecurity)
 
 target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformFoundationContracts
@@ -31,6 +32,7 @@ target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatform::Subsystems
     GPlatformLevel1FoundationComposition
     GPlatformLevel1DependencyGraph
+    GPlatformLevel1FoundationSecurity
 )
 
 # The real editor/player/tool executables consume the foundation composition.
