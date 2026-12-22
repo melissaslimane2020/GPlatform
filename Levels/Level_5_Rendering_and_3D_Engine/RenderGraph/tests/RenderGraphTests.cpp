@@ -75,6 +75,18 @@ int main() {
     assert(compiled.passes[1].barriersBefore.size() == 1);
     assert(compiled.passes[1].barriersBefore[0].kind == RenderBarrierKind::UnorderedAccess);
 
+    // Explicit dependencies allow a consumer to be registered before its producer.
+    RenderGraph reverseRegistration;
+    const auto produced = reverseRegistration.CreateResource({"Produced", false});
+    const auto consumerFirst = reverseRegistration.AddPass("ConsumerFirst");
+    const auto producerSecond = reverseRegistration.AddPass("ProducerSecond");
+    assert(reverseRegistration.Read(consumerFirst, produced));
+    assert(reverseRegistration.Write(producerSecond, produced, RenderResourceState::RenderTarget));
+    assert(reverseRegistration.DependsOn(consumerFirst, producerSecond));
+    assert(reverseRegistration.Compile(&compiled, &error));
+    assert(compiled.passes[0].pass == producerSecond);
+    assert(compiled.passes[1].pass == consumerFirst);
+
     RenderGraph invalidRead;
     const auto transient = invalidRead.CreateResource({"Transient", false});
     const auto consumer = invalidRead.AddPass("Consumer");
