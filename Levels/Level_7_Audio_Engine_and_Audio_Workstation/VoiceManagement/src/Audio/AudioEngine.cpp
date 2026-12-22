@@ -793,8 +793,16 @@ struct AudioEngineState {
         timelineSourceNode.ringCapacityFrames = 0;
         timelineSourceNode.ringChannels = 0;
         memoryBudgetStats.engineOwnedBytes = 0;
+        memoryBudgetStats.timelineBufferBytes = 0;
+        memoryBudgetStats.dspScratchBytes = 0;
+        memoryBudgetStats.dspBusStateBytes = 0;
+        memoryBudgetStats.dspEffectCapacityBytes = 0;
+        memoryBudgetStats.reverbStateCapacityBytes = 0;
         memoryBudgetStats.committedBytes = 0;
         memoryBudgetStats.reservedVoiceBytes = 0;
+        memoryBudgetStats.decoderReservationBytes = 0;
+        memoryBudgetStats.voiceStateReservationBytes = 0;
+        memoryBudgetStats.spatialStateReservationBytes = 0;
         memoryBudgetStats.currentVoiceReservations = 0;
         memoryBudgetStats.streamVoiceReservations = 0;
         memoryBudgetStats.decodedVoiceReservations = 0;
@@ -2154,7 +2162,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         ? m_state->streamVoiceReservationBytes : m_state->decodedVoiceReservationBytes;
     const std::uint64_t voiceStateReservationBytes =
         static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState));
-    const std::uint64_t spatialStateReservationBytes = options.spatialized
+    const std::uint64_t spatialStateReservationBytes =
+        (options.spatialized || options.spatialBlend > 0.0f)
         ? static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState)) : 0;
     if (decoderReservationBytes > (std::numeric_limits<std::uint64_t>::max)() -
         voiceStateReservationBytes) {
