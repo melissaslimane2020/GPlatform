@@ -223,8 +223,6 @@ struct AudioVoiceVirtualizationStats {
 
 enum class AudioVoiceCommandType : std::uint8_t { Play, Pause, Stop, SetVolume, SetPitch, SetPosition };
 struct AudioVoiceCommand {
-    // Assigned by AudioEngine on submission to preserve order across normal and reserved lanes.
-    std::uint64_t sequence = 0;
     std::uint64_t voiceId = 0;
     AudioVoiceCommandType type = AudioVoiceCommandType::Play;
     float value = 0.0f;
