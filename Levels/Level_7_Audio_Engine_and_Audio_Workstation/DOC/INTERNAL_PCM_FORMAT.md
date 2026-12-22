@@ -44,3 +44,11 @@ Resampling, allocation, decoder work and format negotiation must not run on the 
 - Require exactly 48 kHz before a buffer enters the engine's internal mix/DSP path.
 - Preserve source/device rate metadata on boundary packets so timestamps and frame positions remain interpretable.
 - Keep frame counts distinct from sample counts; interleaved sample count is frames multiplied by channel count.
+
+## Boundary conversion implementation
+
+`AudioPcmConverter` in `AudioDSP/include/GPlatform/AudioDSP/AudioPcmConverter.hpp` is the platform-neutral block converter for explicit PCM ingress/egress. It validates both endpoint formats, computes destination frame budgets with upward rounding, uses a 32-tap Blackman-windowed sinc low-pass resampler, and applies a documented speaker matrix. LFE is not folded into full-range channels. The converter is allocation-free while processing and is intended for worker/control-thread block conversion, not for unbounded callback work. It converts native U8/S16/packed S24/S32/F32/F64 scalar samples to and from normalized float32; packed S24 is little-endian, while 16/32-bit integer and floating scalar values use host byte order.
+
+The live engine's encoded-source path remains owned by miniaudio's resource manager. `AudioEngine::Initialize` now sets its resource-manager linear resampler low-pass order to `MA_MAX_FILTER_ORDER`, so decoded source streams are filtered before rate reduction with the strongest built-in linear-filter setting. The separately recreated output `ma_device` uses the same maximum low-pass order for conversion from the 48 kHz engine mix stream to the negotiated native device rate. Device format negotiation and conversion remain inside miniaudio, outside the application callback; the engine callback continues to exchange float32 interleaved frames only.
+
+`AudioPcmConverterTests.cpp` measures passband level, stopband alias rejection, upsampling DC stability, 5.1-to-stereo and mono-to-stereo routing, native sample format saturation/NaN handling, and invalid/undersized buffer rejection. The test is registered as `GPlatform.AudioDSP.PcmConverter`. This is deterministic software qualification; hardware-specific device channel maps and driver conversion still require the platform qualification matrix.
