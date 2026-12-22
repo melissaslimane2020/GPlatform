@@ -39,7 +39,6 @@ VulkanMeshResources::VulkanMeshResources(VkPhysicalDevice physical, VkDevice dev
         return;
     }
     m_ready = true;
-    m_lastError = "";
 }
 
 VulkanMeshResources::~VulkanMeshResources() { Shutdown(); }
@@ -95,6 +94,7 @@ bool VulkanMeshResources::CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usa
         return false;
     }
     output.allocationSize = requirements.size;
+    output.memoryProperties = actual;
     return true;
 }
 
@@ -125,19 +125,7 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
     }
     std::memcpy(mapped, vertexData, static_cast<std::size_t>(vertexBytes));
     std::memcpy(static_cast<std::byte*>(mapped) + indexOffset, indexData, static_cast<std::size_t>(indexBytes));
-    VkPhysicalDeviceMemoryProperties memoryProperties{};
-    vkGetPhysicalDeviceMemoryProperties(m_physical, &memoryProperties);
-    std::uint32_t stagingType = 0;
-    VkMemoryPropertyFlags stagingFlags = 0;
-    VkMemoryRequirements stagingRequirements{};
-    vkGetBufferMemoryRequirements(m_device, staging.buffer, &stagingRequirements);
-    if (!FindMemoryType(stagingRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingType, stagingFlags)) {
-        vkUnmapMemory(m_device, staging.memory);
-        DestroyBuffer(staging);
-        return false;
-    }
-    if ((stagingFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
+    if ((staging.memoryProperties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
         VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
         range.memory = staging.memory;
         range.offset = 0;
@@ -191,7 +179,9 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
         barrier.size = VK_WHOLE_SIZE;
     }
     barriers[0].buffer = output.vertex.buffer;
+    barriers[0].dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
     barriers[1].buffer = output.index.buffer;
+    barriers[1].dstAccessMask = VK_ACCESS_INDEX_READ_BIT;
     vkCmdPipelineBarrier(m_commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, nullptr,
                          static_cast<std::uint32_t>(barriers.size()), barriers.data(), 0, nullptr);
@@ -253,6 +243,8 @@ bool VulkanMeshResources::Create(const void* vertices, std::size_t vertexBytes,
     }
     if (!vertices || !indices || vertexCount == 0 || indexCount == 0 || vertexStride == 0 ||
         (indexElementSize != 2 && indexElementSize != 4) ||
+        vertexCount > std::numeric_limits<std::size_t>::max() / vertexStride ||
+        indexCount > std::numeric_limits<std::size_t>::max() / indexElementSize ||
         vertexBytes == 0 || indexBytes == 0 ||
         vertexBytes != static_cast<std::size_t>(vertexCount) * vertexStride ||
         indexBytes != static_cast<std::size_t>(indexCount) * indexElementSize ||
