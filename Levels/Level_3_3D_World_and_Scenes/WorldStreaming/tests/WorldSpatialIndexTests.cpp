@@ -109,12 +109,18 @@ namespace
             "Oversized entry was accepted.");
         Require(!index.Upsert(2, {}, Bounds(2, 0, 2, 1, 1, 1), &error),
             "Inverted bounds were accepted.");
-        Require(index.Query(Bounds(0, 0, 0, 100, 1, 100)).empty(),
-            "Oversized query should fail closed.");
+        Require(index.Upsert(3, {}, Bounds(1, 0, 1, 2, 1, 2), &error),
+            "Small fallback entry could not be inserted.");
+        Require(index.Query(Bounds(0, 0, 0, 100, 1, 100)).size() == 1,
+            "Oversized query did not use the exact linear fallback.");
+        WorldSpatialBounds invalid;
+        invalid.minimum[0] = std::numeric_limits<double>::quiet_NaN();
+        Require(index.Query(invalid).size() == 1,
+            "Invalid query did not fail open with all indexed candidates.");
         WorldSpatialCell cell;
         Require(!index.ToCell(std::numeric_limits<double>::infinity(), 0, cell),
             "Non-finite coordinates were accepted.");
-        Require(index.Stats().rejectedQueries == 1 && index.Validate(&error),
+        Require(index.Stats().rejectedQueries == 2 && index.Validate(&error),
             "Rejected query accounting or index invariants are incorrect.");
     }
 }
