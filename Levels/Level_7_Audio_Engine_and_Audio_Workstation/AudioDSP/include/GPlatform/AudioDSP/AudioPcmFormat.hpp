@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace GPlatform::Audio {
 
@@ -81,5 +83,40 @@ struct AudioPcmFormat final {
             sourceRate != CanonicalAudioPcmSampleRate;
     }
 };
+
+// A hard, allocator-independent ceiling protects every PCM allocation boundary.
+inline constexpr std::size_t MaxAudioPcmBufferFrames = 1'048'576;
+inline constexpr std::size_t MaxAudioPcmBufferBytes = 64u * 1024u * 1024u;
+
+[[nodiscard]] constexpr bool TryGetAudioPcmBufferSize(
+    std::uint32_t sampleRate, std::uint32_t channels, std::size_t frameCount,
+    std::size_t& sampleCount, std::size_t& byteCount) noexcept {
+    sampleCount = 0;
+    byteCount = 0;
+    if (!IsSupportedAudioPcmSampleRate(sampleRate) ||
+        !IsSupportedAudioPcmChannelCount(channels) || frameCount == 0 ||
+        frameCount > MaxAudioPcmBufferFrames ||
+        frameCount > (std::numeric_limits<std::size_t>::max)() / channels) {
+        return false;
+    }
+    const std::size_t samples = frameCount * channels;
+    if (samples > (std::numeric_limits<std::size_t>::max)() / sizeof(float)) return false;
+    const std::size_t bytes = samples * sizeof(float);
+    if (bytes > MaxAudioPcmBufferBytes) return false;
+    sampleCount = samples;
+    byteCount = bytes;
+    return true;
+}
+
+[[nodiscard]] constexpr bool TryGetAudioPcmBufferSize(
+    const AudioPcmFormat& format, std::size_t frameCount,
+    std::size_t& sampleCount, std::size_t& byteCount) noexcept {
+    sampleCount = 0;
+    byteCount = 0;
+    if (!format.IsValid()) return false;
+    return TryGetAudioPcmBufferSize(format.sampleRate,
+        AudioPcmFormat::ChannelCount(format.channelLayout), frameCount,
+        sampleCount, byteCount);
+}
 
 } // namespace GPlatform::Audio
