@@ -2024,7 +2024,13 @@ int main()
         assert(stats.approximateDepth == 4 && stats.capacity == 2);
         assert(fullQueueEngine.ProcessVoiceCommandQueue(4) == 4);
         assert(fullQueueVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
+        queued.type = AudioVoiceCommandType::Play;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        queued.type = AudioVoiceCommandType::Stop;
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
         fullQueueEngine.Shutdown();
+        stats = fullQueueEngine.GetVoiceCommandQueueStats();
+        assert(stats.cancelledOnShutdown == 2 && stats.approximateDepth == 0);
     }
 
     // Multiple producer threads can submit without taking the engine mutex; one consumer drains.
