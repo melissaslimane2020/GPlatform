@@ -2,7 +2,7 @@
 
 **Status:** Normative ownership contract  
 **Branch:** `main`  
-**Scope:** Level 2 Asset identity, Level 3 World/Scene, Level 6 Runtime/Game execution and Input.
+**Scope:** Level 2 Asset identity, Level 3 World/Scene, Level 6 Runtime/Game execution and Input, and Level 7 Audio ownership with its Level 2/6/8/9/10/11 integration boundaries.
 
 This document resolves ownership boundaries. It does not claim that every future capability described in the system vision documents is already implemented.
 
