@@ -26,7 +26,7 @@ bool GpuProfiler::Initialize(ID3D11Device* device,ID3D11DeviceContext* context,s
    slot.passQueries.resize(maximumPassesPerFrame); slot.passNames.reserve(maximumPassesPerFrame);
    for(auto& pass:slot.passQueries)if(!CreateQuery(device,D3D11_QUERY_TIMESTAMP,&pass.begin)||!CreateQuery(device,D3D11_QUERY_TIMESTAMP,&pass.end))return false;
   }
-  m_device=device;m_context=context;m_slots=std::move(slots);m_maximumPasses=maximumPassesPerFrame;m_renderThread=std::this_thread::get_id();m_nextSlot=0;m_activeSlot=InvalidSlot;m_initialized=true;return true;
+  m_device=device;m_context=context;m_slots=std::move(slots);m_maximumPasses=maximumPassesPerFrame;m_renderThread=std::this_thread::get_id();m_nextSlot=0;m_activeSlot=InvalidSlot;{std::lock_guard lock(m_snapshotMutex);m_snapshot={};}m_initialized=true;return true;
  }catch(...){m_slots.clear();m_device.Reset();m_context.Reset();return false;}
 }
 bool GpuProfiler::CheckRenderThread()const noexcept{return m_initialized&&std::this_thread::get_id()==m_renderThread;}
