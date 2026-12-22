@@ -2021,6 +2021,7 @@ int main()
         auto stats = fullQueueEngine.GetVoiceCommandQueueStats();
         assert(stats.queueFull == 2 && stats.criticalSubmitted == 2);
         assert(stats.criticalQueueFull == 1 && stats.criticalDepth == 2);
+        assert(stats.criticalCapacity == 2);
         assert(stats.approximateDepth == 4 && stats.capacity == 2);
         assert(fullQueueEngine.ProcessVoiceCommandQueue(4) == 4);
         assert(fullQueueVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
