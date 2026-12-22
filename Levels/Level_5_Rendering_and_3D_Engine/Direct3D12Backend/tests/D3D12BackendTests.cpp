@@ -26,7 +26,7 @@ int main() {
     textureDesc.width = 64;
     textureDesc.height = 32;
     textureDesc.mipLevels = 1;
-    textureDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    textureDesc.flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     BackendResourceHandle texture{};
     assert(backend.CreateTexture(textureDesc, &texture));
     assert(backend.GetTexture(texture) != nullptr);
@@ -41,6 +41,7 @@ int main() {
     assert(backend.GetDescriptor(srvHeap, 0, &descriptor) && descriptor.cpu.ptr && descriptor.gpu.ptr);
     assert(!backend.GetDescriptor(srvHeap, 4, &descriptor));
     assert(backend.CreateShaderResourceView(texture, srvHeap, 0));
+    assert(backend.CreateUnorderedAccessView(texture, srvHeap, 1));
     assert(backend.CreateRenderTargetView(texture, rtvHeap, 0));
 
     D3D12TextureDesc depthDesc{};
@@ -61,6 +62,9 @@ int main() {
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList;
     assert(SUCCEEDED(backend.Device()->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))));
     assert(SUCCEEDED(backend.Device()->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&commandList))));
+    ID3D12DescriptorHeap* boundHeaps[]{backend.GetNativeDescriptorHeap(srvHeap), backend.GetNativeDescriptorHeap(samplerHeap)};
+    assert(boundHeaps[0] && boundHeaps[1]);
+    commandList->SetDescriptorHeaps(2, boundHeaps);
     assert(backend.TransitionResource(commandList.Get(), texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
     assert(SUCCEEDED(commandList->Close()));
     ID3D12CommandList* lists[]{commandList.Get()};
@@ -71,6 +75,9 @@ int main() {
     assert(submittedValue != 0);
     assert(contract.RetireResource(texture));
     assert(backend.GetTexture(texture) == nullptr);
+    assert(contract.RetireResource(srvHeap));
+    assert(contract.RetireResource(samplerHeap));
+    assert(backend.GetNativeDescriptorHeap(srvHeap) == nullptr);
     assert(contract.WaitIdle(5000));
     assert(backend.LastSubmittedFenceValue() > submittedValue);
 
