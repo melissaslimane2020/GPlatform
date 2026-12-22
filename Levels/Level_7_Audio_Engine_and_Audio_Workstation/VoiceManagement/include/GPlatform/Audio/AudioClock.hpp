@@ -3,14 +3,67 @@
 #include <limits>
 namespace GPlatform::Audio {
 enum class AudioClockDomain : std::uint8_t { DeviceOutput, EngineMix, AudioSource, WorkstationTimeline };
+// Exact frame-derived time. The represented value is
+// wholeSeconds + fractionalFrames / sampleRate; no per-block rounding is
+// performed, so callers can derive time from an absolute frame position without
+// accumulating floating-point or nanosecond truncation drift.
+struct AudioFrameTime {
+    std::uint64_t wholeSeconds = 0;
+    std::uint32_t fractionalFrames = 0;
+    std::uint32_t sampleRate = 0;
+    bool available = false;
+
+    [[nodiscard]] bool IsValid() const noexcept {
+        return available && sampleRate != 0 && fractionalFrames < sampleRate;
+    }
+
+    [[nodiscard]] double Seconds() const noexcept {
+        return IsValid()
+            ? static_cast<double>(wholeSeconds) +
+                static_cast<double>(fractionalFrames) / static_cast<double>(sampleRate)
+            : 0.0;
+    }
+
+    // Returns floor(time * 1e9). The rational fields remain the authoritative
+    // representation when sub-nanosecond precision is required.
+    [[nodiscard]] bool ToNanoseconds(std::uint64_t& nanoseconds) const noexcept {
+        nanoseconds = 0;
+        if (!IsValid()) return false;
+        constexpr std::uint64_t NanosecondsPerSecond = 1000000000ull;
+        if (wholeSeconds > (std::numeric_limits<std::uint64_t>::max)() / NanosecondsPerSecond)
+            return false;
+        const std::uint64_t wholeNanoseconds = wholeSeconds * NanosecondsPerSecond;
+        const std::uint64_t fractionalNanoseconds =
+            (static_cast<std::uint64_t>(fractionalFrames) * NanosecondsPerSecond) / sampleRate;
+        if (wholeNanoseconds > (std::numeric_limits<std::uint64_t>::max)() - fractionalNanoseconds)
+            return false;
+        nanoseconds = wholeNanoseconds + fractionalNanoseconds;
+        return true;
+    }
+};
+
+[[nodiscard]] inline bool AudioFrameToTime(std::uint64_t framePosition,
+    std::uint32_t sampleRate, AudioFrameTime& time) noexcept {
+    time = {};
+    if (sampleRate == 0) return false;
+    time.wholeSeconds = framePosition / sampleRate;
+    time.fractionalFrames = static_cast<std::uint32_t>(framePosition % sampleRate);
+    time.sampleRate = sampleRate;
+    time.available = true;
+    return true;
+}
+
 struct AudioClockPosition {
     AudioClockDomain domain = AudioClockDomain::EngineMix;
     std::uint64_t framePosition = 0;
     std::uint32_t sampleRate = 0;
     bool available = false;
-    [[nodiscard]] double Seconds() const noexcept {
-        return available && sampleRate != 0 ? static_cast<double>(framePosition) / static_cast<double>(sampleRate) : 0.0;
+    [[nodiscard]] AudioFrameTime Time() const noexcept {
+        AudioFrameTime time{};
+        if (available) (void)AudioFrameToTime(framePosition, sampleRate, time);
+        return time;
     }
+    [[nodiscard]] double Seconds() const noexcept { return Time().Seconds(); }
 };
 [[nodiscard]] inline bool ConvertAudioFrameDeltaWithRemainder(std::uint64_t frames,
     std::uint32_t sourceSampleRate, std::uint32_t targetSampleRate, std::uint32_t remainder,
