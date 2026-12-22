@@ -29,7 +29,7 @@ target_compile_definitions(GPlatform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEA
 target_link_libraries(GPlatform PRIVATE
     GPlatformRuntime GPlatformEditorApplicationComposition GPlatformEditorUI
     GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder
-    GPlatformViewport3D GPlatformD3D11RenderCore GPlatformModelRendering
+    GPlatformViewport3D GPlatform::ViewportTools GPlatformD3D11RenderCore GPlatformModelRendering
     shell32 user32 gdi32 comctl32 comdlg32 ole32 d3d11 dxgi d3dcompiler
     windowscodecs mfplat mfreadwrite mfuuid uuid propsys
 )

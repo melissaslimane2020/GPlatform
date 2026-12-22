@@ -129,6 +129,7 @@ namespace GPlatform::Studio::ViewportTools
             // EntityHandle validates both world identity and generation. The
             // TransformSystem remains the sole writer of local transform data.
             return world && transforms && world->IsAlive(target)
+                && world->HasComponent<Transform::TransformComponent>(target)
                 && transforms->SetLocal(target.id, value);
         };
 

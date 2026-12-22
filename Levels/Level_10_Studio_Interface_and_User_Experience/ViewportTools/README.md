@@ -35,7 +35,10 @@ through the Level 10 `SceneChangeHistory` command gate.
 The viewport host is responsible for converting pointer/ray interaction into
 parent-local cumulative deltas and for displaying the supplied preview overlay.
 This separation keeps camera projection, hit testing, drawing, and input-device
-policy outside the scene mutation path.
+policy outside the scene mutation path. The history belongs to the same editing
+context as its World and TransformSystem and must be cleared or destroyed before
+that context releases either object, because reversible commands retain the
+context-owned writer adapter.
 
 ## Build and tests
 

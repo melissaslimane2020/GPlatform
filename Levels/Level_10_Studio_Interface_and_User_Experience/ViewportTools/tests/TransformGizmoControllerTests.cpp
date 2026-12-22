@@ -45,6 +45,14 @@ int main()
     assert(!gizmo.IsActive() && !previewVisible);
     assert(transforms.GetLocal(entity, live) && live.position[0] == 5.0f);
     assert(history.CanUndo());
+
+    // A component removed by another scene operation must not be recreated by
+    // an old history command through TransformSystem::Ensure.
+    assert(world.RemoveComponent<Transform::TransformComponent>(entity));
+    assert(history.Undo() == Scene::SceneChangeStatus::Failed);
+    assert(!world.HasComponent<Transform::TransformComponent>(entity));
+    world.AddComponent<Transform::TransformComponent>(entity, live);
+
     assert(history.Undo() == Scene::SceneChangeStatus::Undone);
     assert(transforms.GetLocal(entity, live) && live.position[0] == 1.0f);
     assert(history.Redo() == Scene::SceneChangeStatus::Redone);
