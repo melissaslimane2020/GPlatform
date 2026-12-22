@@ -77,21 +77,29 @@ public:
         SecurityPrincipal resolved;
         if (!identities_.Resolve(request.principal, resolved, reason)) {
             if (reason.empty()) reason = "identity resolution failed";
+            Record("authorization", request.principal.subject, request.principal.tenantId,
+                   "event.authorize", request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
         if (!resolved.authenticated || resolved.subject != request.principal.subject ||
             resolved.tenant != request.principal.tenantId) {
             reason = "trusted identity is unavailable or inconsistent";
+            Record("authorization", request.principal.subject, request.principal.tenantId,
+                   "event.authorize", request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
         if (!sessions_.IsCurrent(resolved.session_id, resolved.session_generation)) {
             reason = "security session is inactive or stale";
+            Record("authorization", resolved.subject, resolved.tenant, "event.authorize",
+                   request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
 
         const auto action = ActionFor(request.operation);
         if (action.empty()) {
             reason = "unsupported EventBus operation";
+            Record("authorization", resolved.subject, resolved.tenant, "event.authorize",
+                   request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
 
@@ -101,6 +109,8 @@ public:
              !request.principal.workspaceId.empty() &&
              context.workspaceId != request.principal.workspaceId)) {
             reason = "event context tenant or workspace does not match the principal";
+            Record("authorization", resolved.subject, resolved.tenant, std::string(action),
+                   request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
 
@@ -116,6 +126,8 @@ public:
             reason = decision.policy_id.empty()
                 ? "authorization denied by default or session state"
                 : "authorization denied by policy: " + decision.policy_id;
+            Record("authorization", resolved.subject, resolved.tenant, std::string(action),
+                   resource, AuditOutcome::Denied, reason);
             return false;
         }
         reason.clear();
