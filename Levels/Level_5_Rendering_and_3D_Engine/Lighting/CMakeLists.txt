@@ -1,7 +1,7 @@
-add_library(GPlatformLighting INTERFACE)
+add_library(GPlatformLighting ClusteredLighting.cpp)
 add_library(GPlatform::Lighting ALIAS GPlatformLighting)
-target_include_directories(GPlatformLighting INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
-target_compile_features(GPlatformLighting INTERFACE cxx_std_20)
+target_include_directories(GPlatformLighting PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>")
+target_compile_features(GPlatformLighting PUBLIC cxx_std_20)
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformLightingTests tests/LightingSystemTests.cpp)
