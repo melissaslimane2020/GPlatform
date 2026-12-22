@@ -1,5 +1,19 @@
+set(_gplatform_pbr_vertex_shader "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/PBRVertex.hlsl")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${_gplatform_pbr_vertex_shader}")
+file(READ "${_gplatform_pbr_vertex_shader}" GPLATFORM_PBR_VERTEX_SHADER_SOURCE)
+set(_gplatform_generated_shader_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${_gplatform_generated_shader_dir}")
+configure_file(
+    src/Renderer/PBRVertexShaderSource.hpp.in
+    "${_gplatform_generated_shader_dir}/PBRVertexShaderSource.hpp"
+    @ONLY
+)
+
 add_library(GPlatformModelRendering STATIC
     src/Renderer/D3D11SceneRenderer.cpp
+    src/Renderer/PBRVertexShaderSource.hpp.in
+    Shaders/PBRVertex.hlsl
 )
 
 # Publish only ModelRendering's own headers. Runtime and D3D11 headers are
@@ -10,6 +24,7 @@ target_include_directories(GPlatformModelRendering
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${_gplatform_generated_shader_dir}"
 )
 
 target_compile_definitions(GPlatformModelRendering PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
