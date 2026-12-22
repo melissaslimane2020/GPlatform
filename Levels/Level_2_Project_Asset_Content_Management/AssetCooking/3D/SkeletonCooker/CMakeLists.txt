@@ -14,3 +14,7 @@ target_include_directories(GPlatformRuntime PUBLIC
 )
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/schema/gplatform-skeleton-artifact.v1.schema.json"
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/GPlatform/SkeletonCooking/schema")
