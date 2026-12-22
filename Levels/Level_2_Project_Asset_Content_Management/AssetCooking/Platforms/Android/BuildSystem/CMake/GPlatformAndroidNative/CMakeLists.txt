@@ -84,6 +84,9 @@ add_subdirectory(
 add_subdirectory(
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/VulkanBackend"
     "${CMAKE_CURRENT_BINARY_DIR}/Level_5_AndroidRenderer")
+add_subdirectory(
+    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/OpenGLESBackend"
+    "${CMAKE_CURRENT_BINARY_DIR}/Level_5_OpenGLESRenderer")
 # Localization is a game/runtime service owned by Level 6. Build the same
 # implementation used by desktop games and Studio, rather than introducing an
 # Android-only translation implementation.
@@ -114,6 +117,7 @@ add_library(GPlatform::AndroidNative ALIAS GPlatformAndroidNative)
 target_link_libraries(GPlatformAndroidNative INTERFACE
     GPlatformJobSystem
     GPlatformAndroidGraphicsBackend
+    GPlatformOpenGLESBackend
     GPlatformAndroidHostCoordinator
     GPlatformAndroidAudio
     GPlatformAndroidAssetProvider
@@ -123,6 +127,7 @@ add_custom_target(GPlatformAndroidNativeArtifacts
     DEPENDS
         GPlatformJobSystem
         GPlatformAndroidGraphicsBackend
+        GPlatformOpenGLESBackend
         GPlatformAndroidAudio
         GPlatformAndroidAssetProvider
         GPlatformLocalizationRuntime)

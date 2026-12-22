@@ -1,0 +1,382 @@
+#include "GPlatform/Renderer/GLESSceneRenderer.hpp"
+#include "GPlatform/Project/AssetPipeline.hpp"
+#include <GLES3/gl3.h>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace GPlatform::Renderer
+{
+namespace
+{
+constexpr std::size_t kMaxUploadBytes = 256u * 1024u * 1024u;
+constexpr std::uint32_t kMaxTextureDimension = 16384u;
+constexpr char kVs[] = R"GLSL(#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPosition;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec2 aTexCoord;
+uniform mat4 uModel;
+uniform mat4 uMvp;
+out vec3 vNormal;
+out vec2 vUv;
+void main() {
+    gl_Position = uMvp * vec4(aPosition, 1.0);
+    vNormal = mat3(transpose(inverse(uModel))) * aNormal;
+    vUv = aTexCoord;
+})GLSL";
+constexpr char kFs[] = R"GLSL(#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec2 vUv;
+uniform vec4 uColor;
+uniform sampler2D uTexture;
+uniform int uHasTexture;
+out vec4 outColor;
+void main() {
+    vec4 texel = uHasTexture != 0 ? texture(uTexture, vUv) : vec4(1.0);
+    float diffuse = max(dot(normalize(vNormal), normalize(vec3(-0.45,0.80,-0.35))), 0.0);
+    outColor = vec4((uColor * texel).rgb * (0.22 + 0.78 * diffuse),
+                    (uColor * texel).a);
+})GLSL";
+
+bool Finite(const std::array<float,16>& m) noexcept {
+    return std::all_of(m.begin(),m.end(),[](float v){return std::isfinite(v);});
+}
+void Multiply(const float* a,const float* b,float* out) noexcept {
+    float r[16]{};
+    for(int c=0;c<4;++c) for(int row=0;row<4;++row)
+        for(int k=0;k<4;++k) r[c*4+row]+=a[k*4+row]*b[c*4+k];
+    std::memcpy(out,r,sizeof(r));
+}
+GLuint Compile(GLenum type,const char* source) noexcept {
+    GLuint s=glCreateShader(type); if(!s) return 0;
+    glShaderSource(s,1,&source,nullptr); glCompileShader(s);
+    GLint ok=GL_FALSE; glGetShaderiv(s,GL_COMPILE_STATUS,&ok);
+    if(ok==GL_TRUE) return s; glDeleteShader(s); return 0;
+}
+bool TextureSize(std::uint32_t w,std::uint32_t h,std::size_t& bytes) noexcept {
+    if(!w||!h||w>kMaxTextureDimension||h>kMaxTextureDimension) return false;
+    const std::size_t sw=w,sh=h;
+    if(sw>std::numeric_limits<std::size_t>::max()/sh) return false;
+    const auto pixels=sw*sh;
+    if(pixels>std::numeric_limits<std::size_t>::max()/4u) return false;
+    bytes=pixels*4u; return bytes<=kMaxUploadBytes;
+}
+}
+
+struct GLESSceneRenderer::Impl final
+{
+    struct MeshGpu { GLuint vbo=0,ibo=0; GLsizei indexCount=0; std::vector<Project::MaterialRange> ranges; };
+    struct MaterialGpu {
+        std::array<float,4> color{1,1,1,1};
+        std::string textureGuid;
+        GLuint embeddedTexture=0;
+        bool transparent=false;
+    };
+    mutable std::mutex mutex;
+    bool initialized=false;
+    GLuint program=0;
+    GLint modelLoc=-1,mvpLoc=-1,colorLoc=-1,textureLoc=-1,hasTextureLoc=-1;
+    std::unordered_map<std::string,MeshGpu> meshes;
+    std::unordered_map<std::string,GLuint> textures;
+    std::unordered_map<std::string,MaterialGpu> materials;
+    std::unordered_map<std::string,std::shared_ptr<const Project::MeshAsset>> meshAssets;
+    std::unordered_map<std::string,std::shared_ptr<const Project::TextureAsset>> textureAssets;
+    std::unordered_map<std::string,std::shared_ptr<const Project::MaterialDefinition>> materialAssets;
+    std::string error;
+
+    void Fail(const char* s) noexcept { try { error=s; } catch(...) {} }
+    void DeleteMesh(MeshGpu& m) noexcept {
+        if(m.vbo) glDeleteBuffers(1,&m.vbo);
+        if(m.ibo) glDeleteBuffers(1,&m.ibo);
+        m={};
+    }
+    void DeleteTexture(GLuint& t) noexcept { if(t) glDeleteTextures(1,&t); t=0; }
+
+    bool UploadTexture(const Project::TextureAsset& src,GLuint& out) noexcept {
+        out=0; std::size_t bytes=0;
+        if(!TextureSize(src.width,src.height,bytes)||src.rgba8.size()!=bytes) {
+            Fail("Texture dimensions or RGBA8 payload are invalid."); return false;
+        }
+        GLint oldBinding=0,oldAlignment=4;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldBinding);
+        glGetIntegerv(GL_UNPACK_ALIGNMENT,&oldAlignment);
+        GLuint t=0; glGenTextures(1,&t);
+        if(!t) { Fail("Could not allocate GLES texture."); return false; }
+        glBindTexture(GL_TEXTURE_2D,t); glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,static_cast<GLsizei>(src.width),
+            static_cast<GLsizei>(src.height),0,GL_RGBA,GL_UNSIGNED_BYTE,src.rgba8.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        GLenum e=glGetError();
+        glPixelStorei(GL_UNPACK_ALIGNMENT,oldAlignment);
+        glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(oldBinding));
+        if(e!=GL_NO_ERROR) { glDeleteTextures(1,&t); Fail("GLES texture upload failed."); return false; }
+        out=t; return true;
+    }
+    bool UploadMesh(const Project::MeshAsset& src,MeshGpu& out) noexcept {
+        out={};
+        if(src.vertices.empty()||src.indices.empty()||
+           src.vertices.size()>kMaxUploadBytes/sizeof(Project::MeshVertex)||
+           src.indices.size()>kMaxUploadBytes/sizeof(std::uint32_t)||
+           src.indices.size()>static_cast<std::size_t>(std::numeric_limits<GLsizei>::max())) {
+            Fail("Mesh is empty or exceeds GLES upload limits."); return false;
+        }
+        for(auto i:src.indices) if(i>=src.vertices.size()) {
+            Fail("Mesh index is outside its vertex array."); return false;
+        }
+        for(const auto& v:src.vertices) {
+            for(float x:v.position) if(!std::isfinite(x)) return false;
+            for(float x:v.normal) if(!std::isfinite(x)) return false;
+            for(float x:v.texcoord) if(!std::isfinite(x)) return false;
+        }
+        for(const auto& r:src.materialRanges)
+            if(!r.indexCount||r.firstIndex>src.indices.size()||
+               r.indexCount>src.indices.size()-r.firstIndex) {
+                Fail("Mesh material range exceeds the index array."); return false;
+            }
+        GLuint ids[2]{}; glGenBuffers(2,ids);
+        if(!ids[0]||!ids[1]) {
+            if(ids[0]||ids[1]) glDeleteBuffers(2,ids);
+            Fail("Could not allocate GLES mesh buffers."); return false;
+        }
+        glBindBuffer(GL_ARRAY_BUFFER,ids[0]);
+        glBufferData(GL_ARRAY_BUFFER,static_cast<GLsizeiptr>(src.vertices.size()*sizeof(Project::MeshVertex)),src.vertices.data(),GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ids[1]);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLsizeiptr>(src.indices.size()*sizeof(std::uint32_t)),src.indices.data(),GL_STATIC_DRAW);
+        GLenum e=glGetError(); glBindBuffer(GL_ARRAY_BUFFER,0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+        if(e!=GL_NO_ERROR) { glDeleteBuffers(2,ids); Fail("GLES mesh buffer upload failed."); return false; }
+        out.vbo=ids[0]; out.ibo=ids[1]; out.indexCount=static_cast<GLsizei>(src.indices.size());
+        try { out.ranges=src.materialRanges; } catch(...) { DeleteMesh(out); return false; }
+        return true;
+    }
+    bool BuildMaterial(const Project::MaterialDefinition& src,MaterialGpu& out) noexcept {
+        if(!std::all_of(src.diffuseColor.begin(),src.diffuseColor.end(),
+              [](float v){return std::isfinite(v)&&v>=0.0f&&v<=1.0f;})||
+           !std::isfinite(src.opacity)||src.opacity<0.0f||src.opacity>1.0f) {
+            Fail("Material contains invalid color or opacity values."); return false;
+        }
+        out.color={src.diffuseColor[0],src.diffuseColor[1],src.diffuseColor[2],src.opacity};
+        out.textureGuid=src.diffuseTextureAssetId;
+        out.transparent=src.opacity<0.999f;
+        if(src.embeddedDiffuseTexture && initialized &&
+           !UploadTexture(*src.embeddedDiffuseTexture,out.embeddedTexture)) return false;
+        return true;
+    }
+    void ReleaseGpu() noexcept {
+        for(auto& x:meshes) DeleteMesh(x.second); meshes.clear();
+        for(auto& x:textures) DeleteTexture(x.second); textures.clear();
+        for(auto& x:materials) DeleteTexture(x.second.embeddedTexture); materials.clear();
+        if(program) glDeleteProgram(program); program=0; initialized=false;
+    }
+};
+
+GLESSceneRenderer::GLESSceneRenderer() noexcept : m_impl(new(std::nothrow) Impl) {}
+GLESSceneRenderer::~GLESSceneRenderer() { Shutdown(); }
+
+bool GLESSceneRenderer::Initialize() noexcept {
+    if(!m_impl||glGetString(GL_VERSION)==nullptr) return false;
+    std::lock_guard lock(m_impl->mutex);
+    if(m_impl->initialized) return true;
+    GLuint vs=Compile(GL_VERTEX_SHADER,kVs),fs=Compile(GL_FRAGMENT_SHADER,kFs);
+    if(!vs||!fs) {
+        if(vs) glDeleteShader(vs); if(fs) glDeleteShader(fs);
+        m_impl->Fail("GLES scene shader compilation failed."); return false;
+    }
+    GLuint p=glCreateProgram();
+    if(!p) { glDeleteShader(vs); glDeleteShader(fs); return false; }
+    glAttachShader(p,vs); glAttachShader(p,fs); glLinkProgram(p);
+    glDeleteShader(vs); glDeleteShader(fs);
+    GLint linked=GL_FALSE; glGetProgramiv(p,GL_LINK_STATUS,&linked);
+    if(linked!=GL_TRUE) { glDeleteProgram(p); m_impl->Fail("GLES scene shader link failed."); return false; }
+    m_impl->program=p;
+    m_impl->modelLoc=glGetUniformLocation(p,"uModel");
+    m_impl->mvpLoc=glGetUniformLocation(p,"uMvp");
+    m_impl->colorLoc=glGetUniformLocation(p,"uColor");
+    m_impl->textureLoc=glGetUniformLocation(p,"uTexture");
+    m_impl->hasTextureLoc=glGetUniformLocation(p,"uHasTexture");
+    if(m_impl->modelLoc<0||m_impl->mvpLoc<0||m_impl->colorLoc<0||
+       m_impl->textureLoc<0||m_impl->hasTextureLoc<0) {
+        m_impl->ReleaseGpu(); m_impl->Fail("GLES shader is missing a required uniform."); return false;
+    }
+
+    // Upload assets registered before a context/program became available. Keep
+    // CPU assets intact if a GPU upload fails so Initialize can be retried.
+    try {
+        for(const auto& [id,asset]:m_impl->textureAssets) {
+            GLuint t=0; if(!asset||!m_impl->UploadTexture(*asset,t)) { m_impl->ReleaseGpu(); return false; }
+            m_impl->textures.emplace(id,t);
+        }
+        for(const auto& [id,asset]:m_impl->meshAssets) {
+            Impl::MeshGpu mesh; if(!asset||!m_impl->UploadMesh(*asset,mesh)) { m_impl->ReleaseGpu(); return false; }
+            m_impl->meshes.emplace(id,std::move(mesh));
+        }
+        m_impl->initialized=true;
+        for(const auto& [id,asset]:m_impl->materialAssets) {
+            Impl::MaterialGpu material;
+            if(!asset||!m_impl->BuildMaterial(*asset,material)) { m_impl->ReleaseGpu(); return false; }
+            m_impl->materials.emplace(id,std::move(material));
+        }
+    } catch(...) { m_impl->ReleaseGpu(); m_impl->Fail("GLES asset cache allocation failed."); return false; }
+    m_impl->error.clear(); return true;
+}
+bool GLESSceneRenderer::IsInitialized() const noexcept {
+    if(!m_impl) return false; std::lock_guard lock(m_impl->mutex); return m_impl->initialized;
+}
+
+bool GLESSceneRenderer::SetMeshAsset(const std::string& id,std::shared_ptr<const Project::MeshAsset> asset) noexcept {
+    if(!m_impl||id.empty()||!asset) return false;
+    std::lock_guard lock(m_impl->mutex);
+    try {
+        if(!m_impl->initialized) { m_impl->meshAssets.insert_or_assign(id,std::move(asset)); return true; }
+        Impl::MeshGpu replacement; if(!m_impl->UploadMesh(*asset,replacement)) return false;
+        auto it=m_impl->meshes.find(id);
+        if(it==m_impl->meshes.end()) m_impl->meshes.emplace(id,std::move(replacement));
+        else { m_impl->DeleteMesh(it->second); it->second=std::move(replacement); }
+        m_impl->meshAssets.insert_or_assign(id,std::move(asset)); return true;
+    } catch(...) { m_impl->Fail("Mesh registration allocation failed."); return false; }
+}
+bool GLESSceneRenderer::SetTextureAsset(const std::string& id,std::shared_ptr<const Project::TextureAsset> asset) noexcept {
+    if(!m_impl||id.empty()||!asset) return false;
+    std::lock_guard lock(m_impl->mutex);
+    try {
+        if(!m_impl->initialized) { m_impl->textureAssets.insert_or_assign(id,std::move(asset)); return true; }
+        GLuint replacement=0; if(!m_impl->UploadTexture(*asset,replacement)) return false;
+        auto it=m_impl->textures.find(id);
+        if(it==m_impl->textures.end()) m_impl->textures.emplace(id,replacement);
+        else { m_impl->DeleteTexture(it->second); it->second=replacement; }
+        m_impl->textureAssets.insert_or_assign(id,std::move(asset)); return true;
+    } catch(...) { m_impl->Fail("Texture registration allocation failed."); return false; }
+}
+bool GLESSceneRenderer::SetMaterialAsset(const std::string& id,std::shared_ptr<const Project::MaterialDefinition> asset) noexcept {
+    if(!m_impl||id.empty()||!asset) return false;
+    std::lock_guard lock(m_impl->mutex);
+    try {
+        Impl::MaterialGpu replacement;
+        if(!m_impl->BuildMaterial(*asset,replacement)) return false;
+        auto it=m_impl->materials.find(id);
+        if(it==m_impl->materials.end()) m_impl->materials.emplace(id,std::move(replacement));
+        else { m_impl->DeleteTexture(it->second.embeddedTexture); it->second=std::move(replacement); }
+        m_impl->materialAssets.insert_or_assign(id,std::move(asset)); return true;
+    } catch(...) { m_impl->Fail("Material registration allocation failed."); return false; }
+}
+
+void GLESSceneRenderer::RemoveMeshAsset(const std::string& id) noexcept {
+    if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
+    auto it=m_impl->meshes.find(id); if(it!=m_impl->meshes.end()){m_impl->DeleteMesh(it->second);m_impl->meshes.erase(it);}
+    m_impl->meshAssets.erase(id);
+}
+void GLESSceneRenderer::RemoveMaterialAsset(const std::string& id) noexcept {
+    if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
+    auto it=m_impl->materials.find(id); if(it!=m_impl->materials.end()){m_impl->DeleteTexture(it->second.embeddedTexture);m_impl->materials.erase(it);}
+    m_impl->materialAssets.erase(id);
+}
+void GLESSceneRenderer::RemoveTextureAsset(const std::string& id) noexcept {
+    if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
+    auto it=m_impl->textures.find(id); if(it!=m_impl->textures.end()){m_impl->DeleteTexture(it->second);m_impl->textures.erase(it);}
+    m_impl->textureAssets.erase(id);
+}
+void GLESSceneRenderer::ClearAssets() noexcept {
+    if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
+    for(auto& x:m_impl->meshes)m_impl->DeleteMesh(x.second); m_impl->meshes.clear();
+    for(auto& x:m_impl->textures)m_impl->DeleteTexture(x.second); m_impl->textures.clear();
+    for(auto& x:m_impl->materials)m_impl->DeleteTexture(x.second.embeddedTexture); m_impl->materials.clear();
+    m_impl->meshAssets.clear();m_impl->textureAssets.clear();m_impl->materialAssets.clear();
+}
+
+bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
+    const std::array<float,16>& view,const std::array<float,16>& projection,
+    std::uint32_t width,std::uint32_t height,bool clearColor,bool clearDepth) noexcept {
+    if(!m_impl||!width||!height||width>static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())||
+       height>static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max())||!Finite(view)||!Finite(projection)) return false;
+    std::lock_guard lock(m_impl->mutex);
+    if(!m_impl->initialized){m_impl->Fail("Initialize must succeed before rendering.");return false;}
+    struct Entry{std::size_t index;float depth;bool blend;};
+    std::vector<Entry> opaque,transparent;
+    try {
+        opaque.reserve(batch.items.size());transparent.reserve(batch.items.size());
+        for(std::size_t i=0;i<batch.items.size();++i) {
+            const auto& item=batch.items[i];
+            if(item.meshAssetGuid.empty()||!m_impl->meshes.contains(item.meshAssetGuid))continue;
+            auto mat=m_impl->materials.find(item.materialAssetGuid);
+            bool blend=mat!=m_impl->materials.end()&&mat->second.transparent;
+            const float x=item.worldMatrix[3],y=item.worldMatrix[7],z=item.worldMatrix[11];
+            const float vz=view[2]*x+view[6]*y+view[10]*z+view[14];
+            Entry e{i,std::isfinite(vz)?std::abs(vz):0.0f,blend};
+            (blend?transparent:opaque).push_back(e);
+        }
+        std::stable_sort(opaque.begin(),opaque.end(),[](const Entry&a,const Entry&b){return a.depth<b.depth;});
+        std::stable_sort(transparent.begin(),transparent.end(),[](const Entry&a,const Entry&b){return a.depth>b.depth;});
+    } catch(...) {m_impl->Fail("Could not construct GLES draw queues.");return false;}
+
+    GLint oldViewport[4]{},oldProgram=0,oldArray=0,oldElement=0,oldActive=GL_TEXTURE0,oldTexture=0;
+    GLboolean oldDepth=glIsEnabled(GL_DEPTH_TEST),oldBlend=glIsEnabled(GL_BLEND),oldDepthMask=GL_TRUE;
+    glGetIntegerv(GL_VIEWPORT,oldViewport);glGetIntegerv(GL_CURRENT_PROGRAM,&oldProgram);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&oldArray);glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&oldElement);
+    glGetIntegerv(GL_ACTIVE_TEXTURE,&oldActive);glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTexture);
+    glGetBooleanv(GL_DEPTH_WRITEMASK,&oldDepthMask);
+    glViewport(0,0,static_cast<GLsizei>(width),static_cast<GLsizei>(height));
+    glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LESS);glDepthMask(GL_TRUE);
+    GLbitfield clear=clearDepth?GL_DEPTH_BUFFER_BIT:0;if(clearColor)clear|=GL_COLOR_BUFFER_BIT;if(clear)glClear(clear);
+    glUseProgram(m_impl->program);glUniform1i(m_impl->textureLoc,0);
+
+    auto submit=[&](const Entry& e) noexcept {
+        const auto& item=batch.items[e.index];auto mi=m_impl->meshes.find(item.meshAssetGuid);
+        if(mi==m_impl->meshes.end())return;
+        Impl::MaterialGpu fallback;auto mat=m_impl->materials.find(item.materialAssetGuid);
+        const auto& material=mat==m_impl->materials.end()?fallback:mat->second;
+        float world[16]{},v[16]{},p[16]{},vp[16]{},mvp[16]{};
+        std::copy(item.worldMatrix.begin(),item.worldMatrix.end(),world);
+        std::copy(view.begin(),view.end(),v);std::copy(projection.begin(),projection.end(),p);
+        Multiply(p,v,vp);Multiply(vp,world,mvp);
+        glUniformMatrix4fv(m_impl->modelLoc,1,GL_FALSE,world);
+        glUniformMatrix4fv(m_impl->mvpLoc,1,GL_FALSE,mvp);
+        glUniform4fv(m_impl->colorLoc,1,material.color.data());
+        GLuint tex=material.embeddedTexture;
+        if(!tex&&!material.textureGuid.empty()){auto ti=m_impl->textures.find(material.textureGuid);if(ti!=m_impl->textures.end())tex=ti->second;}
+        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(m_impl->hasTextureLoc,tex?1:0);
+        const auto& mesh=mi->second;
+        glBindBuffer(GL_ARRAY_BUFFER,mesh.vbo);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,mesh.ibo);
+        glEnableVertexAttribArray(0);glEnableVertexAttribArray(1);glEnableVertexAttribArray(2);
+        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(Project::MeshVertex,position)));
+        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(Project::MeshVertex,normal)));
+        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,sizeof(Project::MeshVertex),reinterpret_cast<const void*>(offsetof(Project::MeshVertex,texcoord)));
+        if(mesh.ranges.empty())glDrawElements(GL_TRIANGLES,mesh.indexCount,GL_UNSIGNED_INT,nullptr);
+        else for(const auto& range:mesh.ranges) {
+            auto offset=static_cast<std::uintptr_t>(range.firstIndex)*sizeof(std::uint32_t);
+            glDrawElements(GL_TRIANGLES,static_cast<GLsizei>(range.indexCount),GL_UNSIGNED_INT,reinterpret_cast<const void*>(offset));
+        }
+    };
+    for(const auto& e:opaque)submit(e);
+    if(!transparent.empty()){glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);for(const auto&e:transparent)submit(e);}
+    GLenum error=glGetError();
+    glDepthMask(oldDepthMask);if(oldDepth)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
+    if(oldBlend)glEnable(GL_BLEND);else glDisable(GL_BLEND);
+    glViewport(oldViewport[0],oldViewport[1],oldViewport[2],oldViewport[3]);
+    glUseProgram(static_cast<GLuint>(oldProgram));glBindBuffer(GL_ARRAY_BUFFER,static_cast<GLuint>(oldArray));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,static_cast<GLuint>(oldElement));
+    glActiveTexture(static_cast<GLenum>(oldActive));glBindTexture(GL_TEXTURE_2D,static_cast<GLuint>(oldTexture));
+    if(error!=GL_NO_ERROR){m_impl->Fail("GLES reported an error while rendering the batch.");return false;}
+    m_impl->error.clear();return true;
+}
+void GLESSceneRenderer::Shutdown() noexcept {
+    if(!m_impl)return;std::lock_guard lock(m_impl->mutex);m_impl->ReleaseGpu();
+    m_impl->meshAssets.clear();m_impl->textureAssets.clear();m_impl->materialAssets.clear();
+}
+std::string GLESSceneRenderer::LastError() const {
+    if(!m_impl)return "Renderer allocation failed.";std::lock_guard lock(m_impl->mutex);return m_impl->error;
+}
+}
