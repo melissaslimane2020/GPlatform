@@ -33,6 +33,21 @@ int main() {
     assert(invalidBlock[0] == 0.0f && invalidBlock[1] == 0.0f);
     assert(stats.analyzedSamples == 9);
 
+    AudioQualityDiagnostics stutter;
+    for (std::uint64_t i = 0; i < 1000; ++i)
+        stutter.RecordCallbackTiming(i < 990 ? 1000000u : 12000000u, 10000000u);
+    stutter.RecordUnderrun(128);
+    stutter.RecordOverrun(64);
+    const auto stutterStats = stutter.GetStutterStats();
+    assert(stutterStats.callbacks == 1000);
+    assert(stutterStats.deadlineMisses == 10);
+    assert(stutterStats.underrunEvents == 1 && stutterStats.underrunFrames == 128);
+    assert(stutterStats.overrunEvents == 1 && stutterStats.overrunFrames == 64);
+    assert(stutterStats.p50UtilizationPermille > 0);
+    assert(stutterStats.p99UtilizationPermille >= stutterStats.p95UtilizationPermille);
+    assert(stutterStats.p999UtilizationPermille >= stutterStats.p99UtilizationPermille);
+    assert(!stutterStats.withinBudget);
+
     AudioQualityDiagnostics silence;
     std::array<float, 8> zeros{};
     silence.ProcessBlock(zeros.data(), 4, 2);
