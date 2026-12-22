@@ -1,6 +1,6 @@
 #define VK_USE_PLATFORM_ANDROID_KHR
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
-#include "VulkanMeshResources.hpp"
+#include "Resources/VulkanMeshResources.hpp"
 #include <android/native_window.h>
 #include <algorithm>
 #include <cmath>
