@@ -6,6 +6,11 @@
 
 namespace GPlatform::Audio {
 
+static_assert(std::atomic<float>::is_always_lock_free,
+    "Audio callback diagnostics require lock-free float atomics.");
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
+    "Audio callback diagnostics require lock-free 64-bit atomics.");
+
 struct AudioQualityDiagnosticsStats {
     std::uint64_t analyzedSamples = 0;
     std::uint64_t analyzedBlocks = 0;
