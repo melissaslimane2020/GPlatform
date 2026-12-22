@@ -1,4 +1,5 @@
 set(_gplatform_pbr_vertex_shader "${CMAKE_CURRENT_SOURCE_DIR}/Shaders/PBRVertex.hlsl")
+set_source_files_properties(Shaders/PBRVertex.hlsl PROPERTIES HEADER_FILE_ONLY TRUE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${_gplatform_pbr_vertex_shader}")
 file(READ "${_gplatform_pbr_vertex_shader}" GPLATFORM_PBR_VERTEX_SHADER_SOURCE)
