@@ -1,5 +1,7 @@
 #include "Engine/Memory/Memory.hpp"
 #include <cassert>
+#include <cstddef>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <limits>
@@ -9,6 +11,7 @@
 #include <vector>
 
 struct TestResource { explicit TestResource(int n):value(n){} int value; };
+struct LargeResource { std::array<std::byte,2048> payload{}; };
 struct SharedBudgetDomain {
     Engine::HeapAllocator heap;
     Engine::BudgetAllocator budget;
@@ -424,5 +427,28 @@ int main(){
  reentrant_pin.reset();
  assert(reentrant_manager.destroy(reentrant_handle));
  assert(reentrant_manager.live_count()==0);
+
+ // Default ResourceManager storage is backed by the shared EngineResourceGovernor domain.
+ const auto default_before=Engine::ResourceManager::default_resource_snapshot();
+ {
+     Engine::ResourceManager governed_resources(8);
+     const auto governed_handle=governed_resources.create<TestResource>(7001);
+     const auto active=Engine::ResourceManager::default_resource_snapshot();
+     assert(active.global_used>default_before.global_used);
+     assert(active.categories.at("resource-registry").used>default_before.categories.at("resource-registry").used);
+     assert(governed_resources.destroy(governed_handle));
+ }
+ const auto default_after=Engine::ResourceManager::default_resource_snapshot();
+ assert(default_after.global_used==default_before.global_used);
+ assert(default_after.categories.at("resource-registry").used==default_before.categories.at("resource-registry").used);
+
+ // MemoryConfig supplies the PMR registry budget; a failed large allocation must not poison later small allocations.
+ Engine::MemoryConfig constrained_config;constrained_config.global_budget=512;constrained_config.max_resource_count=1;
+ Engine::ResourceManager constrained_resources(constrained_config);
+ bool constrained_allocation_rejected=false;
+ try{(void)constrained_resources.create<LargeResource>();}catch(const std::bad_alloc&){constrained_allocation_rejected=true;}
+ assert(constrained_allocation_rejected&&constrained_resources.live_count()==0);
+ const auto small_handle=constrained_resources.create<TestResource>(7002);
+ assert(constrained_resources.destroy(small_handle));
  return 0;
 }

@@ -364,3 +364,26 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 
 ### Delivery
 - Commit: `f1dc4518d5a8fdf35e35709967e066353c7ce081` (`Harden EventBus journal metadata and peer identity bounds`). Remote `main` was re-read at that SHA and all six EventBus implementation/test paths plus this ledger were fetched again; the timestamp guards, identity bounds, and regression tests were confirmed.
+
+
+## 2026-12-22 — Govern ResourceManager default PMR allocations
+
+### Baseline and root cause
+- Re-read remote `main`: `ecc095325bc0328423374be1a8a849fa869bc6a7`.
+- `ResourceManager::default_resource()` returned `std::pmr::get_default_resource()`. Therefore the default registry slot vector and `allocate_shared` control blocks bypassed `EngineResourceGovernor`, even though the rest of MemoryResources exposes governed allocators and PMR adapters.
+- The `MemoryConfig` constructor also forwarded only `max_resource_count` and ignored `global_budget` when no custom PMR resource was supplied.
+
+### Implementation
+- Added a shared default `DefaultResourceDomain` backed by `HeapAllocator`, `EngineResourceGovernor` (256 MiB process-wide default), `GovernedAllocator` category `resource-registry`, and `PmrMemoryResource`.
+- The aliasing `shared_ptr` returned to ResourceManager retains the domain, allocator, and governor for as long as the PMR resource or shared PMR allocator is alive.
+- `ResourceManager(const MemoryConfig&)` now creates a governed PMR domain using `config.global_budget` when the caller does not inject a custom memory resource. Explicit custom PMR injection remains caller-controlled by design.
+- Added `default_resource_snapshot()` for observable accounting; documented the default and injected-resource contracts in README/FBI.
+
+### Tests added (not executed here)
+- `MemoryModuleTests.cpp` verifies default ResourceManager allocations increase governor usage and release it after teardown.
+- It also verifies a large allocation exceeding a small `MemoryConfig::global_budget` is rejected, then a smaller allocation succeeds, guarding against leaked reservations after failure.
+- The existing MemoryResources CMake test target already builds `MemoryModuleTests`; no workflow was run or triggered.
+- Full C++ build and MemoryResources CTest: NOT RUN in this environment. The implementation and tests are committed, but not runtime-verified.
+
+### Delivery
+- Pending commit and remote-main verification.

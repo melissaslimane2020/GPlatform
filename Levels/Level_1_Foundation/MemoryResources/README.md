@@ -407,3 +407,13 @@ cmake --build build-memory-bench --target GPlatformMemoryResourcesBenchmarks
 - عداد leases في WorldResourceOwnership يرفض الاقتناء عند بلوغ SIZE_MAX بدلاً من الالتفاف إلى صفر وإفساد deferred reclamation.
 
 - يعتمد حاجز عمليات MemoryManager على closed-bit ذري مدمج مع عداد العمليات: يغلق Shutdown قبول العمليات العادية ذرياً، وتظل عمليات التنظيف التي تبدأ أثناء Stopping قابلة للتسجيل تحت lifecycle mutex حتى يعلن المدير Stopped. يمنع ذلك دخول عملية جديدة بعد أن يكون Shutdown قد لاحظ عداداً صفرياً. تُحرر أقفال lookup قبل إنقاص عداد عملية lease فاشلة حتى لا يستيقظ destructor بينما ما زال خيط البحث يمسك mutex المدير.
+
+
+## 30. حوكمة تخصيصات ResourceManager عبر PMR
+
+- المسار الافتراضي لـ`ResourceManager` لم يعد يستخدم `std::pmr::get_default_resource()` غير المحدود. يستخدم نطاقاً مشتركاً على مستوى العملية مبنياً على `EngineResourceGovernor` بحد افتراضي قدره 256 MiB وفئة `resource-registry`، ثم `GovernedAllocator` و`PmrMemoryResource`. تشمل الحوكمة ذاكرة slots وكتل `allocate_shared` الخاصة بالموارد.
+- `ResourceManager(const MemoryConfig&)` ينشئ نطاق PMR محكوماً بميزانية `MemoryConfig::global_budget` عندما لا يمرر المستهلك مورداً مخصصاً.
+- تمرير `std::pmr::memory_resource` مخصص يظل override صريحاً؛ تقع مسؤولية الميزانية والحوكمة لذلك المورد على مالكه. لا يدّعي ResourceManager إمكانية فرض EngineResourceGovernor على مورد خارجي لا يملكه.
+- يحتفظ aliasing `shared_ptr` بنطاق الحوكمة حياً مع PMR resource والمخصصات التي تحتفظ به، فلا يبقى `PmrMemoryResource` بمؤشر خام إلى allocator أو governor انتهى عمره.
+- `ResourceManager::default_resource_snapshot()` يعرض استخدام النطاق الافتراضي. يغطي `MemoryModuleTests.cpp` زيادة الاستخدام ثم تحريره، كما يغطي رفض تخصيص يتجاوز ميزانية MemoryConfig ثم نجاح تخصيص أصغر بعد الفشل.
+- إضافة الاختبارات لا تعني نجاح تشغيلها؛ يجب تسجيل نتيجة build/CTest على المنصات المستهدفة قبل اعتبار هذا المسار Verified.

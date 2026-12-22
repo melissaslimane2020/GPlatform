@@ -1,11 +1,13 @@
 #pragma once
 
 #include "Engine/Memory/MemoryErrors.hpp"
+#include "Engine/Memory/PmrMemoryResource.hpp"
 #include "Engine/Memory/MemoryConfig.hpp"
 #include "Engine/Memory/Ownership/ResourceHandle.hpp"
 #include "Engine/Memory/Ownership/ResourceRef.hpp"
 
 #include <memory>
+#include <cstddef>
 #include <memory_resource>
 #include <new>
 #include <limits>
@@ -54,6 +56,10 @@ public:
 };
 
 class ResourceManager final {
+public:
+    static constexpr std::size_t DefaultMemoryBudgetBytes = 256u * 1024u * 1024u;
+
+private:
     static constexpr std::uint32_t InvalidIndex = UINT32_MAX;
 
     struct Slot {
@@ -63,11 +69,32 @@ class ResourceManager final {
         std::uint32_t next_free{InvalidIndex};
     };
 
-    static std::shared_ptr<std::pmr::memory_resource> default_resource() {
-        static auto resource = std::shared_ptr<std::pmr::memory_resource>(
-            std::pmr::get_default_resource(),
-            [](std::pmr::memory_resource*) noexcept {});
-        return resource;
+    struct DefaultResourceDomain final {
+        HeapAllocator heap;
+        EngineResourceGovernor governor;
+        GovernedAllocator allocator;
+        PmrMemoryResource resource;
+        explicit DefaultResourceDomain(std::size_t budget)
+            : governor(budget), allocator(heap,governor,"resource-registry"), resource(allocator) {
+            if(!governor.set_category_limit("resource-registry",budget))
+                throw AllocationError("ResourceManager could not configure its governed PMR budget");
+        }
+    };
+    static std::shared_ptr<DefaultResourceDomain> default_resource_domain(){
+        static auto domain=std::make_shared<DefaultResourceDomain>(DefaultMemoryBudgetBytes);
+        return domain;
+    }
+    static std::shared_ptr<std::pmr::memory_resource> resource_for_budget(std::size_t budget){
+        auto domain=std::make_shared<DefaultResourceDomain>(budget);
+        return std::shared_ptr<std::pmr::memory_resource>(domain,&domain->resource);
+    }
+    static std::shared_ptr<std::pmr::memory_resource> resource_for_config(const MemoryConfig&config,std::shared_ptr<std::pmr::memory_resource> resource){
+        if(!config.valid())throw AllocationError("invalid MemoryConfig for ResourceManager");
+        return resource?std::move(resource):resource_for_budget(config.global_budget);
+    }
+    static std::shared_ptr<std::pmr::memory_resource> default_resource(){
+        auto domain=default_resource_domain();
+        return std::shared_ptr<std::pmr::memory_resource>(domain,&domain->resource);
     }
 
     const std::uint64_t registry_id_;
@@ -97,10 +124,10 @@ public:
 
     explicit ResourceManager(const MemoryConfig& config,
         std::shared_ptr<std::pmr::memory_resource> memory_resource = {})
-        : ResourceManager(config.max_resource_count, std::move(memory_resource)) {
-        if (!config.valid()) {
-            throw AllocationError("invalid MemoryConfig for ResourceManager");
-        }
+        : ResourceManager(config.max_resource_count, resource_for_config(config,std::move(memory_resource))) {}
+
+    static EngineResourceGovernor::Snapshot default_resource_snapshot(){
+        return default_resource_domain()->governor.snapshot();
     }
 
     ~ResourceManager() {

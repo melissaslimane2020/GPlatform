@@ -436,3 +436,13 @@
 - **الملف:** `Tests/Unit/MemoryModuleTests.cpp`  
   **اسم المشكلة:** Lease Usability During Shutdown Wait Not Asserted.  
   **التغيير الفعلي:** توسيع اختبار حاجز الإغلاق ليتحقق من أن arena وpool يظلان قابلين للاستخدام عبر lease أثناء حالة Stopping، وأن Shutdown لا ينتهي قبل تحريرهما. كما يغطي الاختبار lookup فاشلاً لمورد غير موجود يتبعه Shutdown، للتحقق من عدم تسرب عداد العمليات.
+
+
+### 2026-12-22 — ResourceManager default PMR governance
+
+- **الملف:** `include/Engine/Memory/Resources/ResourceManager.hpp` و`Tests/Unit/MemoryModuleTests.cpp` و`README.md`.
+- **المشكلة المرصودة:** كان `default_resource()` يعيد `std::pmr::get_default_resource()`، لذلك كانت ذاكرة slots و`allocate_shared` في ResourceManager تتجاوز EngineResourceGovernor ولا تخضع لحد ذاكرة.
+- **التغيير الفعلي:** المسار الافتراضي يستخدم نطاقاً مشتركاً بميزانية 256 MiB وفئة `resource-registry` من EngineResourceGovernor، عبر GovernedAllocator وPmrMemoryResource. مسار MemoryConfig ينشئ نطاقاً بميزانية `global_budget`. يحافظ aliasing shared_ptr على عمر النطاق والـallocator والـgovernor. أضيفت `default_resource_snapshot()` للقياس.
+- **الاختبارات المضافة:** التحقق من زيادة/انخفاض استخدام النطاق الافتراضي، ورفض تخصيص كبير يتجاوز ميزانية MemoryConfig ثم نجاح تخصيص أصغر. الاختبارات أضيفت ولم تُشغّل في هذه الجولة.
+- **الحد المتبقي:** المورد PMR الذي يمرره المستهلك صراحة يظل مسؤولية المستهلك؛ لا يمكن فرض الحوكمة على مورد خارجي غير مملوك للنظام دون تغيير عقد الحقن.
+- **الحالة:** Implemented; Integrated in ResourceManager constructors; tests added; NOT RUN. لا تعتبر الحوكمة Verified قبل تشغيل MemoryModuleTests على المنصات المستهدفة.
