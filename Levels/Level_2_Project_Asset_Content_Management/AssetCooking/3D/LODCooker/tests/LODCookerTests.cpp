@@ -112,6 +112,9 @@ int main()
     invalid = *cooked;
     invalid.schemaVersion = 99;
     assert(!LODCooker::Validate(invalid, &error));
+    invalid = *cooked;
+    invalid.meshName.clear();
+    assert(!LODCooker::Validate(invalid, &error));
 
     LODCookOptions badOptions;
     badOptions.tiers = {{0.25f, 0.5f}, {0.5f, 0.25f}};
@@ -120,6 +123,9 @@ int main()
     assert(!LODCooker::Deserialize("{invalid json", &error));
 
     auto badSource = source;
+    badSource.meshes[0].name.clear();
+    assert(!LODCooker::Cook(badSource, 0, options, &error));
+    badSource = source;
     badSource.meshes[0].indices[0] = 0xffffffffu;
     assert(!LODCooker::Cook(badSource, 0, options, &error));
     return 0;
