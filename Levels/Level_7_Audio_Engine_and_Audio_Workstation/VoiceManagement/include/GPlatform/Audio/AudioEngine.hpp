@@ -114,6 +114,9 @@ struct AudioMemoryBudgetStats {
     std::uint64_t dspEffectCapacityBytes = 0;
     // Subset of dspEffectCapacityBytes occupied by each effect slot's reverb lines.
     std::uint64_t reverbStateCapacityBytes = 0;
+    std::uint64_t voicePoolCapacityBytes = 0;
+    // Subset of voicePoolCapacityBytes occupied by embedded spatial state.
+    std::uint64_t spatialStateCapacityBytes = 0;
     std::uint64_t reservedVoiceBytes = 0;
     std::uint64_t decoderReservationBytes = 0;
     std::uint64_t streamingBufferReservationBytes = 0;
