@@ -144,7 +144,7 @@ static_assert(std::atomic<AudioPcmCallback>::is_always_lock_free);
 static_assert(std::atomic<void*>::is_always_lock_free);
 
 static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* inputFrames,
-    float** output, ma_uint32* outputFrames)
+    float** output, ma_uint32* outputFrames) noexcept
 {
     auto* source = reinterpret_cast<AudioTimelineSourceNode*>(node);
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr) return;
@@ -227,24 +227,10 @@ static_assert(std::atomic<float>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
 
 static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* inputFrames,
-    float** output, ma_uint32* outputFrames) {
+    float** output, ma_uint32* outputFrames) noexcept {
     auto* dsp = reinterpret_cast<AudioBusDspNode*>(node);
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr || inputFrames == nullptr) return;
 
-#if defined(__ANDROID__)
-    // Name the miniaudio output thread once, without adding per-block work.
-    thread_local bool audioThreadNamed = false;
-    if (!audioThreadNamed) {
-        (void)pthread_setname_np(pthread_self(), "GPlatform.Audio");
-        audioThreadNamed = true;
-    }
-#endif
-#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
-    // Sample one callback in 64 so the marker does not become the audio workload.
-    const bool traceAudioCallback =
-        (dsp->callbackCount.load(std::memory_order_relaxed) & 0x3fu) == 0;
-    if (traceAudioCallback) ATrace_beginSection("GPlatform.Audio.DSPCallback.Sampled");
-#endif
     const auto callbackStart = std::chrono::steady_clock::now();
     if (dsp->consumesCommands && dsp->commandOwner != nullptr)
         ProcessAudioCommands(dsp->commandOwner);
@@ -258,8 +244,10 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
 
     const std::uint32_t activeReaders = dsp->activeReaders.fetch_add(1, std::memory_order_seq_cst) + 1;
     auto maxReaders = dsp->maxActiveReaders.load(std::memory_order_relaxed);
-    while (activeReaders > maxReaders && !dsp->maxActiveReaders.compare_exchange_weak(
-        maxReaders, activeReaders, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    if (activeReaders > maxReaders) {
+        (void)dsp->maxActiveReaders.compare_exchange_strong(
+            maxReaders, activeReaders, std::memory_order_relaxed, std::memory_order_relaxed);
+    }
     AudioDspTransition* transition = dsp->transition.load(std::memory_order_seq_cst);
     AudioDspChain* chain = transition != nullptr ? transition->current : dsp->chain.load(std::memory_order_seq_cst);
     const bool processDsp = frames != 0 && dsp->processingEnabled.load(std::memory_order_relaxed);
@@ -302,8 +290,10 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
         const auto dspElapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(dspProcessingEnd - dspProcessingStart).count());
         dsp->dspProcessingNanoseconds.fetch_add(dspElapsed, std::memory_order_relaxed);
         auto maxDspElapsed = dsp->maxDspProcessingNanoseconds.load(std::memory_order_relaxed);
-        while (dspElapsed > maxDspElapsed && !dsp->maxDspProcessingNanoseconds.compare_exchange_weak(
-            maxDspElapsed, dspElapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+        if (dspElapsed > maxDspElapsed) {
+            (void)dsp->maxDspProcessingNanoseconds.compare_exchange_strong(
+                maxDspElapsed, dspElapsed, std::memory_order_relaxed, std::memory_order_relaxed);
+        }
     }
     const float targetGain = dsp->gainTarget.load(std::memory_order_relaxed);
     if (targetGain != dsp->gainObservedTarget) {
@@ -332,11 +322,10 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
     dsp->callbackFrames.fetch_add(frames, std::memory_order_relaxed);
     dsp->callbackNanoseconds.fetch_add(elapsed, std::memory_order_relaxed);
     auto maxElapsed = dsp->maxCallbackNanoseconds.load(std::memory_order_relaxed);
-    while (elapsed > maxElapsed && !dsp->maxCallbackNanoseconds.compare_exchange_weak(
-        maxElapsed, elapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
-#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
-    if (traceAudioCallback) ATrace_endSection();
-#endif
+    if (elapsed > maxElapsed) {
+        (void)dsp->maxCallbackNanoseconds.compare_exchange_strong(
+            maxElapsed, elapsed, std::memory_order_relaxed, std::memory_order_relaxed);
+    }
     *inputFrames = hasInput ? frames : 0;
     *outputFrames = frames;
 }
