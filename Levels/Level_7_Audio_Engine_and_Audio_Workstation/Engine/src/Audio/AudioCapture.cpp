@@ -6,6 +6,8 @@
 #include <memory>
 #include <utility>
 
+constexpr std::uint32_t MaxCapturePacketFrames = 65536;
+
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -36,7 +38,6 @@ void SetError(AudioCaptureError* error, std::int32_t nativeCode, const wchar_t* 
 
 #if defined(_WIN32)
 using Microsoft::WRL::ComPtr;
-constexpr UINT32 MaxCapturePacketFrames = 65536;
 
 void SetHResultError(AudioCaptureError* error, const wchar_t* operation, HRESULT result) noexcept {
     if (!error) return;
@@ -152,8 +153,23 @@ bool AudioCaptureStream::Start(
     AudioCaptureFormat format,
     AudioCaptureError* error) noexcept {
     Stop();
-    if (!format.IsValid()) {
-        SetError(error, 0, L"Audio capture format is invalid. Supported sample rates are 8-192 kHz and channel counts are 1-8.");
+    std::size_t maxPacketSamples = 0, maxPacketBytes = 0;
+    if (!format.IsValid() ||
+        (source != AudioCaptureSource::Microphone &&
+         source != AudioCaptureSource::OutputLoopback) ||
+        !TryGetAudioPcmBufferSize(
+            AudioPcmFormat{format.sampleRate, format.channelLayout},
+            MaxCapturePacketFrames, maxPacketSamples, maxPacketBytes)) {
+        SetError(error, 0, L"Audio capture format or maximum packet buffer is invalid.");
+        return false;
+    }
+    const std::uint64_t blockAlign =
+        static_cast<std::uint64_t>(format.channels) * sizeof(float);
+    const std::uint64_t averageBytesPerSecond =
+        static_cast<std::uint64_t>(format.sampleRate) * blockAlign;
+    if (blockAlign > (std::numeric_limits<std::uint16_t>::max)() ||
+        averageBytesPerSecond > (std::numeric_limits<std::uint32_t>::max)()) {
+        SetError(error, 0, L"Audio capture format exceeds native WAVEFORMATEX size limits.");
         return false;
     }
 
@@ -200,8 +216,8 @@ bool AudioCaptureStream::Start(
         waveFormat.nChannels = static_cast<WORD>(format.channels);
         waveFormat.nSamplesPerSec = format.sampleRate;
         waveFormat.wBitsPerSample = 32;
-        waveFormat.nBlockAlign = static_cast<WORD>(format.channels * sizeof(float));
-        waveFormat.nAvgBytesPerSec = format.sampleRate * waveFormat.nBlockAlign;
+        waveFormat.nBlockAlign = static_cast<WORD>(blockAlign);
+        waveFormat.nAvgBytesPerSec = static_cast<DWORD>(averageBytesPerSecond);
         waveFormat.cbSize = 0;
 
         DWORD streamFlags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
@@ -281,27 +297,26 @@ AudioCaptureReadResult AudioCaptureStream::Read(
         SetHResultError(error, L"Reading an audio capture packet", hr);
         return AudioCaptureReadResult::Error;
     }
-    if (frames > MaxCapturePacketFrames) {
+    std::size_t sampleCount = 0, byteCount = 0;
+    const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
+    if (!TryGetAudioPcmBufferSize(
+            AudioPcmFormat{m_impl->format.sampleRate, m_impl->format.channelLayout},
+            frames, sampleCount, byteCount) ||
+        m_impl->format.channels != AudioPcmFormat::ChannelCount(
+            m_impl->format.channelLayout) || (!silent && data == nullptr)) {
         (void)m_impl->capture->ReleaseBuffer(frames);
-        SetError(error, E_OUTOFMEMORY, L"Audio capture packet exceeds the configured frame bound.");
+        SetError(error, E_INVALIDARG, L"Audio capture packet metadata or PCM buffer size is invalid.");
         return AudioCaptureReadResult::Error;
     }
 
     HRESULT copyResult = S_OK;
     try {
-        const std::size_t sampleCount = static_cast<std::size_t>(frames) * m_impl->format.channels;
-        if (frames != 0 && sampleCount / frames != m_impl->format.channels)
-            copyResult = E_OUTOFMEMORY;
-        else {
-            packet.samples.resize(sampleCount);
-            if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
-                std::fill(packet.samples.begin(), packet.samples.end(), 0.0f);
-                packet.silent = true;
-            } else if (data) {
-                std::memcpy(packet.samples.data(), data, sampleCount * sizeof(float));
-            } else {
-                copyResult = E_POINTER;
-            }
+        packet.samples.resize(sampleCount);
+        if (silent) {
+            std::fill(packet.samples.begin(), packet.samples.end(), 0.0f);
+            packet.silent = true;
+        } else {
+            std::memcpy(packet.samples.data(), data, byteCount);
         }
     } catch (...) {
         copyResult = E_OUTOFMEMORY;
