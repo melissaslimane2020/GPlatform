@@ -159,3 +159,42 @@ Any future change that affects these contracts must:
 4. Search for duplicate type declarations, duplicate public headers and stale include/CMake references.
 5. Prove dependency direction and lifecycle ordering.
 6. Avoid compatibility facades unless they are thin, documented, time-bounded and have a removal condition.
+
+## 8. Level 7 — Audio ownership and cross-level integration
+
+**Level 7 is the sole owner of audio-domain behavior and runtime audio resources.** Its ownership includes the audio engine, DSP, mixing/routing, voice management, audio-specific automation, device recovery, audio quality diagnostics and the platform-independent Workstation session model.
+
+The canonical detailed contract is maintained at:
+
+`Levels/Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md`
+
+The Level 7 owner overview is:
+
+`Levels/Level_7_Audio_Engine_and_Audio_Workstation/README.md`
+
+### 8.1 Consumer boundaries
+
+| Consumer level | Consumer's authoritative ownership | Level 7 integration boundary |
+|---|---|---|
+| Level 2 — Project/Asset/Content | Project identity, AssetReference/AssetRegistry, import, metadata, dependency extraction, cooking and durable project assets | Consume resolved asset references/content; create audio runtime resources without redefining persistent asset identity |
+| Level 6 — Game Runtime | EngineRuntime, GameRuntime, GameSessionController, frame pipeline and InputSystem | Provide audio subsystem/runtime service, sample clock, voices, mixing and device recovery |
+| Level 8 — Video Editing | Video timeline/clips, video composition, synchronization coordinator and video/offline rendering | Provide audio streams, sample clock anchors, timestamped audio and offline audio rendering |
+| Level 9 — Screen Recording | Screen capture, frame timing, recording orchestration, video encoding/muxing and MP4 validation | Provide audio capture streams, PCM format/timestamps and audio device recovery |
+| Level 10 — Studio UI | AudioEditorWindow presentation, widget/interaction state and application composition | Provide Workstation session/workspace model and audio services through public APIs |
+| Level 11 — Commands/Automation | Cross-level command permissions, dependency graph, command history, transactional execution and scheduling | Provide typed audio operations and audio-specific automation with safe real-time handoff |
+
+### 8.2 Non-negotiable boundaries
+
+- Consumers do not own or duplicate the audio engine, mixer, DSP graph, voice allocator, audio device manager or audio runtime resource registry.
+- Level 7 does not own project/asset identity, game/session lifecycle, video timeline/synchronization policy, screen capture/muxing, Studio UI/composition or global command permissions/history/scheduling.
+- Level 8 owns project timeline time and audio/video synchronization policy; Level 7 owns the audio sample/device clock and reports clock anchors. Offline rendering uses deterministic project-time conversion, not wall-clock/UI timing.
+- Level 9 owns the complete screen-recording session and final container; Level 7 owns the audio capture stream and its sample/timestamp/device semantics.
+- Level 10 owns presentation and interaction state; Level 7 owns the platform-independent Workstation model. The UI must not maintain a shadow authoritative track/session model.
+- Level 11 owns command authorization, scheduling and durable history; Level 7 validates and applies audio-domain operations. A command is not successful until the Level 7 operation result confirms the required effect.
+- Real-time audio callbacks never perform I/O, wait, call UI code, run command scheduling or execute unbounded work.
+- Cross-level dependencies use public owner targets and remain acyclic. Public headers stay under their owning system; no shadow root include tree or duplicate domain types are allowed.
+
+### 8.3 Verification
+
+Each boundary requires owner-level unit tests and explicitly labelled integration tests for lifetime, threading, timebase, cancellation, structured failures and shutdown. The Level 7 contract's verification matrix is the acceptance checklist. The presence of an adapter or documentation does not prove that a boundary is fully implemented.
+
