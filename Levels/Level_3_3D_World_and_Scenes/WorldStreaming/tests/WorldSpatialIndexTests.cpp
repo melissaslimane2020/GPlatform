@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/WorldSpatialIndex.hpp"
+#include "GPlatform/Scene/WorldStreamingSystem.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -18,7 +19,7 @@ namespace
     WorldSpatialBounds Bounds(double minX, double minY, double minZ,
         double maxX, double maxY, double maxZ)
     {
-        return {{{minX, minY, minZ}}, {{maxX, maxY, maxZ}}};
+        return {{minX, minY, minZ}, {maxX, maxY, maxZ}};
     }
 
     void TestCellCoverageAndExactThreeDimensionalQueries()
@@ -59,6 +60,44 @@ namespace
             "Removal left stale cell references.");
     }
 
+
+    void TestStreamingPublishesAndRemovesResidentSpatialBounds()
+    {
+        WorldStreamingConfig config;
+        config.regionSize = 100.0f;
+        config.loadRadius = 0;
+        config.unloadRadius = 0;
+        WorldStreamingSystem streaming(
+            [](WorldRegionKey, World& payload, std::string&)
+            {
+                const EntityId id = payload.CreateEntity("indexed-region");
+                TransformComponent transform;
+                payload.AddComponent<TransformComponent>(id, transform);
+                return true;
+            },
+            [](WorldRegionKey, const World&, std::string&) { return true; }, config);
+        World world;
+        const float origin[3]{0.0f, 0.0f, 0.0f};
+        Require(streaming.Update(world, origin), "Streaming region request failed.");
+        streaming.WaitForIo();
+        Require(streaming.Update(world, origin), "Streaming region commit failed.");
+        const auto visible = streaming.QueryResidentRegions(Bounds(10, -1, 10, 20, 1, 20));
+        Require(visible.size() == 1 && visible.front() == WorldRegionKey{0, 0},
+            "Resident region was not published to the shared spatial index.");
+        std::string error;
+        Require(streaming.SpatialIndex().Validate(&error),
+            "Streaming spatial index invariants failed after load.");
+
+        const float distant[3]{1000.0f, 0.0f, 1000.0f};
+        Require(streaming.Update(world, distant), "Distant streaming update failed.");
+        streaming.WaitForIo();
+        Require(streaming.Update(world, distant), "Region save/unload completion failed.");
+        Require(streaming.QueryResidentRegions(Bounds(10, -1, 10, 20, 1, 20)).empty(),
+            "Unloaded region remained visible through the spatial index.");
+        Require(streaming.SpatialIndex().Validate(&error),
+            "Streaming spatial index retained stale cell membership after unload.");
+    }
+
     void TestInvalidAndOversizedInputFailsClosed()
     {
         WorldSpatialIndex index({16.0, 4, 4});
@@ -84,6 +123,7 @@ int main()
         TestCellCoverageAndExactThreeDimensionalQueries();
         TestUpdateRemovalAndCellQueries();
         TestInvalidAndOversizedInputFailsClosed();
+        TestStreamingPublishesAndRemovesResidentSpatialBounds();
         std::cout << "PASS world spatial index: cells, 3D bounds, updates, removals and limits\n";
         return EXIT_SUCCESS;
     }
