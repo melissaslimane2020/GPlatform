@@ -1517,6 +1517,14 @@ int main()
     std::uint64_t decoderCursorBeforeRecovery = 0;
     assert(voice.GetCursorInPcmFrames(decoderCursorBeforeRecovery));
     assert(voice.RecoverDecoder());
+    AudioVoiceFormatSnapshot recoveredFormatSnapshot{};
+    assert(voice.GetFormatSnapshot(recoveredFormatSnapshot));
+    assert(recoveredFormatSnapshot.sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
+    assert(recoveredFormatSnapshot.sourceFormat.sampleRate == 48000);
+    assert(recoveredFormatSnapshot.sourceFormat.channels == 2);
+    assert(recoveredFormatSnapshot.mixFormat.sampleFormat == AudioSampleFormat::Float32);
+    assert(recoveredFormatSnapshot.mixFormat.sampleRate == engine.GetSampleRate());
+    assert(recoveredFormatSnapshot.mixFormat.channels == engine.GetChannels());
     assert(voice.IsPlaying());
     std::uint64_t decoderCursorAfterRecovery = 0;
     assert(voice.GetCursorInPcmFrames(decoderCursorAfterRecovery));
