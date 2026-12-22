@@ -866,6 +866,10 @@ static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     deviceConfig.playback.format = ma_format_f32;
     deviceConfig.playback.channels = state.outputChannels;
     deviceConfig.sampleRate = state.outputSampleRate;
+    // The native endpoint may run at a different rate/format/channel layout.
+    // Ask miniaudio's preallocated device converter for its strongest built-in
+    // anti-alias low-pass filter when adapting engine PCM to that endpoint.
+    deviceConfig.resampling.linear.lpfOrder = MA_MAX_FILTER_ORDER;
     deviceConfig.periodSizeInFrames = state.maxCallbackFrames;
     deviceConfig.dataCallback = AudioEngineOutputDataCallback;
     deviceConfig.notificationCallback = AudioEngineOutputNotificationCallback;
