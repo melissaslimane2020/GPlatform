@@ -654,3 +654,7 @@ Command Scheduling هو نظام جدولة موثوق لأوامر وعمليا
 لا يكفي وجود مؤقت أو قائمة مهام أو استدعاء مؤجل لاعتبار المنتج مكتملاً. الاكتمال يعني اتساق دورة الحياة بأكملها، بما في ذلك الانقطاع والتنافس والنتائج غير المحسومة والتغييرات الزمنية والأمنية.
 
 الهدف هو مكوّن إنتاجي يمكن الاعتماد عليه ضمن استوديو احترافي، وتطويره وصيانته وتوسيعه دون التضحية بوضوح السلوك أو سلامة التنفيذ أو ثقة المستخدم.
+
+## Level 7 audio command boundary
+
+Level 11 owns command authorization, dependency resolution, scheduling, durable history and generic transactional execution. Level 7 owns audio-specific parameter semantics and application to the audio engine. Commands must use typed Level 7 operations and must not mutate audio internals or execute scheduling work on the audio callback. A command is successful only after the audio operation reports the required result. See [Level 7 cross-level integration contracts](../../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
