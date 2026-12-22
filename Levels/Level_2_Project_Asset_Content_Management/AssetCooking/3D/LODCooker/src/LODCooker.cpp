@@ -486,7 +486,8 @@ namespace
             SetError(error, "Unsupported LOD artifact schema version.");
             return false;
         }
-        if (artifact.meshName.find('\0') != std::string::npos || artifact.levels.empty())
+        if (artifact.meshName.empty() || artifact.meshName.find('\0') != std::string::npos ||
+            artifact.levels.empty())
         {
             SetError(error, "LOD artifact requires a valid mesh name and at least one level.");
             return false;
