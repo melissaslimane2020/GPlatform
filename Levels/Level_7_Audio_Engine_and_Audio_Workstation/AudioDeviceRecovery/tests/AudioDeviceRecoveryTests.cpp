@@ -1,17 +1,113 @@
 #include "GPlatform/Audio/AudioDeviceRecovery.hpp"
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <string>
+#include <thread>
+
+namespace {
+template <typename Predicate>
+bool WaitUntil(Predicate predicate, std::chrono::milliseconds timeout = std::chrono::milliseconds{1500}) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (predicate()) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+    }
+    return predicate();
+}
+}
 
 int main() {
     using namespace GPlatform::Audio;
+    using namespace std::chrono_literals;
+
     AudioDeviceRecoveryMonitor monitor;
     monitor.Reset();
     const auto empty = monitor.GetStats();
     assert(!empty.monitoring);
     assert(empty.recoveryAttempts == 0);
+    assert(empty.state == AudioDeviceRecoveryState::Idle);
     assert(!monitor.Start({}, {}));
+
+    AudioDeviceRecoveryPolicy invalidPolicy;
+    invalidPolicy.initialRetryDelay = 0ms;
+    assert(!monitor.Start([] { return AudioDeviceProbeResult::Stopped; },
+        [] { return std::string{"failure"}; }, invalidPolicy));
+
+    // Failed attempts use a visible 40 -> 80 -> 80 ms bounded exponential
+    // schedule. Stop must interrupt the pending wait without another attempt.
+    AudioDeviceRecoveryPolicy policy;
+    policy.initialRetryDelay = 40ms;
+    policy.maximumRetryDelay = 80ms;
+    policy.healthyProbeInterval = 10ms;
+    policy.backoffMultiplier = 2;
+
+    std::atomic<unsigned> probes{0};
+    std::atomic<unsigned> recoveries{0};
+    assert(monitor.Start(
+        [&] { ++probes; return AudioDeviceProbeResult::Stopped; },
+        [&] { ++recoveries; return std::string{"device open failed"}; },
+        policy));
+
+    assert(WaitUntil([&] {
+        const auto stats = monitor.GetStats();
+        return stats.state == AudioDeviceRecoveryState::WaitingToRetry &&
+            stats.recoveryAttempts == 1 && stats.retryPending;
+    }));
+    auto stats = monitor.GetStats();
+    assert(stats.pendingRetryDelay == 40ms);
+    assert(stats.lastProbeResult == AudioDeviceProbeResult::Stopped);
+    assert(stats.lastError == "device open failed");
+    assert(stats.consecutiveFailures == 1);
+
+    assert(WaitUntil([&] {
+        const auto current = monitor.GetStats();
+        return current.recoveryAttempts >= 2 &&
+            current.state == AudioDeviceRecoveryState::WaitingToRetry;
+    }));
+    stats = monitor.GetStats();
+    assert(stats.pendingRetryDelay == 80ms);
+    assert(stats.consecutiveFailures == 2);
+
+    assert(WaitUntil([&] {
+        const auto current = monitor.GetStats();
+        return current.recoveryAttempts >= 3 &&
+            current.state == AudioDeviceRecoveryState::WaitingToRetry;
+    }));
+    stats = monitor.GetStats();
+    assert(stats.pendingRetryDelay == 80ms); // capped, never grows without bound
+    assert(stats.consecutiveFailures == 3);
+    const auto attemptsBeforeStop = recoveries.load();
+
+    const auto stopStarted = std::chrono::steady_clock::now();
     monitor.Stop();
-    assert(!monitor.GetStats().monitoring);
+    const auto stopDuration = std::chrono::steady_clock::now() - stopStarted;
+    assert(stopDuration < 50ms);
+    stats = monitor.GetStats();
+    assert(!stats.monitoring);
+    assert(!stats.retryPending);
+    assert(stats.pendingRetryDelay == 0ms);
+    assert(stats.state == AudioDeviceRecoveryState::Cancelled);
+    std::this_thread::sleep_for(100ms);
+    assert(recoveries.load() == attemptsBeforeStop);
+
+    // A successful recovery is observable and clears the previous failure.
+    AudioDeviceRecoveryMonitor successfulMonitor;
+    std::atomic<unsigned> successAttempts{0};
+    assert(successfulMonitor.Start(
+        [] { return AudioDeviceProbeResult::Stopped; },
+        [&] {
+            return ++successAttempts == 1 ? std::string{"transient failure"} : std::string{};
+        }, policy));
+    assert(WaitUntil([&] {
+        const auto current = successfulMonitor.GetStats();
+        return current.successfulRecoveries == 1 &&
+            current.state == AudioDeviceRecoveryState::Recovered;
+    }));
+    const auto recovered = successfulMonitor.GetStats();
+    assert(recovered.lastError.empty());
+    assert(recovered.consecutiveFailures == 0);
+    successfulMonitor.Stop();
 
     AudioInterruptionController interruptions;
     assert(!interruptions.IsInterrupted());
@@ -21,14 +117,14 @@ int main() {
     assert(interruptions.IsInterrupted());
     assert(interruptions.SetActive(AudioInterruptionReason::SystemSuspended, true, transition));
     assert(transitions == 1);
-    auto stats = interruptions.GetStats();
-    assert(stats.interruptionsStarted == 1 && stats.activeReasons == 3);
+    auto interruptionStats = interruptions.GetStats();
+    assert(interruptionStats.interruptionsStarted == 1 && interruptionStats.activeReasons == 3);
     assert(interruptions.SetActive(AudioInterruptionReason::ApplicationFocusLost, false, transition));
     assert(interruptions.IsInterrupted());
     assert(interruptions.SetActive(AudioInterruptionReason::SystemSuspended, false, transition));
     assert(!interruptions.IsInterrupted());
-    stats = interruptions.GetStats();
-    assert(stats.interruptionsEnded == 1 && stats.activeReasons == 0);
+    interruptionStats = interruptions.GetStats();
+    assert(interruptionStats.interruptionsEnded == 1 && interruptionStats.activeReasons == 0);
     assert(transitions == 2);
     assert(!interruptions.SetActive(static_cast<AudioInterruptionReason>(4), true, transition));
     return 0;
