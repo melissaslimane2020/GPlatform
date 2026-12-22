@@ -36,6 +36,7 @@ void SetError(AudioCaptureError* error, std::int32_t nativeCode, const wchar_t* 
 
 #if defined(_WIN32)
 using Microsoft::WRL::ComPtr;
+constexpr UINT32 MaxCapturePacketFrames = 65536;
 
 void SetHResultError(AudioCaptureError* error, const wchar_t* operation, HRESULT result) noexcept {
     if (!error) return;
@@ -278,6 +279,11 @@ AudioCaptureReadResult AudioCaptureStream::Read(
     hr = m_impl->capture->GetBuffer(&data, &frames, &flags, &devicePosition, &qpcPosition);
     if (FAILED(hr)) {
         SetHResultError(error, L"Reading an audio capture packet", hr);
+        return AudioCaptureReadResult::Error;
+    }
+    if (frames > MaxCapturePacketFrames) {
+        (void)m_impl->capture->ReleaseBuffer(frames);
+        SetError(error, E_OUTOFMEMORY, L"Audio capture packet exceeds the configured frame bound.");
         return AudioCaptureReadResult::Error;
     }
 
