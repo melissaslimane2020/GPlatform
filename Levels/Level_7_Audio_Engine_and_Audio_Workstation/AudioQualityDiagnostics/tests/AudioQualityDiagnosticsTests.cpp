@@ -43,7 +43,10 @@ int main() {
     assert(stutterStats.deadlineMisses == 10);
     assert(stutterStats.underrunEvents == 1 && stutterStats.underrunFrames == 128);
     assert(stutterStats.overrunEvents == 1 && stutterStats.overrunFrames == 64);
-    assert(stutterStats.p50UtilizationPermille > 0);
+    assert(stutterStats.p50UtilizationPermille == 100);
+    assert(stutterStats.p95UtilizationPermille == 100);
+    assert(stutterStats.p99UtilizationPermille == 100);
+    assert(stutterStats.p999UtilizationPermille == 1001);
     assert(stutterStats.p99UtilizationPermille >= stutterStats.p95UtilizationPermille);
     assert(stutterStats.p999UtilizationPermille >= stutterStats.p99UtilizationPermille);
     assert(!stutterStats.withinBudget);
