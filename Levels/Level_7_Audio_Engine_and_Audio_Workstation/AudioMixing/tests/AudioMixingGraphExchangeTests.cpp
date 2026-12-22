@@ -55,6 +55,32 @@ int main() {
     assert(exchange.CollectRetired() == 1);
     assert(exchange.RetiredCount() == 0);
     assert(!exchange.HasPendingGraph());
+    // A saturated retire queue defers adoption instead of deleting an old
+    // graph on the callback or overwriting an uncollected pointer.
+    AudioMixingGraphExchange pressure;
+    auto active = MakeGraph();
+    assert(active && pressure.Publish(active));
+    source.fill(0.5f); master.fill(0.0f);
+    assert(pressure.ProcessBlock(buffers.data(), buffers.size(), 4, 2, 48000));
+    for (std::size_t i = 0; i < AudioMixingGraphExchange::RetiredCapacity; ++i) {
+        auto next = MakeGraph(0.9f - static_cast<float>(i) * 0.05f);
+        assert(next && pressure.Publish(next));
+        source.fill(0.5f); master.fill(0.0f);
+        assert(pressure.ProcessBlock(buffers.data(), buffers.size(), 4, 2, 48000));
+        assert(pressure.RetiredCount() == i + 1);
+    }
+    auto deferred = MakeGraph(0.25f);
+    assert(deferred && pressure.Publish(deferred));
+    source.fill(0.5f); master.fill(0.0f);
+    assert(pressure.ProcessBlock(buffers.data(), buffers.size(), 4, 2, 48000));
+    assert(pressure.HasPendingGraph());
+    assert(pressure.RetiredCount() == AudioMixingGraphExchange::RetiredCapacity);
+    assert(pressure.CollectRetired() == AudioMixingGraphExchange::RetiredCapacity);
+    source.fill(0.5f); master.fill(0.0f);
+    assert(pressure.ProcessBlock(buffers.data(), buffers.size(), 4, 2, 48000));
+    assert(!pressure.HasPendingGraph());
+    assert(pressure.RetiredCount() == 1);
+    assert(pressure.CollectRetired() == 1);
     assert(!exchange.ProcessBlock(nullptr, 0, 4, 2, 48000));
     return 0;
 }
