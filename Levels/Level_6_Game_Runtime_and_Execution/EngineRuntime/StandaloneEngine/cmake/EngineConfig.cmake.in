@@ -2,4 +2,8 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads REQUIRED)
 find_dependency(EngineMemory CONFIG REQUIRED)
+find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
+if(@ENGINE_HAS_GPLATFORM_CONFIGURATION@)
+    find_dependency(GPlatformConfiguration CONFIG REQUIRED)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/EngineTargets.cmake")

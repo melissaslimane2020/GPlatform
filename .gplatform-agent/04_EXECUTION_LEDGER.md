@@ -154,3 +154,28 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 ### Delivery
 - Commit and remote-main verification are recorded only after the commit and resulting file contents are confirmed.
 - Overall repository remediation remains PARTIAL; this change closes one proven package dependency gap and is not a claim that the full repository is repaired.
+
+
+## 2026-12-22 — Engine/Runtime exported target dependency closure repair
+
+### Baseline and root cause
+- Re-read remote `main`: `700792fcffab34b1213d9eed1fe270e671ed16e5`.
+- Audited Engine standalone target creation/install/export, EngineConfig, Foundation LoggingDiagnostics target/package generation, RuntimeBuild export membership/link interface, RuntimeConfig, and all workflow trigger declarations.
+- Engine linked `GPlatformDiagnostics` as an unnamespaced PUBLIC item. Standalone Engine configuration did not create that target; the installed Engine export therefore exposed an unresolved library name. EngineConfig did not load Diagnostics or the platform-conditional Configuration package before importing EngineTargets.
+- RuntimeBuild exported `GPlatformDiagnostics` inside GPlatformRuntimeTargets even though Diagnostics has its own domain-owned package config/export. This duplicated the imported target identity when consumers needed both packages. RuntimeBuild also exports CoreEngineRuntime, whose public dependency is Engine::Engine, but RuntimeConfig did not load Engine.
+
+### Implementation
+- Standalone Engine now adds the Level 1 LoggingDiagnostics owner only when the root composition has not already created its target.
+- Engine links Diagnostics through the build-tree target and the installed `GPlatform::Diagnostics` package target; EngineConfig resolves Diagnostics and resolves Configuration only when the configured Engine build includes its platform adapter.
+- LoggingDiagnostics now generates and installs its own package in both standalone and monorepo builds.
+- RuntimeBuild no longer exports Diagnostics a second time. Its Runtime target uses the build-tree Diagnostics target while its installed interface references `GPlatform::Diagnostics`.
+- RuntimeConfig resolves Engine and Diagnostics before importing GPlatformRuntimeTargets.
+
+### Verification
+- Executed an isolated installed-package dependency-chain fixture using CMake 3.31.6 and GNU C++ 14.2.0. Commands: `cmake -S <fixture>/Diagnostics -B <build>/diagnostics -DCMAKE_INSTALL_PREFIX=<prefix>`; `cmake --build <build>/diagnostics --target install`; corresponding configure/install commands for Engine and Runtime with `-DCMAKE_PREFIX_PATH=<prefix>`; `cmake -S <fixture>/Consumer -B <build>/consumer -DCMAKE_PREFIX_PATH=<prefix>`; `cmake --build <build>/consumer`; then executed the consumer binary. Final exit status: 0. The consumer loaded GPlatformRuntime, Engine, and GPlatformDiagnostics exports, linked both runtime and Engine targets, and executed successfully. This fixture models the dependency/export contract; it is not a configure/build of the actual GPlatform repository or proof of Windows/MSVC package relocation.
+- Static source-level dependency graph reviewed against target creation and export membership. Diagnostics now has one installed imported-target owner, `GPlatform::Diagnostics`, rather than being exported in both the Diagnostics and Runtime target sets.
+- Full GPlatform Windows/MSVC configure/build, CTest, Engine and Runtime install-consumer tests, and Android NDK build: NOT RUN (no supported Windows/MSVC or Android NDK execution environment was available in this session).
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
+- Pending commit and remote-main verification.

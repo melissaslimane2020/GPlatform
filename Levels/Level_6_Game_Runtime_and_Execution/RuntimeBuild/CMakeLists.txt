@@ -60,7 +60,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
 
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
-target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus GPlatformDiagnostics GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem GPlatformAudio GPlatformLevel1EventBus $<BUILD_INTERFACE:GPlatformDiagnostics> $<INSTALL_INTERFACE:GPlatform::Diagnostics> GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
 # Interchange import is a required engine capability. Fail configuration rather
 # than silently producing a build that cannot load FBX, glTF or GLB assets.
 find_package(assimp CONFIG REQUIRED)
@@ -184,7 +184,6 @@ install(TARGETS
     GPlatformRuntime
     GPlatformMediaMetadataExtraction
     GPlatformLevel1EventBus
-    GPlatformDiagnostics
     GPlatformTransactionalSceneSave
     GPlatformDependencyExtraction
     GPlatformCommandScheduling

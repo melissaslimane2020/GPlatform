@@ -5,6 +5,8 @@ include(CMakeFindDependencyMacro)
 # Resolve every package dependency referenced by exported public target interfaces
 # before loading GPlatformRuntimeTargets.cmake.
 find_dependency(assimp CONFIG REQUIRED)
+find_dependency(Engine CONFIG REQUIRED)
+find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
 find_dependency(nlohmann_json CONFIG REQUIRED)
 find_dependency(Threads REQUIRED)
 # Runtime exports GPlatformLevel1EventBus, whose PUBLIC interface requires OpenSSL::Crypto.

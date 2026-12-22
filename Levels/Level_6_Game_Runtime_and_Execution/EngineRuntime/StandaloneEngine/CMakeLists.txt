@@ -60,6 +60,12 @@ else()
  endif()
 endif()
 find_package(Threads REQUIRED)
+# Standalone Engine builds must create the Foundation diagnostics target that
+# Engine exposes through its public link interface. The repository root already
+# creates it through Level 1, so this guard prevents a duplicate implementation.
+if(NOT TARGET GPlatformDiagnostics)
+ add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/LoggingDiagnostics" "${CMAKE_CURRENT_BINARY_DIR}/LoggingDiagnostics")
+endif()
 if(NOT TARGET GPlatformLevel1MemoryResources)
  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/MemoryResources" "${CMAKE_CURRENT_BINARY_DIR}/MemoryResources")
 endif()
@@ -85,7 +91,10 @@ add_library(Engine STATIC
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
 target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads GPlatformDiagnostics PRIVATE ${CMAKE_DL_LIBS})
+target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads
+ $<BUILD_INTERFACE:GPlatformDiagnostics>
+ $<INSTALL_INTERFACE:GPlatform::Diagnostics>
+ PRIVATE ${CMAKE_DL_LIBS})
 if(ENGINE_HAS_GPLATFORM_CONFIGURATION)
  target_sources(Engine PRIVATE src/Configuration/GPlatformConfigurationAdapter.cpp)
  target_link_libraries(Engine PUBLIC GPlatform::Configuration)

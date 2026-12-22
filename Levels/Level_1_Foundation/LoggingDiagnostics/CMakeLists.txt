@@ -73,8 +73,7 @@ if(GPLATFORM_DIAGNOSTICS_BUILD_EXAMPLES)
     add_subdirectory(examples)
 endif()
 
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    configure_package_config_file(
+configure_package_config_file(
         cmake/GPlatformDiagnosticsConfig.cmake.in
         ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDiagnosticsConfig.cmake
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformDiagnostics
@@ -92,4 +91,3 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDiagnosticsConfig.cmake
         ${CMAKE_CURRENT_BINARY_DIR}/GPlatformDiagnosticsVersion.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformDiagnostics)
-endif()
