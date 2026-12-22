@@ -2900,8 +2900,10 @@ int main()
         spatialBudgetConfig.maxBuses = 1;
         spatialBudgetConfig.maxEffectsPerBus = 0;
         spatialBudgetConfig.maxPooledVoices = 1;
+        spatialBudgetConfig.maxBuses = 2;
+        spatialBudgetConfig.maxEffectsPerBus = 2;
         spatialBudgetConfig.timelineBufferFrames = 256;
-        spatialBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
+        spatialBudgetConfig.memoryBudgetBytes = 8ull * 1024ull * 1024ull;
         spatialBudgetConfig.decodedVoiceReservationBytes = 1024;
         assert(spatialBudgetEngine.Initialize(spatialBudgetConfig));
         AudioPlaybackOptions spatialOptions{};
@@ -2915,8 +2917,25 @@ int main()
         assert(spatialBudget.decoderReservationBytes == 2048);
         assert(spatialBudget.decodedBufferReservationBytes == 2048);
         assert(spatialBudget.streamingBufferReservationBytes == 0);
-        assert(spatialBudget.committedBytes == spatialBudget.engineOwnedBytes +
-            spatialBudget.reservedVoiceBytes);
+        AudioAcousticTriangle spatialTriangle{};
+        spatialTriangle.a = {0.0f, 0.0f, 0.0f};
+        spatialTriangle.b = {1.0f, 0.0f, 0.0f};
+        spatialTriangle.c = {0.0f, 1.0f, 0.0f};
+        assert(spatialBudgetEngine.SetAcousticGeometry({spatialTriangle}));
+        AudioAcousticZone spatialZone{};
+        spatialZone.name = "AdmissionRoom";
+        spatialZone.busName = "AdmissionRoomBus";
+        assert(spatialBudgetEngine.SetAcousticZones({spatialZone}));
+        const auto sceneBudget = spatialBudgetEngine.GetMemoryBudgetStats();
+        assert(sceneBudget.spatialGeometryBytes > 0);
+        assert(sceneBudget.spatialZoneStateBytes > 0);
+        assert(sceneBudget.spatialSceneStateBytes ==
+            sceneBudget.spatialGeometryBytes + sceneBudget.spatialZoneStateBytes);
+        assert(sceneBudget.committedBytes == sceneBudget.engineOwnedBytes +
+            sceneBudget.reservedVoiceBytes);
+        assert(spatialBudgetEngine.SetAcousticZones({}));
+        const auto clearedZoneBudget = spatialBudgetEngine.GetMemoryBudgetStats();
+        assert(clearedZoneBudget.spatialZoneStateBytes == 0);
         spatialVoice = {};
         const auto releasedSpatialBudget = spatialBudgetEngine.GetMemoryBudgetStats();
         assert(releasedSpatialBudget.spatialStateReservationBytes == 0);
