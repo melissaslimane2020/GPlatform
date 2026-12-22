@@ -959,7 +959,12 @@ static void PublishPlaybackEventLocked(AudioEngineState& engine,
         if (engine.initialized && voice.initialized.load(std::memory_order_acquire)) {
             ma_uint64 cursor = 0; ma_format sourceFormat = ma_format_unknown;
             ma_uint32 sourceChannels = 0, sourceSampleRate = 0;
-            if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) == MA_SUCCESS) event.sourceFrame = static_cast<std::uint64_t>(cursor);
+            if (voice.playbackState == AudioPlaybackState::Paused ||
+                voice.playbackState == AudioPlaybackState::Virtualized)
+                cursor = voice.pausedFrame;
+            else if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) != MA_SUCCESS)
+                cursor = 0;
+            event.sourceFrame = static_cast<std::uint64_t>(cursor);
             if (ma_sound_get_data_format(&voice.sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) == MA_SUCCESS) event.sourceSampleRate = sourceSampleRate;
         }
         if (type == AudioPlaybackEventType::Failed) event.error = voice.lastError;
@@ -983,7 +988,9 @@ static void RecordPlaybackHistoryLocked(AudioEngineState& engine,
         if (!voice.initialized.load(std::memory_order_acquire)) return;
         ma_uint32 sourceChannels = 0, sourceSampleRate = 0; ma_format sourceFormat = ma_format_unknown;
         if (ma_sound_get_data_format(&voice.sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) != MA_SUCCESS || sourceSampleRate == 0) return;
-        if (voice.playbackState == AudioPlaybackState::Paused) cursor = voice.pausedFrame;
+        if (voice.playbackState == AudioPlaybackState::Paused ||
+            voice.playbackState == AudioPlaybackState::Virtualized)
+            cursor = voice.pausedFrame;
         else if (ma_sound_get_cursor_in_pcm_frames(&voice.sound, &cursor) != MA_SUCCESS) return;
         (void)ma_sound_get_length_in_pcm_frames(&voice.sound, &length);
         const auto it = std::find_if(engine.playbackHistory.begin(), engine.playbackHistory.end(),
