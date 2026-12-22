@@ -1586,7 +1586,7 @@ int main()
     AudioSourceClockSnapshot virtualClock{};
     assert(virtualVoice.GetSourceClockSnapshot(virtualClock));
     assert(virtualClock.source.frame == 200);
-    const auto frozenEnvelopeUpdate = engine.UpdateVoiceEnvelopes(0.1f);
+    (void)engine.UpdateVoiceEnvelopes(0.1f);
     AudioVoiceEnvelopeState frozenEnvelope{};
     assert(virtualVoice.GetEnvelopeState(frozenEnvelope));
     assert(frozenEnvelope.stage == envelopeBeforeVirtualization.stage);
@@ -1620,7 +1620,7 @@ int main()
     assert(resumedEnvelope.stage == envelopeBeforeVirtualization.stage);
     assert(std::abs(resumedEnvelope.elapsedSeconds - envelopeBeforeVirtualization.elapsedSeconds) < 0.0001f);
     assert(engine.UpdateVoiceEnvelopes(0.05f).voicesEvaluated >= 1);
-    assert(engine.ClearPlaybackAutomationTracks(), true);
+    engine.ClearPlaybackAutomationTracks();
     assert(virtualVoice.Stop());
     virtualVoice = {};
 
