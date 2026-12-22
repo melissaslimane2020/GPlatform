@@ -517,6 +517,7 @@ struct AudioVoiceState {
     ma_sound nonSpatialSound{};
     std::weak_ptr<AudioEngineState> owner;
     std::string sourcePath;
+    AudioFormatInfo sourceFormat{};
     AudioPlaybackMetadata metadata{};
     AudioPlaybackError lastError{};
     std::string busName;
@@ -1090,7 +1091,7 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     identity = AllocateVoiceIdentity();
     owner = engine;
     ownerEngineIdentity = engine ? engine->identity : 0;
-    sourcePath.clear(); metadata = {}; lastError = {}; busName.clear();
+    sourcePath.clear(); sourceFormat = {}; metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
     initialized.store(false, std::memory_order_release); nonSpatialInitialized = false;
     memoryReservationBytes = 0; memoryReservationActive = false; lifecycleRegistered = false;
@@ -2030,6 +2031,35 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
         &busIt->second->group, nullptr, &voice->sound);
     if (result != MA_SUCCESS) { m_state->lastError = std::string("Decoder rejected source file: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::SourceFileRejected, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
+    ma_format nativeSourceFormat = ma_format_unknown;
+    ma_uint32 nativeSourceChannels = 0;
+    ma_uint32 nativeSourceSampleRate = 0;
+    if (ma_sound_get_data_format(&voice->sound, &nativeSourceFormat,
+            &nativeSourceChannels, &nativeSourceSampleRate, nullptr, 0) != MA_SUCCESS) {
+        ma_sound_uninit(&voice->sound);
+        m_state->lastError = "The decoder did not expose the original source PCM format.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed,
+            MA_ERROR, m_state->lastError, utf8Path};
+        return {};
+    }
+    AudioSampleFormat mappedSourceFormat = AudioSampleFormat::Unknown;
+    switch (nativeSourceFormat) {
+    case ma_format_u8: mappedSourceFormat = AudioSampleFormat::Unsigned8; break;
+    case ma_format_s16: mappedSourceFormat = AudioSampleFormat::Signed16; break;
+    case ma_format_s24: mappedSourceFormat = AudioSampleFormat::Signed24; break;
+    case ma_format_s32: mappedSourceFormat = AudioSampleFormat::Signed32; break;
+    case ma_format_f32: mappedSourceFormat = AudioSampleFormat::Float32; break;
+    default: break;
+    }
+    voice->sourceFormat = {mappedSourceFormat, nativeSourceSampleRate, nativeSourceChannels};
+    if (!voice->sourceFormat.IsValid()) {
+        ma_sound_uninit(&voice->sound);
+        voice->sourceFormat = {};
+        m_state->lastError = "The decoder returned an unsupported or invalid original source PCM format.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed,
+            MA_INVALID_DATA, m_state->lastError, utf8Path};
+        return {};
+    }
     voice->initialized.store(true, std::memory_order_release);
     ++m_state->resourceOwnershipStats.nativeSoundsAcquired;
     ++m_state->resourceOwnershipStats.activeNativeSounds;
@@ -4774,23 +4804,24 @@ bool AudioVoice::GetSourceFormat(AudioFormatInfo& format) const noexcept {
     const auto owner = m_state->owner.lock();
     if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
-    if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
-    ma_format nativeFormat = ma_format_unknown;
-    ma_uint32 channels = 0;
-    ma_uint32 sampleRate = 0;
-    if (ma_sound_get_data_format(&m_state->sound, &nativeFormat, &channels, &sampleRate, nullptr, 0) != MA_SUCCESS)
-        return false;
-    AudioSampleFormat mapped = AudioSampleFormat::Unknown;
-    switch (nativeFormat) {
-    case ma_format_u8: mapped = AudioSampleFormat::Unsigned8; break;
-    case ma_format_s16: mapped = AudioSampleFormat::Signed16; break;
-    case ma_format_s24: mapped = AudioSampleFormat::Signed24; break;
-    case ma_format_s32: mapped = AudioSampleFormat::Signed32; break;
-    case ma_format_f32: mapped = AudioSampleFormat::Float32; break;
-    default: break;
-    }
-    format = { mapped, sampleRate, channels };
-    return format.IsValid();
+    if (!m_state->sourceFormat.IsValid()) return false;
+    format = m_state->sourceFormat;
+    return true;
+}
+bool AudioVoice::GetFormatSnapshot(AudioVoiceFormatSnapshot& snapshot) const noexcept {
+    snapshot = {};
+    if (!m_state) return false;
+    const auto owner = m_state->owner.lock();
+    if (!owner) return false;
+    std::scoped_lock lock(owner->mutex);
+    if (!owner->initialized || !m_state->sourceFormat.IsValid()) return false;
+    snapshot.sourceFormat = m_state->sourceFormat;
+    snapshot.mixFormat = {
+        AudioSampleFormat::Float32,
+        ma_engine_get_sample_rate(&owner->engine),
+        ma_engine_get_channels(&owner->engine)
+    };
+    return snapshot.IsValid();
 }
 AudioPlaybackMetadata AudioVoice::GetMetadata() const {
     if (!m_state) return {};
