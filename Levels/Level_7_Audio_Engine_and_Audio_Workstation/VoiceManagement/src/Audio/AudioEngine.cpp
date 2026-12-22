@@ -2170,8 +2170,16 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
     const auto busIt = m_state->buses.find(selectedBus);
     if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Resolved voice routing bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
-    const std::uint64_t decoderReservationBytes = options.stream
+    const std::uint64_t perDecoderReservationBytes = options.stream
         ? m_state->streamVoiceReservationBytes : m_state->decodedVoiceReservationBytes;
+    // PlayFile creates a spatial and a NO_SPATIALIZATION native sound for the
+    // same logical voice. Both own decoder/resource-manager state.
+    if (perDecoderReservationBytes > (std::numeric_limits<std::uint64_t>::max)() / 2u) {
+        m_state->lastError = "Audio decoder reservation calculation overflowed.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::MemoryBudgetExceeded, 0, m_state->lastError, utf8Path};
+        return {};
+    }
+    const std::uint64_t decoderReservationBytes = perDecoderReservationBytes * 2u;
     const std::uint64_t voiceStateReservationBytes =
         static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState));
     const std::uint64_t spatialStateReservationBytes =
