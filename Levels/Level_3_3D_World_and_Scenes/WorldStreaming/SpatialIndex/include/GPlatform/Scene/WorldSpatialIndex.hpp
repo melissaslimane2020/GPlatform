@@ -94,7 +94,7 @@ namespace GPlatform::Scene
         mutable WorldSpatialIndexStats m_stats;
 
         [[nodiscard]] bool BuildCells(const WorldSpatialBounds& bounds,
-            std::vector<WorldSpatialCell>& cells) const noexcept;
+            std::vector<WorldSpatialCell>& cells, std::size_t maxCells) const noexcept;
         void RemoveFromCells(std::uint64_t id) noexcept;
         [[nodiscard]] bool Fail(std::string* error, const char* message) const;
     };
