@@ -115,6 +115,10 @@ int main() {
     assert(std::abs(impulse[1] - 2.0f) < 1.0e-6f);
     assert(std::abs(impulse[2]) < 1.0e-6f);
     assert(latency.TotalLatencyFrames() == 1);
+    assert(latency.RemoveEffect(0));
+    assert(latency.EffectCount() == 0);
+    assert(latency.TotalLatencyFrames() == 0);
+    assert(!latency.RemoveEffect(0));
 
     AudioEffectProcessingChain::EffectConfig invalid;
     invalid.process = nullptr;
