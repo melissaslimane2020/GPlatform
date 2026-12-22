@@ -2874,6 +2874,7 @@ int main()
         dspBudgetConfig.noDevice = true;
         dspBudgetConfig.maxBuses = 1;
         dspBudgetConfig.maxEffectsPerBus = 2;
+        dspBudgetConfig.maxPooledVoices = 1;
         dspBudgetConfig.timelineBufferFrames = 256;
         dspBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
         assert(dspBudgetEngine.Initialize(dspBudgetConfig));
