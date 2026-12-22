@@ -80,6 +80,32 @@ namespace
 int main()
 {
     using namespace GPlatform::Audio;
+    // Invalid callback and effect budgets are rejected before engine initialization.
+    {
+        AudioEngine invalidFrameEngine;
+        AudioEngineConfig invalidFrameConfig{};
+        invalidFrameConfig.noDevice = true;
+        invalidFrameConfig.maxCallbackFrames = 63;
+        assert(!invalidFrameEngine.Initialize(invalidFrameConfig));
+
+        AudioEngine invalidEffectEngine;
+        AudioEngineConfig invalidEffectConfig{};
+        invalidEffectConfig.noDevice = true;
+        invalidEffectConfig.maxEffectsPerBus = static_cast<unsigned int>(AudioDspChain::MaxEffects + 1);
+        assert(!invalidEffectEngine.Initialize(invalidEffectConfig));
+
+        AudioEngine invalidChannelEngine;
+        AudioEngineConfig invalidChannelConfig{};
+        invalidChannelConfig.noDevice = true;
+        invalidChannelConfig.channels = 9;
+        assert(!invalidChannelEngine.Initialize(invalidChannelConfig));
+
+        AudioEngine invalidVoiceEngine;
+        AudioEngineConfig invalidVoiceConfig{};
+        invalidVoiceConfig.noDevice = true;
+        invalidVoiceConfig.maxVoices = 4097;
+        assert(!invalidVoiceEngine.Initialize(invalidVoiceConfig));
+    }
     {
         AudioClockMapping mapping{AudioClockDomain::WorkstationTimeline, AudioClockDomain::EngineMix, 48000, 44100, 48000, 44100};
         std::uint64_t mapped = 0;
@@ -550,6 +576,9 @@ int main()
     std::size_t secondEffectIndex = 0;
     assert(engine.AddBusDspEffect("Effects", compressor, secondEffectIndex));
     assert(secondEffectIndex == 1);
+    std::size_t rejectedEffectIndex = 0;
+    assert(!engine.AddBusDspEffect("Effects", reverb, rejectedEffectIndex));
+    assert(engine.GetBusDspEffectCount("Effects") == 2);
     assert(engine.MoveBusDspEffect("Effects", 1, 0));
     AudioDspChain::EffectConfig reordered{};
     assert(engine.GetBusDspEffectConfig("Effects", 0, reordered));
