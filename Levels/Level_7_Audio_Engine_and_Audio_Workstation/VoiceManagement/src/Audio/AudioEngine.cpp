@@ -801,6 +801,8 @@ struct AudioEngineState {
         memoryBudgetStats.committedBytes = 0;
         memoryBudgetStats.reservedVoiceBytes = 0;
         memoryBudgetStats.decoderReservationBytes = 0;
+        memoryBudgetStats.streamingBufferReservationBytes = 0;
+        memoryBudgetStats.decodedBufferReservationBytes = 0;
         memoryBudgetStats.voiceStateReservationBytes = 0;
         memoryBudgetStats.spatialStateReservationBytes = 0;
         memoryBudgetStats.currentVoiceReservations = 0;
@@ -1108,6 +1110,15 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
                 ? budget.reservedVoiceBytes - memoryReservationBytes : 0;
             budget.decoderReservationBytes = budget.decoderReservationBytes >= memoryDecoderReservationBytes
                 ? budget.decoderReservationBytes - memoryDecoderReservationBytes : 0;
+            if (streamSource) {
+                budget.streamingBufferReservationBytes =
+                    budget.streamingBufferReservationBytes >= memoryDecoderReservationBytes
+                    ? budget.streamingBufferReservationBytes - memoryDecoderReservationBytes : 0;
+            } else {
+                budget.decodedBufferReservationBytes =
+                    budget.decodedBufferReservationBytes >= memoryDecoderReservationBytes
+                    ? budget.decodedBufferReservationBytes - memoryDecoderReservationBytes : 0;
+            }
             budget.voiceStateReservationBytes = budget.voiceStateReservationBytes >= memoryStateReservationBytes
                 ? budget.voiceStateReservationBytes - memoryStateReservationBytes : 0;
             budget.spatialStateReservationBytes = budget.spatialStateReservationBytes >= memorySpatialReservationBytes
@@ -2193,8 +2204,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     memoryBudget.voiceStateReservationBytes += voiceStateReservationBytes;
     memoryBudget.spatialStateReservationBytes += spatialStateReservationBytes;
     ++memoryBudget.currentVoiceReservations;
-    if (options.stream) ++memoryBudget.streamVoiceReservations;
-    else ++memoryBudget.decodedVoiceReservations;
+    if (options.stream) {
+        ++memoryBudget.streamVoiceReservations;
+        memoryBudget.streamingBufferReservationBytes += decoderReservationBytes;
+    } else {
+        ++memoryBudget.decodedVoiceReservations;
+        memoryBudget.decodedBufferReservationBytes += decoderReservationBytes;
+    }
     memoryBudget.peakCommittedBytes = (std::max)(memoryBudget.peakCommittedBytes, memoryBudget.committedBytes);
     memoryBudget.withinBudget = true;
     ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
