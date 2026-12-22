@@ -70,7 +70,7 @@ cmake --build build/audio --config Release --parallel
 ctest --test-dir build/audio -C Release --output-on-failure
 ```
 
-The audio-only profile configures Level 7 without the Windows editor/player and is the recommended first verification path for audio changes. To build without tests, set `GPLATFORM_BUILD_TESTS=OFF` and `GPLATFORM_AUDIO_BUILD_TESTS=OFF`.
+The audio-only profile configures Level 7 without the Windows editor/player, renderer, or Level 6 runtime. The repository root enforces this boundary at configure time: it rejects renderer/runtime/Studio subdirectories and known runtime/editor targets if they enter the audio-only build graph. This is the recommended first verification path for audio changes. To build without tests, set `GPLATFORM_BUILD_TESTS=OFF` and `GPLATFORM_AUDIO_BUILD_TESTS=OFF`.
 
 ### Focused test selection
 
