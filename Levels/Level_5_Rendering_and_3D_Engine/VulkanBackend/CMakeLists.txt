@@ -14,7 +14,7 @@ find_library(GPLATFORM_GLES_LIBRARY GLESv3 REQUIRED)
 add_library(GPlatformAndroidGraphicsBackend SHARED
     AndroidGraphicsBackend.cpp
     AndroidGraphicsBackendC.cpp
-    VulkanMeshResources.cpp)
+    Resources/VulkanMeshResources.cpp)
 set_target_properties(GPlatformAndroidGraphicsBackend PROPERTIES
     OUTPUT_NAME gplatform_renderer
     POSITION_INDEPENDENT_CODE ON)
