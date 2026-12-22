@@ -3,7 +3,25 @@
 #include <utility>
 
 namespace GPlatform::Audio {
-AudioDeviceRecoveryMonitor::~AudioDeviceRecoveryMonitor() { Stop(); }
+namespace {
+bool IsValidPolicy(const AudioDeviceRecoveryPolicy& policy) noexcept {
+    return policy.initialRetryDelay.count() > 0 &&
+        policy.maximumRetryDelay >= policy.initialRetryDelay &&
+        policy.healthyProbeInterval.count() > 0 &&
+        policy.backoffMultiplier >= 2;
+}
+
+std::chrono::milliseconds NextRetryDelay(std::chrono::milliseconds current,
+    const AudioDeviceRecoveryPolicy& policy) noexcept {
+    const auto maximum = policy.maximumRetryDelay.count();
+    const auto value = current.count();
+    const auto multiplier = static_cast<std::int64_t>(policy.backoffMultiplier);
+    if (value >= maximum || value > maximum / multiplier) return policy.maximumRetryDelay;
+    return std::chrono::milliseconds(std::min(value * multiplier, maximum));
+}
+}
+
+AudioInterruptionController::~AudioInterruptionController() = default;
 
 bool AudioInterruptionController::SetActive(AudioInterruptionReason reason, bool active,
     Transition transition) noexcept {
@@ -54,25 +72,33 @@ void AudioInterruptionController::Reset() noexcept {
     m_stats = {};
 }
 
-bool AudioDeviceRecoveryMonitor::Start(Probe probe, Recover recover) noexcept {
-    if (!probe || !recover) return false;
+AudioDeviceRecoveryMonitor::~AudioDeviceRecoveryMonitor() { Stop(); }
+
+bool AudioDeviceRecoveryMonitor::Start(Probe probe, Recover recover,
+    AudioDeviceRecoveryPolicy policy) noexcept {
+    if (!probe || !recover || !IsValidPolicy(policy)) return false;
     Stop();
     {
         std::scoped_lock lock(m_statsMutex);
         m_probe = std::move(probe);
         m_recover = std::move(recover);
+        m_policy = policy;
         m_stats = {};
         m_stats.monitoring = true;
+        m_stats.state = AudioDeviceRecoveryState::Monitoring;
     }
     {
         std::scoped_lock lock(m_waitMutex);
         m_stop = false;
     }
     try {
+        // The first probe is dispatched asynchronously. Start never performs
+        // device discovery or recovery on its caller (especially not audio RT).
         m_thread = std::thread([this] { Run(); });
     } catch (...) {
         std::scoped_lock lock(m_statsMutex);
         m_stats.monitoring = false;
+        m_stats.state = AudioDeviceRecoveryState::Failed;
         std::scoped_lock waitLock(m_waitMutex);
         m_stop = true;
         m_probe = {};
@@ -91,6 +117,10 @@ void AudioDeviceRecoveryMonitor::Stop() noexcept {
     if (m_thread.joinable()) m_thread.join();
     std::scoped_lock lock(m_statsMutex);
     m_stats.monitoring = false;
+    m_stats.retryPending = false;
+    m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+    if (m_stats.state != AudioDeviceRecoveryState::Idle)
+        m_stats.state = AudioDeviceRecoveryState::Cancelled;
     m_stats.deviceStarted = false;
     m_probe = {};
     m_recover = {};
@@ -107,14 +137,16 @@ AudioDeviceRecoveryStats AudioDeviceRecoveryMonitor::GetStats() const noexcept {
     return m_stats;
 }
 
+bool AudioDeviceRecoveryMonitor::WaitFor(std::chrono::milliseconds duration) noexcept {
+    std::unique_lock lock(m_waitMutex);
+    return m_waitCv.wait_for(lock, duration, [this] { return m_stop; });
+}
+
 void AudioDeviceRecoveryMonitor::Run() noexcept {
-    auto retryDelay = std::chrono::milliseconds(250);
+    auto retryDelay = m_policy.initialRetryDelay;
     for (;;) {
-        {
-            std::unique_lock lock(m_waitMutex);
-            m_waitCv.wait_for(lock, retryDelay, [this] { return m_stop; });
-            if (m_stop) break;
-        }
+        if (WaitFor(std::chrono::milliseconds{0})) break;
+
         Probe probe;
         Recover recover;
         {
@@ -123,35 +155,83 @@ void AudioDeviceRecoveryMonitor::Run() noexcept {
             recover = m_recover;
         }
         if (!probe || !recover) break;
-        AudioDeviceProbeResult state = AudioDeviceProbeResult::Unavailable;
-        try { state = probe(); } catch (...) { state = AudioDeviceProbeResult::Unavailable; }
+
+        AudioDeviceProbeResult probeResult = AudioDeviceProbeResult::Unavailable;
+        try { probeResult = probe(); } catch (...) { probeResult = AudioDeviceProbeResult::Unavailable; }
+
         {
             std::scoped_lock lock(m_statsMutex);
             ++m_stats.detectionPasses;
-            m_stats.deviceStarted = state == AudioDeviceProbeResult::Started;
-        }
-        if (state != AudioDeviceProbeResult::Stopped) {
-            retryDelay = std::chrono::milliseconds(250);
-            continue;
-        }
-        {
-            std::scoped_lock lock(m_statsMutex);
-            ++m_stats.recoveryAttempts;
-        }
-        std::string error;
-        try { error = recover(); } catch (...) { error = "Audio device recovery callback threw an exception."; }
-        {
-            std::scoped_lock lock(m_statsMutex);
-            if (error.empty()) {
-                ++m_stats.successfulRecoveries;
-                m_stats.deviceStarted = true;
-            } else {
-                ++m_stats.failedRecoveries;
-                m_stats.deviceStarted = false;
+            m_stats.lastProbeResult = probeResult;
+            m_stats.deviceStarted = probeResult == AudioDeviceProbeResult::Started;
+            if (probeResult == AudioDeviceProbeResult::Unavailable)
+                m_stats.state = AudioDeviceRecoveryState::DeviceUnavailable;
+            else if (probeResult == AudioDeviceProbeResult::Interrupted)
+                m_stats.state = AudioDeviceRecoveryState::DeviceInterrupted;
+            else if (probeResult == AudioDeviceProbeResult::Started) {
+                m_stats.state = AudioDeviceRecoveryState::Monitoring;
+                m_stats.consecutiveFailures = 0;
+                m_stats.retryPending = false;
+                m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+                retryDelay = m_policy.initialRetryDelay;
             }
         }
-        retryDelay = error.empty() ? std::chrono::milliseconds(250)
-            : std::min(retryDelay * 2, std::chrono::milliseconds(5000));
+
+        if (probeResult == AudioDeviceProbeResult::Stopped) {
+            {
+                std::scoped_lock lock(m_statsMutex);
+                m_stats.state = AudioDeviceRecoveryState::Recovering;
+                m_stats.retryPending = false;
+                m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+                ++m_stats.recoveryAttempts;
+            }
+
+            std::string error;
+            try { error = recover(); }
+            catch (...) { error = "Audio device recovery callback threw an exception."; }
+
+            if (WaitFor(std::chrono::milliseconds{0})) break;
+            if (error.empty()) {
+                {
+                    std::scoped_lock lock(m_statsMutex);
+                    ++m_stats.successfulRecoveries;
+                    m_stats.consecutiveFailures = 0;
+                    m_stats.deviceStarted = true;
+                    m_stats.state = AudioDeviceRecoveryState::Recovered;
+                    m_stats.lastError.clear();
+                    m_stats.retryPending = false;
+                    m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+                }
+                retryDelay = m_policy.initialRetryDelay;
+                if (WaitFor(m_policy.healthyProbeInterval)) break;
+                continue;
+            }
+
+            {
+                std::scoped_lock lock(m_statsMutex);
+                ++m_stats.failedRecoveries;
+                ++m_stats.consecutiveFailures;
+                m_stats.deviceStarted = false;
+                m_stats.state = AudioDeviceRecoveryState::WaitingToRetry;
+                m_stats.lastError = error;
+                m_stats.retryPending = true;
+                m_stats.pendingRetryDelay = retryDelay;
+            }
+            if (WaitFor(retryDelay)) break;
+            retryDelay = NextRetryDelay(retryDelay, m_policy);
+            continue;
+        }
+
+        // A healthy or unavailable/interrupted probe is polled at a fixed,
+        // bounded cadence. No busy loop is possible, and Stop wakes this wait.
+        if (WaitFor(m_policy.healthyProbeInterval)) break;
     }
+
+    std::scoped_lock lock(m_statsMutex);
+    m_stats.monitoring = false;
+    m_stats.retryPending = false;
+    m_stats.pendingRetryDelay = std::chrono::milliseconds{0};
+    if (m_stats.state != AudioDeviceRecoveryState::Failed)
+        m_stats.state = AudioDeviceRecoveryState::Cancelled;
 }
 }
