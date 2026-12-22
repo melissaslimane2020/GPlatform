@@ -320,6 +320,7 @@ AudioCaptureReadResult AudioCaptureStream::Read(
     packet.frameCount = frames;
     packet.sampleRate = m_impl->format.sampleRate;
     packet.channels = m_impl->format.channels;
+    packet.channelLayout = m_impl->format.channelLayout;
     packet.devicePositionFrames = devicePosition;
     packet.qpcPosition100ns = qpcPosition;
     packet.discontinuity = (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0;

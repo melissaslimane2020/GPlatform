@@ -7,6 +7,11 @@ int main() {
 
     AudioCaptureFormat valid{};
     assert(valid.IsValid());
+    AudioCaptureFormat invalidLayout{};
+    invalidLayout.channels = 6;
+    assert(!invalidLayout.IsValid());
+    invalidLayout.channelLayout = AudioPcmChannelLayout::Surround51;
+    assert(invalidLayout.IsValid());
 
     AudioCaptureFormat invalidRate{};
     invalidRate.sampleRate = 0;

@@ -1180,8 +1180,9 @@ void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
 AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
 AudioEngine::~AudioEngine() { Shutdown(); }
 bool AudioEngine::Initialize(const AudioEngineConfig& config) {
-    if (!m_state || config.sampleRate < 8000 || config.sampleRate > 192000 ||
-        config.channels == 0 || config.channels > 8 || config.maxBuses == 0 ||
+    if (!m_state || config.sampleRate != CanonicalAudioPcmSampleRate ||
+        !AudioPcmFormat{config.sampleRate, config.channelLayout}.IsCanonical() ||
+        config.channels != AudioPcmFormat::ChannelCount(config.channelLayout) || config.maxBuses == 0 ||
         config.maxBuses > FixedMemoryPool::MaxBlocks || config.commandQueueCapacity < 2 ||
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||

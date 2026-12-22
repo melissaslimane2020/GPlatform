@@ -35,6 +35,7 @@ struct AudioCapturePacket {
     std::uint32_t frameCount = 0;
     std::uint32_t sampleRate = 0;
     std::uint32_t channels = 0;
+    AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Unknown;
     std::uint64_t devicePositionFrames = 0;
     // Monotonic WASAPI QPC timestamp in 100-nanosecond units when available.
     std::uint64_t qpcPosition100ns = 0;

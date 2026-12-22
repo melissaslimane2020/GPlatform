@@ -900,6 +900,17 @@ int main() {
     assert(engine.ReadPcmFrames(variableBlocks.data(), 127, framesRead)); assert(framesRead == 127);
     assert(engine.ReadPcmFrames(variableBlocks.data(), 509, framesRead)); assert(framesRead == 509);
 
+    // Internal engine PCM is fixed at 48 kHz and requires an explicit matching layout.
+    AudioEngine invalidRateEngine;
+    AudioEngineConfig invalidRateConfig; invalidRateConfig.noDevice = true;
+    invalidRateConfig.sampleRate = 44100;
+    assert(!invalidRateEngine.Initialize(invalidRateConfig));
+
+    AudioEngine invalidLayoutEngine;
+    AudioEngineConfig invalidLayoutConfig; invalidLayoutConfig.noDevice = true;
+    invalidLayoutConfig.channels = 6;
+    assert(!invalidLayoutEngine.Initialize(invalidLayoutConfig));
+
     // Verify the node's channel configuration follows a multichannel engine.
     AudioEngine surroundEngine;
     AudioEngineConfig surroundConfig; surroundConfig.noDevice = true; surroundConfig.channels = 6;

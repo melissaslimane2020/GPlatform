@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Audio/AudioClock.hpp"
+#include "GPlatform/Audio/AudioPcmFormat.hpp"
 #include "GPlatform/Audio/AudioDeviceRecovery.hpp"
 #include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
@@ -76,6 +77,7 @@ struct AudioDspRuntimeStats {
 struct AudioEngineConfig {
     unsigned int sampleRate = 48000;
     unsigned int channels = 2;
+    AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Stereo;
     bool noDevice = false;
     unsigned int maxBuses = 64;
     unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.

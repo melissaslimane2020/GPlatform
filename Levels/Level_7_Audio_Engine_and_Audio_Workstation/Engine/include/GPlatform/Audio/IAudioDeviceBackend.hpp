@@ -42,6 +42,7 @@ struct AudioDeviceProcessBuffer {
     std::uint32_t frameCount = 0;
     std::uint32_t sampleRate = 0;
     std::uint32_t channels = 0;
+    AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Unknown;
 };
 
 // Invoked on the native real-time process thread. Implementations must be

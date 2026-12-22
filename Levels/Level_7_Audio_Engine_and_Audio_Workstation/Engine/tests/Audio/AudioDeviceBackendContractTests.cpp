@@ -118,7 +118,7 @@ public:
     void DeliverForTest() noexcept {
         if (!running_ || !processCallback_) return;
         const AudioDeviceProcessBuffer buffer{nullptr, nullptr, format_.periodFrames,
-            format_.sampleRate, format_.channels};
+            format_.sampleRate, format_.channels, format_.channelLayout};
         processCallback_(buffer, processUserData_);
         clock_.framePosition += format_.periodFrames;
     }
@@ -142,6 +142,9 @@ int main() {
     using namespace GPlatform::Audio;
 
     static_assert(AudioDeviceStreamFormat{}.IsValid());
+    static_assert(!AudioDeviceStreamFormat{48000, 6, 256}.IsValid());
+    static_assert(AudioDeviceStreamFormat{48000, 6, 256,
+        AudioPcmChannelLayout::Surround51}.IsValid());
     static_assert(!AudioDeviceStreamFormat{0, 2, 256}.IsValid());
     static_assert(!AudioDeviceStreamFormat{48000, 0, 256}.IsValid());
     static_assert(!AudioDeviceStreamFormat{48000, 2, 0}.IsValid());
