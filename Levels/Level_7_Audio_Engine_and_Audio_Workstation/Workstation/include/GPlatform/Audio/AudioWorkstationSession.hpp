@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Audio/AudioClock.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -30,6 +32,8 @@ struct AudioWorkstationClip {
     float gain = 1.0f;
     float pan = 0.0f;
     bool muted = false;
+    std::uint32_t sourceSampleRate = 0;
+    std::uint32_t sourceFrameRemainder = 0;
 };
 
 struct AudioWorkstationSession {
@@ -41,6 +45,7 @@ struct AudioWorkstationSession {
     std::vector<AudioWorkstationClip> clips;
 
     [[nodiscard]] bool IsValid(std::string* error = nullptr) const;
+    [[nodiscard]] AudioClockPosition GetTimelineClockPosition(std::uint64_t timelineFrame) const noexcept;
     [[nodiscard]] bool AddTrack(AudioWorkstationTrack track, std::string* error = nullptr);
     [[nodiscard]] bool AddClip(AudioWorkstationClip clip, std::string* error = nullptr);
     [[nodiscard]] bool MoveClip(const std::string& clipId, std::uint64_t timelineStartFrame);
