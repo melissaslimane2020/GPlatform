@@ -129,3 +129,28 @@ Re-read the current `main` tree at `7ee215b5ce2b6ae8d85584469605b0360a8d7283`. A
 Static package audit found unresolved imported-target closure gaps: Engine package dependencies on Diagnostics/Configuration are not fully declared; Runtime package does not resolve Engine::Engine; and Audio/EventBus public target closures need a coordinated export strategy. Android native graph still has only interface lifecycle/host coordination and no concrete `libgplatform_runtime.so` producer. These are recorded as open findings; no speculative package export rewrite was applied.
 
 Validation: recursive-tree existence checks for corrected source paths and target/source ownership comparison only. No full Windows/MSVC configure/build/CTest/install consumer, no Android NDK build, and no GitHub Actions workflow was run. Phase 1 remains PARTIAL.
+
+
+## 2026-12-22 — Runtime installed-package dependency closure repair
+
+### Baseline and root cause
+- Repository: `melissaslimane2020/GPlatform`
+- Branch: `main`
+- Baseline main SHA: `2234ba3e3e07dc273f110de4be0992c0011ed557`
+- Re-read the current Runtime package config, RuntimeBuild target graph, EventBus target definition, Runtime export set, and all workflow definitions before editing.
+- Proven dependency path: `RuntimeBuild/CMakeLists.txt` links `GPlatformLevel1EventBus` PUBLIC into `GPlatformRuntime`; EventBus links `OpenSSL::Crypto` PUBLIC; RuntimeBuild installs EventBus and Runtime into `GPlatformRuntimeTargets`. Therefore a downstream consumer loading the Runtime export must have the imported `OpenSSL::Crypto` target defined before loading `GPlatformRuntimeTargets.cmake`.
+- Root cause: `cmake/GPlatformRuntimeConfig.cmake.in` resolved assimp, nlohmann_json, and Threads, but omitted OpenSSL. The package config therefore did not establish a required imported target from the exported transitive public interface.
+
+### Implementation
+- Updated `cmake/GPlatformRuntimeConfig.cmake.in` to call `find_dependency(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)` before including the exported target file.
+- No API, runtime implementation, dependency ownership, workflow policy, or product source layout was changed.
+
+### Verification
+- Executed a CMake 3.31.6 isolated installed-consumer fixture using the same dependency-resolution order and an exported target interface requiring `OpenSSL::Crypto`; configure and consumer build succeeded with OpenSSL 3.5.7 and GNU C++ 14.2.0.
+- This fixture verifies CMake dependency discovery semantics only; it is not the complete GPlatform Runtime package build/install/relocation test.
+- Full GPlatform Windows/MSVC configure/build, CTest, Runtime install-consumer test, and Android NDK build: NOT RUN (no supported Windows/MSVC or Android NDK execution environment was available in this session).
+- Workflow trigger audit: both `.github/workflows/manual-windows-build.yml` and `.github/workflows/android-platform-readiness.yml` declare only `workflow_dispatch`; no workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
+- Commit and remote-main verification are recorded only after the commit and resulting file contents are confirmed.
+- Overall repository remediation remains PARTIAL; this change closes one proven package dependency gap and is not a claim that the full repository is repaired.

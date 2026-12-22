@@ -7,6 +7,8 @@ include(CMakeFindDependencyMacro)
 find_dependency(assimp CONFIG REQUIRED)
 find_dependency(nlohmann_json CONFIG REQUIRED)
 find_dependency(Threads REQUIRED)
+# Runtime exports GPlatformLevel1EventBus, whose PUBLIC interface requires OpenSSL::Crypto.
+find_dependency(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 
 include("${CMAKE_CURRENT_LIST_DIR}/GPlatformRuntimeTargets.cmake")
 check_required_components(GPlatformRuntime)
