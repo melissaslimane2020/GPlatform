@@ -1309,7 +1309,9 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
                     const auto nativeState = ma_device_get_state(device);
                     if (nativeState == ma_device_state_started || nativeState == ma_device_state_starting)
                         return AudioDeviceProbeResult::Started;
-                    return nativeState == ma_device_state_stopped
+                    return nativeState == ma_device_state_stopped ||
+                        nativeState == ma_device_state_uninitialized ||
+                        nativeState == ma_device_state_stopping
                         ? AudioDeviceProbeResult::Stopped : AudioDeviceProbeResult::Unavailable;
                 },
                 [state = m_state.get()]() -> std::string {
@@ -1343,8 +1345,8 @@ bool AudioEngine::SetInterruptionActive(AudioInterruptionReason reason, bool act
             std::scoped_lock lock(state->mutex);
             if (!state->initialized) return false;
             if (state->noDevice) return true;
-            if (!state->deviceAccessGranted.load(std::memory_order_acquire) && !interrupted)
-                return false;
+            if (!state->deviceAccessGranted.load(std::memory_order_acquire))
+                return true; // Preserve interruption state while permission is unavailable.
             ma_result result = interrupted
                 ? ma_engine_stop(&state->engine)
                 : ma_engine_start(&state->engine);
@@ -1369,9 +1371,12 @@ bool AudioEngine::SetDeviceAccessGranted(bool granted) noexcept
 
     m_state->deviceAccessGranted.store(granted, std::memory_order_release);
     if (!granted) {
-        if (m_state->outputDeviceInitialized) {
+        if (m_state->outputDeviceInitialized &&
+            ma_device_get_state(&m_state->outputDevice) != ma_device_state_stopped &&
+            ma_device_get_state(&m_state->outputDevice) != ma_device_state_uninitialized) {
             const ma_result stopped = ma_engine_stop(&m_state->engine);
-            if (stopped != MA_SUCCESS) {
+            if (stopped != MA_SUCCESS &&
+                ma_device_get_state(&m_state->outputDevice) != ma_device_state_stopped) {
                 m_state->lastError = std::string("Unable to suspend audio after permission denial: ") +
                     ma_result_description(stopped);
                 return false;
