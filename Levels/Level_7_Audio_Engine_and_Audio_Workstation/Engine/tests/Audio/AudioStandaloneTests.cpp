@@ -2864,14 +2864,45 @@ int main()
         dspBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
         assert(dspBudgetEngine.Initialize(dspBudgetConfig));
         const auto dspBudget = dspBudgetEngine.GetMemoryBudgetStats();
+        assert(dspBudget.dspBusStateBytes > 0);
         assert(dspBudget.dspEffectCapacityBytes ==
-            2u * AudioDspChain::EffectSlotMemoryBytes());
+            4u * AudioDspChain::EffectSlotMemoryBytes());
         assert(dspBudget.reverbStateCapacityBytes ==
-            2u * AudioDspChain::ReverbStateMemoryBytes());
+            4u * AudioDspChain::ReverbStateMemoryBytes());
         assert(dspBudget.engineOwnedBytes == dspBudget.timelineBufferBytes +
-            dspBudget.dspScratchBytes + dspBudget.dspEffectCapacityBytes);
+            dspBudget.dspScratchBytes + dspBudget.dspBusStateBytes +
+            dspBudget.dspEffectCapacityBytes);
         assert(dspBudget.committedBytes == dspBudget.engineOwnedBytes);
         dspBudgetEngine.Shutdown();
+    }
+
+    // Spatial voice admission explicitly accounts the spatial state embedded
+    // in each voice rather than treating it as free alongside decoder buffers.
+    {
+        AudioEngine spatialBudgetEngine;
+        AudioEngineConfig spatialBudgetConfig{};
+        spatialBudgetConfig.noDevice = true;
+        spatialBudgetConfig.maxBuses = 1;
+        spatialBudgetConfig.maxEffectsPerBus = 0;
+        spatialBudgetConfig.timelineBufferFrames = 256;
+        spatialBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
+        spatialBudgetConfig.decodedVoiceReservationBytes = 1024;
+        assert(spatialBudgetEngine.Initialize(spatialBudgetConfig));
+        AudioPlaybackOptions spatialOptions{};
+        spatialOptions.spatialized = true;
+        AudioVoice spatialVoice = spatialBudgetEngine.PlayFile(wavePath, spatialOptions);
+        assert(spatialVoice);
+        const auto spatialBudget = spatialBudgetEngine.GetMemoryBudgetStats();
+        assert(spatialBudget.spatialStateReservationBytes == sizeof(AudioVoiceSpatialState));
+        assert(spatialBudget.voiceStateReservationBytes >= spatialBudget.spatialStateReservationBytes);
+        assert(spatialBudget.decoderReservationBytes == 1024);
+        assert(spatialBudget.committedBytes == spatialBudget.engineOwnedBytes +
+            spatialBudget.reservedVoiceBytes);
+        spatialVoice = {};
+        const auto releasedSpatialBudget = spatialBudgetEngine.GetMemoryBudgetStats();
+        assert(releasedSpatialBudget.spatialStateReservationBytes == 0);
+        assert(releasedSpatialBudget.voiceStateReservationBytes == 0);
+        spatialBudgetEngine.Shutdown();
     }
 
     // Performance profiling reports live voice states, callback CPU timing and
