@@ -386,4 +386,24 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - Full C++ build and MemoryResources CTest: NOT RUN in this environment. The implementation and tests are committed, but not runtime-verified.
 
 ### Delivery
+- Commit: `6340af5a0e78e5e3892d4f4dba30a57c0b2cd2a0` (`Govern ResourceManager default PMR allocations`). Remote `main` was re-read at that SHA; ResourceManager, MemoryModuleTests, README, FBI, and ledger were fetched again, confirming the governed default domain, MemoryConfig budget path, and regression assertions.
+
+
+## 2026-12-22 — Correct PMR memory_resource equality semantics
+
+### Baseline and root cause
+- Re-read remote `main`: `6340af5a0e78e5e3892d4f4dba30a57c0b2cd2a0`.
+- `PmrMemoryResource::do_is_equal` returned true only for the same wrapper address. Two wrappers over the same `IAllocator` can safely deallocate each other's allocations, so reporting them unequal was inconsistent with the PMR memory-resource equality contract and could force unnecessary element-wise container moves.
+
+### Implementation
+- `do_is_equal` now returns true for the same resource object or another `PmrMemoryResource` whose underlying `IAllocator*` is identical. Different allocator instances remain unequal even if they share an upstream allocator.
+- Added a regression test that allocates through one wrapper, deallocates through another wrapper over the same allocator, verifies accounting returns to zero, and verifies a different allocator wrapper is unequal.
+- Updated MemoryResources README and forensic report.
+
+### Verification
+- Test source added to the existing `MemoryModuleTests` target.
+- MemoryResources C++ build/CTest: NOT RUN; no full repository build environment is available. The new test is not claimed as passing.
+- No GitHub Actions workflow was run or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.

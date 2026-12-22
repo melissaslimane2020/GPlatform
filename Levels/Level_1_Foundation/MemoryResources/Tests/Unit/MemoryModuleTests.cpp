@@ -428,6 +428,22 @@ int main(){
  assert(reentrant_manager.destroy(reentrant_handle));
  assert(reentrant_manager.live_count()==0);
 
+
+ // PMR resource equality follows the underlying allocator identity, so wrappers sharing it may cross-deallocate.
+ {
+     Engine::HeapAllocator pmr_heap;
+     Engine::BudgetAllocator pmr_budget(pmr_heap,1024);
+     Engine::PmrMemoryResource pmr_a(pmr_budget),pmr_b(pmr_budget);
+     assert(pmr_a.is_equal(pmr_b));
+     void* shared_allocation=pmr_a.allocate(64,alignof(std::max_align_t));
+     assert(shared_allocation&&pmr_budget.live_bytes()==64);
+     pmr_b.deallocate(shared_allocation,64,alignof(std::max_align_t));
+     assert(pmr_budget.live_bytes()==0);
+     Engine::HeapAllocator other_pmr_heap;
+     Engine::BudgetAllocator other_pmr_budget(other_pmr_heap,1024);
+     Engine::PmrMemoryResource pmr_c(other_pmr_budget);
+     assert(!pmr_a.is_equal(pmr_c));
+ }
  // Default ResourceManager storage is backed by the shared EngineResourceGovernor domain.
  const auto default_before=Engine::ResourceManager::default_resource_snapshot();
  {

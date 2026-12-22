@@ -417,3 +417,5 @@ cmake --build build-memory-bench --target GPlatformMemoryResourcesBenchmarks
 - يحتفظ aliasing `shared_ptr` بنطاق الحوكمة حياً مع PMR resource والمخصصات التي تحتفظ به، فلا يبقى `PmrMemoryResource` بمؤشر خام إلى allocator أو governor انتهى عمره.
 - `ResourceManager::default_resource_snapshot()` يعرض استخدام النطاق الافتراضي. يغطي `MemoryModuleTests.cpp` زيادة الاستخدام ثم تحريره، كما يغطي رفض تخصيص يتجاوز ميزانية MemoryConfig ثم نجاح تخصيص أصغر بعد الفشل.
 - إضافة الاختبارات لا تعني نجاح تشغيلها؛ يجب تسجيل نتيجة build/CTest على المنصات المستهدفة قبل اعتبار هذا المسار Verified.
+
+- `PmrMemoryResource::do_is_equal` يعتبر موردين متساويين إذا كانا نفس wrapper أو كانا wrapperين من هذا النوع فوق مؤشر `IAllocator` نفسه. يسمح ذلك بأمان أن يخصص أحد الموردين كتلة ويحررها الآخر؛ أما allocatorان مختلفان فلا يُعلنان متساويين لمجرد تشابه upstream.

@@ -28,7 +28,9 @@ class PmrMemoryResource final : public std::pmr::memory_resource {
     }
 
     bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
-        return this == &other;
+        if(this==&other)return true;
+        const auto* peer=dynamic_cast<const PmrMemoryResource*>(&other);
+        return peer&&allocator_==peer->allocator_;
     }
 
 public:

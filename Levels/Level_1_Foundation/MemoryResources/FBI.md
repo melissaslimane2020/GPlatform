@@ -446,3 +446,12 @@
 - **الاختبارات المضافة:** التحقق من زيادة/انخفاض استخدام النطاق الافتراضي، ورفض تخصيص كبير يتجاوز ميزانية MemoryConfig ثم نجاح تخصيص أصغر. الاختبارات أضيفت ولم تُشغّل في هذه الجولة.
 - **الحد المتبقي:** المورد PMR الذي يمرره المستهلك صراحة يظل مسؤولية المستهلك؛ لا يمكن فرض الحوكمة على مورد خارجي غير مملوك للنظام دون تغيير عقد الحقن.
 - **الحالة:** Implemented; Integrated in ResourceManager constructors; tests added; NOT RUN. لا تعتبر الحوكمة Verified قبل تشغيل MemoryModuleTests على المنصات المستهدفة.
+
+
+### 2026-12-22 — PMR memory_resource equality contract
+
+- **الملف:** `include/Engine/Memory/PmrMemoryResource.hpp` و`Tests/Unit/MemoryModuleTests.cpp`.
+- **المشكلة المرصودة:** `do_is_equal` كان يعيد true فقط عند تطابق عنوان wrapper. موردان PmrMemoryResource يستخدمان كائن IAllocator نفسه يستطيعان فعلياً تحرير تخصيصات بعضهما، لكن المقارنة كانت تعلن عدم المساواة، ما يمنع حاويات PMR من الاستفادة من عقد النقل/التحرير المشترك.
+- **التغيير الفعلي:** المقارنة الآن تتحقق من نوع المورد الآخر ثم تقارن هوية مؤشر IAllocator؛ لا تُعلن موارد مختلفة متساوية لمجرد تشابه upstream.
+- **الاختبار المضاف:** موردان فوق BudgetAllocator واحد يتساويان، ويخصص الأول كتلة ويحررها الثاني مع تحقق عودة live_bytes إلى الصفر؛ مورد فوق allocator مستقل لا يتساوى.
+- **الحالة:** Implemented; test added; NOT RUN. لم تُنفذ ترجمة MemoryModuleTests أو CTest في هذه الجولة.
