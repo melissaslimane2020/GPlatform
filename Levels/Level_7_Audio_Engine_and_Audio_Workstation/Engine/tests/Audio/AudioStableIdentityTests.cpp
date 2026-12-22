@@ -135,8 +135,8 @@ int main() {
     gp_audio_engine_destroy(secondEngine);
 
     // Request IDs and bus-command generations must survive shutdown/reinitialize.
-    GPlatform::AudioEngine nativeEngine;
-    GPlatform::AudioEngineConfig nativeConfig{};
+    GPlatform::Audio::AudioEngine nativeEngine;
+    GPlatform::Audio::AudioEngineConfig nativeConfig{};
     nativeConfig.noDevice = true;
     assert(nativeEngine.Initialize(nativeConfig));
     const auto oldBusHandle = nativeEngine.GetBusCommandHandle("Master");
