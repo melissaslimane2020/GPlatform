@@ -2,6 +2,9 @@
 add_library(GPlatformLevel1Foundation INTERFACE)
 add_library(GPlatform::Level1::Foundation ALIAS GPlatformLevel1Foundation)
 
+# Shared, dependency-free contracts are defined before any Foundation subsystem.
+add_subdirectory(FoundationContracts)
+
 add_subdirectory(JobSystem)
 if(NOT TARGET GPlatformLevel1EventBus)
     add_subdirectory(EventBus)
@@ -15,6 +18,7 @@ add_subdirectory(TracingProfiling)
 add_subdirectory(DependencyGraph)
 
 target_link_libraries(GPlatformLevel1Foundation INTERFACE
+    GPlatformFoundationContracts
     GPlatformLevel1JobSystem
     GPlatformLevel1EventBus
     GPlatformLevel1MemoryResources
