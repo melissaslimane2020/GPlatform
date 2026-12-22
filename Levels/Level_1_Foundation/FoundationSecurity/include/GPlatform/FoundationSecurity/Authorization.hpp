@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,13 +14,8 @@ using Generation = std::uint64_t;
 
 enum class DecisionEffect { Allow, Deny };
 enum class DecisionReason {
-    Allowed,
-    Unauthenticated,
-    InactiveSession,
-    StaleSession,
-    ExplicitDeny,
-    NoMatchingAllow,
-    InvalidRequest
+    Allowed, Unauthenticated, InactiveSession, StaleSession,
+    ExplicitDeny, NoMatchingAllow, InvalidRequest
 };
 
 struct SecurityPrincipal {
@@ -55,12 +51,11 @@ struct AuthorizationRule {
 
 class SessionRegistry final {
 public:
-    // Registering a session creates a new generation. Re-registering the same ID
-    // invalidates every context issued under its previous generation.
+    // Registering an existing ID rotates its generation and invalidates old contexts.
     [[nodiscard]] Generation Register(std::string session_id) {
         if (session_id.empty()) return 0;
-        auto it = std::find_if(entries_.begin(), entries_.end(),
-            [&](const Entry& e) { return e.id == session_id; });
+        std::unique_lock lock(mutex_);
+        auto it = Find(session_id);
         if (it == entries_.end()) {
             entries_.push_back({std::move(session_id), 1, true});
             return 1;
@@ -71,39 +66,66 @@ public:
         return it->generation;
     }
 
-    [[nodiscard]] bool Revoke(std::string_view session_id) noexcept {
+    [[nodiscard]] bool Revoke(std::string_view session_id) {
+        std::unique_lock lock(mutex_);
         auto it = Find(session_id);
         if (it == entries_.end() || !it->active) return false;
         it->active = false;
         return true;
     }
 
-    [[nodiscard]] bool IsCurrent(std::string_view session_id, Generation generation) const noexcept {
-        auto it = Find(session_id);
-        return it != entries_.end() && it->active && generation != 0 &&
-               it->generation == generation;
+    [[nodiscard]] bool IsCurrent(std::string_view session_id, Generation generation) const {
+        if (session_id.empty() || generation == 0) return false;
+        std::shared_lock lock(mutex_);
+        const auto it = Find(session_id);
+        return it != entries_.end() && it->active && it->generation == generation;
+    }
+
+    [[nodiscard]] std::size_t ActiveCount() const {
+        std::shared_lock lock(mutex_);
+        return static_cast<std::size_t>(std::count_if(entries_.begin(), entries_.end(),
+            [](const Entry& entry) { return entry.active; }));
     }
 
 private:
     struct Entry { std::string id; Generation generation; bool active; };
-    [[nodiscard]] auto Find(std::string_view id) noexcept {
+    [[nodiscard]] auto Find(std::string_view id) {
         return std::find_if(entries_.begin(), entries_.end(),
             [&](const Entry& e) { return e.id == id; });
     }
-    [[nodiscard]] auto Find(std::string_view id) const noexcept {
+    [[nodiscard]] auto Find(std::string_view id) const {
         return std::find_if(entries_.begin(), entries_.end(),
             [&](const Entry& e) { return e.id == id; });
     }
+    mutable std::shared_mutex mutex_;
     std::vector<Entry> entries_;
 };
 
 class AuthorizationPolicy final {
 public:
-    // Rules are evaluated with explicit deny precedence, independent of insertion order.
+    // Empty IDs are ignored. Reusing an ID replaces its rule atomically.
     void AddRule(AuthorizationRule rule) {
-        if (!rule.id.empty()) rules_.push_back(std::move(rule));
+        if (rule.id.empty()) return;
+        std::unique_lock lock(mutex_);
+        const auto it = std::find_if(rules_.begin(), rules_.end(),
+            [&](const AuthorizationRule& existing) { return existing.id == rule.id; });
+        if (it == rules_.end()) rules_.push_back(std::move(rule));
+        else *it = std::move(rule);
+        ++revision_;
     }
-    void Clear() noexcept { rules_.clear(); }
+
+    void Clear() {
+        std::unique_lock lock(mutex_);
+        if (!rules_.empty()) {
+            rules_.clear();
+            ++revision_;
+        }
+    }
+
+    [[nodiscard]] std::uint64_t Revision() const {
+        std::shared_lock lock(mutex_);
+        return revision_;
+    }
 
     [[nodiscard]] AuthorizationDecision Evaluate(
         const SecurityPrincipal& principal,
@@ -120,8 +142,13 @@ public:
         if (request.subject != principal.subject || request.tenant != principal.tenant)
             return {DecisionEffect::Deny, DecisionReason::InvalidRequest, {}};
 
+        std::vector<AuthorizationRule> snapshot;
+        {
+            std::shared_lock lock(mutex_);
+            snapshot = rules_;
+        }
         const AuthorizationRule* allow = nullptr;
-        for (const auto& rule : rules_) {
+        for (const auto& rule : snapshot) {
             if (!Matches(rule, principal, request)) continue;
             if (rule.effect == DecisionEffect::Deny)
                 return {DecisionEffect::Deny, DecisionReason::ExplicitDeny, rule.id};
@@ -147,7 +174,9 @@ private:
                equals(rule.action, request.action) && resource_matches;
     }
 
+    mutable std::shared_mutex mutex_;
     std::vector<AuthorizationRule> rules_;
+    std::uint64_t revision_{0};
 };
 
 } // namespace GPlatform::FoundationSecurity
