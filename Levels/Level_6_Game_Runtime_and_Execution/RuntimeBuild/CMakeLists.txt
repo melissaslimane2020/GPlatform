@@ -295,3 +295,30 @@ install(FILES
 
 
 # Executable composition is owned by Level 10 WindowsEditorHost.
+
+
+# Installed-package consumer smoke test: exercises the real Runtime export set,
+# package dependencies, and public header closure from an external CMake project.
+if(GPLATFORM_BUILD_TESTS AND WIN32)
+    string(REPLACE ";" "\\;" _gplatform_runtime_consumer_prefix_path "${CMAKE_PREFIX_PATH}")
+    add_test(NAME GPlatform.RuntimePackageConsumer
+        COMMAND "${CMAKE_COMMAND}"
+            "-DGP_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DGP_BINARY_DIR=${PROJECT_BINARY_DIR}"
+            "-DGP_TEST_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/Packaging/ConsumerSmoke"
+            "-DGP_GENERATOR=${CMAKE_GENERATOR}"
+            "-DGP_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DGP_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DGP_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+            "-DGP_PREFIX_PATH=${_gplatform_runtime_consumer_prefix_path}"
+            "-DGP_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
+            "-DGP_CONFIG=$<CONFIG>"
+            "-DGP_VCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/Packaging/RunRuntimePackageConsumer.cmake"
+    )
+    set_tests_properties(GPlatform.RuntimePackageConsumer PROPERTIES
+        LABELS "Integration;Packaging"
+        RUN_SERIAL TRUE
+        TIMEOUT 300
+    )
+endif()

@@ -6,7 +6,7 @@
 **HEAD في التدقيق الأصلي:** 6fa59ab715a88e95e02c033391d992ab58adddfd  
 **Tree SHA الأصلي:** 684e9d41627f36e30715fa51f74d3ee3e48e8caa  
 **إعادة التحقق:** 2026-12-22  
-**HEAD المعاد فحصه:** 9f17f42c49707d21593c284964ba089b60a59b64
+**HEAD المعاد فحصه:** 1300e95cb2bfed3289a05e165d089f6c7016f79a
 
 > هذا تدقيق ساكن لملفات المصدر والبناء الموجودة في Git. لا يدّعي نجاح configure أو build أو install أو CTest أو بناء Android فعلي. هذه النتائج تحتاج تشغيلًا بأدوات البناء والمنصات المدعومة.
 
@@ -718,7 +718,7 @@ cmake --build ..\GPlatform-build\android-arm64 --parallel
 
 ## 15. إعادة التحقق من الحالة الحالية — 2026-12-22
 
-**مرجع هذه الإعادة:** `main` عند `9f17f42c49707d21593c284964ba089b60a59b64`. هذه إعادة تحقق ساكنة، وليست شهادة بناء للمنصات الأصلية.
+**مرجع هذه الإعادة:** `main` عند `1300e95cb2bfed3289a05e165d089f6c7016f79a`. هذه إعادة تحقق ساكنة، وليست شهادة بناء للمنصات الأصلية.
 
 ### 15.1 إحصاءات الشجرة الحالية
 
@@ -766,23 +766,26 @@ cmake --build ..\GPlatform-build\android-arm64 --parallel
 4. `f82dad307c334e2d8e7ee95b3de70f1c94a7bb9d` — تصدير ConditionalCommandExecution وتصحيح تبعيات TracingProfiling إلى Diagnostics وEvents وEngineMemory.
 5. `f003879e861fc3d464665c4aa1e1fdd92277232a` — تثبيت 13 جذرًا إضافيًا من رؤوس Runtime العامة كانت تظهر في BUILD_INTERFACE ولا تصل إلى install prefix.
 6. `9f17f42c49707d21593c284964ba089b60a59b64` — توحيد أسماء تصدير LocalizationRuntime وLocalizationEditor مع aliases العامة.
+7. `1300e95cb2bfed3289a05e165d089f6c7016f79a` — إزالة اعتماد Level 5 Viewport3D المباشر على Level 6 Runtime، واستهلاك عقدة الكاميرا من Level 3 مباشرة.
 
 كما أزيل اعتماد Level 5 Viewport3D المباشر على Level 6 Runtime: مصدر D3D11Viewport يستخدم `Runtime::CameraComponent` و`SelectPrimaryCamera` المعرّفين inline في عقد Level 3 SystemScheduler، لذلك أصبح يستهلك include path الخاص بـ Level 3 مباشرة ولا يربط مكتبة Level 6. هذا يحافظ على اتجاه الاعتماد من Level 6 إلى خدمات Level 3/5، لا العكس.
 
 ### 15.4 فحوص package/header التي نُفذت
 
-- تم تدقيق 28 جذر include معلنًا على `GPlatformRuntime`: 26 منها تحتوي ملفات، وجميع جذور الرؤوس الموجودة لها قاعدة تثبيت في Runtime أو في CMake المالك؛ الجذران الآخران لا يحتويان ملفات headers في الشجرة الحالية.
-- لم يظهر تكرار لمسارات الملفات النسبية بين جذور التثبيت التي جرى فحصها في RuntimeBuild وTimelineClips.
-- تم تنفيذ fixture منفصل باستخدام CMake 3.31.6 وGNU C++ 14.2.0 يحاكي تثبيت واستهلاك EngineMemory وDiagnostics وEvents وAudio وEngine وRuntime، إضافة إلى أهداف Level 8 وTracingProfiling وConditionalCommandExecution وLocalization. نجح configure/install لمخطط fixture وبناء وتشغيل consumer (exit status 0).
+- تم تدقيق 28 جذر include معلنًا مباشرة على `GPlatformRuntime`، إضافة إلى جذر Level 3 SystemScheduler الذي يضيفه CMake المالك: 29 جذرًا إجمالًا؛ 27 منها تحتوي headers، وجميعها مثبتة، والجذران الآخران فارغان من headers.
+- تم تحويل SystemScheduler إلى هدف header-only مستقل `GPlatform::WorldSystemScheduler` وربطه علنًا بـRuntime وتصديره ضمن `GPlatformRuntimeTargets`؛ قاعدة تثبيت رأسه موجودة بالفعل في RuntimeBuild.
+- لم يظهر تكرار لمسارات الملفات النسبية بين جذور التثبيت الـ34 التي جرى فحصها في RuntimeBuild وTimelineClips.
+- تم تنفيذ fixture منفصل باستخدام CMake 3.31.6 وGNU C++ 14.2.0 يحاكي تثبيت واستهلاك EngineMemory وDiagnostics وEvents وAudio وEngine وRuntime، إضافة إلى أهداف Level 8 وTracingProfiling وConditionalCommandExecution وLocalization وWorldSystemScheduler. نجح configure/install لمخطط fixture وبناء وتشغيل consumer (exit status 0).
+- أضيف اختبار CTest فعلي `GPlatform.RuntimePackageConsumer` في `RuntimeBuild/tests/Packaging`: يثبت build الحالي إلى prefix مؤقت، ثم يهيئ ويبني مستهلكًا خارجيًا يربط Runtime وLocalizationEditor وTimelinePlaybackRuntime وConditionalCommandExecution وWorldSystemScheduler ويضمّن رؤوسًا من عدة مستويات. الاختبار مفعّل على Windows عند `GPLATFORM_BUILD_TESTS`، لكنه NOT RUN في بيئة التنفيذ الحالية.
 - تم تنفيذ إعادة إنتاج CMake صغيرة لهدف exported يعتمد على INTERFACE target غير مدرج في أي export set؛ فشل generate كما هو متوقع. بعد إدراج أهداف Level 8 في export set ضمن fixture الموسع، نجح التثبيت والاستهلاك.
 - هذه fixtures تتحقق من دلالات CMake package/export، ولا تثبت أن ملفات C++ الفعلية في GPlatform تُترجم أو ترتبط على Windows.
 
 ### 15.5 ما زال غير مثبت أو مفتوحًا
 
 1. **لا يوجد CMakePresets.json** لتوحيد Windows tests OFF/ON وAudio-only وAndroid ABI configurations.
-2. `VerifyTestOwnership.cmake` لا يفحص duplicate target names عبر CMake files المتداخلة، ولا يثبت أن كل test target يعرّف لدى مالك النظام؛ فحوصه الحالية أضيق من اسمه.
+2. `VerifyTestOwnership.cmake` يفحص المسار الجذري المتقاعد وتكرار تسجيل ملفات C++، لكنه لا يثبت وحده ملكية كل CTest عبر الأنظمة؛ قواعد CMake نفسها ترفض تعريف target مكررًا. يلزم تدقيق أوسع لملكية الاختبارات والتسجيل الفعلي.
 3. توجد ستة مواضع `enable_testing()` في الجذر؛ يلزم مراجعة الفروع التي تنفذها وتوحيد سياسة تفعيل CTest بدل افتراض أن التكرار ضار بذاته.
-4. Android native graph ما زال يعرّف `GPlatformAndroidNative` كـ INTERFACE ولا ينتج Level 6 runtime shared library. ملفه يصرح بذلك عمدًا؛ لا يوجد دليل على وجود EngineSession/host adapter فعلي مكتمل أو ملف `.so` للعبة.
+4. Android native graph ما زال يعرّف `GPlatformAndroidNative` كـ INTERFACE ولا ينتج `libgplatform_runtime.so`. `AndroidGameRuntime` يوفّر عقودًا وواجهات فقط ولا يحتوي تنفيذًا ملموسًا لـ`GpAndroidRuntimeApiV1` أو `IAndroidGameSession`. كما أن `GameRuntime::LoadProject` يتطلب مسار مشروع على نظام الملفات، ولا يوجد materializer ينسخ مستندات المشروع وأصول `assets.dependencies` من حزمة Android إلى cache صالح. `AndroidVulkanRendererHostAdapter::RenderFrame` ينفذ surface clear فقط ولا يرسم مشهد اللعبة. لذلك يصرّح Android exporter بأن `playableRuntimeReady` يساوي false؛ لا يجوز إنشاء `.so` شكلي أو ادعاء جلسة قابلة للعب قبل تنفيذ هذه الوصلات الحقيقية.
 5. لم يتم تشغيل configure/build/install/CTest الفعلي لمشروع GPlatform على Windows/MSVC، ولم يتم بناء Android NDK. لا تُعد fixtures المعزولة بديلًا عن هذه الاختبارات.
 6. لم تُشغّل GitHub Actions؛ ملفات workflow الحالية كانت manual-dispatch فقط، وتشغيلها يظل بيد المستخدم.
 

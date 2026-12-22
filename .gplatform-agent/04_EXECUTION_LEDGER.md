@@ -314,4 +314,29 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `1300e95cb2bfed3289a05e165d089f6c7016f79a` (`Remove Level 5 to Level 6 viewport dependency`). Remote `main` was re-read at that SHA; Viewport3D CMake and Levels/CMake.md were fetched again, confirming the Level 5 target no longer links GPlatformRuntime and the audit addendum is present.
+
+
+## 2026-12-22 — Export SystemScheduler and add installed Runtime consumer test
+
+### Baseline and root cause
+- Re-read remote `main`: `1300e95cb2bfed3289a05e165d089f6c7016f79a`.
+- Level 3 SystemScheduler was a CMake fragment that injected its header include path directly into `GPlatformRuntime`; it had no first-class target identity. Its public header was already installed by RuntimeBuild, but the exported Runtime dependency graph did not represent the owning SystemScheduler contract as a target.
+- The Runtime package had no repository-owned external consumer smoke test. The isolated CMake fixtures used during this repair were useful, but they were not a durable CTest gate against the actual installed GPlatform package.
+
+### Implementation
+- Added the header-only target `GPlatformWorldSystemScheduler`, alias `GPlatform::WorldSystemScheduler`, stable `EXPORT_NAME WorldSystemScheduler`, build/install include interfaces, and membership in `GPlatformRuntimeTargets`.
+- Runtime now links the owner target instead of receiving the scheduler include directory as an unowned direct include path. The scheduler unit test links both the owner target and Runtime integration target.
+- Added `RuntimeBuild/tests/Packaging/ConsumerSmoke` with an external consumer that imports Runtime, LocalizationEditor, TimelinePlaybackRuntime, ConditionalCommandExecution, and WorldSystemScheduler and includes public headers from Events, Localization, Project/Asset, Rendering, Runtime, and Timeline.
+- Registered `GPlatform.RuntimePackageConsumer` as a Windows CTest integration/packaging test when `GPLATFORM_BUILD_TESTS` is enabled. The test installs the current build into a temporary prefix, then configures and builds the external consumer with the active generator/toolchain and dependency prefix paths.
+- Updated `Levels/CMake.md` to include the SystemScheduler target and consumer-test gate, and to record the precise Android runtime blocker.
+
+### Verification
+- Executed the isolated CMake 3.31.6 / GNU C++ 14.2.0 export fixture with WorldSystemScheduler installed from a sibling directory into the Runtime export set; the imported consumer configured, linked, and executed successfully (exit status 0).
+- Executed the new `RunRuntimePackageConsumer.cmake` harness against the isolated package fixture. It installed Runtime, configured the external consumer, and built it successfully (exit status 0).
+- The fixture validates export-set behavior and the test harness, not the actual GPlatform Windows build. The repository-owned `GPlatform.RuntimePackageConsumer` CTest itself is added but NOT RUN because no Windows/MSVC environment is available here.
+- Full Windows/MSVC configure/build/CTest and Android NDK build: NOT RUN.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.
