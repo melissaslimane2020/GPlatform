@@ -1,5 +1,7 @@
 #include "GPlatform/FoundationHealth/HealthRegistry.hpp"
 #include <algorithm>
+#include <atomic>
+#include <filesystem>
 #include <condition_variable>
 #include <exception>
 #include <memory>
@@ -57,6 +59,33 @@ HealthCheckReport Execute(const HealthCheck& check,std::stop_token evaluationTok
   cancelled?"probe cancelled; cooperative stop requested":"probe deadline exceeded; cooperative stop requested",!cancelled,cancelled};
 }
 }
+HealthCheck MakeFilesystemHealthCheck(
+    std::string id, std::string component, std::filesystem::path directory,
+    std::uintmax_t minimumAvailableBytes, std::chrono::milliseconds timeout, bool critical) {
+    HealthCheck check;
+    check.id = std::move(id);
+    check.component = std::move(component);
+    check.critical = critical;
+    check.timeout = timeout;
+    check.runCancellable = [directory = std::move(directory), minimumAvailableBytes](std::stop_token stop) {
+        if (stop.stop_requested()) return HealthCheckResult{HealthState::Unknown, "filesystem probe cancelled"};
+        std::error_code error;
+        const bool exists = std::filesystem::exists(directory, error);
+        if (error) return HealthCheckResult{HealthState::Unhealthy, "filesystem existence check failed: " + error.message()};
+        if (!exists) return HealthCheckResult{HealthState::Unhealthy, "monitored filesystem path does not exist"};
+        const bool isDirectory = std::filesystem::is_directory(directory, error);
+        if (error) return HealthCheckResult{HealthState::Unhealthy, "filesystem type check failed: " + error.message()};
+        if (!isDirectory) return HealthCheckResult{HealthState::Unhealthy, "monitored filesystem path is not a directory"};
+        if (stop.stop_requested()) return HealthCheckResult{HealthState::Unknown, "filesystem probe cancelled"};
+        const auto space = std::filesystem::space(directory, error);
+        if (error) return HealthCheckResult{HealthState::Unhealthy, "filesystem capacity query failed: " + error.message()};
+        if (space.available < minimumAvailableBytes)
+            return HealthCheckResult{HealthState::Degraded, "available filesystem bytes below configured threshold: " + std::to_string(space.available)};
+        return HealthCheckResult{HealthState::Healthy, "filesystem available bytes: " + std::to_string(space.available)};
+    };
+    return check;
+}
+
 bool HealthRegistry::Register(HealthCheck check) {
  if(check.id.empty()||check.component.empty()||(!check.run&&!check.runCancellable)||(check.run&&check.runCancellable)||check.timeout<=std::chrono::milliseconds::zero())return false;
  std::lock_guard lock(mutex_);
