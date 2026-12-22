@@ -92,6 +92,16 @@ int main()
     if (FrustumCulling::Cull(invalidBoundsBatch, identity, identity).items.size() != 1)
         return 7;
 
-    std::cout << "Frustum culling tests passed.\n";
+    // Level 5 visibility consumes Level 3's CPU broad-phase index directly.
+    GPlatform::Scene::WorldSpatialIndex spatialIndex({10.0, 64, 64});
+    const GPlatform::Scene::WorldSpatialBounds spatialBounds{
+        {{-2.0, -2.0, -2.0}}, {{2.0, 2.0, 2.0}}
+    };
+    if (!spatialIndex.Upsert(77, {0, 0}, spatialBounds)) return 8;
+    const auto spatialCandidates = FrustumCulling::QuerySpatialCandidates(
+        spatialIndex, spatialBounds);
+    if (spatialCandidates.size() != 1 || spatialCandidates.front().id != 77) return 9;
+
+    std::cout << "Frustum culling and Level 3 spatial integration tests passed.\n";
     return 0;
 }
