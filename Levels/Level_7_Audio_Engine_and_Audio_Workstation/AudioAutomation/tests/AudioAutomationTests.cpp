@@ -85,5 +85,34 @@ int main()
     lane.Clear();
     assert(lane.Empty());
     assert(lane.Evaluate(100, 0.75f) == 0.75f);
+
+    // Canonical integer-rational quantization: nearest ties upward, floor/ceil
+    // explicit, with overflow rejected rather than wrapped.
+    {
+        std::uint64_t frame = 99;
+        assert(AudioTimeToFrame(1, 2, 1, frame));
+        assert(frame == 1); // exact half-frame tie rounds toward the later frame.
+        assert(AudioTimeToFrame(1, 2, 1, frame, AudioFrameRounding::Floor) && frame == 0);
+        assert(AudioTimeToFrame(1, 2, 1, frame, AudioFrameRounding::Ceil) && frame == 1);
+        std::uint64_t ticks = 0;
+        assert(AudioFrameToTime(1, 2, 1, ticks) && ticks == 1);
+        assert(AudioFrameToTime(1, 2, 1, ticks, AudioFrameRounding::Floor) && ticks == 0);
+        assert(SnapAudioFrame(5, 10, frame) && frame == 10);
+        assert(SnapAudioFrame(4, 10, frame) && frame == 0);
+        assert(!SnapAudioFrame(5, 0, frame));
+        assert(IsValidAudioFrameRange(10, 20));
+        assert(!IsValidAudioFrameRange(20, 20));
+        assert(!IsValidAudioFrameRange(21, 20));
+        assert(!AudioTimeToFrame((std::numeric_limits<std::uint64_t>::max)(), 1, 2, frame));
+        assert(!AudioFrameToTime((std::numeric_limits<std::uint64_t>::max)(), 1, 2, ticks));
+    }
+
+    AudioAutomationLane timedLane;
+    assert(timedLane.InsertAtTime(1, 2, 1, 0.5f));
+    assert(timedLane.Keys()[0].frame == 1);
+    assert(timedLane.InsertAtTime(3, 2, 1, 0.75f));
+    assert(timedLane.Keys()[1].frame == 2);
+    assert(!timedLane.InsertAtTime(1, 0, 48000, 1.0f));
+
     return 0;
 }
