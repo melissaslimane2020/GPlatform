@@ -1,3 +1,5 @@
+find_package(Threads REQUIRED)
+
 add_library(GPlatformLevel1FoundationSecurity INTERFACE)
 add_library(GPlatform::Level1::FoundationSecurity ALIAS GPlatformLevel1FoundationSecurity)
 
@@ -9,7 +11,10 @@ target_include_directories(GPlatformLevel1FoundationSecurity INTERFACE
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformFoundationSecurityTests tests/AuthorizationTests.cpp)
-    target_link_libraries(GPlatformFoundationSecurityTests PRIVATE GPlatformLevel1FoundationSecurity)
+    target_link_libraries(GPlatformFoundationSecurityTests PRIVATE
+        GPlatformLevel1FoundationSecurity
+        Threads::Threads
+    )
     target_compile_features(GPlatformFoundationSecurityTests PRIVATE cxx_std_20)
     if(MSVC)
         target_compile_options(GPlatformFoundationSecurityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
@@ -18,7 +23,7 @@ if(GPLATFORM_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.FoundationSecurity.Unit COMMAND GPlatformFoundationSecurityTests)
     set_tests_properties(GPlatform.FoundationSecurity.Unit PROPERTIES
-        LABELS "foundation;security;authorization;unit"
+        LABELS "foundation;security;authorization;audit;concurrency;unit"
         TIMEOUT 30
     )
 
