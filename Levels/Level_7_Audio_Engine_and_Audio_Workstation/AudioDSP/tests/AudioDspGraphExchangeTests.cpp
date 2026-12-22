@@ -1,10 +1,12 @@
 #include "GPlatform/AudioDSP/AudioDspGraphExchange.hpp"
 
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <thread>
 
 using GPlatform::Audio::AudioDspChain;
 using GPlatform::Audio::AudioDspGraphExchange;
@@ -75,6 +77,56 @@ int main() {
     assert(wrongFormat);
     assert(!exchange.Publish(wrongFormat));
     assert(wrongFormat);
+
+    // Stress the single-producer/single-callback handoff. Publication and
+    // retirement collection stay on the control thread; Process is the only
+    // callback-thread operation. The exchange is destroyed only after callback
+    // quiescence, matching the production shutdown contract.
+    {
+        AudioDspGraphExchange concurrent(48000, 2);
+        std::atomic<bool> callbackRunning{true};
+        std::atomic<std::uint64_t> callbackPasses{0};
+        std::thread callback([&] {
+            std::array<float, 2> frame{};
+            while (callbackRunning.load(std::memory_order_acquire)) {
+                frame[0] = 0.1f;
+                frame[1] = -0.1f;
+                concurrent.Process(frame.data(), 1);
+                callbackPasses.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+
+        constexpr std::size_t publicationCount = 512;
+        std::size_t published = 0;
+        for (std::size_t i = 0; i < publicationCount; ++i) {
+            auto graph = MakeGraph(-static_cast<float>(i % 18));
+            assert(graph);
+            while (graph) {
+                if (concurrent.Publish(graph)) {
+                    ++published;
+                    break;
+                }
+                (void)concurrent.CollectRetired();
+                std::this_thread::yield();
+            }
+            if ((i & 7u) == 0u) (void)concurrent.CollectRetired();
+        }
+
+        // Let the callback consume the last pending graph before stopping it.
+        while (concurrent.HasPendingGraph()) std::this_thread::yield();
+        callbackRunning.store(false, std::memory_order_release);
+        callback.join();
+
+        // Finish any in-flight crossfade after callback quiescence, then reclaim
+        // every retired graph on the maintenance thread.
+        std::array<float, 2 * AudioDspGraphExchange::CrossfadeFrames> finalPcm{};
+        concurrent.Process(finalPcm.data(), AudioDspGraphExchange::CrossfadeFrames);
+        while (concurrent.CollectRetired() != 0) {}
+        assert(published == publicationCount);
+        assert(callbackPasses.load(std::memory_order_relaxed) > 0);
+        assert(!concurrent.HasPendingGraph());
+        assert(concurrent.RetiredCount() == 0);
+    }
 
     return 0;
 }
