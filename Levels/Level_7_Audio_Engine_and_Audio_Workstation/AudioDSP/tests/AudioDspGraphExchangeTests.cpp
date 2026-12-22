@@ -69,7 +69,8 @@ int main() {
     assert(exchange.CollectRetired() == 1);
 
     // Format mismatches are rejected before ownership transfer.
-    auto wrongFormat = PreparedAudioDspGraph::Create(44100, 2, {});
+    auto wrongFormat = PreparedAudioDspGraph::Create(44100, 2,
+        std::span<const AudioDspChain::EffectConfig>{});
     assert(wrongFormat);
     assert(!exchange.Publish(wrongFormat));
     assert(wrongFormat);
