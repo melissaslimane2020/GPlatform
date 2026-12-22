@@ -41,11 +41,15 @@ public:
     [[nodiscard]] const AudioPcmFormat& DestinationFormat() const noexcept { return m_destination; }
 
     [[nodiscard]] std::size_t RequiredDestinationFrames(std::size_t sourceFrames) const noexcept {
-        if (!m_valid || sourceFrames == 0) return 0;
+        if (!m_valid || sourceFrames == 0 ||
+            sourceFrames > MaxAudioPcmBufferFrames) return 0;
         const long double exact = static_cast<long double>(sourceFrames) *
             m_destination.sampleRate / m_source.sampleRate;
-        if (exact > static_cast<long double>((std::numeric_limits<std::size_t>::max)())) return 0;
-        return static_cast<std::size_t>(std::ceil(exact));
+        if (!std::isfinite(exact) || exact < 1.0L ||
+            exact > static_cast<long double>(MaxAudioPcmBufferFrames)) return 0;
+        const auto frames = static_cast<std::size_t>(std::ceil(exact));
+        std::size_t samples = 0, bytes = 0;
+        return TryGetAudioPcmBufferSize(m_destination, frames, samples, bytes) ? frames : 0;
     }
 
     // Converts a complete contiguous block. Input/output spans are interleaved
@@ -57,9 +61,15 @@ public:
         destinationFrames = 0;
         if (!m_valid) return false;
         if (sourceFrames == 0) return true;
-        if (sourceFrames > source.size() / m_sourceChannels) return false;
+        std::size_t sourceSamples = 0, sourceBytes = 0;
+        if (!TryGetAudioPcmBufferSize(m_source, sourceFrames, sourceSamples, sourceBytes) ||
+            sourceSamples > source.size()) return false;
         const std::size_t outputFrames = RequiredDestinationFrames(sourceFrames);
-        if (outputFrames == 0 || outputFrames > destination.size() / m_destinationChannels) return false;
+        std::size_t destinationSamples = 0, destinationBytes = 0;
+        if (outputFrames == 0 ||
+            !TryGetAudioPcmBufferSize(m_destination, outputFrames,
+                destinationSamples, destinationBytes) ||
+            destinationSamples > destination.size()) return false;
 
         for (std::size_t outFrame = 0; outFrame < outputFrames; ++outFrame) {
             const double sourcePosition =
