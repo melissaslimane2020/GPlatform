@@ -31,3 +31,7 @@ Level 2 consumes Level 1 foundational services. Its systems may depend on other 
 - Level 10 owns Studio workflows and UI, not project/asset identity.
 
 Only the nine system directories listed above are declared as Level 2 systems in this snapshot. A future system must have a real directory/implementation and an explicit owner contract before being added here.
+
+## Audio integration boundary
+
+Level 2 remains the sole owner of project identity, canonical `AssetReference`, registry records, import, media metadata, dependency extraction, cooking and persistent derived assets. Level 7 consumes Level 2-resolved audio content and owns only audio runtime resources and audio-domain processing. Neither level may create a duplicate asset identity or registry. See [Level 7 cross-level integration contracts](../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
