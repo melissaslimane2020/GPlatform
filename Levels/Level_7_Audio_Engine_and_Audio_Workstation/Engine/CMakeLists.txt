@@ -100,11 +100,7 @@ target_link_libraries(GPlatformAudio PUBLIC
     GPlatform::AudioQualityDiagnostics
 )
 
-# The Profile export enables sampled audio callback trace sections; ordinary
-# builds keep the Android audio callback free of Profiler instrumentation.
-if(ANDROID AND GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
-    target_compile_definitions(GPlatformAudio PRIVATE GPLATFORM_ANDROID_TRACE_INSTRUMENTATION=1)
-endif()
+# Real-time callbacks deliberately contain no platform tracing or thread naming.
 
 # miniaudio includes Windows headers; keep their legacy min/max macros out of
 # the public C++ audio headers and all consumers of this target.
