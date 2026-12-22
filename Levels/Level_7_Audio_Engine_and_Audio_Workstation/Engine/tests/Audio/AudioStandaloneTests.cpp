@@ -2810,6 +2810,7 @@ int main()
         budgetConfig.timelineBufferFrames = 256;
         budgetConfig.memoryBudgetBytes = 16384;
         budgetConfig.maxEffectsPerBus = 0;
+        budgetConfig.maxPooledVoices = 1;
         budgetConfig.streamVoiceReservationBytes = 1024;
         budgetConfig.decodedVoiceReservationBytes = 13000;
         assert(budgetEngine.Initialize(budgetConfig));
@@ -2819,8 +2820,10 @@ int main()
         assert(budget.dspScratchBytes == 64u);
         assert(budget.dspEffectCapacityBytes == 0);
         assert(budget.dspBusStateBytes > 0);
+        assert(budget.voicePoolCapacityBytes > 0);
         assert(budget.engineOwnedBytes == budget.timelineBufferBytes +
-            budget.dspScratchBytes + budget.dspBusStateBytes);
+            budget.dspScratchBytes + budget.dspBusStateBytes +
+            budget.voicePoolCapacityBytes);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         AudioPlaybackOptions budgetPlayback{};
         budgetPlayback.stream = true;
@@ -2876,9 +2879,11 @@ int main()
             4u * AudioDspChain::EffectSlotMemoryBytes());
         assert(dspBudget.reverbStateCapacityBytes ==
             4u * AudioDspChain::ReverbStateMemoryBytes());
+        assert(dspBudget.voicePoolCapacityBytes > 0);
+        assert(dspBudget.spatialStateCapacityBytes > 0);
         assert(dspBudget.engineOwnedBytes == dspBudget.timelineBufferBytes +
             dspBudget.dspScratchBytes + dspBudget.dspBusStateBytes +
-            dspBudget.dspEffectCapacityBytes);
+            dspBudget.dspEffectCapacityBytes + dspBudget.voicePoolCapacityBytes);
         assert(dspBudget.committedBytes == dspBudget.engineOwnedBytes);
         dspBudgetEngine.Shutdown();
     }
@@ -2891,6 +2896,7 @@ int main()
         spatialBudgetConfig.noDevice = true;
         spatialBudgetConfig.maxBuses = 1;
         spatialBudgetConfig.maxEffectsPerBus = 0;
+        spatialBudgetConfig.maxPooledVoices = 1;
         spatialBudgetConfig.timelineBufferFrames = 256;
         spatialBudgetConfig.memoryBudgetBytes = 4ull * 1024ull * 1024ull;
         spatialBudgetConfig.decodedVoiceReservationBytes = 1024;
@@ -2900,8 +2906,9 @@ int main()
         AudioVoice spatialVoice = spatialBudgetEngine.PlayFile(wavePath, spatialOptions);
         assert(spatialVoice);
         const auto spatialBudget = spatialBudgetEngine.GetMemoryBudgetStats();
-        assert(spatialBudget.spatialStateReservationBytes == sizeof(AudioVoiceSpatialState));
-        assert(spatialBudget.voiceStateReservationBytes >= spatialBudget.spatialStateReservationBytes);
+        assert(spatialBudget.spatialStateCapacityBytes == sizeof(AudioVoiceSpatialState));
+        assert(spatialBudget.spatialStateReservationBytes == 0);
+        assert(spatialBudget.voiceStateReservationBytes == 0);
         assert(spatialBudget.decoderReservationBytes == 2048);
         assert(spatialBudget.decodedBufferReservationBytes == 2048);
         assert(spatialBudget.streamingBufferReservationBytes == 0);
