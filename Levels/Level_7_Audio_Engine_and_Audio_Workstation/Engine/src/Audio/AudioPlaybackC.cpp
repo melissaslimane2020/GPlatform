@@ -168,7 +168,7 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
         }
         AudioVoice voice = engine->engine.PlayFile(path, native);
         if (!voice) return false;
-        // Use the same process-wide generation token as the native C++ handle.
+        // Use the same runtime-wide generation token as the native C++ handle.
         // A separate per-engine counter could alias stale IDs after wraparound.
         const auto id = voice.GetId();
         if (id == 0) {
