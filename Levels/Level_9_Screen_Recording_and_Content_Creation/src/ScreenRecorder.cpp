@@ -134,6 +134,9 @@ namespace GPlatform::Creator
             DWORD streamIndex = 0;
             bool active = false;
             LONGLONG lastEnd = 0;
+            std::uint64_t discontinuityCount = 0;
+            std::uint64_t lastDevicePositionEnd = 0;
+            bool hasDevicePosition = false;
         };
 
         HRESULT ConfigureAudioTrack(IMFSinkWriter* writer, EncodedAudioTrack& track)
@@ -185,6 +188,15 @@ namespace GPlatform::Creator
                     packet.channels != AudioChannels ||
                     packet.samples.size() != static_cast<std::size_t>(packet.frameCount) * AudioChannels)
                     return E_INVALIDARG;
+
+                if (packet.discontinuity ||
+                    (track.hasDevicePosition && packet.devicePositionFrames != track.lastDevicePositionEnd))
+                    ++track.discontinuityCount;
+                if (packet.devicePositionFrames <= (std::numeric_limits<std::uint64_t>::max)() - packet.frameCount)
+                {
+                    track.lastDevicePositionEnd = packet.devicePositionFrames + packet.frameCount;
+                    track.hasDevicePosition = true;
+                }
 
                 const std::size_t byteCount = packet.samples.size() * sizeof(float);
                 if (byteCount > (std::numeric_limits<DWORD>::max)()) return E_OUTOFMEMORY;
@@ -568,6 +580,11 @@ namespace GPlatform::Creator
         }
         systemAudioCapture.Stop();
         microphoneCapture.Stop();
+        {
+            std::lock_guard audioStatsLock(m_mutex);
+            m_stats.systemAudioDiscontinuities = systemAudioTrack.discontinuityCount;
+            m_stats.microphoneAudioDiscontinuities = microphoneTrack.discontinuityCount;
+        }
         HRESULT finalizeResult = S_OK;
         if (writer)
         {
