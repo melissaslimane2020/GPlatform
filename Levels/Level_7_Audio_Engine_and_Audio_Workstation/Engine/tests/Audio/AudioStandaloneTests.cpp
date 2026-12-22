@@ -2839,8 +2839,9 @@ int main()
         assert(budget.decoderReservationBytes == 2048);
         assert(budget.streamingBufferReservationBytes == 2048);
         assert(budget.decodedBufferReservationBytes == 0);
-        assert(budget.voiceStateReservationBytes > 0);
+        assert(budget.voiceStateReservationBytes == 0);
         assert(budget.spatialStateReservationBytes == 0);
+        assert(budget.voicePoolCapacityBytes > 0);
         assert(budget.reservedVoiceBytes ==
             budget.decoderReservationBytes + budget.voiceStateReservationBytes);
         assert(budget.committedBytes == budget.engineOwnedBytes + budget.reservedVoiceBytes);
