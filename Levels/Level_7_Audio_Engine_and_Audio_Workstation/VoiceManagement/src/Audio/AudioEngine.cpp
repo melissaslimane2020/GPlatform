@@ -125,7 +125,11 @@ struct AudioTimelineSourceNode
     ma_node_base base{};
     std::atomic<AudioPcmCallback> callback{nullptr};
     std::atomic<void*> context{nullptr};
-    std::atomic<std::uint32_t> activeReaders{0};
+    // High bit closes callback admission; low bits count readers. This single
+    // atomic closes the "reader starts after zero was observed" reclamation race.
+    static constexpr std::uint32_t CallbackReadersClosed = std::uint32_t{1} << 31;
+    static constexpr std::uint32_t CallbackReaderCountMask = ~CallbackReadersClosed;
+    std::atomic<std::uint32_t> callbackAccess{0};
     std::atomic<std::uint64_t> mixFrames{0};
     std::vector<float> ringBuffer;
     std::uint64_t ringCapacityFrames = 0;
@@ -142,6 +146,46 @@ struct AudioTimelineSourceNode
 };
 static_assert(std::atomic<AudioPcmCallback>::is_always_lock_free);
 static_assert(std::atomic<void*>::is_always_lock_free);
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+
+// Callback admission and reader ownership are one atomic state. A plain reader
+// counter is insufficient: a control thread can observe zero just before a new
+// callback increments it, then destroy the callback context while it is in use.
+static bool TryEnterTimelineSourceCallback(AudioTimelineSourceNode& source) noexcept
+{
+    auto access = source.callbackAccess.load(std::memory_order_acquire);
+    for (;;) {
+        if ((access & AudioTimelineSourceNode::CallbackReadersClosed) != 0)
+            return false;
+        if ((access & AudioTimelineSourceNode::CallbackReaderCountMask) ==
+            AudioTimelineSourceNode::CallbackReaderCountMask)
+            return false;
+        if (source.callbackAccess.compare_exchange_weak(
+                access, access + 1, std::memory_order_acq_rel, std::memory_order_acquire))
+            return true;
+    }
+}
+
+static void LeaveTimelineSourceCallback(AudioTimelineSourceNode& source) noexcept
+{
+    source.callbackAccess.fetch_sub(1, std::memory_order_release);
+}
+
+// Control-thread only. Once closed, no later callback can acquire the context;
+// readers admitted before closure remain counted until their last access ends.
+static void CloseTimelineSourceCallbacks(AudioTimelineSourceNode& source) noexcept
+{
+    source.callbackAccess.fetch_or(
+        AudioTimelineSourceNode::CallbackReadersClosed, std::memory_order_acq_rel);
+    while ((source.callbackAccess.load(std::memory_order_acquire) &
+            AudioTimelineSourceNode::CallbackReaderCountMask) != 0)
+        std::this_thread::yield();
+}
+
+static void OpenTimelineSourceCallbacks(AudioTimelineSourceNode& source) noexcept
+{
+    source.callbackAccess.store(0, std::memory_order_release);
+}
 
 static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* inputFrames,
     float** output, ma_uint32* outputFrames) noexcept
@@ -150,8 +194,13 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     if (output == nullptr || output[0] == nullptr || outputFrames == nullptr) return;
     const ma_uint32 channels = ma_node_get_output_channels(node, 0);
     const ma_uint32 frames = *outputFrames;
+    if (!TryEnterTimelineSourceCallback(*source)) {
+        std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
+        if (inputFrames != nullptr) *inputFrames = 0;
+        *outputFrames = frames;
+        return;
+    }
     const std::uint64_t firstMixFrame = source->mixFrames.fetch_add(frames, std::memory_order_relaxed);
-    source->activeReaders.fetch_add(1, std::memory_order_acq_rel);
     const auto callback = source->callback.load(std::memory_order_acquire);
     void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
     if (callback != nullptr && context != nullptr) {
@@ -191,7 +240,7 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
     } else {
         std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
     }
-    source->activeReaders.fetch_sub(1, std::memory_order_release);
+    LeaveTimelineSourceCallback(*source);
     if (inputFrames != nullptr) *inputFrames = 0;
     *outputFrames = frames;
 }
@@ -653,14 +702,17 @@ struct AudioEngineState {
         acceptingCommands.store(false, std::memory_order_seq_cst);
         interruptionController.Reset();
         while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+        // Close callback admission before stopping the backend. The packed gate
+        // drains callbacks that already acquired the user context and prevents a
+        // late callback from racing the zero-reader observation.
+        CloseTimelineSourceCallbacks(timelineSourceNode);
+        timelineSourceNode.callback.store(nullptr, std::memory_order_release);
+        timelineSourceNode.context.store(nullptr, std::memory_order_release);
         if (initialized && !noDevice) (void)ma_engine_stop(&engine);
         DestroyOutputDevice(*this);
         if (timelineSourceNode.initialized) {
-            timelineSourceNode.callback.store(nullptr, std::memory_order_release);
-            while (timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
             ma_node_uninit(reinterpret_cast<ma_node*>(&timelineSourceNode), nullptr);
             timelineSourceNode.initialized = false;
-            timelineSourceNode.context.store(nullptr, std::memory_order_release);
         }
         commandCancelledOnShutdown.fetch_add(commandQueue.ApproximateSize(), std::memory_order_relaxed);
         commandQueue.Reset();
@@ -1178,6 +1230,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->maxEffectsPerBus = config.maxEffectsPerBus;
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
+    m_state->timelineSourceNode.callbackAccess.store(0, std::memory_order_relaxed);
     m_state->timelineSourceNode.mixFrames.store(0, std::memory_order_relaxed);
     auto& timelineBuffer = m_state->timelineSourceNode;
     timelineBuffer.ringBuffer.clear();
@@ -1355,9 +1408,11 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (busResult != MA_SUCCESS) {
         if (!m_state->noDevice) (void)ma_engine_stop(&m_state->engine);
         if (m_state->timelineSourceNode.initialized) {
+            Detail::CloseTimelineSourceCallbacks(m_state->timelineSourceNode);
+            m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_release);
+            m_state->timelineSourceNode.context.store(nullptr, std::memory_order_release);
             ma_node_uninit(reinterpret_cast<ma_node*>(&m_state->timelineSourceNode), nullptr);
             m_state->timelineSourceNode.initialized = false;
-            while (m_state->timelineSourceNode.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
         }
         if (master->dspNode.initialized) {
             ma_node_uninit(reinterpret_cast<ma_node*>(&master->dspNode), nullptr);
@@ -1507,10 +1562,11 @@ bool AudioEngine::SetTimelinePcmCallback(AudioPcmCallback callback, void* contex
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
     auto& source = m_state->timelineSourceNode;
+    Detail::CloseTimelineSourceCallbacks(source);
     source.callback.store(nullptr, std::memory_order_release);
-    while (source.activeReaders.load(std::memory_order_acquire) != 0) std::this_thread::yield();
     source.context.store(callback != nullptr ? context : nullptr, std::memory_order_release);
     source.callback.store(callback, std::memory_order_release);
+    Detail::OpenTimelineSourceCallbacks(source);
     return true;
 }
 bool AudioEngine::WriteTimelinePcmFrames(const float* input, std::uint64_t frameCount,
