@@ -143,19 +143,22 @@ The test is registered as `GPlatform.AudioDeviceBackendContract`.
 
 ## Implementation status and qualification boundary
 
-This header and its fake-backend test define and verify the platform-neutral
-contract only. The current production Audio Engine implementation still initializes
-its miniaudio device through `ma_engine_init`; it has not yet been migrated to a
-concrete `IAudioDeviceBackend` adapter. Therefore this change does not claim that
-production device enumeration/open/configuration/callback/clock operations are
-already routed through this interface, nor that any new hardware backend has been
-qualified. The next implementation step is a Level 7 miniaudio adapter that
-implements this contract and is injected into Audio Engine, followed by tests
-against the real adapter and hardware qualification per
+The fake-backend test verifies the platform-neutral `IAudioDeviceBackend`
+contract. Production output lifecycle is now managed through a separately owned
+miniaudio `ma_context` and `ma_device`, while the engine graph remains alive
+across endpoint recreation. That production path is implemented directly in
+`VoiceManagement/src/Audio/AudioEngine.cpp`; it is not yet expressed as an
+injected concrete `IAudioDeviceBackend` adapter.
+
+The current production path opens the default playback endpoint and negotiates
+float32 at the configured engine mix rate/channel count through miniaudio's
+format conversion. It does not yet expose explicit endpoint selection through
+`IAudioDeviceBackend`, nor does the fake contract test qualify native endpoint
+enumeration, hardware clocks, or every platform's unplug/driver-reset behavior.
+Those require adapter integration and hardware qualification per
 `DOC/PLATFORM_QUALIFICATION.md`.
 
-A passing fake contract test is not proof of production backend integration or
-physical-device support.
+A passing fake contract test is not proof of complete physical-device support.
 
 
 ## Production engine lifecycle integration
