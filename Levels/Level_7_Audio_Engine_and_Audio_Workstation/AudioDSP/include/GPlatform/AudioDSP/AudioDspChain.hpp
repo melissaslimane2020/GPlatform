@@ -111,6 +111,8 @@ public:
         }
         return peak;
     }
+    [[nodiscard]] std::uint32_t ChannelCount() const noexcept { return m_channels; }
+    [[nodiscard]] std::uint32_t SampleRate() const noexcept { return m_sampleRate; }
     [[nodiscard]] std::size_t EffectCount() const noexcept { return m_count; }
     [[nodiscard]] bool GetEffectConfig(std::size_t index, EffectConfig& config) const noexcept {
         if (index >= m_count || !m_slots[index]) return false;

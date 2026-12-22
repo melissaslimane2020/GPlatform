@@ -9,6 +9,8 @@
 #include <memory>
 #include <utility>
 
+#include "GPlatform/AudioDSP/AudioDspChain.hpp"
+
 namespace GPlatform::Audio {
 
 // Fixed-capacity, frame-oriented effect rack. Configure it on a control thread,
@@ -256,5 +258,18 @@ private:
     std::atomic<std::uint64_t> m_failedEffectFrames{0};
     std::atomic<std::uint64_t> m_nonFiniteSamples{0};
 };
+
+// Adapter for the existing built-in AudioDspChain implementation. The wrapped
+// chain must outlive the rack and have exactly the declared processing channel
+// count. It lets each rack slot host the existing DSP algorithms without
+// duplicating their state or processing implementation.
+[[nodiscard]] inline bool ProcessAudioDspChainAdapter(void* userData, float* channels,
+    std::size_t channelCount) noexcept {
+    auto* chain = static_cast<AudioDspChain*>(userData);
+    if (chain == nullptr || channels == nullptr ||
+        chain->ChannelCount() != channelCount || !chain->IsValid()) return false;
+    chain->ProcessFrame(channels);
+    return true;
+}
 
 } // namespace GPlatform::Audio

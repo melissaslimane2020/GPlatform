@@ -1,4 +1,5 @@
 #include "GPlatform/AudioDSP/AudioEffectProcessingChain.hpp"
+#include "GPlatform/AudioDSP/AudioDspChain.hpp"
 
 #include <array>
 #include <cassert>
@@ -119,6 +120,35 @@ int main() {
     assert(latency.EffectCount() == 0);
     assert(latency.TotalLatencyFrames() == 0);
     assert(!latency.RemoveEffect(0));
+
+    // The rack adapter invokes the repository's actual AudioDspChain effect
+    // implementation and rejects mismatched channel contracts safely.
+    AudioDspChain builtInDsp(48000, 1);
+    AudioDspChain::EffectConfig eq;
+    eq.type = AudioDspChain::EffectType::ParametricEq;
+    std::size_t dspIndex = 0;
+    assert(builtInDsp.AddEffect(eq, dspIndex));
+    AudioEffectProcessingChain integrated(1);
+    AudioEffectProcessingChain::EffectConfig builtIn;
+    builtIn.process = GPlatform::Audio::ProcessAudioDspChainAdapter;
+    builtIn.userData = &builtInDsp;
+    builtIn.dryGain = 0.0f;
+    builtIn.wetGain = 1.0f;
+    assert(integrated.AddEffect(builtIn, index));
+    float integratedSample = 0.25f;
+    assert(integrated.ProcessFrame(&integratedSample));
+    assert(std::abs(integratedSample - 0.25f) < 1.0e-5f);
+
+    AudioDspChain mismatchedDsp(48000, 1);
+    AudioEffectProcessingChain mismatchedRack(2);
+    builtIn.userData = &mismatchedDsp;
+    builtIn.processingChannels = 2;
+    assert(mismatchedRack.AddEffect(builtIn, index));
+    std::array<float, 2> mismatchInput{0.3f, 0.4f};
+    assert(mismatchedRack.ProcessFrame(mismatchInput.data()));
+    assert(std::abs(mismatchInput[0] - 0.3f) < 1.0e-6f);
+    assert(std::abs(mismatchInput[1] - 0.4f) < 1.0e-6f);
+    assert(mismatchedRack.GetProcessingStats().failedEffectFrames == 1);
 
     AudioEffectProcessingChain::EffectConfig invalid;
     invalid.process = nullptr;
