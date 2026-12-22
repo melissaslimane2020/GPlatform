@@ -27,3 +27,6 @@ endif()
 
 # Deterministic reference math and output-quality regression oracle for Level 5.
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../RenderQuality")
+
+# GPU profiling is owned by Level 5 Diagnostics/Profiling and consumes this D3D11 device contract.
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../Diagnostics/Profiling")

@@ -6,6 +6,7 @@
 #include <limits>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -60,6 +61,10 @@ class RenderGraph final {
 public:
     using ExecuteCallback = std::function<void()>;
     using BarrierCallback = std::function<bool(const RenderBarrier&)>;
+    struct ExecutionCallbacks {
+        std::function<void(std::string_view, RenderPassHandle)> onPassBegin;
+        std::function<void(std::string_view, RenderPassHandle)> onPassEnd;
+    };
 
     [[nodiscard]] RenderResourceHandle CreateResource(RenderResourceDesc desc) {
         if (desc.name.empty() || (desc.imported && desc.initialState == RenderResourceState::Undefined)) return {};
@@ -220,15 +225,27 @@ public:
     }
 
     [[nodiscard]] bool Execute(const CompiledRenderGraph& graph,
-                                const BarrierCallback& applyBarrier = {}) const {
+                                const BarrierCallback& applyBarrier = {},
+                                const ExecutionCallbacks& callbacks = {}) const {
         for (const auto& compiled : graph.passes) {
             if (!Valid(compiled.pass)) return false;
             if (applyBarrier) {
                 for (const auto& barrier : compiled.barriersBefore)
                     if (!applyBarrier(barrier)) return false;
             }
-            const auto& callback = m_passes[compiled.pass.index].callback;
-            if (callback) callback();
+            const auto& pass = m_passes[compiled.pass.index];
+            if (callbacks.onPassBegin) callbacks.onPassBegin(pass.name, compiled.pass);
+            struct PassEnd final {
+                const std::function<void(std::string_view, RenderPassHandle)>* callback;
+                std::string_view name;
+                RenderPassHandle handle;
+                ~PassEnd() noexcept {
+                    if (callback && *callback) {
+                        try { (*callback)(name, handle); } catch (...) {}
+                    }
+                }
+            } passEnd{&callbacks.onPassEnd, pass.name, compiled.pass};
+            if (pass.callback) pass.callback();
         }
         return true;
     }

@@ -42,6 +42,21 @@ int main() {
     assert(appliedBarriers == 4);
     assert((executed == std::vector<int>{1, 2, 3}));
 
+    // Pass observers bracket the actual pass callback body and preserve compiled order.
+    std::vector<std::string> observed;
+    RenderGraph::ExecutionCallbacks observers;
+    observers.onPassBegin = [&](std::string_view name, RenderPassHandle) {
+        observed.push_back("begin:" + std::string(name));
+    };
+    observers.onPassEnd = [&](std::string_view name, RenderPassHandle) {
+        observed.push_back("end:" + std::string(name));
+    };
+    assert(graph.Execute(compiled, {}, observers));
+    assert((observed == std::vector<std::string>{
+        "begin:Geometry", "end:Geometry",
+        "begin:Lighting", "end:Lighting",
+        "begin:Present", "end:Present"}));
+
     RenderGraph invalidImported;
     assert(!invalidImported.CreateResource({"InvalidExternal", true}));
     const auto external = invalidImported.CreateResource(
