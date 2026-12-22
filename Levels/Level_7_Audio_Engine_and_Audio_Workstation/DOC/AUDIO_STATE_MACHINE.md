@@ -138,10 +138,10 @@ stateDiagram-v2
     Running --> Invalidated: device/driver invalidation detected
     Invalidated --> Closed: old endpoint quiesced and destroyed
     Closed --> Open: reopen replacement endpoint
-    Open --> Failed: open/configuration failure
-    Configured --> Failed: callback/start failure
-    CallbackAttached --> Failed: start failure
-    Failed --> Closed: cleanup
+    Closed --> Closed: Open failure, explicit error
+    Open --> Open: Configure failure, explicit error
+    Configured --> Configured: callback failure, explicit error
+    CallbackAttached --> Configured: Start failure, explicit error
     Closed --> [*]
 ```
 
@@ -320,10 +320,11 @@ previous stored state was different. A completed `Finished` handle remains
 | Voice invalidation | `GPlatform.AudioStandalone`: explicit release and engine shutdown invalidate retained handles. |
 | Decoder recovery | `GPlatform.AudioStandalone`: recovery preserves source/mix formats, cursor, and Playing/Paused state. |
 | Initial decoder rejection | `GPlatform.AudioStandalone`: malformed source produces `SourceFileRejected` and does not steal an active voice. |
-| Device recovery/backoff | `GPlatform.AudioDeviceRecovery`: worker-thread dispatch, bounded exponential retry, success, Stop cancellation, and in-flight callback quiescence. |
+| Device recovery/backoff | `GPlatform.AudioDeviceRecovery`: worker-thread dispatch, bounded exponential retry, success, Stop cancellation, in-flight callback quiescence, and non-retrying Unavailable/Interrupted probe states. |
 | Backend phase ordering | `GPlatform.AudioDeviceBackendContract`: enumerate/open/configure/callback/start/stop/close ordering, clock generation, and idempotent close. |
 
-The state-machine regression added with this document verifies that an explicitly
-released/invalidated voice cannot be resurrected by `RecoverDecoder()`. Run the
+The voice-state regression verifies that explicitly released/invalidated and
+finished voices cannot be resurrected by `RecoverDecoder()`. The recovery-monitor
+regression verifies that Unavailable and Interrupted probes do not start recovery. Run the
 Level 7 audio-only configure/build/CTest commands in the Level 7 README. Do not
 trigger GitHub Actions or any other workflow as part of this verification.
