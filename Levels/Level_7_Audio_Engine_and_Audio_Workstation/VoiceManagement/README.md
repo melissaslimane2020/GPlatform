@@ -122,6 +122,17 @@ Voice Management هو النظام المسؤول عن إنشاء الأصوات
 
 لا يجوز الاعتماد على Note Number وحده لتحديد Voice عند وجود نغمات متكررة من المفتاح نفسه أو أحداث متداخلة. يجب توفير آلية مطابقة تضمن أن Note Off أو أوامر التعبير تستهدف الأداء المقصود.
 
+### 4.1.1 Generation tokens and ABA prevention
+
+The runtime identity is an opaque, process-wide 64-bit generation token allocated from a monotonic sequence shared by all `AudioEngine` instances. A token is never recycled after release, slot reuse, or engine destruction. The C ABI returns the same token exposed by the underlying `AudioVoice::GetId()`; it must not maintain a second per-engine ID counter.
+
+Identity allocation uses a saturating compare/exchange loop. The final non-zero value may be issued once; the allocator then enters a permanent exhausted state and returns zero. It must never wrap to one. An engine whose engine identity cannot be allocated fails initialization, and a voice whose identity cannot be allocated fails admission before native resources are published.
+
+A pooled `AudioVoiceState` receives a fresh token on every reservation. A stale C++ handle keeps its shared state reference and therefore prevents that pool slot from being reused while the handle exists. After release, lifecycle validation rejects the old handle. C ABI lookup additionally requires the exact token to remain present in that engine's live-voice map. Consequently, an old token cannot address a replacement voice, including after slot reuse or across different engine instances.
+
+The identity allocator's saturation boundary and the C ABI stale-token behavior are covered by deterministic tests. The 64-bit token is an opaque handle, not an array index or a promise that identities are contiguous.
+
+
 ### 4.2 دورة الحياة
 
 يجب أن يمر الصوت بدورة حياة معرفة صراحة، مع السماح بالاختلافات التي تتطلبها أنواع المصادر المختلفة:
