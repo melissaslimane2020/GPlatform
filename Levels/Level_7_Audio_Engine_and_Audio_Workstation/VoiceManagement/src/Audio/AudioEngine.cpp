@@ -67,12 +67,6 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #include <limits>
 #include <fstream>
 #include <iomanip>
-#if defined(__ANDROID__)
-#include <pthread.h>
-#endif
-#if defined(__ANDROID__) && defined(GPLATFORM_ANDROID_TRACE_INSTRUMENTATION)
-#include <android/trace.h>
-#endif
 namespace GPlatform::Audio::Detail {
 struct AudioEngineState;
 static void DestroyOutputDevice(AudioEngineState& state) noexcept;
@@ -329,6 +323,9 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
     *inputFrames = hasInput ? frames : 0;
     *outputFrames = frames;
 }
+static_assert(noexcept(AudioTimelineSourceProcess(nullptr, nullptr, nullptr, nullptr, nullptr)));
+static_assert(noexcept(AudioBusDspProcess(nullptr, nullptr, nullptr, nullptr, nullptr)));
+
 static const ma_node_vtable gAudioBusDspVtable{
     AudioBusDspProcess, nullptr, 1, 1,
     MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT
