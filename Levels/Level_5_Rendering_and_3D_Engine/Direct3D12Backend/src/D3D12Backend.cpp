@@ -10,12 +10,12 @@ bool D3D12Backend::Initialize() noexcept {
     if (m_initialized) return CheckRenderThread();
     Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
     if (FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)))) return false;
-    HRESULT result = E_FAIL;
-    if (!m_forceWarp) result = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
-    if (FAILED(result)) {
+    if (m_forceWarp) {
         Microsoft::WRL::ComPtr<IDXGIAdapter> warp;
         if (FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))) ||
             FAILED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device)))) return false;
+    } else if (FAILED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device)))) {
+        return false; // Never silently replace a requested hardware device with WARP.
     }
     D3D12_COMMAND_QUEUE_DESC q{};
     q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -58,14 +58,8 @@ bool D3D12Backend::CreateBuffer(const BackendBufferDesc& d, const void* initialD
 bool D3D12Backend::CreateTexture(const D3D12TextureDesc& d, BackendResourceHandle* output) noexcept {
     if (!IsReady() || !CheckRenderThread() || !output || d.width == 0 || d.height == 0 ||
         d.arraySize == 0 || d.mipLevels == 0 || d.format == DXGI_FORMAT_UNKNOWN) return false;
-    if ((d.heapType == D3D12_HEAP_TYPE_UPLOAD &&
-         (d.initialState != D3D12_RESOURCE_STATE_GENERIC_READ || d.flags != D3D12_RESOURCE_FLAG_NONE)) ||
-        (d.heapType == D3D12_HEAP_TYPE_READBACK &&
-         (d.initialState != D3D12_RESOURCE_STATE_COPY_DEST || d.flags != D3D12_RESOURCE_FLAG_NONE)) ||
-        (d.heapType != D3D12_HEAP_TYPE_DEFAULT && d.heapType != D3D12_HEAP_TYPE_UPLOAD &&
-         d.heapType != D3D12_HEAP_TYPE_READBACK)) return false;
     D3D12_HEAP_PROPERTIES heap{};
-    heap.Type = d.heapType; heap.CreationNodeMask = 1; heap.VisibleNodeMask = 1;
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT; heap.CreationNodeMask = 1; heap.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC desc{};
     desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
     desc.Width = d.width; desc.Height = d.height; desc.DepthOrArraySize = d.arraySize;
