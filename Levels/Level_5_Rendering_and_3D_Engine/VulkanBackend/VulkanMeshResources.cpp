@@ -124,7 +124,7 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
         return false;
     }
     std::memcpy(mapped, vertexData, static_cast<std::size_t>(vertexBytes));
-    std::memcpy(static_cast<std::byte*>(mapped) + indexOffset, indexData, static_cast<std::size_t>(indexBytes));
+    std::memcpy(static_cast<std::byte*>(mapped) + static_cast<std::size_t>(indexOffset), indexData, static_cast<std::size_t>(indexBytes));
     if ((staging.memoryProperties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
         VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
         range.memory = staging.memory;
@@ -140,9 +140,9 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
 
     const auto destinationMemory = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     if (!CreateBuffer(vertexBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                      0, destinationMemory, output.vertex) ||
+                      destinationMemory, destinationMemory, output.vertex) ||
         !CreateBuffer(indexBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                      0, destinationMemory, output.index)) {
+                      destinationMemory, destinationMemory, output.index)) {
         DestroyBuffer(staging);
         DestroyBuffer(output.vertex);
         DestroyBuffer(output.index);
