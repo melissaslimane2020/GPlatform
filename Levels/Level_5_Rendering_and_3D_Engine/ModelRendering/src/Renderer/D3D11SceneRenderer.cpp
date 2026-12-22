@@ -125,7 +125,10 @@ bool D3D11SceneRenderer::Initialize() noexcept
         skinningDescription.ByteWidth = sizeof(SkinningConstants);
         skinningDescription.Usage = D3D11_USAGE_DEFAULT;
         skinningDescription.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        if (!m_core.CreateBuffer(skinningDescription, nullptr, &m_skinningConstantBuffer)) return false;
+        SkinningConstants disabledSkinning{};
+        D3D11_SUBRESOURCE_DATA skinningInitialData{};
+        skinningInitialData.pSysMem = &disabledSkinning;
+        if (!m_core.CreateBuffer(skinningDescription, &skinningInitialData, &m_skinningConstantBuffer)) return false;
 
         D3D11_SAMPLER_DESC samplerDescription{};
         samplerDescription.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
