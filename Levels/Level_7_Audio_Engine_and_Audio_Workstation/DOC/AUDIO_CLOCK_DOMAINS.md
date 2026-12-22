@@ -52,3 +52,20 @@ The device callback performs bounded atomic counter updates and a monotonic
 timestamp sample after rendering its output block. It does not acquire the engine
 mutex, allocate, log, or access workstation state. Snapshots and mappings are
 queried or evaluated off the real-time callback thread.
+
+## Frame position to time
+
+Frame-to-time conversion is defined from an **absolute** frame position and its
+sample rate. The canonical representation is the exact rational pair
+`wholeSeconds + fractionalFrames / sampleRate`, exposed as
+`AudioFrameTime` by `AudioFrameToTime` and `AudioClockPosition::Time()`.
+The integer quotient and remainder preserve the exact frame boundary; conversion
+to `double` seconds is only a presentation convenience.
+
+Do not advance a clock by repeatedly adding a rounded callback duration (for
+example, a truncated nanosecond count for every 128-frame block). Always derive
+the timestamp from the cumulative absolute frame position. This prevents
+per-callback rounding error from accumulating. `AudioFrameTime::ToNanoseconds`
+is an explicitly lossy floor conversion for APIs that require integer
+nanoseconds; keep the rational value as the source of truth. Invalid sample
+rates and nanosecond overflow are reported as failures.
