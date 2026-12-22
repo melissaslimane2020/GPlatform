@@ -1,8 +1,12 @@
 add_library(GPlatformLocalizationEditor INTERFACE)
 add_library(GPlatform::LocalizationEditor ALIAS GPlatformLocalizationEditor)
+set_target_properties(GPlatformLocalizationEditor PROPERTIES EXPORT_NAME LocalizationEditor)
 target_compile_features(GPlatformLocalizationEditor INTERFACE cxx_std_20)
 target_include_directories(GPlatformLocalizationEditor INTERFACE "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>" "$<INSTALL_INTERFACE:include>")
-target_link_libraries(GPlatformLocalizationEditor INTERFACE GPlatformLocalizationRuntime)
+target_link_libraries(GPlatformLocalizationEditor INTERFACE
+    $<BUILD_INTERFACE:GPlatformLocalizationRuntime>
+    $<INSTALL_INTERFACE:GPlatform::LocalizationRuntime>
+)
 install(TARGETS GPlatformLocalizationEditor EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY include/GPlatform/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform)
 if(GPLATFORM_BUILD_TESTS)

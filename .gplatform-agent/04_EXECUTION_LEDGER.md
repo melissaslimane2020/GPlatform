@@ -270,4 +270,26 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `f003879e861fc3d464665c4aa1e1fdd92277232a` (`Install all Runtime public header roots`). Remote `main` was re-read at that SHA; RuntimeBuild and the ledger were fetched again, and all thirteen header install rules were confirmed.
+
+
+## 2026-12-22 — Localization package export identity
+
+### Baseline and root cause
+- Re-read remote `main`: `f003879e861fc3d464665c4aa1e1fdd92277232a`.
+- LocalizationRuntime already installed its static library and public headers into `GPlatformRuntimeTargets`, and LocalizationEditor already installed its interface target. However, neither target set `EXPORT_NAME` to match its build-tree alias. The installed names would therefore differ from `GPlatform::LocalizationRuntime` and `GPlatform::LocalizationEditor`.
+- LocalizationEditor also exported a build-tree target reference (`GPlatformLocalizationRuntime`) directly rather than the installed target identity.
+- The Android native CMake entry point was inspected and already includes and links the shared Level 6 LocalizationRuntime implementation; no Android-only duplicate was needed.
+
+### Implementation
+- Set the export names to `LocalizationRuntime` and `LocalizationEditor`, matching the existing public aliases.
+- Changed LocalizationEditor's link interface to use the build-tree target while building and `GPlatform::LocalizationRuntime` in installed exports.
+
+### Verification
+- Executed the isolated installed-package fixture with CMake 3.31.6 and GNU C++ 14.2.0, extended to install and import LocalizationRuntime and LocalizationEditor. The external consumer found `GPlatform::LocalizationEditor`, transitively resolved `GPlatform::LocalizationRuntime` and nlohmann_json, linked, and executed successfully (exit status 0).
+- This verifies the package export contract model, not the actual GPlatform native build.
+- Full Windows/MSVC build, Android NDK build, and full CTest: NOT RUN.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.
