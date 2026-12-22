@@ -24,9 +24,13 @@ Include `GPlatform/Renderer/RenderGraph.hpp` and link
 
 ## Dependency and barrier semantics
 
-Resource declarations are processed in pass-registration order to establish hazards:
-read-after-write, write-after-read, and write-after-write. Explicit dependencies can
-add ordering constraints; any resulting cycle is reported by `Compile`.
+Explicit dependencies are topologically resolved first. Resource hazards are then
+inferred in that order, with pass-registration order used as the stable tie-breaker
+for otherwise independent passes. This permits a consumer to be registered before its
+producer when an explicit dependency declares that ordering. The graph derives
+read-after-write, write-after-read, and write-after-write edges; any resulting cycle
+is reported by `Compile`. A transient read with no earlier producer in the resolved
+order is rejected.
 
 A read of a transient resource before its first write is invalid. Imported resources
 are considered initialized in their declared initial state. A transient resource's
