@@ -21,6 +21,27 @@ if(GPLATFORM_BUILD_TESTS)
         LABELS "foundation;security;authorization;unit"
         TIMEOUT 30
     )
+
+    if(TARGET GPlatformLevel1EventBus)
+        add_executable(GPlatformFoundationSecurityEventBusIntegrationTests
+            tests/IntegrationFaultInjectionTests.cpp)
+        target_link_libraries(GPlatformFoundationSecurityEventBusIntegrationTests PRIVATE
+            GPlatformLevel1FoundationSecurity
+            GPlatformLevel1EventBus
+        )
+        target_compile_features(GPlatformFoundationSecurityEventBusIntegrationTests PRIVATE cxx_std_20)
+        if(MSVC)
+            target_compile_options(GPlatformFoundationSecurityEventBusIntegrationTests PRIVATE
+                /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+        else()
+            target_compile_options(GPlatformFoundationSecurityEventBusIntegrationTests PRIVATE
+                -Wall -Wextra -Wpedantic -UNDEBUG)
+        endif()
+        add_test(NAME GPlatform.FoundationSecurity.EventBusIntegration.FaultInjection
+            COMMAND GPlatformFoundationSecurityEventBusIntegrationTests)
+        set_tests_properties(GPlatform.FoundationSecurity.EventBusIntegration.FaultInjection
+            PROPERTIES LABELS "foundation;security;eventbus;integration;fault-injection" TIMEOUT 30)
+    endif()
 endif()
 
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
