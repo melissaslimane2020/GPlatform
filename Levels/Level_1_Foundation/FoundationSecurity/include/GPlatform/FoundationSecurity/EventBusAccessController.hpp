@@ -95,7 +95,7 @@ public:
         const std::string resource = "workspace/" + workspace + "/event/" +
             request.eventType + "/channel/" + request.channel;
         const AuthorizationRequest authorization{
-            resolved.subject, resolved.tenant, action, resource
+            resolved.subject, resolved.tenant, std::string(action), resource
         };
         const auto decision = policy_.Evaluate(resolved, authorization, sessions_);
         if (!decision.allowed()) {
