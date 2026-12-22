@@ -18,8 +18,9 @@ Include `GPlatform/Renderer/RenderGraph.hpp` and link
 - `DependsOn(pass, prerequisite)` adds an explicit ordering edge.
 - `Compile` validates resource initialization, derives RAW/WAR/WAW hazards, performs
   stable topological sorting, rejects cycles, and emits barriers before each pass.
-- `Execute` invokes callbacks in the compiled order. A backend integration should
-  apply each pass's `barriersBefore` before invoking that pass callback.
+- `Execute` invokes the optional backend barrier callback for every `barriersBefore`
+  record, then invokes the pass callback. Returning `false` from the barrier callback
+  aborts execution before that pass.
 
 ## Dependency and barrier semantics
 
