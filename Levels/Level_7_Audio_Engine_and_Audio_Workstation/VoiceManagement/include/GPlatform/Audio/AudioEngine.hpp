@@ -80,7 +80,11 @@ struct AudioEngineConfig {
     unsigned int maxBuses = 64;
     unsigned int commandQueueCapacity = 256; // Power of two, range 2..1024.
     unsigned int maxCommandsPerCallback = 32;
+    // Hard upper bound for frames rendered by one native device callback.
+    unsigned int maxCallbackFrames = 1024;
     unsigned int maxVoices = 256;
+    // Per-bus effect limit; cannot exceed AudioDspChain::MaxEffects (8).
+    unsigned int maxEffectsPerBus = 8;
     // Native miniaudio listener count (1..4). Sounds may pin to one listener or use closest-listener mode.
     unsigned int maxListeners = 4;
     // Maximum number of inactive voice-state objects retained for reuse.
