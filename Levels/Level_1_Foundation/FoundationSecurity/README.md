@@ -44,11 +44,9 @@ or tamper-evident durable audit sink yet. The bounded audit buffer discards its
 oldest records when full; hosts must export records to a protected append-only
 store and alert on export failures before claiming compliance retention.
 
-The EventBus adapter currently audits its success paths, identity-provider
-authentication failures, and unauthenticated authorization attempts. Other
-authorization rejection paths are fail-closed but are not all yet emitted to the
-audit buffer. Audit export, mandatory-audit enforcement, and backpressure policy
-remain integration work. Do not treat the in-memory buffer as a forensic source
+The EventBus adapter records successful authentication, failed authentication,
+successful authorization, and authorization rejection paths. Audit export,
+mandatory-audit enforcement, and backpressure policy remain integration work. Do not treat the in-memory buffer as a forensic source
 across process restarts.
 
 ## Tests
