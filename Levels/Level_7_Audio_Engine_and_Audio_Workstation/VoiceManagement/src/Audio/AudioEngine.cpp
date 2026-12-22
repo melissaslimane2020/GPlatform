@@ -541,6 +541,9 @@ struct AudioVoiceState {
     std::atomic_bool initialized{false};
     bool nonSpatialInitialized = false;
     std::uint64_t memoryReservationBytes = 0;
+    std::uint64_t memoryDecoderReservationBytes = 0;
+    std::uint64_t memoryStateReservationBytes = 0;
+    std::uint64_t memorySpatialReservationBytes = 0;
     bool memoryReservationActive = false;
     bool lifecycleRegistered = false;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
@@ -1095,6 +1098,12 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
                 ? budget.committedBytes - memoryReservationBytes : budget.engineOwnedBytes;
             budget.reservedVoiceBytes = budget.reservedVoiceBytes >= memoryReservationBytes
                 ? budget.reservedVoiceBytes - memoryReservationBytes : 0;
+            budget.decoderReservationBytes = budget.decoderReservationBytes >= memoryDecoderReservationBytes
+                ? budget.decoderReservationBytes - memoryDecoderReservationBytes : 0;
+            budget.voiceStateReservationBytes = budget.voiceStateReservationBytes >= memoryStateReservationBytes
+                ? budget.voiceStateReservationBytes - memoryStateReservationBytes : 0;
+            budget.spatialStateReservationBytes = budget.spatialStateReservationBytes >= memorySpatialReservationBytes
+                ? budget.spatialStateReservationBytes - memorySpatialReservationBytes : 0;
             if (budget.currentVoiceReservations != 0) --budget.currentVoiceReservations;
             if (streamSource) {
                 if (budget.streamVoiceReservations != 0) --budget.streamVoiceReservations;
@@ -1103,6 +1112,9 @@ void AudioVoiceState::DestroyLocked(bool duringEngineShutdown) noexcept {
         }
         memoryReservationActive = false;
         memoryReservationBytes = 0;
+        memoryDecoderReservationBytes = 0;
+        memoryStateReservationBytes = 0;
+        memorySpatialReservationBytes = 0;
     }
 }
 void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState>& engine) noexcept {
@@ -1114,7 +1126,9 @@ void AudioVoiceState::ResetForReuseLocked(const std::shared_ptr<AudioEngineState
     sourcePath.clear(); sourceFormat = {}; metadata = {}; lastError = {}; busName.clear();
     streamSource = false; looping = false; minDistance = 1.0f; dopplerFactor = 1.0f;
     initialized.store(false, std::memory_order_release); nonSpatialInitialized = false;
-    memoryReservationBytes = 0; memoryReservationActive = false; lifecycleRegistered = false;
+    memoryReservationBytes = 0; memoryDecoderReservationBytes = 0;
+    memoryStateReservationBytes = 0; memorySpatialReservationBytes = 0;
+    memoryReservationActive = false; lifecycleRegistered = false;
     playbackState = AudioPlaybackState::Ready; priority = 1.0f; stealable = true;
     virtualizable = true; isVirtualized = false;
     concurrencySource.clear(); concurrencyCategory.clear(); concurrencyGroup.clear();
@@ -1304,16 +1318,32 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     const std::uint64_t timelineBytes = static_cast<std::uint64_t>(timelineBytesSize);
     constexpr std::uint64_t scratchStrideBytes = 64; // 32-byte max-channel block aligned to 64.
     const std::uint64_t scratchBytes = scratchStrideBytes * config.maxBuses;
-    if (timelineBytes > config.memoryBudgetBytes ||
-        scratchBytes > config.memoryBudgetBytes - timelineBytes) {
-        m_state->lastError = "Audio memory budget is too small for the configured timeline and DSP scratch buffers.";
+    const std::uint64_t dspSlotBytes = static_cast<std::uint64_t>(AudioDspChain::EffectSlotMemoryBytes());
+    const std::uint64_t dspSlotCount = static_cast<std::uint64_t>(config.maxBuses) * config.maxEffectsPerBus;
+    if (dspSlotCount != 0 && dspSlotBytes >
+        (std::numeric_limits<std::uint64_t>::max)() / dspSlotCount) {
+        m_state->lastError = "Audio DSP memory capacity calculation overflowed.";
         return false;
     }
+    const std::uint64_t dspCapacityBytes = dspSlotCount * dspSlotBytes;
+    const std::uint64_t reverbCapacityBytes = dspSlotCount *
+        static_cast<std::uint64_t>(AudioDspChain::ReverbStateMemoryBytes());
+    if (timelineBytes > config.memoryBudgetBytes ||
+        scratchBytes > config.memoryBudgetBytes - timelineBytes ||
+        dspCapacityBytes > config.memoryBudgetBytes - timelineBytes - scratchBytes) {
+        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP scratch and configured DSP/reverb effect capacity.";
+        return false;
+    }
+    const std::uint64_t engineOwnedBytes = timelineBytes + scratchBytes + dspCapacityBytes;
     m_state->memoryBudgetStats = {};
     m_state->memoryBudgetStats.budgetBytes = config.memoryBudgetBytes;
-    m_state->memoryBudgetStats.engineOwnedBytes = timelineBytes + scratchBytes;
-    m_state->memoryBudgetStats.committedBytes = timelineBytes + scratchBytes;
-    m_state->memoryBudgetStats.peakCommittedBytes = timelineBytes + scratchBytes;
+    m_state->memoryBudgetStats.timelineBufferBytes = timelineBytes;
+    m_state->memoryBudgetStats.dspScratchBytes = scratchBytes;
+    m_state->memoryBudgetStats.dspEffectCapacityBytes = dspCapacityBytes;
+    m_state->memoryBudgetStats.reverbStateCapacityBytes = reverbCapacityBytes;
+    m_state->memoryBudgetStats.engineOwnedBytes = engineOwnedBytes;
+    m_state->memoryBudgetStats.committedBytes = engineOwnedBytes;
+    m_state->memoryBudgetStats.peakCommittedBytes = engineOwnedBytes;
     m_state->streamVoiceReservationBytes = config.streamVoiceReservationBytes;
     m_state->decodedVoiceReservationBytes = config.decodedVoiceReservationBytes;
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
@@ -2112,8 +2142,19 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     const ma_uint32 flags = options.stream ? MA_SOUND_FLAG_STREAM : 0;
     const auto busIt = m_state->buses.find(selectedBus);
     if (busIt == m_state->buses.end() || !busIt->second->initialized) { m_state->lastError = "Resolved voice routing bus does not exist."; m_state->lastErrorInfo = {AudioPlaybackErrorCode::BusUnavailable, 0, m_state->lastError, utf8Path}; return {}; }
-    const std::uint64_t reservationBytes = options.stream
+    const std::uint64_t decoderReservationBytes = options.stream
         ? m_state->streamVoiceReservationBytes : m_state->decodedVoiceReservationBytes;
+    const std::uint64_t voiceStateReservationBytes =
+        static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState));
+    const std::uint64_t spatialStateReservationBytes = options.spatialized
+        ? static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState)) : 0;
+    if (decoderReservationBytes > (std::numeric_limits<std::uint64_t>::max)() -
+        voiceStateReservationBytes) {
+        m_state->lastError = "Audio voice memory reservation calculation overflowed.";
+        m_state->lastErrorInfo = {AudioPlaybackErrorCode::MemoryBudgetExceeded, 0, m_state->lastError, utf8Path};
+        return {};
+    }
+    const std::uint64_t reservationBytes = decoderReservationBytes + voiceStateReservationBytes;
     auto& memoryBudget = m_state->memoryBudgetStats;
     if (reservationBytes > memoryBudget.budgetBytes ||
         memoryBudget.committedBytes > memoryBudget.budgetBytes - reservationBytes) {
@@ -2125,9 +2166,15 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         return {};
     }
     voice->memoryReservationBytes = reservationBytes;
+    voice->memoryDecoderReservationBytes = decoderReservationBytes;
+    voice->memoryStateReservationBytes = voiceStateReservationBytes;
+    voice->memorySpatialReservationBytes = spatialStateReservationBytes;
     voice->memoryReservationActive = true;
     memoryBudget.committedBytes += reservationBytes;
     memoryBudget.reservedVoiceBytes += reservationBytes;
+    memoryBudget.decoderReservationBytes += decoderReservationBytes;
+    memoryBudget.voiceStateReservationBytes += voiceStateReservationBytes;
+    memoryBudget.spatialStateReservationBytes += spatialStateReservationBytes;
     ++memoryBudget.currentVoiceReservations;
     if (options.stream) ++memoryBudget.streamVoiceReservations;
     else ++memoryBudget.decodedVoiceReservations;
