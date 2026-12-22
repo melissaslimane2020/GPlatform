@@ -6,8 +6,12 @@ namespace GPlatform::Audio {
 
 void AudioQualityDiagnostics::UpdateMaximum(std::atomic<float>& target, float value) noexcept {
     float current = target.load(std::memory_order_relaxed);
-    while (value > current && !target.compare_exchange_weak(
-        current, value, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+    // Diagnostics are best-effort on the real-time path. A single strong CAS
+    // keeps contention from turning a metrics update into an unbounded retry.
+    if (value > current) {
+        (void)target.compare_exchange_strong(
+            current, value, std::memory_order_relaxed, std::memory_order_relaxed);
+    }
 }
 
 void AudioQualityDiagnostics::ProcessBlock(float* samples, std::size_t frameCount,
