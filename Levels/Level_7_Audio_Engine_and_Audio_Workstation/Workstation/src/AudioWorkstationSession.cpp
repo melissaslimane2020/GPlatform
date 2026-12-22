@@ -260,11 +260,13 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
         if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || (clip.sourceAssetId.empty() && !ValidProjectUri(clip.sourceUri)) ||
             clip.sourceAssetId.size() > 512 || clip.sourceFingerprint.size() > 256 ||
             clip.sourceSampleRate < 8000 || clip.sourceSampleRate > 384000 || clip.sourceFrameRemainder >= sampleRate ||
+            clip.durationFrames == 0 ||
+            clip.timelineStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
+            !ConvertAudioFrameDeltaWithRemainder(clip.durationFrames, sampleRate, clip.sourceSampleRate, clip.sourceFrameRemainder, sourceDurationFrames, ignoredRemainder) ||
+            sourceDurationFrames == 0 ||
+            clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - sourceDurationFrames ||
             !IsValidAudioFrameRange(clip.timelineStartFrame, clip.timelineStartFrame + clip.durationFrames) ||
             !IsValidAudioFrameRange(clip.sourceStartFrame, clip.sourceStartFrame + sourceDurationFrames) ||
-            !ConvertAudioFrameDeltaWithRemainder(clip.durationFrames, sampleRate, clip.sourceSampleRate, clip.sourceFrameRemainder, sourceDurationFrames, ignoredRemainder) || sourceDurationFrames == 0 ||
-            clip.timelineStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
-            clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - sourceDurationFrames ||
             !ValidMix(clip.gain, 0.0f, 16.0f) || !ValidMix(clip.pan, -1.0f, 1.0f) ||
             !clipIds.insert(clip.id).second) {
             SetError(error, "Clip identity, source URI, range, or gain/pan is invalid.");
