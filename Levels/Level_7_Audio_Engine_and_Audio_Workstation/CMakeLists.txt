@@ -44,6 +44,17 @@ install(TARGETS
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 
+# Android's native C ABI shim is a separately consumable runtime artifact. Add it
+# to the same export only on NDK builds, where the target is actually defined.
+if(TARGET GPlatformAndroidAudio)
+    set_target_properties(GPlatformAndroidAudio PROPERTIES EXPORT_NAME AndroidAudio)
+    install(TARGETS GPlatformAndroidAudio
+        EXPORT GPlatformAudioTargets
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
+
 set(_gplatform_audio_cmake_install_dir "${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformAudio")
 configure_package_config_file(
     "${PROJECT_SOURCE_DIR}/cmake/GPlatformAudioConfig.cmake.in"
