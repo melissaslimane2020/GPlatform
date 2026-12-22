@@ -173,7 +173,8 @@ public:
                 if (previous.seen && previous.state != nextState) {
                     compiled.barriersBefore.push_back({{access.resource}, previous.state, nextState,
                                                        RenderBarrierKind::Transition});
-                } else if (previous.seen && previous.wasWrite && access.write &&
+                } else if (previous.seen && previous.wasWrite &&
+                           previous.state == RenderResourceState::UnorderedAccess &&
                            nextState == RenderResourceState::UnorderedAccess) {
                     compiled.barriersBefore.push_back({{access.resource}, nextState, nextState,
                                                        RenderBarrierKind::UnorderedAccess});
