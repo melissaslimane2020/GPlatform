@@ -65,3 +65,27 @@ For each task append:
 - review findings;
 - commit SHA and remote-main verification;
 - remaining blockers and next dependency.
+
+
+## Phase 1 — Repository Intelligence
+
+### Snapshot
+- Branch: `main`
+- Baseline SHA: `e74cfb3721fecc0ac156013eb6e80268af099c7e`
+- Recursive Git tree: 2,675 entries (1,678 files, 997 tree entries), not truncated.
+- All 11 level directories were present.
+- The inventory report is `.gplatform-agent/05_REPOSITORY_INTELLIGENCE.md`.
+
+### Evidence and findings
+- Read the domain ownership/runtime contract, test ownership policy, root CMake, root repository-layout verifier, Level 1/2/3/6/7/9 documentation, and relevant module CMake files.
+- Derived a per-level file and candidate module-directory inventory; the report records the counting method and Level 9 root-owned ScreenRecorder exception.
+- Identified a duplicate `GPlatform::CoreEngineRuntime` CMake alias between Level 1 and Level 6. An isolated CMake 3.31.6 duplicate-alias reproduction failed as expected; the full GPlatform configure was not run.
+- Identified that the existing root-layout verifier rejected the already-delivered `.gplatform-agent/` package. This delivery adds the directory and exactly six known Markdown files to the explicit allowlist; product code remains restricted to `Levels/`.
+- Identified 13 byte-identical JobSystem/StandaloneEngine test-source pairs and recorded their active-target ownership distinction.
+- Reviewed both workflow files; both use `workflow_dispatch`. No Actions workflow was triggered.
+
+### Validation limits
+- Full GPlatform CMake configure/build: NOT RUN.
+- CTest: NOT RUN.
+- Windows/MSVC, Android NDK, hardware and package-consumer validation: NOT RUN.
+- Phase 1 remains PARTIAL until target/source/test dependency mapping is complete and the P0 alias collision is resolved.

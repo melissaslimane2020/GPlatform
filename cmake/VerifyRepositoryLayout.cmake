@@ -6,9 +6,10 @@ endif()
 file(REAL_PATH "${REPOSITORY_ROOT}" _root)
 
 # Explicit top-level directory allowlist. .git is repository metadata only;
-# .github is automation metadata; cmake contains repository-level build checks
-# and package-config templates; Levels is the sole product/system tree.
-set(_allowed_root_directories ".git" ".github" "cmake" "Levels")
+# .github is automation metadata; .gplatform-agent contains only the explicitly
+# allowlisted ChatGPT agent knowledge files; cmake contains repository-level
+# build checks and package-config templates; Levels is the sole product/system tree.
+set(_allowed_root_directories ".git" ".github" ".gplatform-agent" "cmake" "Levels")
 file(GLOB _root_children LIST_DIRECTORIES TRUE "${_root}/*" "${_root}/.*")
 foreach(_child IN LISTS _root_children)
     if(IS_DIRECTORY "${_child}")
@@ -24,6 +25,12 @@ endforeach()
 set(_allowed_root_files
     ".gitattributes"
     ".gitignore"
+    ".gplatform-agent/00_CHATGPT_PROJECT_INSTRUCTIONS.md"
+    ".gplatform-agent/01_AGENT_CONSTITUTION.md"
+    ".gplatform-agent/02_REPOSITORY_MAP.md"
+    ".gplatform-agent/03_ARCHITECTURE_AND_ENGINEERING_STANDARDS.md"
+    ".gplatform-agent/04_EXECUTION_LEDGER.md"
+    ".gplatform-agent/05_REPOSITORY_INTELLIGENCE.md"
     "ARCHITECTURE_BASELINE_2026-12-21.md"
     "CMakeLists.txt"
     "FBI.MD"
