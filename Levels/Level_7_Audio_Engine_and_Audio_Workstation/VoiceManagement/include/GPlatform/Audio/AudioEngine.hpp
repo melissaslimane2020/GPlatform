@@ -729,7 +729,10 @@ public:
         std::uint64_t& framesWritten) noexcept;
     [[nodiscard]] AudioPcmBufferStats GetTimelinePcmBufferStats() const noexcept;
     [[nodiscard]] bool ClearTimelinePcmBuffer() noexcept;
+    // Returns UINT64_MAX after terminal clock exhaustion; use TryGet... to
+    // distinguish exhaustion from a valid frame position without a sentinel.
     [[nodiscard]] std::uint64_t GetTimelineMixFramePosition() const noexcept;
+    [[nodiscard]] bool TryGetTimelineMixFramePosition(std::uint64_t& framePosition) const noexcept;
     [[deprecated("Use GetTimelineMixFramePosition; this is not a device clock")]]
     [[nodiscard]] std::uint64_t GetTimelineDeviceFramePosition() const noexcept;
     [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
