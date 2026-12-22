@@ -4,7 +4,8 @@
 #include "GPlatform/Scene/WorldSpatialIndex.hpp"
 
 #include <array>
-#include <optional>\n#include <vector>
+#include <optional>
+#include <vector>
 
 namespace GPlatform::Renderer
 {
@@ -15,7 +16,11 @@ namespace GPlatform::Renderer
     public:
         using Matrix4 = std::array<float, 16>;
 
-        // CPU broad-phase candidates from Level 3. Feed the returned regions\n        // into scene visibility/frustum processing; no graphics API is involved.\n        [[nodiscard]] static std::vector<Scene::WorldSpatialEntry> QuerySpatialCandidates(\n            const Scene::WorldSpatialIndex& index,\n            const Scene::WorldSpatialBounds& viewBounds);
+        // CPU broad-phase candidates from Level 3. Feed the returned regions
+        // into scene visibility/frustum processing; no graphics API is involved.
+        [[nodiscard]] static std::vector<Scene::WorldSpatialEntry> QuerySpatialCandidates(
+            const Scene::WorldSpatialIndex& index,
+            const Scene::WorldSpatialBounds& viewBounds);
 
         // Converts a mesh-local AABB to a conservative world-space AABB by
         // transforming all eight corners. Returns nullopt for invalid input.
