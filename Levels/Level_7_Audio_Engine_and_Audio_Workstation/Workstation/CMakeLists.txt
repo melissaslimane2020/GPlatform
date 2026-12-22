@@ -9,6 +9,7 @@ add_library(GPlatform::AudioWorkstation ALIAS GPlatformAudioWorkstation)
 target_include_directories(GPlatformAudioWorkstation
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(GPlatformAudioWorkstation PUBLIC cxx_std_20)
