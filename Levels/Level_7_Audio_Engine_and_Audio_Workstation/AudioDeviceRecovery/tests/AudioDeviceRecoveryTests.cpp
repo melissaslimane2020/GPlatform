@@ -118,6 +118,32 @@ int main() {
     assert(recovered.consecutiveFailures == 0);
     successfulMonitor.Stop();
 
+    // Unavailable and intentionally interrupted endpoints are polled, not
+    // repeatedly reopened. Recovery starts only after a Stopped probe.
+    for (const auto probeResult : {AudioDeviceProbeResult::Unavailable,
+             AudioDeviceProbeResult::Interrupted}) {
+        AudioDeviceRecoveryMonitor passiveMonitor;
+        auto passivePolicy = policy;
+        passivePolicy.healthyProbeInterval = 10ms;
+        std::atomic<unsigned> passiveRecoveries{0};
+        assert(passiveMonitor.Start(
+            [probeResult] { return probeResult; },
+            [&] { ++passiveRecoveries; return std::string{}; }, passivePolicy));
+        assert(WaitUntil([&] {
+            const auto current = passiveMonitor.GetStats();
+            const auto expected = probeResult == AudioDeviceProbeResult::Unavailable
+                ? AudioDeviceRecoveryState::DeviceUnavailable
+                : AudioDeviceRecoveryState::DeviceInterrupted;
+            return current.state == expected && current.detectionPasses >= 1;
+        }));
+        const auto passiveStats = passiveMonitor.GetStats();
+        assert(passiveStats.recoveryAttempts == 0);
+        assert(!passiveStats.retryPending);
+        assert(passiveRecoveries.load() == 0);
+        passiveMonitor.Stop();
+        assert(passiveMonitor.GetStats().state == AudioDeviceRecoveryState::Cancelled);
+    }
+
     // Shutdown must join an in-flight recovery callback before its captured
     // state can be destroyed. Hold recovery deliberately, race Stop from another
     // thread, and prove Stop cannot return until the callback has quiesced.
