@@ -788,3 +788,5 @@ The configured bounded voice pool is part of the fixed engine commitment: admiss
 The engine also reserves the bounded weak-reference voice registry up to `maxVoices`, and reports its actual vector capacity after reservation. Both pool and registry backing allocations are released at shutdown rather than silently retained outside the budget.
 
 - **Spatial acoustic scene data:** geometry is charged using the actual vector capacity; acoustic zones include vector capacity plus their retained name and bus-name storage. Replacing geometry/zones checks the remaining budget before ownership is transferred, and shutdown releases both backing vectors.
+
+The fixed `AudioEngineState` object is included in engine-owned memory; the four listener transforms are separately exposed as a spatial subset. The voice registry reserves one extra weak-reference slot for the brief admission interval in which a new voice is registered before its replacement victim is retired.
