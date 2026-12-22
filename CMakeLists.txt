@@ -198,6 +198,7 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Materials)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Lighting)
 # Backend-neutral extraction is configured before any graphics-specific renderer.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RenderGraph)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Viewport3D)
