@@ -96,7 +96,7 @@ The seven core system test ownership is:
 
 | System | CTest test | Notes |
 |---|---|---|
-| Engine | `GPlatform.AudioStandalone`, `GPlatform.AudioCaptureContract` | Playback conformance and capture contract; the standalone suite also exercises engine/voice behavior. |
+| Engine | `GPlatform.AudioStandalone`, `GPlatform.AudioCaptureContract`, `GPlatform.AudioDeviceBackendContract` | Playback conformance, capture behavior, and the platform-neutral device backend lifecycle contract; the standalone suite also exercises engine/voice behavior. |
 | AudioDSP | `GPlatform.AudioDSP` | DSP chain tests. |
 | AudioMixing | `GPlatform.AudioMixing` | Mixer graph/routing tests. |
 | VoiceManagement | `GPlatform.AudioStandalone` | Voice behavior is compiled into the engine translation unit and verified through engine tests; it has no separate CMake test executable today. |
