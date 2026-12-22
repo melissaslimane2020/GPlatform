@@ -70,6 +70,51 @@ namespace
         std::fill_n(output, static_cast<std::size_t>(frames) * channels, 0.0f);
     }
 
+    struct CallbackStressContext
+    {
+        std::atomic<std::uint64_t> invocations{0};
+        std::atomic<std::uint64_t> renderedFrames{0};
+        std::atomic<std::uint64_t> audibleBlocks{0};
+        std::atomic<std::uint64_t> delayedSilenceBlocks{0};
+        std::atomic<std::uint64_t> failedSourceSilenceBlocks{0};
+        std::atomic<std::uint64_t> deadlineMisses{0};
+        std::atomic<std::uint64_t> maxCallbackNanoseconds{0};
+        std::atomic<bool> decoderReady{false};
+        std::atomic<bool> sourceFailed{false};
+    };
+
+    // This deliberately small callback models the real-time boundary: the decoder,
+    // filesystem and UI workers only publish atomic state and never run in this function.
+    void CallbackStressCallback(void* opaque, float* output, std::uint32_t frames,
+        std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t) noexcept
+    {
+        const auto started = std::chrono::steady_clock::now();
+        auto* context = static_cast<CallbackStressContext*>(opaque);
+        if (context == nullptr || output == nullptr || sampleRate == 0) return;
+
+        const bool failed = context->sourceFailed.load(std::memory_order_acquire);
+        const bool ready = context->decoderReady.load(std::memory_order_acquire);
+        const bool audible = ready && !failed;
+        std::fill_n(output, static_cast<std::size_t>(frames) * channels,
+            audible ? 0.125f : 0.0f);
+        if (audible) context->audibleBlocks.fetch_add(1, std::memory_order_relaxed);
+        else if (failed) context->failedSourceSilenceBlocks.fetch_add(1, std::memory_order_relaxed);
+        else context->delayedSilenceBlocks.fetch_add(1, std::memory_order_relaxed);
+
+        context->invocations.fetch_add(1, std::memory_order_relaxed);
+        context->renderedFrames.fetch_add(frames, std::memory_order_relaxed);
+        const auto elapsed = static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - started).count());
+        auto maximum = context->maxCallbackNanoseconds.load(std::memory_order_relaxed);
+        while (elapsed > maximum &&
+            !context->maxCallbackNanoseconds.compare_exchange_weak(
+                maximum, elapsed, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+        const auto budget = static_cast<std::uint64_t>(frames) * 1000000000ull / sampleRate;
+        if (elapsed > budget)
+            context->deadlineMisses.fetch_add(1, std::memory_order_relaxed);
+    }
+
     void WriteStreamingTestWave(const std::filesystem::path& path)
     {
         constexpr std::uint32_t sampleRate = 48000;
@@ -2619,6 +2664,125 @@ int main()
         const auto afterShutdown = stressEngine.GetMemoryBudgetStats();
         assert(afterShutdown.engineOwnedBytes == 0);
         assert(afterShutdown.committedBytes == 0);
+    }
+
+    // Real-time callback stress: CPU contention, UI-like allocation/sort work,
+    // delayed decoder availability, and a source disappearing between disk reads.
+    // All blocking filesystem and decoder work stays on the worker thread; the
+    // callback only observes atomics, fills the supplied buffer, and records metrics.
+    {
+        AudioEngine stressCallbackEngine;
+        AudioEngineConfig stressCallbackConfig{};
+        stressCallbackConfig.noDevice = true;
+        stressCallbackConfig.sampleRate = 48000;
+        stressCallbackConfig.channels = 2;
+        stressCallbackConfig.maxBuses = 1;
+        stressCallbackConfig.maxCallbackFrames = 256;
+        assert(stressCallbackEngine.Initialize(stressCallbackConfig));
+
+        CallbackStressContext context;
+        assert(stressCallbackEngine.SetTimelinePcmCallback(
+            &CallbackStressCallback, &context));
+
+        const auto faultPath = std::filesystem::temp_directory_path() /
+            "gplatform-audio-callback-disk-fault.wav";
+        std::error_code faultCleanup;
+        std::filesystem::remove(faultPath, faultCleanup);
+        {
+            std::ofstream source(faultPath, std::ios::binary | std::ios::trunc);
+            assert(source);
+            std::array<char, 4096> bytes{};
+            bytes.fill(static_cast<char>(0x5a));
+            source.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            source.flush();
+            assert(source);
+        }
+
+        std::atomic<bool> running{true};
+        std::atomic<bool> begin{false};
+        std::atomic<std::uint64_t> cpuWork{0};
+        std::atomic<std::uint64_t> uiWork{0};
+        std::thread cpuWorkerA([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::uint64_t value = 0x12345678u;
+            while (running.load(std::memory_order_acquire)) {
+                value = value * 1664525u + 1013904223u;
+                cpuWork.fetch_xor(value, std::memory_order_relaxed);
+            }
+        });
+        std::thread cpuWorkerB([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            std::uint64_t value = 0x87654321u;
+            while (running.load(std::memory_order_acquire)) {
+                value ^= value << 13;
+                value ^= value >> 7;
+                value ^= value << 17;
+                cpuWork.fetch_add(value & 0xffu, std::memory_order_relaxed);
+            }
+        });
+        std::thread uiLoadWorker([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+            while (running.load(std::memory_order_acquire)) {
+                std::array<std::uint32_t, 1024> frameWork{};
+                for (std::size_t i = 0; i < frameWork.size(); ++i)
+                    frameWork[i] = static_cast<std::uint32_t>(
+                        (frameWork.size() - i) * ((i % 31u) + 1u));
+                std::sort(frameWork.begin(), frameWork.end());
+                uiWork.fetch_add(frameWork.back(), std::memory_order_relaxed);
+            }
+        });
+        std::thread decoderWorker([&] {
+            while (!begin.load(std::memory_order_acquire)) std::this_thread::yield();
+
+            // Startup decode latency is intentionally injected off the audio thread.
+            std::this_thread::sleep_for(std::chrono::milliseconds{20});
+            std::ifstream decoder(faultPath, std::ios::binary);
+            std::array<char, 256> decodedBlock{};
+            decoder.read(decodedBlock.data(), static_cast<std::streamsize>(decodedBlock.size()));
+            if (decoder.gcount() == static_cast<std::streamsize>(decodedBlock.size()))
+                context.decoderReady.store(true, std::memory_order_release);
+            decoder.close();
+
+            // Model a disk/source failure after playback has begun. The next open
+            // must fail, and the callback must continue with deterministic silence.
+            std::filesystem::remove(faultPath, faultCleanup);
+            std::this_thread::sleep_for(std::chrono::milliseconds{20});
+            std::ifstream failedRead(faultPath, std::ios::binary);
+            if (!failedRead)
+                context.sourceFailed.store(true, std::memory_order_release);
+        });
+
+        std::array<float, 256> stressOutput{};
+        begin.store(true, std::memory_order_release);
+        const auto stressEnd = std::chrono::steady_clock::now() +
+            std::chrono::milliseconds{120};
+        while (std::chrono::steady_clock::now() < stressEnd) {
+            std::uint64_t framesRead = 0;
+            assert(stressCallbackEngine.ReadPcmFrames(stressOutput.data(), 128, framesRead));
+            assert(framesRead == 128);
+        }
+
+        running.store(false, std::memory_order_release);
+        cpuWorkerA.join();
+        cpuWorkerB.join();
+        uiLoadWorker.join();
+        decoderWorker.join();
+        assert(stressCallbackEngine.SetTimelinePcmCallback(nullptr, nullptr));
+        std::filesystem::remove(faultPath, faultCleanup);
+
+        assert(cpuWork.load(std::memory_order_relaxed) != 0);
+        assert(uiWork.load(std::memory_order_relaxed) != 0);
+        assert(context.invocations.load(std::memory_order_relaxed) > 0);
+        assert(context.renderedFrames.load(std::memory_order_relaxed) >= 128);
+        assert(context.delayedSilenceBlocks.load(std::memory_order_relaxed) > 0);
+        assert(context.audibleBlocks.load(std::memory_order_relaxed) > 0);
+        assert(context.sourceFailed.load(std::memory_order_acquire));
+        assert(context.failedSourceSilenceBlocks.load(std::memory_order_relaxed) > 0);
+        // A 128-frame block at 48 kHz has a 2.667 ms callback budget.
+        assert(context.deadlineMisses.load(std::memory_order_relaxed) == 0);
+        assert(context.maxCallbackNanoseconds.load(std::memory_order_relaxed) <
+            (128ull * 1000000000ull / 48000ull));
+        stressCallbackEngine.Shutdown();
     }
 
     // Race engine shutdown against every externally admitted control path:
