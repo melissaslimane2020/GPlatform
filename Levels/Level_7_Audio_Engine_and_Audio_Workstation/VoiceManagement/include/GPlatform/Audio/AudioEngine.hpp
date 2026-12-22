@@ -622,7 +622,7 @@ public:
     // Host permission bridge: denial suspends retries; a later grant schedules endpoint recovery.
     [[nodiscard]] bool SetDeviceAccessGranted(bool granted) noexcept;
     [[nodiscard]] AudioInterruptionStats GetInterruptionStats() const noexcept;
-    // Background monitor retries the native output device after an unexpected stop.
+    // Background monitor recreates the native output endpoint after stop, invalidation, or reroute.
     [[nodiscard]] AudioDeviceRecoveryStats GetDeviceRecoveryStats() const noexcept;
     [[nodiscard]] AudioBusId CreateBus(const AudioBusConfig& config);
     [[nodiscard]] std::vector<std::string> GetBusNames() const;
