@@ -170,7 +170,10 @@ public:
             for (const auto& access : m_passes[passIndex].accesses) {
                 auto& previous = states[access.resource];
                 const auto nextState = access.state;
-                if (previous.seen && previous.state != nextState) {
+                if (!previous.seen && previous.state != nextState) {
+                    compiled.barriersBefore.push_back({{access.resource}, previous.state, nextState,
+                                                       RenderBarrierKind::Transition});
+                } else if (previous.seen && previous.state != nextState) {
                     compiled.barriersBefore.push_back({{access.resource}, previous.state, nextState,
                                                        RenderBarrierKind::Transition});
                 } else if (previous.seen && previous.wasWrite &&
