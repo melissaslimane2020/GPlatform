@@ -44,6 +44,12 @@ The consumer owns its workflow and data model; Level 7 owns the audio behavior a
 - No consumer may make Level 7 depend on its implementation. Cross-level target dependencies must remain acyclic.
 - Audio callbacks remain non-blocking and free of I/O, UI, command scheduling, unbounded allocation and waits.
 
+## Platform qualification
+
+The normative qualification protocol for physical devices/backends, audio containers and codecs, third-party plug-ins, accessibility and performance is [DOC/PLATFORM_QUALIFICATION.md](DOC/PLATFORM_QUALIFICATION.md).
+
+The protocol distinguishes implemented code from build-, runtime- and hardware-verified capabilities. A platform or format must not be advertised as supported until its evidence record passes the applicable gates. The presence of miniaudio or a platform-specific CMake branch is not proof of complete device qualification, and built-in DSP is not proof of a third-party plug-in host.
+
 ## Verification
 
 Unit tests belong to the system that owns the behavior. Cross-level tests must be explicitly labelled as integration tests and cover the matrix in [INTEGRATION_CONTRACTS.md](INTEGRATION_CONTRACTS.md).
