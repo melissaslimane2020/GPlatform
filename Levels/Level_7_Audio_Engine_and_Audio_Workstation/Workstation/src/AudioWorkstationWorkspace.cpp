@@ -301,7 +301,7 @@ bool AudioWorkstationWorkspace::IsValid(std::string* error) const {
     const auto& e = editor;
     if (e.selectionEndFrame < e.selectionStartFrame || !std::isfinite(e.horizontalZoom) ||
         e.horizontalZoom < 0.01 || e.horizontalZoom > 100000.0 ||
-        !std::isfinite(e.horizontalScroll) || e.horizontalScroll < 0.0 ||
+        !std::isfinite(e.horizontalScroll) || e.horizontalScroll < 0.0 || (e.snapEnabled && e.snapFrames == 0) ||
         (!e.selectedTrackId.empty() && !trackIds.contains(e.selectedTrackId)) ||
         (!e.selectedClipId.empty() && !clipIds.contains(e.selectedClipId))) {
         Error(error, "Persisted editor selection or viewport state is invalid.");
@@ -385,8 +385,15 @@ bool AudioWorkstationWorkspace::SetAutomationPoint(const std::string& laneId, st
 }
 
 bool AudioWorkstationWorkspace::RemoveAutomationLane(const std::string& laneId) {
+    const auto lane = std::find_if(automation.begin(), automation.end(),
+        [&](const auto& item) { return item.id == laneId; });
+    if (lane == automation.end()) return false;
+    const auto targetTrack = std::any_of(session.tracks.begin(), session.tracks.end(),
+        [&](const auto& track) { return track.id == lane->targetId; })
+        ? lane->targetId : ClipTrack(*this, lane->targetId);
+    if (targetTrack.empty() || TrackIsLocked(*this, targetTrack)) return false;
     const auto before = automation.size();
-    std::erase_if(automation, [&](const auto& lane) { return lane.id == laneId; });
+    std::erase_if(automation, [&](const auto& item) { return item.id == laneId; });
     if (before == automation.size()) return false;
     ++session.revision;
     return true;
