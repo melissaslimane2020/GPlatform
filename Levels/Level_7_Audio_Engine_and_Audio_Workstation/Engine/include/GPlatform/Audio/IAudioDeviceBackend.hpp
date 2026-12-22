@@ -7,15 +7,8 @@
 
 namespace GPlatform::Audio {
 
-// Platform-neutral device direction. A backend maps these values to its native API.
-enum class AudioDeviceDirection : std::uint8_t {
-    Input,
-    Output,
-    Duplex
-};
+enum class AudioDeviceDirection : std::uint8_t { Input, Output, Duplex };
 
-// Device identifiers are opaque, backend-issued tokens. They are valid only for
-// the lifetime/scope documented by the backend and are not project asset IDs.
 struct AudioDeviceDescriptor {
     std::string id;
     std::string name;
@@ -23,7 +16,6 @@ struct AudioDeviceDescriptor {
     bool isDefault = false;
 };
 
-// Float32 interleaved stream format shared by all implementations of this contract.
 struct AudioDeviceStreamFormat {
     std::uint32_t sampleRate = 48000;
     std::uint32_t channels = 2;
@@ -37,24 +29,13 @@ struct AudioDeviceStreamFormat {
 };
 
 struct AudioDeviceBackendError {
-    // Backend-local diagnostic code. It is opaque and must not be interpreted as
-    // an operating-system or third-party SDK constant by callers.
     std::int32_t code = 0;
     std::string message;
 
-    [[nodiscard]] bool HasError() const noexcept {
-        return code != 0 || !message.empty();
-    }
-
-    void Clear() noexcept {
-        code = 0;
-        message.clear();
-    }
+    [[nodiscard]] bool HasError() const noexcept { return code != 0 || !message.empty(); }
+    void Clear() noexcept { code = 0; message.clear(); }
 };
 
-// One callback buffer. Input/output pointers are null when that direction is not
-// part of the opened stream. Samples are interleaved float32 and contain
-// frameCount * channels values when the corresponding pointer is non-null.
 struct AudioDeviceProcessBuffer {
     const float* input = nullptr;
     float* output = nullptr;
@@ -63,42 +44,86 @@ struct AudioDeviceProcessBuffer {
     std::uint32_t channels = 0;
 };
 
-// The callback runs on the backend's real-time audio thread. It must not block,
-// allocate, perform I/O, throw, or call lifecycle/control methods on the backend.
 using AudioDeviceProcessCallback =
     void (*)(const AudioDeviceProcessBuffer& buffer, void* userData) noexcept;
 
-// Level 7's device boundary. Implementations own all native device/API objects;
-// no operating-system, driver, SDK, or third-party backend type may cross this
-// interface. Implementations must document their device-ID lifetime and callback
-// threading behavior.
+enum class AudioDeviceEventType : std::uint8_t {
+    Started,
+    Stopped,
+    Disconnected,
+    Reconnected,
+    InterruptionBegan,
+    InterruptionEnded,
+    FormatChanged,
+    BackendError
+};
+
+struct AudioDeviceEvent {
+    AudioDeviceEventType type = AudioDeviceEventType::BackendError;
+    std::int32_t backendCode = 0;
+};
+
+using AudioDeviceEventCallback =
+    void (*)(const AudioDeviceEvent& event, void* userData) noexcept;
+
+// Monotonic stream clock snapshot. framePosition is relative to the current stream
+// generation; hostTimeNanoseconds uses the backend's monotonic host timebase.
+// latencyFrames is the best available output/capture latency estimate, or zero
+// when the backend cannot provide one. A snapshot is valid only when valid=true.
+struct AudioDeviceClockSnapshot {
+    std::uint64_t framePosition = 0;
+    std::uint64_t hostTimeNanoseconds = 0;
+    std::uint32_t latencyFrames = 0;
+    std::uint32_t sampleRate = 0;
+    std::uint64_t streamGeneration = 0;
+    bool valid = false;
+};
+
+// Platform-neutral boundary. Native handles, SDK types and third-party backend
+// types remain private to concrete Level 7 implementations.
 //
-// Lifecycle methods (EnumerateDevices/Open/Start/Stop/Close) are control-plane
-// operations and must be called from one owning control thread per instance.
-// Open negotiates a format but does not start callbacks. Close is idempotent.
-// Stop is safe when already stopped. Destruction must release any remaining
-// native resources without invoking the process callback again.
+// Control-plane methods (enumeration, open, configure, callback registration,
+// start/stop/close) are serialized by one owning control thread per instance.
+// The process callback is real-time: no blocking, allocation, I/O, exceptions,
+// logging, discovery, or lifecycle calls. Event callbacks are notification-only;
+// they must enqueue work for the recovery/control thread and never reopen devices.
 class IAudioDeviceBackend {
 public:
     virtual ~IAudioDeviceBackend() = default;
 
     [[nodiscard]] virtual std::string_view GetBackendName() const noexcept = 0;
 
+    // Discovery has no side effects on the active stream and never opens a device.
     [[nodiscard]] virtual bool EnumerateDevices(
         AudioDeviceDirection direction,
         std::vector<AudioDeviceDescriptor>& devices,
         AudioDeviceBackendError& error) = 0;
 
-    // An empty deviceId requests the backend's default device for the direction.
-    // requestedFormat must be valid. On success, negotiatedFormat returns the
-    // actual stream format and the callback/userData pair is retained until Close.
+    // Open acquires the selected native endpoint only. An empty ID selects the
+    // platform default. It must not configure or start a stream.
     [[nodiscard]] virtual bool Open(
         std::string_view deviceId,
         AudioDeviceDirection direction,
+        AudioDeviceBackendError& error) = 0;
+
+    // Stream negotiation is an explicit phase after Open and before callback setup.
+    [[nodiscard]] virtual bool ConfigureStream(
         const AudioDeviceStreamFormat& requestedFormat,
+        AudioDeviceStreamFormat& negotiatedFormat,
+        AudioDeviceBackendError& error) = 0;
+
+    // Callback delivery is independently registered after stream configuration.
+    // A null callback detaches delivery and is only valid while stopped.
+    [[nodiscard]] virtual bool SetProcessCallback(
         AudioDeviceProcessCallback callback,
         void* userData,
-        AudioDeviceStreamFormat& negotiatedFormat,
+        AudioDeviceBackendError& error) = 0;
+
+    // Device events are control notifications, not audio data callbacks.
+    // A null callback detaches notifications.
+    [[nodiscard]] virtual bool SetEventCallback(
+        AudioDeviceEventCallback callback,
+        void* userData,
         AudioDeviceBackendError& error) = 0;
 
     [[nodiscard]] virtual bool Start(AudioDeviceBackendError& error) = 0;
@@ -106,8 +131,10 @@ public:
     virtual void Close() noexcept = 0;
 
     [[nodiscard]] virtual bool IsOpen() const noexcept = 0;
+    [[nodiscard]] virtual bool IsConfigured() const noexcept = 0;
     [[nodiscard]] virtual bool IsRunning() const noexcept = 0;
     [[nodiscard]] virtual AudioDeviceStreamFormat GetNegotiatedFormat() const noexcept = 0;
+    [[nodiscard]] virtual AudioDeviceClockSnapshot GetClockSnapshot() const noexcept = 0;
 };
 
 } // namespace GPlatform::Audio
