@@ -58,6 +58,7 @@ struct CompiledRenderGraph {
 class RenderGraph final {
 public:
     using ExecuteCallback = std::function<void()>;
+    using BarrierCallback = std::function<bool(const RenderBarrier&)>;
 
     [[nodiscard]] RenderResourceHandle CreateResource(RenderResourceDesc desc) {
         if (desc.name.empty() || (desc.imported && desc.initialState == RenderResourceState::Undefined)) return {};
@@ -192,9 +193,14 @@ public:
         return true;
     }
 
-    [[nodiscard]] bool Execute(const CompiledRenderGraph& graph) const {
+    [[nodiscard]] bool Execute(const CompiledRenderGraph& graph,
+                                const BarrierCallback& applyBarrier = {}) const {
         for (const auto& compiled : graph.passes) {
             if (!Valid(compiled.pass)) return false;
+            if (applyBarrier) {
+                for (const auto& barrier : compiled.barriersBefore)
+                    if (!applyBarrier(barrier)) return false;
+            }
             const auto& callback = m_passes[compiled.pass.index].callback;
             if (callback) callback();
         }
