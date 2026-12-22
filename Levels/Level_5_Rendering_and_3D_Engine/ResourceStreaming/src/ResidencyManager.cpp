@@ -570,11 +570,91 @@ namespace GPlatform::Renderer
 
     void ResidencyManager::Shutdown() noexcept
     {
-        if (!m_worker) return;
+        if (!m_worker || !m_state) return;
         m_worker->Stop();
         m_worker.reset();
-        std::unique_lock lock(m_state->mutex);
-        m_state->operationsDrained.wait(lock, [&] { return m_state->activeOperations == 0; });
+
+        struct RetireRequest
+        {
+            GpuResourceId id{};
+            std::uint64_t generation{};
+            std::uint64_t fence{};
+            ResourceClass resourceClass{ResourceClass::Other};
+            std::size_t bytes{};
+        };
+
+        const auto state = m_state;
+        std::vector<RetireRequest> retire;
+        {
+            std::unique_lock lock(state->mutex);
+            state->operationsDrained.wait(lock, [&] { return state->activeOperations == 0; });
+            // Leases represent active CPU-side use. Callers must release them before shutdown.
+            state->wake.wait(lock, [&]
+            {
+                return std::all_of(state->resources.begin(), state->resources.end(),
+                    [](const auto& entry) { return entry.second.activeLeases == 0; });
+            });
+            for (auto& entry : state->resources)
+            {
+                auto& record = entry.second;
+                if (record.state != ResidencyState::Resident) continue;
+                record.state = ResidencyState::Evicting;
+                ++state->activeOperations;
+                retire.push_back({entry.first, record.generation, record.lastUseFence,
+                    record.description.resourceClass, record.description.gpuBytes});
+            }
+        }
+
+        for (const auto& request : retire)
+        {
+            const auto completed = std::make_shared<std::atomic_bool>(false);
+            const bool accepted = state->backend->EvictAsync(request.id, request.generation,
+                request.fence, [state, request, completed](bool success)
+                {
+                    if (completed->exchange(true)) return;
+                    {
+                        std::lock_guard lock(state->mutex);
+                        const auto it = state->resources.find(request.id);
+                        if (it != state->resources.end() && it->second.generation == request.generation &&
+                            it->second.state == ResidencyState::Evicting)
+                        {
+                            auto& record = it->second;
+                            if (success)
+                            {
+                                auto& used = state->residentBytes[Index(request.resourceClass)];
+                                used -= std::min(used, request.bytes);
+                                record.bytesReserved = false;
+                                record.state = ResidencyState::Unloaded;
+                            }
+                            else
+                            {
+                                record.state = ResidencyState::Resident;
+                                record.lastError = "GPU backend failed to retire resource during shutdown.";
+                            }
+                        }
+                        if (state->activeOperations != 0) --state->activeOperations;
+                        if (state->activeOperations == 0) state->operationsDrained.notify_all();
+                    }
+                });
+            if (!accepted)
+            {
+                {
+                    std::lock_guard lock(state->mutex);
+                    const auto it = state->resources.find(request.id);
+                    if (it != state->resources.end() && it->second.generation == request.generation)
+                    {
+                        it->second.state = ResidencyState::Resident;
+                        it->second.lastError = "GPU backend rejected resource retirement during shutdown.";
+                    }
+                    if (state->activeOperations != 0) --state->activeOperations;
+                    if (state->activeOperations == 0) state->operationsDrained.notify_all();
+                }
+            }
+        }
+
+        std::unique_lock lock(state->mutex);
+        state->operationsDrained.wait(lock, [&] { return state->activeOperations == 0; });
+        lock.unlock();
         m_state.reset();
     }
 }
