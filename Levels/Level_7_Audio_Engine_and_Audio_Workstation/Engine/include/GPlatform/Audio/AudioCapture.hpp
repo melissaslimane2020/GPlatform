@@ -52,7 +52,7 @@ enum class AudioCaptureReadResult : std::uint8_t {
 struct AudioCaptureError {
     std::int32_t nativeCode = 0;
     std::wstring message;
-    [[nodiscard]] bool HasError() const noexcept { return !message.empty(); }
+    [[nodiscard]] bool HasError() const noexcept { return nativeCode != 0 || !message.empty(); }
 };
 
 // Enumerations are performed by Level 7. The returned identifiers are opaque backend tokens;
@@ -60,9 +60,10 @@ struct AudioCaptureError {
 [[nodiscard]] std::vector<AudioCaptureDeviceInfo> EnumerateMicrophoneDevices();
 [[nodiscard]] std::vector<AudioCaptureDeviceInfo> EnumerateAudioOutputDevices();
 
-// Owns one native audio capture stream. Start, Read, Stop and destruction must occur on the
-// same thread. Read is a non-blocking poll intended for a non-real-time capture/recording worker.
-// It returns timestamped PCM packets; it never writes a media container or performs muxing.
+// Owns one native audio capture stream. The current native provider is Windows/WASAPI; other
+// platforms report an unsupported-backend error. Start, Read, Stop and destruction must occur
+// on the same thread. Read is a non-blocking poll intended for a non-real-time capture worker.
+// It returns timestamped PCM packets (maximum 65,536 frames per packet); it never writes a media container or performs muxing.
 class AudioCaptureStream final {
 public:
     AudioCaptureStream();
