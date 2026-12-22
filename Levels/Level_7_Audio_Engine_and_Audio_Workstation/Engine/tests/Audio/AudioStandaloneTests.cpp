@@ -3353,14 +3353,14 @@ int main()
 
         // Releasing active voices restores admission; repeated churn cannot
         // grow the retained state pool beyond maxPooledVoices.
-        assert(capacityVoiceA.Stop());
-        assert(capacityVoiceB.Stop());
+        assert(capacityVoiceA.Release());
+        assert(capacityVoiceB.Release());
         capacityVoiceA = {};
         capacityVoiceB = {};
         for (std::uint32_t i = 0; i < 8; ++i) {
             AudioVoice churnVoice = capacityEngine.PlayFile(wavePath);
             assert(churnVoice);
-            assert(churnVoice.Stop());
+            assert(churnVoice.Release());
             churnVoice = {};
             const auto pool = capacityEngine.GetVoicePoolStats();
             assert(pool.pooledSlots <= capacityConfig.maxPooledVoices);
@@ -3368,6 +3368,9 @@ int main()
             const auto memory = capacityEngine.GetMemoryBudgetStats();
             assert(memory.committedBytes <= memory.budgetBytes);
         }
+        const auto fullPool = capacityEngine.GetVoicePoolStats();
+        assert(fullPool.pooledSlots == capacityConfig.maxPooledVoices);
+        assert(fullPool.peakPooledSlots == capacityConfig.maxPooledVoices);
         capacityEngine.Shutdown();
         assert(capacityEngine.GetMemoryBudgetStats().committedBytes == 0);
     }
@@ -3391,6 +3394,7 @@ int main()
         const auto probeBudget = probeEngine.GetMemoryBudgetStats();
         const std::uint64_t exactOneVoiceBudget = probeBudget.committedBytes;
         assert(exactOneVoiceBudget > probeBudget.engineOwnedBytes);
+        assert(probeVoice.Release());
         probeVoice = {};
         probeEngine.Shutdown();
 
@@ -3407,6 +3411,7 @@ int main()
         assert(exactFitStats.rejectedVoiceRequests == 1);
         assert(exactFitStats.committedBytes == exactOneVoiceBudget);
         assert(exactFitStats.committedBytes <= exactFitStats.budgetBytes);
+        assert(exactFitVoice.Release());
         exactFitVoice = {};
         exactFitStats = exactBudgetEngine.GetMemoryBudgetStats();
         assert(exactFitStats.committedBytes == exactFitStats.engineOwnedBytes);
