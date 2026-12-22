@@ -60,7 +60,7 @@ enum class AudioFrameRounding : std::uint8_t { Floor, NearestTiesUp, Ceil };
     if (gridFrames == 0) return false;
     auto quotient = frame / gridFrames;
     const auto remainder = frame % gridFrames;
-    if (remainder >= (gridFrames + 1u) / 2u) {
+    if (remainder >= (gridFrames / 2u) + (gridFrames % 2u)) {
         if (quotient == (std::numeric_limits<std::uint64_t>::max)()) return false;
         ++quotient;
     }
