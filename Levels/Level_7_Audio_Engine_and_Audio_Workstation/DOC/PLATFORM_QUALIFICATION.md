@@ -48,6 +48,11 @@ The following are target backend families to investigate and qualify, not claims
 
 For each backend, record: backend selected at runtime, native device ID, device name, driver/OS version, input/output channel capability, supported sample rates, negotiated sample rate, sample format, period/buffer frames, latency estimate, exclusive/shared mode, and any fallback taken.
 
+
+### 3.1.1 Modern native backend assessment
+
+The binding and qualification decisions for WASAPI shared/exclusive and event-driven operation, CoreAudio on macOS/iOS, AAudio with OpenSL ES fallback, and Linux PipeWire/ALSA are maintained in [NATIVE_AUDIO_BACKEND_ASSESSMENT.md](NATIVE_AUDIO_BACKEND_ASSESSMENT.md). That document defines one mandatory cross-backend conformance suite and native extensions. It is an assessment, not a support declaration; missing adapter, runtime, and physical-device evidence remains Not qualified.
+
 ### 3.2 Device test cases
 
 Every backend must pass all applicable cases:
