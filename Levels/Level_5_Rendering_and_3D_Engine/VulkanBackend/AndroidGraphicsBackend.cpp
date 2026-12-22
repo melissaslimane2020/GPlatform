@@ -375,7 +375,7 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
  if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
  VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;
  { ScopedAndroidTraceSection presentTrace("GPlatform.Renderer.Vulkan.QueuePresent");
-  vr=vkQueuePresentKHR(x.queue,&pi); }
+  { std::lock_guard<std::mutex> queueLock(x.queueMutex); vr=vkQueuePresentKHR(x.queue,&pi); } }
  x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
 }
 
