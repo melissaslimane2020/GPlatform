@@ -119,6 +119,13 @@ namespace GPlatform::Renderer
         }
     }
 
+    std::vector<Scene::WorldSpatialEntry> FrustumCulling::QuerySpatialCandidates(
+        const Scene::WorldSpatialIndex& index,
+        const Scene::WorldSpatialBounds& viewBounds)
+    {
+        return index.Query(viewBounds);
+    }
+
     std::optional<Scene::RenderBounds> FrustumCulling::TransformBounds(
         const Scene::RenderBounds& localBounds,
         const Matrix4& worldMatrix) noexcept
