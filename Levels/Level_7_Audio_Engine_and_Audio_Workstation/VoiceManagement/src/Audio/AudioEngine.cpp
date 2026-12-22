@@ -1349,6 +1349,31 @@ bool AudioEngine::SetInterruptionActive(AudioInterruptionReason reason, bool act
             return true;
         });
 }
+bool AudioEngine::SetDeviceAccessGranted(bool granted) noexcept
+{
+    if (!m_state) return false;
+    std::scoped_lock lock(m_state->mutex);
+    if (!m_state->initialized) return false;
+    if (m_state->noDevice) return true;
+
+    m_state->deviceAccessGranted.store(granted, std::memory_order_release);
+    if (!granted) {
+        if (m_state->outputDeviceInitialized) {
+            const ma_result stopped = ma_engine_stop(&m_state->engine);
+            if (stopped != MA_SUCCESS) {
+                m_state->lastError = std::string("Unable to suspend audio after permission denial: ") +
+                    ma_result_description(stopped);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // The monitor performs context/device recreation on its serialized control thread.
+    m_state->deviceRestartRequested.store(true, std::memory_order_release);
+    return true;
+}
+
 AudioDeviceRecoveryStats AudioEngine::GetDeviceRecoveryStats() const noexcept
 {
     if (!m_state) return {};
