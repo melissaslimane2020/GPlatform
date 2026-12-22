@@ -4,11 +4,14 @@
 #include <fstream>
 #include <iterator>
 #include <chrono>
+#include <limits>
+#include <stdexcept>
 using namespace GPlatform::Events;
 namespace {
 void Put(std::vector<std::byte>&out,std::uint64_t value,unsigned bytes){for(unsigned i=0;i<bytes;++i)out.push_back(static_cast<std::byte>((value>>(i*8))&255));}
 void PutString(std::vector<std::byte>&out,const std::string&value){Put(out,value.size(),4);for(unsigned char c:value)out.push_back(static_cast<std::byte>(c));}
 std::vector<std::byte> LegacyV2Record(EventId id){std::vector<std::byte>out;Put(out,0x32425047,4);Put(out,id.value,8);Put(out,2,4);Put(out,10,8);Put(out,0,8);Put(out,5,8);Put(out,100,8);Put(out,110,8);Put(out,0,1);Put(out,1,1);Put(out,1,1);PutString(out,"legacy.event");PutString(out,"legacy-source");PutString(out,"producer");PutString(out,"tenant");PutString(out,"workspace");PutString(out,"legacy");PutString(out,"partition");PutString(out,"idem");PutString(out,"trace");PutString(out,"span");PutString(out,"parent");Put(out,2,4);out.push_back(std::byte{1});out.push_back(std::byte{2});return out;}
+std::vector<std::byte> RetryRecord(EventId id,std::uint64_t attempts,std::uint64_t last,std::uint64_t ack,std::uint64_t next){std::vector<std::byte>out;Put(out,0x3152544f,4);Put(out,id.value,8);Put(out,attempts,4);Put(out,last,8);Put(out,ack,8);Put(out,next,8);PutString(out,"corrupt retry metadata");return out;}
 }
 int main(){
  std::string error;
@@ -91,4 +94,19 @@ int main(){
  std::filesystem::remove(batchPath,ec);
 
  auto autoExpiryPath=std::filesystem::temp_directory_path()/"gplatform-outbox-auto-expiry.journal";std::filesystem::remove(autoExpiryPath,ec);{EventOutbox automatic(autoExpiryPath);OutboxEvent expired;expired.id={9003};expired.type="retention.auto";expired.expiresAtUnixMs=now-1;expired.payload={std::byte{0x53},std::byte{0x45},std::byte{0x43}};assert(automatic.Append(expired));assert(automatic.Pending().empty());assert(automatic.Size()==0);assert(automatic.RetentionCompactionHealthy());assert(automatic.CompactRetention(error));}std::filesystem::remove(autoExpiryPath,ec);
+ // Corrupt persisted timestamps must fail closed rather than wrap signed millisecond values.
+ auto invalidInputPath=std::filesystem::temp_directory_path()/"gplatform-outbox-invalid-input-time.journal";std::filesystem::remove(invalidInputPath,ec);
+ {EventOutbox invalidInput(invalidInputPath);OutboxEvent invalid;invalid.id={9301};invalid.type="timestamp.invalid";invalid.createdAtUnixMs=-1;assert(!invalidInput.Append(invalid));assert(invalidInput.Size()==0);}
+ std::filesystem::remove(invalidInputPath,ec);
+ auto invalidEventPath=std::filesystem::temp_directory_path()/"gplatform-outbox-corrupt-event-time.journal";std::filesystem::remove(invalidEventPath,ec);
+ {EventOutbox writer(invalidEventPath);OutboxEvent valid;valid.id={9302};valid.type="timestamp.corrupt";assert(writer.Append(valid));}
+ {EventJournal journal(invalidEventPath);std::vector<JournalRecord>records;std::string journalError;assert(journal.Replay([&](const JournalRecord&record){records.push_back(record);return true;},journalError));assert(records.size()==1&&records[0].payload.size()>=48);for(std::size_t i=40;i<48;++i)records[0].payload[i]=std::byte{0xff};assert(journal.Rewrite(records,journalError));}
+ {bool rejected=false;try{EventOutbox recovered(invalidEventPath);}catch(const std::exception&){rejected=true;}assert(rejected);}
+ std::filesystem::remove(invalidEventPath,ec);
+ auto assertCorruptRetryRejected=[&](EventId retryId,std::uint64_t attempts,std::uint64_t last,std::uint64_t ack,std::uint64_t next){auto retryPath=std::filesystem::temp_directory_path()/("gplatform-outbox-corrupt-retry-"+std::to_string(retryId.value)+".journal");std::filesystem::remove(retryPath,ec);{EventOutbox writer(retryPath);OutboxEvent valid;valid.id=retryId;valid.type="retry.corrupt";assert(writer.Append(valid));}{EventJournal journal(retryPath);const auto record=RetryRecord(retryId,attempts,last,ack,next);assert(journal.Append("OutboxRetry",record));}{bool rejected=false;try{EventOutbox recovered(retryPath);}catch(const std::exception&){rejected=true;}assert(rejected);}std::filesystem::remove(retryPath,ec);};
+ assertCorruptRetryRejected(EventId{9303},1,100,110,std::numeric_limits<std::uint64_t>::max());
+ assertCorruptRetryRejected(EventId{9304},1,100,110,109);
+ assertCorruptRetryRejected(EventId{9305},0,0,110,120);
+ assertCorruptRetryRejected(EventId{9306},0,100,0,120);
+
 }

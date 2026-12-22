@@ -339,4 +339,28 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `91de54ef9007ca440cefa21f85a4f34ccfc269fb` (`Export SystemScheduler and test Runtime package consumers`). Remote `main` was re-read at that SHA; the owner target, package consumer CTest registration, consumer source, script, CMake audit, and ledger were fetched again and verified.
+
+
+## 2026-12-22 — EventBus durable metadata and distributed identity hardening
+
+### Baseline and observed defects
+- Re-read remote `main`: `91de54ef9007ca440cefa21f85a4f34ccfc269fb`.
+- `EventOutbox::Decode` converted persisted unsigned 64-bit event timestamps into signed 64-bit values without first checking the signed range for created/published timestamps.
+- `DecodeRetry` likewise converted persisted retry timestamps without signed-range validation and accepted impossible state combinations (for example, an ACK deadline with zero attempts or a retry due time earlier than its ACK deadline).
+- `PeerStateStore::Inspect` and read/query methods copied or looked up caller-controlled identity strings without applying the same 4,096-byte bounds used by journal serialization and mutation paths. `DistributedEventNode` also accepted oversized peer/topic identifiers before transport and in-memory map access.
+- `ForgetPeerState` contained a redundant second pass over the received-state map.
+
+### Implementation
+- EventOutbox now rejects negative event timestamps before writing, rejects persisted created/published timestamps above INT64_MAX, and validates retry timestamp ranges and state invariants on both encode and recovery decode.
+- Added the shared `PeerStateStore::MaxIdentityBytes` contract and applied it consistently to journal string encode/decode, peer-state inspection, sequence queries, mutations, and peer retention operations.
+- DistributedEventNode now rejects oversized peer/topic/partition/consumer identifiers before transport, map copies, or durable commits; removed the redundant received-map erase pass.
+
+### Tests added (not executed here)
+- `EventOutboxTests`: rejects negative input timestamps, rejects a journal record whose created timestamp overflows signed milliseconds, rejects retry timestamps outside INT64_MAX, rejects ACK/next-attempt ordering violations, and rejects retry metadata inconsistent with the attempt counter.
+- `DistributedReliabilityTests`: covers oversized peer/partition/consumer/topic values across inspection, query, commit, send, receive, and sequence-commit paths.
+- The tests are registered through the existing EventBus test CMake; they were not run because a full GPlatform checkout/build environment is unavailable in this session. Do not treat test-file additions as passing test results.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.

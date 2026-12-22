@@ -31,6 +31,7 @@ public:
  std::size_t PeerCount()const;
  // Keep the newest event-id deduplication window per peer/partition/consumer scope.
  // The sequence high-watermark remains durable when old event identities expire.
+ static constexpr std::size_t MaxIdentityBytes=4096;
  static constexpr std::size_t MaxRememberedEventsPerScope=4096;
  static constexpr std::size_t MaxScopesPerPeer=256;
  static constexpr std::size_t MaxTopicsPerPeer=256;

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <vector>
+#include <string>
 using namespace GPlatform::Events;
 class FailingTransport final:public Distributed::Transport{
 public:bool Send(std::span<const std::byte>,std::string&e)override{e="simulated connection loss";return false;}
@@ -45,6 +46,28 @@ int main(){
   assert(recovered.Inspect("node-a","partition-1","consumer-x",EventId{11},1)==Distributed::PeerEventDecision::Duplicate);
   assert(recovered.CommitProcessed("node-a","partition-1","consumer-x",EventId{12},2));
  }
+
+ // Identity strings are bounded before lookup/copy to keep durable peer state resistant to oversized input.
+ auto boundsPath=root/"gplatform-peer-state-bounds.journal";std::filesystem::remove(boundsPath);
+ {
+  Distributed::PeerStateStore bounded(boundsPath);
+  const std::string oversized(Distributed::PeerStateStore::MaxIdentityBytes+1,'x');
+  assert(bounded.Inspect(oversized,"partition","consumer",EventId{31},1)==Distributed::PeerEventDecision::Conflict);
+  assert(bounded.Inspect("peer",oversized,"consumer",EventId{31},1)==Distributed::PeerEventDecision::Conflict);
+  assert(bounded.Inspect("peer","partition",oversized,EventId{31},1)==Distributed::PeerEventDecision::Conflict);
+  assert(bounded.LastSequence(oversized,"partition","consumer")==0);
+  assert(bounded.LastSentSequence(oversized,"topic")==0);
+  assert(bounded.LastReceivedSequence("peer",oversized)==0);
+  assert(!bounded.ContainsPeer(oversized)&&!bounded.ForgetPeer(oversized));
+  assert(!bounded.CommitProcessed(oversized,"partition","consumer",EventId{31},1));
+  assert(!bounded.CommitProcessed("peer",oversized,"consumer",EventId{31},1));
+  assert(!bounded.CommitProcessed("peer","partition",oversized,EventId{31},1));
+  assert(!bounded.CommitSent(oversized,"topic",1)&&!bounded.CommitSent("peer",oversized,1));
+  assert(!bounded.CommitReceived(oversized,"topic",1)&&!bounded.CommitReceived("peer",oversized,1));
+  assert(!bounded.CommitProcessedAndReceived(oversized,"partition","consumer","topic",EventId{31},1));
+  assert(!bounded.CommitProcessedAndReceived("peer","partition","consumer",oversized,EventId{31},1));
+ }
+ std::filesystem::remove(boundsPath);
  // The ACK may be lost: a duplicate ACK is valid and carries the same event identity.
  Distributed::ProcessingAcknowledgement ack{EventId{11},1,"node-b","partition-1","consumer-x",Distributed::AcknowledgementKind::Duplicate};
  std::vector<std::byte>ackBytes;assert(Distributed::EncodeAcknowledgement(ack,ackBytes));
@@ -90,6 +113,17 @@ int main(){
   assert(durable->LastSentSequence("peer-z","topic-z")==7);
   Distributed::Node node(Distributed::Config{},std::make_shared<FailingTransport>(),std::make_shared<AllowSecurity>(),durable);
   std::string error;assert(!node.Send("peer-z","topic-z",{},nodeFrame,error));
+ }
+
+ // Peer and topic identifiers are bounded before transport or in-memory map access.
+ {
+  const std::string oversized(Distributed::PeerStateStore::MaxIdentityBytes+1,'x');
+  Distributed::Node boundedNode(Distributed::Config{},std::make_shared<FailingTransport>(),std::make_shared<AllowSecurity>());
+  std::string error;std::vector<std::byte>ignored;
+  assert(!boundedNode.Send(oversized,"topic",{},nodeFrame,error)&&error=="Invalid distributed destination");
+  assert(!boundedNode.Send("peer",oversized,{},nodeFrame,error)&&error=="Invalid distributed destination");
+  assert(!boundedNode.Receive(oversized,"topic",{},ignored,error)&&error=="Invalid distributed source");
+  assert(!boundedNode.CommitReceivedSequence("peer",oversized,1));
  }
  // A received frame is not committed as consumed until the caller commits
  // processing. This keeps a crash between Receive and business processing
