@@ -17,17 +17,98 @@ public:
  static constexpr std::size_t MaxBuses=32,MaxSends=96,MaxChannels=8;
  static constexpr std::uint32_t InvalidBus=0xffffffffu;
  enum class Kind:std::uint8_t{Track,Group,AuxReturn,Master};
- enum class Tap:std::uint8_t{PreFader,PostFader};
+ enum class Tap:std::uint8_t{PreFader=0,PostFaderPrePan=1,PostFaderPostPan=2,PostFader=PostFaderPostPan};
  enum class AutomationMode:std::uint8_t{Off,Read,Touch,Latch,Write};
  struct Bus{std::uint32_t id=InvalidBus;Kind kind=Kind::Track;float gain=1,pan=0;bool mute=false,solo=false;};
  struct Send{std::uint32_t source=InvalidBus,destination=InvalidBus;float level=1;Tap tap=Tap::PostFader;bool enabled=true;};
  struct Sidechain{std::uint32_t source=InvalidBus;float thresholdDb=-24,ratio=4,attack=.01f,release=.15f;};
  struct Meter{float peak=0,rms=0,truePeak=0;std::uint64_t clipped=0,invalid=0;};
  bool AddBus(Bus b)noexcept{if(ready||n==MaxBuses||b.id==InvalidBus||Find(b.id)!=InvalidBus||!std::isfinite(b.gain)||b.gain<0||b.gain>16||!std::isfinite(b.pan)||b.pan< -1||b.pan>1)return false;nodes[n++].cfg=b;return true;}
- bool AddSend(Send s)noexcept{auto a=Find(s.source),b=Find(s.destination);if(ready||ns==MaxSends||a==InvalidBus||b==InvalidBus||a==b||nodes[a].cfg.kind==Kind::Master||!std::isfinite(s.level)||s.level<0||s.level>4)return false;auto k=nodes[b].cfg.kind;if(k!=Kind::Group&&k!=Kind::AuxReturn&&k!=Kind::Master)return false;for(std::size_t i=0;i<ns;++i)if(sends[i].source==s.source&&sends[i].destination==s.destination)return false;sends[ns++]=s;return true;}
+ bool AddSend(Send s)noexcept{auto a=Find(s.source),b=Find(s.destination);if(ready||ns==MaxSends||a==InvalidBus||b==InvalidBus||a==b||nodes[a].cfg.kind==Kind::Master||!std::isfinite(s.level)||s.level<0||s.level>4||(s.tap!=Tap::PreFader&&s.tap!=Tap::PostFaderPrePan&&s.tap!=Tap::PostFaderPostPan))return false;for(std::size_t i=0;i<ns;++i)if(sends[i].source==s.source&&sends[i].destination==s.destination)return false;sends[ns++]=s;return true;}
  bool SetSidechain(std::uint32_t target,Sidechain s)noexcept{auto t=Find(target),a=Find(s.source);if(ready||t==InvalidBus||a==InvalidBus||t==a||nodes[a].cfg.kind==Kind::Master||!std::isfinite(s.thresholdDb)||s.thresholdDb< -96||s.thresholdDb>0||!std::isfinite(s.ratio)||s.ratio<1||s.ratio>20||!std::isfinite(s.attack)||s.attack<=0||s.attack>5||!std::isfinite(s.release)||s.release<=0||s.release>10)return false;nodes[t].side=s;nodes[t].hasSide=true;return true;}
  bool Compile()noexcept{ready=false;if(!n)return false;std::size_t masters=0;master=InvalidBus;std::array<std::uint32_t,MaxBuses>d{};std::array<bool,MaxBuses>reach{};for(std::size_t i=0;i<n;++i){if(nodes[i].cfg.kind==Kind::Master){++masters;master=static_cast<std::uint32_t>(i);}nodes[i].env=0;}if(masters!=1)return false;for(std::size_t i=0;i<ns;++i)if(sends[i].enabled)++d[Find(sends[i].destination)];for(std::size_t i=0;i<n;++i)if(nodes[i].hasSide)++d[i];std::array<std::uint32_t,MaxBuses>q{};std::size_t h=0,t=0,k=0;for(std::size_t i=0;i<n;++i)if(!d[i])q[t++]=static_cast<std::uint32_t>(i);while(h<t){auto x=q[h++];order[k++]=x;for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&Find(sends[i].source)==x){auto y=Find(sends[i].destination);if(--d[y]==0)q[t++]=y;}for(std::size_t i=0;i<n;++i)if(nodes[i].hasSide&&Find(nodes[i].side.source)==x)if(--d[i]==0)q[t++]=static_cast<std::uint32_t>(i);}if(k!=n||order[k-1]!=master)return false;reach[master]=true;for(std::size_t p=0;p<n;++p){bool change=false;for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&reach[Find(sends[i].destination)]&&!reach[Find(sends[i].source)]){reach[Find(sends[i].source)]=true;change=true;}if(!change)break;}for(std::size_t i=0;i<n;++i)if(i!=master&&!reach[i])return false;ready=true;return true;}
- bool ProcessBlock(float*const* buffers,std::size_t count,std::size_t frames,std::uint32_t ch,std::uint32_t rate,AudioPcmChannelLayout layout=AudioPcmChannelLayout::Stereo)noexcept{if(!ready||!buffers||count<n||!AudioPcmFormat{rate,layout}.IsCanonical()||!AudioPcmFormat::ChannelCountMatches(ch,layout)||ch>MaxChannels||frames>std::numeric_limits<std::size_t>::max()/ch)return false;for(std::size_t i=0;i<n;++i)if(!buffers[i])return false;bool solo=false;std::array<bool,MaxBuses>audible{};for(std::size_t i=0;i<n;++i)if(nodes[i].cfg.solo){solo=true;audible[i]=true;}if(solo)for(std::size_t pass=0;pass<n;++pass){bool changed=false;for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&audible[Find(sends[i].source)]&&!audible[Find(sends[i].destination)]){audible[Find(sends[i].destination)]=true;changed=true;}if(!changed)break;}for(std::size_t oi=0;oi<n;++oi){auto bi=order[oi];auto&b=nodes[bi];auto*x=buffers[bi];if(b.cfg.mute||(solo&&!audible[bi])){std::fill_n(x,frames*ch,0);Publish(b,0,0,0,0,0);continue;}for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&sends[i].tap==Tap::PreFader&&Find(sends[i].source)==bi)Mix(x,buffers[Find(sends[i].destination)],frames*ch,sends[i].level);float lp=ch>1?1.41421356f*std::cos((b.cfg.pan+1)*.78539816f):1,rp=ch>1?1.41421356f*std::sin((b.cfg.pan+1)*.78539816f):1;float ac=b.hasSide?std::exp(-1/(b.side.attack*rate)):0,rc=b.hasSide?std::exp(-1/(b.side.release*rate)):0,th=b.hasSide?std::pow(10.0f,b.side.thresholdDb/20):1;auto*det=b.hasSide?buffers[Find(b.side.source)]:nullptr;float peak=0;double sq=0;std::uint64_t clip=0,bad=0;for(std::size_t f=0;f<frames;++f){float level=0;if(det)for(std::size_t c=0;c<ch;++c){float v=det[f*ch+c];if(std::isfinite(v))level=std::max(level,std::abs(v));}if(det){float a=level>b.env?ac:rc;b.env=a*b.env+(1-a)*level;}float duck=1;if(det&&b.env>th){float db=20*std::log10(std::max(b.env,1e-12f));duck=std::pow(10.0f,((db-b.side.thresholdDb)*(1/b.side.ratio-1))/20);}for(std::size_t c=0;c<ch;++c){auto&v=x[f*ch+c];if(!std::isfinite(v)){v=0;++bad;}v*=b.cfg.gain*duck*(c==0?lp:(c==1?rp:1));if(!std::isfinite(v)){v=0;++bad;}if(std::abs(v)>1)++clip;v=std::clamp(v,-1.0f,1.0f);peak=std::max(peak,std::abs(v));sq+=double(v)*v;}}float rms=frames?static_cast<float>(std::sqrt(sq/double(frames*ch))):0,tp=0;for(std::size_t c=0;c<ch;++c)tp=std::max(tp,AudioDspChain::MeasureTruePeak(x,frames,ch,c));Publish(b,peak,rms,tp,clip,bad);for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&sends[i].tap==Tap::PostFader&&Find(sends[i].source)==bi)Mix(x,buffers[Find(sends[i].destination)],frames*ch,sends[i].level);}return true;}
+ bool ProcessBlock(float*const* buffers,std::size_t count,std::size_t frames,std::uint32_t ch,std::uint32_t rate,AudioPcmChannelLayout layout=AudioPcmChannelLayout::Stereo)noexcept{
+  if(!ready||!buffers||count<n||!AudioPcmFormat{rate,layout}.IsCanonical()||!AudioPcmFormat::ChannelCountMatches(ch,layout)||ch>MaxChannels||frames>std::numeric_limits<std::size_t>::max()/ch)return false;
+  for(std::size_t i=0;i<n;++i)if(!buffers[i])return false;
+  bool solo=false;
+  std::array<bool,MaxBuses>audible{};
+  for(std::size_t i=0;i<n;++i)if(nodes[i].cfg.solo){solo=true;audible[i]=true;}
+  if(solo)for(std::size_t pass=0;pass<n;++pass){
+   bool changed=false;
+   for(std::size_t i=0;i<ns;++i)if(sends[i].enabled&&audible[Find(sends[i].source)]&&!audible[Find(sends[i].destination)]){
+    audible[Find(sends[i].destination)]=true;changed=true;
+   }
+   if(!changed)break;
+  }
+  for(std::size_t oi=0;oi<n;++oi){
+   auto bi=order[oi];auto&b=nodes[bi];auto*x=buffers[bi];
+   if(b.cfg.mute||(solo&&!audible[bi])){
+    std::fill_n(x,frames*ch,0);Publish(b,0,0,0,0,0);continue;
+   }
+   const float lp=ch>1?1.41421356f*std::cos((b.cfg.pan+1)*.78539816f):1.0f;
+   const float rp=ch>1?1.41421356f*std::sin((b.cfg.pan+1)*.78539816f):1.0f;
+   const float ac=b.hasSide?std::exp(-1.0f/(b.side.attack*static_cast<float>(rate))):0.0f;
+   const float rc=b.hasSide?std::exp(-1.0f/(b.side.release*static_cast<float>(rate))):0.0f;
+   const float th=b.hasSide?std::pow(10.0f,b.side.thresholdDb/20.0f):1.0f;
+   const auto detectorIndex=b.hasSide?Find(b.side.source):InvalidBus;
+   const auto*det=detectorIndex!=InvalidBus?buffers[detectorIndex]:nullptr;
+   std::uint64_t bad=0;
+   // Sidechain dynamics precede the fader, so pre-fader sends retain dynamics.
+   for(std::size_t f=0;f<frames;++f){
+    float level=0.0f;
+    if(det)for(std::size_t c=0;c<ch;++c){
+     const float sample=det[f*ch+c];
+     if(std::isfinite(sample))level=std::max(level,std::abs(sample));
+    }
+    if(det){const float coefficient=level>b.env?ac:rc;b.env=coefficient*b.env+(1.0f-coefficient)*level;}
+    float duck=1.0f;
+    if(det&&b.env>th){
+     const float db=20.0f*std::log10(std::max(b.env,1.0e-12f));
+     duck=std::pow(10.0f,((db-b.side.thresholdDb)*(1.0f/b.side.ratio-1.0f))/20.0f);
+    }
+    for(std::size_t c=0;c<ch;++c){
+     auto&sample=x[f*ch+c];
+     if(!std::isfinite(sample)){sample=0.0f;++bad;}
+     sample*=duck;
+     if(!std::isfinite(sample)){sample=0.0f;++bad;}
+    }
+   }
+   // Pre-fader: after sidechain dynamics, before channel gain and pan.
+   for(std::size_t i=0;i<ns;++i)
+    if(sends[i].enabled&&sends[i].tap==Tap::PreFader&&Find(sends[i].source)==bi)
+     Mix(x,buffers[Find(sends[i].destination)],frames*ch,sends[i].level);
+   // Preserve floating-point headroom through all intermediate buses.
+   for(std::size_t i=0;i<frames*ch;++i){
+    x[i]*=b.cfg.gain;
+    if(!std::isfinite(x[i])){x[i]=0.0f;++bad;}
+   }
+   // Post-fader/pre-pan tap.
+   for(std::size_t i=0;i<ns;++i)
+    if(sends[i].enabled&&sends[i].tap==Tap::PostFaderPrePan&&Find(sends[i].source)==bi)
+     Mix(x,buffers[Find(sends[i].destination)],frames*ch,sends[i].level);
+   if(ch>1)for(std::size_t f=0;f<frames;++f){x[f*ch]*=lp;x[f*ch+1]*=rp;}
+   float peak=0.0f;double squareSum=0.0;std::uint64_t clipped=0;
+   // Only Master is the PCM output boundary; intermediate buses never clip.
+   for(std::size_t i=0;i<frames*ch;++i){
+    auto&sample=x[i];
+    if(!std::isfinite(sample)){sample=0.0f;++bad;}
+    if(b.cfg.kind==Kind::Master){
+     if(std::abs(sample)>1.0f)++clipped;
+     sample=std::clamp(sample,-1.0f,1.0f);
+    }
+    peak=std::max(peak,std::abs(sample));squareSum+=double(sample)*sample;
+   }
+   const float rms=frames?static_cast<float>(std::sqrt(squareSum/double(frames*ch))):0.0f;
+   float truePeak=0.0f;
+   for(std::size_t c=0;c<ch;++c)truePeak=std::max(truePeak,AudioDspChain::MeasureTruePeak(x,frames,ch,c));
+   Publish(b,peak,rms,truePeak,clipped,bad);
+   // Post-fader/post-pan; the legacy PostFader enumerator aliases this point.
+   for(std::size_t i=0;i<ns;++i)
+    if(sends[i].enabled&&sends[i].tap==Tap::PostFaderPostPan&&Find(sends[i].source)==bi)
+     Mix(x,buffers[Find(sends[i].destination)],frames*ch,sends[i].level);
+  }
+  return true;
+ }
  bool GetMeter(std::uint32_t id,Meter&m)const noexcept{auto i=Find(id);if(i==InvalidBus)return false;auto&b=nodes[i];m={b.peak.load(),b.rms.load(),b.truePeak.load(),b.clipped.load(),b.invalid.load()};return true;}
 private:
  struct Node{Bus cfg{};Sidechain side{};bool hasSide=false;float env=0;std::atomic<float>peak{0},rms{0},truePeak{0};std::atomic<std::uint64_t>clipped{0},invalid{0};};

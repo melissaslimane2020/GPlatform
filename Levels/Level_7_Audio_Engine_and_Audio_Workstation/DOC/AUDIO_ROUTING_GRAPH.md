@@ -2,20 +2,54 @@
 
 ## Ownership
 
-Level 7 AudioMixing owns routing topology, route validation, and publication of
-runtime mixer graphs. Consumers may construct candidates through the public
-Bus, Send, and sidechain contracts, but may not mutate the live callback graph.
+Level 7 AudioMixing owns routing topology, route validation, send tap semantics,
+and publication of runtime mixer graphs. Consumers construct candidates through
+the public Bus, Send, and sidechain contracts; they never mutate the live
+callback graph.
 
 ## Graph model
 
 - A vertex is a mixer bus with a unique, non-reserved bus ID.
 - An enabled send is a directed signal-flow edge source -> destination.
+- Track, Group, AuxReturn, and Master buses may receive sends. Master may not
+  originate a send. This permits track-to-track, track-to-group, group-to-aux,
+  aux-to-group, and multi-source auxiliary-return routing.
 - A sidechain dependency is detector source -> target bus. It participates in
   ordering and cycle detection although it does not add audible samples.
 - A valid graph has exactly one Master bus, an audible send path from every
   non-Master bus to Master, and an acyclic combined send/sidechain graph.
-- Self edges, unknown endpoints, duplicate sends, invalid destination kinds,
-  invalid gains, and cycles are rejected before publication.
+- Self edges, unknown endpoints, duplicate source/destination pairs, invalid
+  tap points, invalid gains, and cycles are rejected before publication.
+
+## Send tap points
+
+Each Send owns an independent level, enabled state, and tap point:
+
+| Tap | Signal position |
+|---|---|
+| PreFader | After the source bus sidechain dynamics stage, before its channel fader and pan. |
+| PostFaderPrePan | After the source channel fader, before its pan law. |
+| PostFaderPostPan | After the source channel fader and pan law. |
+
+The legacy `Tap::PostFader` enumerator remains an alias of
+`Tap::PostFaderPostPan`, preserving existing aggregate initializers and
+routing behavior. A pre-fader send is independent of the source bus gain;
+post-fader sends follow that gain. Send level is applied after the selected tap.
+
+An AuxReturn is an ordinary routable bus with a dedicated semantic kind. It can
+receive multiple sends, apply its own gain/pan/mute/solo and sidechain settings,
+and route its summed signal onward. The graph does not create hidden return
+buffers: the caller supplies one interleaved buffer per bus for each block.
+
+## Headroom and output boundary
+
+Intermediate Track, Group, and AuxReturn buffers retain finite floating-point
+headroom and are not clipped to [-1, 1]. This prevents a sum of multiple sends
+from being irreversibly clipped before it reaches the master. The Master bus is
+the PCM output boundary and clamps its final samples to [-1, 1]; its clipping
+meter counts samples that cross that boundary. Non-finite samples are replaced
+with zero and counted as invalid. Peak/RMS/true-peak meters report the processed
+bus signal, with intermediate-bus peaks allowed to exceed 1.0.
 
 ## Validation
 
@@ -49,7 +83,8 @@ and one audio callback consumer. Quiesce the callback before destruction.
 The callback uses bounded pointer/atomic operations and the existing
 fixed-capacity ProcessBlock() implementation. It does not allocate, free, lock,
 wait, compile, perform I/O, or release shared ownership. Graph construction
-and retirement collection are control-plane operations.
+and retirement collection are control-plane operations. Send processing is
+bounded by MaxSends * frames and uses caller-owned buffers only.
 
 ## Failure semantics
 
@@ -61,6 +96,10 @@ and retirement collection are control-plane operations.
 
 ## Verification
 
-GPlatform.AudioMixing.GraphExchange covers multi-hop send-cycle rejection,
+`GPlatform.AudioMixing` covers pre-fader, post-fader/pre-pan, and
+post-fader/post-pan sends; multi-source auxiliary returns; track-to-track
+routing; intermediate floating-point headroom; master-only clipping; sidechain
+processing; and cycle rejection.
+`GPlatform.AudioMixing.GraphExchange` covers multi-hop send-cycle rejection,
 sidechain-cycle rejection, pending-slot backpressure, block-boundary adoption,
 retirement, and invalid block handling.
