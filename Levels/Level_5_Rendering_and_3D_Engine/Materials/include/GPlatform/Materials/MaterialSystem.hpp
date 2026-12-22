@@ -162,7 +162,7 @@ namespace GPlatform::Materials
                 {"baseColor", ShaderPipeline::MaterialValueType::Float4, 0},
                 {"emissiveMetallic", ShaderPipeline::MaterialValueType::Float4, 16},
                 {"surface", ShaderPipeline::MaterialValueType::Float4, 32},
-                {"metadata", ShaderPipeline::MaterialValueType::UInt, 48}
+                {"metadata", ShaderPipeline::MaterialValueType::UInt4, 48}
             };
             for (const auto& e : expected)
             {
