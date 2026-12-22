@@ -231,7 +231,9 @@ struct AudioVoiceCommand {
 struct AudioVoiceCommandQueueStats {
     std::uint64_t submitted = 0, executed = 0, rejected = 0;
     std::uint64_t queueFull = 0, producerContention = 0, invalidVoice = 0;
+    std::uint64_t criticalSubmitted = 0, criticalQueueFull = 0;
     std::uint64_t cancelledOnShutdown = 0, deferredBatches = 0, maxObservedOccupancy = 0;
+    std::size_t criticalDepth = 0, criticalCapacity = 0;
     std::size_t approximateDepth = 0, capacity = 0;
 };
 struct AudioCommandQueueStats {
