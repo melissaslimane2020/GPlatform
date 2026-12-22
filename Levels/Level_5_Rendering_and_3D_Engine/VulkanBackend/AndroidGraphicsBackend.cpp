@@ -1,5 +1,6 @@
 #define VK_USE_PLATFORM_ANDROID_KHR
 #include <GPlatform/Renderer/Android/AndroidGraphicsBackend.hpp>
+#include "VulkanMeshResources.hpp"
 #include <android/native_window.h>
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,9 @@ struct AndroidGraphicsBackend::Impl {
  std::size_t diagnosticHead{0}, diagnosticTail{0}, diagnosticCount{0};
  std::mutex diagnosticMutex;
  std::mutex shaderMutex;
+ std::mutex queueMutex;
+ std::mutex meshResourceMutex;
+ std::unique_ptr<Detail::VulkanMeshResources> meshResources;
  std::vector<std::pair<std::uint64_t,VkShaderModule>> shaderModules;
  std::vector<std::pair<std::uint64_t,GLuint>> glesPrograms;
  std::uint64_t nextShaderModuleHandle{1};
@@ -128,8 +132,11 @@ struct AndroidGraphicsBackend::Impl {
   std::ostringstream s; s<<stage<<" failed (VkResult "<<static_cast<int>(result)<<")"; error=s.str();
  }
  void DestroyVulkan() noexcept {
+  std::lock_guard<std::mutex> meshLock(meshResourceMutex);
+  std::lock_guard<std::mutex> queueLock(queueMutex);
   std::lock_guard<std::mutex> shaderLock(shaderMutex);
   if(device) vkDeviceWaitIdle(device);
+  meshResources.reset();
   if(device) for(const auto& item:shaderModules) if(item.second) vkDestroyShaderModule(device,item.second,nullptr);
   shaderModules.clear();
   if(device && fence) vkDestroyFence(device,fence,nullptr);
@@ -364,12 +371,67 @@ bool AndroidGraphicsBackend::PresentClear(float r,float g,float b,float a) noexc
 #endif
  vkCmdPipelineBarrier(x.command,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,0,0,nullptr,0,nullptr,1,&toPresent);vr=vkEndCommandBuffer(x.command);if(vr!=VK_SUCCESS){x.SetError("vkEndCommandBuffer",vr);x.api=GraphicsApi::None;return false;}
  vr=vkResetFences(x.device,1,&x.fence);if(vr!=VK_SUCCESS){x.SetError("vkResetFences",vr);x.api=GraphicsApi::None;return false;}const VkPipelineStageFlags waitStage=VK_PIPELINE_STAGE_TRANSFER_BIT;VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};si.waitSemaphoreCount=1;si.pWaitSemaphores=&x.acquired;si.pWaitDstStageMask=&waitStage;si.commandBufferCount=1;si.pCommandBuffers=&x.command;si.signalSemaphoreCount=1;si.pSignalSemaphores=&x.presented[index];{ ScopedAndroidTraceSection submitTrace("GPlatform.Renderer.Vulkan.QueueSubmit");
-  vr=vkQueueSubmit(x.queue,1,&si,x.fence); }
+  { std::lock_guard<std::mutex> queueLock(x.queueMutex); vr=vkQueueSubmit(x.queue,1,&si,x.fence); } }
  if(vr!=VK_SUCCESS){x.SetError("vkQueueSubmit",vr);x.api=GraphicsApi::None;return false;}
  VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&x.presented[index];pi.swapchainCount=1;pi.pSwapchains=&x.swapchain;pi.pImageIndices=&index;
  { ScopedAndroidTraceSection presentTrace("GPlatform.Renderer.Vulkan.QueuePresent");
   vr=vkQueuePresentKHR(x.queue,&pi); }
  x.layouts[index]=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;if(vr==VK_ERROR_OUT_OF_DATE_KHR||vr==VK_SUBOPTIMAL_KHR){x.error="Vulkan swapchain recreation required.";return false;}if(vr!=VK_SUCCESS){x.SetError("vkQueuePresentKHR",vr);x.api=GraphicsApi::None;return false;}return true;
+}
+
+
+bool AndroidGraphicsBackend::CreateVulkanMesh(const void* vertices, std::size_t vertexBytes,
+ std::uint32_t vertexCount, std::uint32_t vertexStride, const void* indices,
+ std::size_t indexBytes, std::uint32_t indexCount, std::uint32_t indexElementSize,
+ std::uint64_t* meshHandle) noexcept {
+ if(meshHandle)*meshHandle=0;
+ if(!m_impl||!meshHandle||m_impl->api!=GraphicsApi::Vulkan||
+    m_impl->device==VK_NULL_HANDLE||m_impl->physical==VK_NULL_HANDLE||m_impl->queue==VK_NULL_HANDLE) {
+  if(m_impl)m_impl->error="Vulkan mesh creation requires an initialized Vulkan backend.";
+  return false;
+ }
+ std::lock_guard<std::mutex> lock(m_impl->meshResourceMutex);
+ try {
+  if(!m_impl->meshResources) {
+   m_impl->meshResources=std::make_unique<Detail::VulkanMeshResources>(
+       m_impl->physical,m_impl->device,m_impl->queue,m_impl->queueFamily,m_impl->queueMutex);
+  }
+ } catch(...) {
+  m_impl->error="Unable to allocate Vulkan mesh resource manager state.";
+  return false;
+ }
+ const char* diagnostic="";
+ if(!m_impl->meshResources->Create(vertices,vertexBytes,vertexCount,vertexStride,
+                                   indices,indexBytes,indexCount,indexElementSize,
+                                   meshHandle,&diagnostic)) {
+  m_impl->error=diagnostic?diagnostic:"Vulkan mesh creation failed.";
+  return false;
+ }
+ m_impl->error.clear();
+ return true;
+}
+
+bool AndroidGraphicsBackend::RecordVulkanMeshDraw(void* commandBuffer, std::uint64_t meshHandle,
+ std::uint32_t instanceCount) noexcept {
+ if(!m_impl||m_impl->api!=GraphicsApi::Vulkan||!m_impl->meshResources) {
+  if(m_impl)m_impl->error="Vulkan mesh draw requires a created mesh and initialized Vulkan backend.";
+  return false;
+ }
+ std::lock_guard<std::mutex> lock(m_impl->meshResourceMutex);
+ const char* diagnostic="";
+ if(!m_impl->meshResources->RecordDraw(reinterpret_cast<VkCommandBuffer>(commandBuffer),
+                                       meshHandle,instanceCount,&diagnostic)) {
+  m_impl->error=diagnostic?diagnostic:"Vulkan mesh draw recording failed.";
+  return false;
+ }
+ m_impl->error.clear();
+ return true;
+}
+
+void AndroidGraphicsBackend::DestroyVulkanMesh(std::uint64_t meshHandle) noexcept {
+ if(!m_impl||meshHandle==0)return;
+ std::lock_guard<std::mutex> lock(m_impl->meshResourceMutex);
+ if(m_impl->meshResources)m_impl->meshResources->Destroy(meshHandle);
 }
 
 namespace {
