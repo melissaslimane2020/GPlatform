@@ -118,6 +118,9 @@ struct AudioMemoryBudgetStats {
     std::uint64_t voiceRegistryCapacityBytes = 0;
     // Subset of voicePoolCapacityBytes occupied by embedded spatial state.
     std::uint64_t spatialStateCapacityBytes = 0;
+    std::uint64_t spatialGeometryBytes = 0;
+    std::uint64_t spatialZoneStateBytes = 0;
+    std::uint64_t spatialSceneStateBytes = 0;
     std::uint64_t reservedVoiceBytes = 0;
     std::uint64_t decoderReservationBytes = 0;
     std::uint64_t streamingBufferReservationBytes = 0;
