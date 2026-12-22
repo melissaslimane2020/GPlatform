@@ -280,3 +280,8 @@ AssetCooking هو محرك تجهيز المشاريع والأصول وتحوي
 AssetCooking ليس أداة ضغط ملفات؛ إنه عقد الثقة بين مشروع GPlatform القابل للتحرير وبين الحزمة التي يجري تسليمها أو نقلها أو أرشفتها أو استهلاكها في منصة أخرى.
 
 **النتيجة النهائية المطلوبة:** كل حزمة يجب أن تكون مكتملة وفق سياستها، مفهومة من خلال بيانها، قابلة للتحقق من سلامتها، آمنة عند استخراجها، قابلة لإعادة الإنتاج، وقابلة للتكامل دون تخمين أو اعتماد على تفاصيل تنفيذية خفية.
+
+
+## Skeleton cooking artifact
+
+The Level 2-owned `3D/SkeletonCooker` converts a selected CIR mesh's bone list, scene-node ancestry, inverse-bind matrices, and four-slot per-vertex joint influences into the versioned `GPlatform.SkeletonArtifact` schema. Schema version 1 is defined by `3D/SkeletonCooker/schema/gplatform-skeleton-artifact.v1.schema.json`; the C++ validator additionally enforces cross-record hierarchy and weight-sum constraints. The cooked artifact is renderer-neutral and does not own animation playback or GPU skinning.
