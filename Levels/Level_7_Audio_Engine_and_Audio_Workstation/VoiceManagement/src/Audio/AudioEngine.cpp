@@ -1,6 +1,7 @@
 #include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
 #include "GPlatform/AudioDSP/AudioPcmFormat.hpp"
 #include "GPlatform/Audio/AudioCommandQueue.hpp"
+#include "GPlatform/Audio/Detail/AudioIdentity.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstdlib>
@@ -516,10 +517,10 @@ struct AudioDuckingState { std::uint32_t id = 0; std::string sourceBus; std::str
 static std::atomic<std::uint64_t> gNextVoiceIdentity{1};
 static std::atomic<std::uint64_t> gNextEngineIdentity{1};
 static std::uint64_t AllocateEngineIdentity() noexcept {
-    return gNextEngineIdentity.fetch_add(1, std::memory_order_relaxed);
+    return AllocateMonotonicAudioIdentity(gNextEngineIdentity);
 }
 static std::uint64_t AllocateVoiceIdentity() noexcept {
-    return gNextVoiceIdentity.fetch_add(1, std::memory_order_relaxed);
+    return AllocateMonotonicAudioIdentity(gNextVoiceIdentity);
 }
 struct AudioVoiceState {
     std::uint64_t identity = 0;
@@ -1197,7 +1198,7 @@ AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>(
 AudioEngine::~AudioEngine() { Shutdown(); }
 bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     std::size_t timelineSamples = 0, timelineBytesSize = 0;
-    if (!m_state || config.sampleRate != CanonicalAudioPcmSampleRate ||
+    if (!m_state || m_state->identity == 0 || config.sampleRate != CanonicalAudioPcmSampleRate ||
         !AudioPcmFormat{config.sampleRate, config.channelLayout}.IsCanonical() ||
         config.channels != AudioPcmFormat::ChannelCount(config.channelLayout) ||
         !TryGetAudioPcmBufferSize(
