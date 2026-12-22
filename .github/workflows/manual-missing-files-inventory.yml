@@ -1,0 +1,74 @@
+name: Manual Missing Files Inventory
+on:
+  workflow_dispatch:
+    inputs:
+      report_format:
+        description: Report format
+        required: true
+        type: choice
+        options: [both, markdown, text]
+        default: both
+permissions:
+  contents: read
+concurrency:
+  group: manual-missing-files-inventory-${ github.ref }}
+  cancel-in-progress: false
+jobs:
+  inventory:
+    name: Scan complete repository for missing files
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: false
+      - name: Run resilient inventory
+        shell: bash
+        run: |
+          set +e
+          python .github/scripts/missing_files_inventory.py
+          echo "Scanner exit code: $?"
+          exit 0
+      - name: Select report artifacts
+        if: always()
+        shell: bash
+        env:
+          REPORT_FORMAT: ${ inputs.report_format }}
+        run: |
+          mkdir -p report-artifacts
+          if [[ "$REPORT_FORMAT" == "both" || "$REPORT_FORMAT" == "markdown" ]]; then
+            [[ ! -f missing-files-report.md ]] || cp missing-files-report.md report-artifacts/
+          fi
+          if [[ "$REPORT_FORMAT" == "both" || "$REPORT_FORMAT" == "text" ]]; then
+            [[ ! -f missing-files-report.txt ]] || cp missing-files-report.txt report-artifacts/
+          fi
+          if [[ -z "$(find report-artifacts -type f -print -quit)" ]]; then
+            echo "Scanner did not produce a report; inspect workflow logs." > report-artifacts/REPORT_NOT_GENERATED.txt
+          fi
+      - name: Upload missing-files report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPlatform-Missing-Files-Report-${ github.run_number }}
+          path: report-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## GPlatform missing-files inventory"
+            echo "- Ref scanned: main"
+            echo "- Scope: missing file references only"
+            echo "- Build/tests: not run"
+            echo "- Download artifact: GPlatform-Missing-Files-Report-${ github.run_number }}"
+          } >> "$GITHUB_STEP_SUMMARY"
