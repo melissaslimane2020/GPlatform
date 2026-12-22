@@ -694,7 +694,8 @@ GPU-independent spatial broad phase. Its public contract is
   payload has been committed successfully to the live ECS world. A region is
   removed from the index only after persistence succeeds and its entities are
   unloaded. Failed or stale saves therefore remain queryable.
-- Index mutations and queries are mutex-serialized, allowing CPU visibility workers to query safely while the world thread publishes load/unload changes. The owning streaming object must still outlive its readers.\n- `QueryResidentRegions` exposes resident region candidates, while
+- Index mutations and queries are mutex-serialized, allowing CPU visibility workers to query safely while the world thread publishes load/unload changes. The owning streaming object must still outlive its readers.
+- `QueryResidentRegions` exposes resident region candidates, while
   `SpatialIndex` exposes the read-only index contract to CPU consumers.
 - Level 5 Visibility links against `GPlatform::WorldStreaming` and exposes
   `FrustumCulling::QuerySpatialCandidates` as the broad-phase entry point.
