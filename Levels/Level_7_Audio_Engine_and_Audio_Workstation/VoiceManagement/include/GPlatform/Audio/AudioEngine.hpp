@@ -513,7 +513,8 @@ class AudioVoice final {
 public:
     // Immutable identity of the engine that created this voice; zero after invalidation.
     [[nodiscard]] std::uint64_t GetOwnerEngineId() const noexcept;
-    // Stable process-unique identity for this playback instance; zero means no identity.
+    // Stable process-unique generation token. Tokens are never reused; zero means
+    // invalid identity or identity-space exhaustion.
     [[nodiscard]] std::uint64_t GetId() const noexcept;
     AudioVoice() = default;
     [[nodiscard]] explicit operator bool() const noexcept;
