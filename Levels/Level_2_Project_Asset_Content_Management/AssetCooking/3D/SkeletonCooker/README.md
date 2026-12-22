@@ -11,6 +11,8 @@ SkeletonCooker is the Level 2 owner of the renderer-neutral cooked skeleton arti
 
 A bone must resolve to exactly one node in the CIR scene hierarchy. The cooked parent is the nearest ancestor node that is also a bone of the selected mesh. Intermediate non-bone scene nodes are skipped. Ambiguous or missing bone nodes fail cooking instead of silently creating an incorrect rig.
 
+Formal JSON shape is published in `schema/gplatform-skeleton-artifact.v1.schema.json` and installed with the module. The schema fixes the format identifier and version and defines joint, matrix and four-slot influence shapes; cross-record constraints such as valid parent/influence references and normalized weight sums are enforced by the C++ validator.
+
 ## Validation
 
 The cooker rejects invalid mesh indices, meshes without bones, malformed/cyclic CIR node hierarchies, duplicate or empty bone names, missing/ambiguous bone nodes, unsupported artifact versions, invalid/self/cyclic joint parent links, and non-finite inverse-bind matrix components.
