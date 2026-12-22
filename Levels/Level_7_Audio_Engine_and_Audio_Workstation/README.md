@@ -151,3 +151,4 @@ The normative cross-platform policy is [DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md
 ## Runtime safety contracts
 
 - [Audio handle ownership, concurrency, and engine lifetime](DOC/AUDIO_HANDLE_OWNERSHIP_AND_LIFETIME.md)
+- [Voice priority, audibility, protected voices and deterministic stealing policy](DOC/VOICE_PRIORITY_AUDIBILITY_AND_STEALING_POLICY.md)
