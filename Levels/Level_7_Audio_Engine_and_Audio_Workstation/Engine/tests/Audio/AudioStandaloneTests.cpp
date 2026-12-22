@@ -2807,17 +2807,19 @@ int main()
         budgetConfig.noDevice = true;
         budgetConfig.maxBuses = 1;
         budgetConfig.timelineBufferFrames = 256;
-        budgetConfig.memoryBudgetBytes = 8192;
+        budgetConfig.memoryBudgetBytes = 16384;
         budgetConfig.maxEffectsPerBus = 0;
         budgetConfig.streamVoiceReservationBytes = 1024;
-        budgetConfig.decodedVoiceReservationBytes = 7000;
+        budgetConfig.decodedVoiceReservationBytes = 13000;
         assert(budgetEngine.Initialize(budgetConfig));
         auto budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.budgetBytes == 4096);
         assert(budget.timelineBufferBytes == 256u * 2u * sizeof(float));
         assert(budget.dspScratchBytes == 64u);
         assert(budget.dspEffectCapacityBytes == 0);
-        assert(budget.engineOwnedBytes == budget.timelineBufferBytes + budget.dspScratchBytes);
+        assert(budget.dspBusStateBytes > 0);
+        assert(budget.engineOwnedBytes == budget.timelineBufferBytes +
+            budget.dspScratchBytes + budget.dspBusStateBytes);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         AudioPlaybackOptions budgetPlayback{};
         budgetPlayback.stream = true;
