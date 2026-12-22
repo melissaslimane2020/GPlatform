@@ -10,3 +10,11 @@ target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
     GPlatform::FoundationHealth)
 install(TARGETS GPlatformLevel1FoundationSDK EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+if(GPLATFORM_BUILD_TESTS)
+    add_executable(GPlatformFoundationSDKConsumerTests tests/FoundationSDKConsumerTests.cpp)
+    target_link_libraries(GPlatformFoundationSDKConsumerTests PRIVATE GPlatform::FoundationSDK)
+    add_test(NAME GPlatform.FoundationSDK.Consumer COMMAND GPlatformFoundationSDKConsumerTests)
+    set_tests_properties(GPlatform.FoundationSDK.Consumer PROPERTIES
+        LABELS "foundation;sdk;consumer;integration" TIMEOUT 30)
+endif()
