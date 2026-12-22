@@ -12,6 +12,9 @@
 
 namespace GPlatform::Audio {
 
+static_assert(std::atomic<PreparedAudioDspGraph*>::is_always_lock_free,
+    "DSP graph publication requires lock-free pointer atomics");
+
 // A prepared graph owns its mutable DSP runtime state but exposes no graph
 // mutation API. Build it completely on a control thread, then publish it.
 class PreparedAudioDspGraph final {
