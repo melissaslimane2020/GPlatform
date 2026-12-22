@@ -108,6 +108,7 @@ struct AudioMemoryBudgetStats {
     std::uint64_t engineOwnedBytes = 0;
     std::uint64_t timelineBufferBytes = 0;
     std::uint64_t dspScratchBytes = 0;
+    std::uint64_t dspBusStateBytes = 0;
     std::uint64_t dspEffectCapacityBytes = 0;
     // Subset of dspEffectCapacityBytes occupied by each effect slot's reverb lines.
     std::uint64_t reverbStateCapacityBytes = 0;
