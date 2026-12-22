@@ -128,6 +128,7 @@ In particular:
 ## Related contracts and documents
 
 - [Cross-level ownership and integration contracts](INTEGRATION_CONTRACTS.md)
+- [Audio thread ownership and execution contract](DOC/THREAD_OWNERSHIP.md)
 - [Audio integration product requirements](Integrations/README.md)
 - [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
 - [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
