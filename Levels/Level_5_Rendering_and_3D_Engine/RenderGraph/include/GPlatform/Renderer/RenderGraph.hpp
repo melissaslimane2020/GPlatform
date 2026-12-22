@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -59,7 +60,7 @@ public:
     using ExecuteCallback = std::function<void()>;
 
     [[nodiscard]] RenderResourceHandle CreateResource(RenderResourceDesc desc) {
-        if (desc.name.empty()) return {};
+        if (desc.name.empty() || (desc.imported && desc.initialState == RenderResourceState::Undefined)) return {};
         for (const auto& resource : m_resources)
             if (resource.desc.name == desc.name) return {};
         const auto index = static_cast<std::uint32_t>(m_resources.size());
