@@ -1,6 +1,6 @@
 # RenderQuality visual regression tests
 
-This directory contains the pixel-comparison gate for RenderQuality. The checked-in P3 reference captures are deliberately small, reviewable ASCII images and cover five distinct visual concerns:
+This directory contains the pixel-comparison gate for RenderQuality. The checked-in P3 golden images are deliberately small, reviewable ASCII reference patterns (not screenshots from a live renderer). They provide five named visual-diff fixtures:
 
 - `Fixtures/materials.ppm`: material/color response regions.
 - `Fixtures/lighting.ppm`: directional-light falloff and fill-light color.
@@ -32,7 +32,7 @@ ctest --test-dir build -C Debug -R GPlatform.RenderQuality.VisualRegression --ou
 
 The CTest invocation performs fixture readability and comparator self-checks, including a deliberate full-frame color corruption that must be rejected. It writes reports and diff images to the configured build directory.
 
-To compare real renderer captures, export each scene from the renderer as an 8-bit sRGB P3 PPM with the exact fixture dimensions and names, then invoke:
+To exercise the capture-input path with renderer output, export each corresponding scene as an 8-bit sRGB P3 PPM using the fixture dimensions and names, then invoke:
 
 ```powershell
 build\Levels\Level_5_Rendering_and_3D_Engine\RenderQuality\GPlatformVisualRegressionTests.exe --candidate-dir C:\renderer-captures --artifact-dir C:\renderer-captures\visual-regression-report
@@ -42,6 +42,6 @@ The candidate directory must contain `materials.ppm`, `lighting.ppm`, `shadows.p
 
 ## Renderer integration boundary
 
-This test target is an actual image-diff and artifact-reporting gate, but it does not pretend to render a complete scene. The current shared RenderQuality API operates on CPU-side frame data and quality functions; it does not expose a renderer-owned offscreen scene submission/readback contract. Therefore the default CTest run verifies fixture integrity and comparator behavior, while a live renderer regression is established only when actual captures are supplied with `--candidate-dir`.
+This test target is an actual image-diff and artifact-reporting gate, but the checked-in 4x4 patterns are comparator fixtures, not full-resolution scene renders and do not pretend to render a complete scene. The current shared RenderQuality API operates on CPU-side frame data and quality functions; it does not expose a renderer-owned offscreen scene submission/readback contract. Therefore the default CTest run verifies fixture integrity and comparator behavior, while a live renderer regression is established only when actual captures are supplied with `--candidate-dir`.
 
 A future backend adapter must render the same deterministic scene definitions and read back the final post-processed output before invoking this comparator. It must preserve alpha blending, depth testing, material inputs, lighting and shadow settings in the capture contract. Until those adapters exist for a backend, no live-backend pass is implied by the self-check.
