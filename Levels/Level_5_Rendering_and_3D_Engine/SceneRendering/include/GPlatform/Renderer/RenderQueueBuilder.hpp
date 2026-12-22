@@ -34,7 +34,7 @@ namespace GPlatform::Renderer
         // Opaque items are grouped by pipeline and material, then ordered
         // front-to-back. Transparent items are ordered back-to-front with a
         // stable sort, preserving source order for equal camera depths.
-        // Invalid metadata (count mismatch or non-finite depth) is rejected.
+        // Invalid metadata (count mismatch, negative depth or non-finite depth) is rejected.
         [[nodiscard]] static RenderQueue Build(
             const RenderItemBatch& batch,
             std::span<const RenderQueueMetadata> metadata);
