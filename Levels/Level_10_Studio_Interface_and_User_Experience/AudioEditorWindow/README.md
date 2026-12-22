@@ -712,3 +712,7 @@ AudioEditorWindow هي مساحة العمل المرئية التي تتيح ل
 7. التحسينات الشكلية غير الضرورية.
 
 لا يجوز التضحية بمبدأ أعلى مرتبة لتحقيق تحسين أدنى مرتبة. هذه الوثيقة تصف المنتج النهائي المستهدف، ولا تتطلب تحديثاً لمجرد تغير تفاصيل التنفيذ الداخلية ما دامت العقود والنتيجة المطلوبة لم تتغير.
+
+## Level 7 Workstation ownership boundary
+
+AudioEditorWindow owns presentation, interaction and transient UI state. The platform-independent Workstation session/workspace model and audio-domain edit semantics are owned by Level 7. The window must consume Level 7 public APIs and snapshots; it must not keep a shadow authoritative track/session model or access private Workstation storage. See [Level 7 cross-level integration contracts](../../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
