@@ -59,6 +59,21 @@ int main()
     if (built.sourceItemIndices != std::vector<std::size_t>{0, 2, 1, 4, 3})
         return 7;
 
+    // The same mesh and pipeline must split into separate draws when
+    // material bindings differ; material state is never shared accidentally.
+    RenderItemBatch materialSplit;
+    materialSplit.items.resize(2);
+    const std::vector<InstancedDrawMetadata> differentMaterials{
+        {"pbr", "shared-mesh", "red", 0, 12},
+        {"pbr", "shared-mesh", "blue", 0, 12}
+    };
+    const auto splitResult = InstancedDrawBuilder::Build(materialSplit, differentMaterials);
+    if (splitResult.groups.size() != 2 ||
+        splitResult.groups[0].materialKey == splitResult.groups[1].materialKey ||
+        splitResult.groups[0].instanceCount != 1 ||
+        splitResult.groups[1].instanceCount != 1)
+        return 13;
+
     RenderItemBatch empty;
     const std::vector<InstancedDrawMetadata> noMetadata;
     const auto emptyResult = InstancedDrawBuilder::Build(empty, noMetadata);
