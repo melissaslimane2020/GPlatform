@@ -136,6 +136,6 @@ int main()
         afterDelete->Size() != 1 || ContainsHandle(*afterDelete, firstHandle))
         return 14;
 
-    std::cout << "Render snapshot integration tests passed.\\n";
+    std::cout << "Render snapshot integration tests passed.\n";
     return 0;
 }
