@@ -367,6 +367,9 @@ static void AudioBusDspProcess(ma_node* node, const float** input, ma_uint32* in
     dsp->activeReaders.fetch_sub(1, std::memory_order_seq_cst);
     const auto callbackEnd = std::chrono::steady_clock::now();
     const auto elapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(callbackEnd - callbackStart).count());
+    const auto callbackDeadline = frames == 0 ? 0ull :
+        (static_cast<std::uint64_t>(frames) * 1000000000ull) / dsp->sampleRate;
+    dsp->qualityDiagnostics.RecordCallbackTiming(elapsed, callbackDeadline);
     dsp->callbackCount.fetch_add(1, std::memory_order_relaxed);
     dsp->callbackFrames.fetch_add(frames, std::memory_order_relaxed);
     dsp->callbackNanoseconds.fetch_add(elapsed, std::memory_order_relaxed);
