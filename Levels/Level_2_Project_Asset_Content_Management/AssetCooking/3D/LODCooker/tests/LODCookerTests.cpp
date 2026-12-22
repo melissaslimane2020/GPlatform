@@ -13,6 +13,9 @@ int main()
     CIRMesh mesh;
     mesh.name = "GridSurface";
     mesh.materialIndex = 7;
+    CIRBone boneA; boneA.name = "RootA";
+    CIRBone boneB; boneB.name = "RootB";
+    mesh.bones = {boneA, boneB};
     constexpr std::uint32_t side = 9;
     for (std::uint32_t y = 0; y < side; ++y)
         for (std::uint32_t x = 0; x < side; ++x)
@@ -23,6 +26,10 @@ int main()
             vertex.tangent = {1.0f, 0.0f, 0.0f};
             vertex.uv0 = {static_cast<float>(x) / (side - 1),
                           static_cast<float>(y) / (side - 1)};
+            vertex.joints = {0, 1, 0, 0};
+            vertex.weights = (x % 2 == 0)
+                ? std::array<float, 4>{1.0f, 0.0f, 0.0f, 0.0f}
+                : std::array<float, 4>{0.0f, 1.0f, 0.0f, 0.0f};
             mesh.vertices.push_back(vertex);
         }
     for (std::uint32_t y = 0; y + 1 < side; ++y)
@@ -38,7 +45,8 @@ int main()
     CIRMorphTarget morph;
     morph.name = "GentleWave";
     morph.initialWeight = 0.25f;
-    morph.positionDeltas.resize(mesh.vertices.size(), CIRVec3{0.0f, 0.0f, 0.1f});
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+        morph.positionDeltas.push_back(CIRVec3{static_cast<float>(i) * 0.001f, 0.0f, 0.1f});
     mesh.morphTargets.push_back(morph);
     source.meshes.push_back(mesh);
 
@@ -68,6 +76,19 @@ int main()
     assert(medium.bounds.minimum[0] <= medium.bounds.maximum[0]);
     assert(medium.morphTargets.size() == 1);
     assert(medium.morphTargets[0].positionDeltas.size() == medium.vertices.size());
+    bool foundBlendedInfluences = false;
+    for (const auto& vertex : medium.vertices)
+    {
+        double weightSum = 0.0;
+        for (const auto weight : vertex.weights) weightSum += weight;
+        if (weightSum > 0.0)
+        {
+            assert(std::abs(weightSum - 1.0) < 1.0e-5);
+            if (vertex.weights[0] > 0.0f && vertex.weights[1] > 0.0f)
+                foundBlendedInfluences = true;
+        }
+    }
+    assert(foundBlendedInfluences);
 
     const auto encoded = LODCooker::Serialize(*cooked, &error);
     assert(encoded && error.empty());
