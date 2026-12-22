@@ -66,6 +66,7 @@ int main() {
     assert(boundHeaps[0] && boundHeaps[1]);
     commandList->SetDescriptorHeaps(2, boundHeaps);
     assert(backend.TransitionResource(commandList.Get(), texture, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
+    assert(!backend.TransitionResource(commandList.Get(), buffer, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_COPY_SOURCE));
     assert(SUCCEEDED(commandList->Close()));
     ID3D12CommandList* lists[]{commandList.Get()};
     assert(backend.Execute(lists, 1));
