@@ -29,6 +29,8 @@ int main() {
     AudioWorkstationClip clip;
     clip.id = "clip-1";
     clip.trackId = "track-1";
+    clip.sourceAssetId = "asset-audio-0001";
+    clip.sourceFingerprint = "sha256:fixture-original";
     clip.sourceUri = "Assets/Audio/original.wav";
     clip.timelineStartFrame = 48000;
     clip.sourceStartFrame = 1200;
@@ -51,22 +53,33 @@ int main() {
     std::string error;
     assert(AudioWorkstationSessionStore::Save(root, session, &error));
     AudioWorkstationSession loaded;
-    assert(AudioWorkstationSessionStore::Load(root, "project-42", loaded, &error));
+    assert(AudioWorkstationSessionStore::Load(root, "project-42", "audio-session-main", loaded, &error));
     assert(loaded.projectId == session.projectId && loaded.sessionId == session.sessionId);
     assert(loaded.revision == session.revision && loaded.tracks.size() == 2 && loaded.clips.size() == 2);
     assert(loaded.clips[1].timelineStartFrame == 150000 && loaded.clips[1].sourceStartFrame == 55200);
 
     AudioWorkstationSession wrongProject;
-    assert(!AudioWorkstationSessionStore::Load(root, "another-project", wrongProject, &error));
+    assert(!AudioWorkstationSessionStore::Load(root, "another-project", "audio-session-main", wrongProject, &error));
+
+    AudioWorkstationSession alternate;
+    alternate.projectId = "project-42";
+    alternate.sessionId = "audio-session-sfx";
+    assert(alternate.AddTrack({"sfx-track", "SFX"}));
+    assert(AudioWorkstationSessionStore::Save(root, alternate, &error));
+    AudioWorkstationSession loadedAlternate;
+    assert(AudioWorkstationSessionStore::Load(root, "project-42", "audio-session-sfx", loadedAlternate, &error));
+    assert(loadedAlternate.sessionId == "audio-session-sfx" && loadedAlternate.tracks.size() == 1);
+    assert(AudioWorkstationSessionStore::SessionPath(root, "audio-session-main") !=
+        AudioWorkstationSessionStore::SessionPath(root, "audio-session-sfx"));
 
     auto invalid = session;
     invalid.clips[0].sourceUri = "../../outside.wav";
     assert(!AudioWorkstationSessionStore::Save(root, invalid, &error));
-    assert(!session.AddClip({"bad", "track-1", "C:/absolute.wav", 0, 0, 10}, &error));
-    assert(!session.AddClip({"bad2", "missing-track", "Assets/Audio/original.wav", 0, 0, 10}, &error));
+    assert(!session.AddClip({"bad", "track-1", "", "", "C:/absolute.wav", 0, 0, 10}, &error));
+    assert(!session.AddClip({"bad2", "missing-track", "", "", "Assets/Audio/original.wav", 0, 0, 10}, &error));
 
     // Simulate interruption after the previous file was moved to its recovery name.
-    const auto saved = AudioWorkstationSessionStore::SessionPath(root);
+    const auto saved = AudioWorkstationSessionStore::SessionPath(root, "audio-session-main");
     std::filesystem::copy_file(saved, saved.string() + ".bak",
         std::filesystem::copy_options::overwrite_existing);
     {
@@ -76,13 +89,13 @@ int main() {
         file.write(&corrupt, 1);
     }
     AudioWorkstationSession recovered;
-    assert(AudioWorkstationSessionStore::Load(root, "project-42", recovered, &error));
+    assert(AudioWorkstationSessionStore::Load(root, "project-42", "audio-session-main", recovered, &error));
     assert(recovered.projectId == "project-42" && recovered.clips.size() == 2);
 
     AudioWorkstationSession sentinel;
     sentinel.projectId = "sentinel";
     sentinel.sessionId = "sentinel-session";
-    assert(!AudioWorkstationSessionStore::Load(root, "different-project", sentinel, &error));
+    assert(!AudioWorkstationSessionStore::Load(root, "different-project", "audio-session-main", sentinel, &error));
     assert(sentinel.projectId == "sentinel");
 
     assert(session.RemoveTrack("track-1"));
