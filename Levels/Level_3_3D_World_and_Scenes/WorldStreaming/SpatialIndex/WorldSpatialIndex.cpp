@@ -46,7 +46,7 @@ namespace GPlatform::Scene
     }
 
     bool WorldSpatialIndex::BuildCells(const WorldSpatialBounds& bounds,
-        std::vector<WorldSpatialCell>& cells) const noexcept
+        std::vector<WorldSpatialCell>& cells, std::size_t maxCells) const noexcept
     {
         cells.clear();
         if (!bounds.IsValid()) return false;
@@ -58,9 +58,9 @@ namespace GPlatform::Scene
         const auto depth = static_cast<std::uint64_t>(
             static_cast<std::int64_t>(maximum.z) - minimum.z + 1);
         if (width == 0 || depth == 0 ||
-            width > m_config.maxCellsPerEntry ||
-            depth > m_config.maxCellsPerEntry ||
-            width > m_config.maxCellsPerEntry / depth) return false;
+            width > maxCells ||
+            depth > maxCells ||
+            width > maxCells / depth) return false;
         cells.reserve(static_cast<std::size_t>(width * depth));
         for (std::int64_t z = minimum.z; z <= maximum.z; ++z)
             for (std::int64_t x = minimum.x; x <= maximum.x; ++x)
@@ -72,7 +72,7 @@ namespace GPlatform::Scene
         const WorldSpatialBounds& bounds, std::string* error)
     {
         std::vector<WorldSpatialCell> nextCells;
-        if (!BuildCells(bounds, nextCells))
+        if (!BuildCells(bounds, nextCells, m_config.maxCellsPerEntry))
             return Fail(error, "Spatial entry bounds are invalid, out of range, or exceed the cell-reference limit.");
 
         const bool existed = m_entries.find(id) != m_entries.end();
@@ -124,7 +124,7 @@ namespace GPlatform::Scene
         ++m_stats.queries;
         std::vector<WorldSpatialEntry> result;
         std::vector<WorldSpatialCell> cells;
-        if (!BuildCells(bounds, cells) || cells.size() > m_config.maxCellsPerQuery)
+        if (!BuildCells(bounds, cells, m_config.maxCellsPerQuery) || cells.size() > m_config.maxCellsPerQuery)
         {
             ++m_stats.rejectedQueries;
             return result;
@@ -187,7 +187,7 @@ namespace GPlatform::Scene
             if (cells == m_entryCells.end() || cells->second.empty())
                 return Fail(error, "Spatial entry has no cell membership.");
             std::vector<WorldSpatialCell> expected;
-            if (!BuildCells(entry.bounds, expected) || expected != cells->second)
+            if (!BuildCells(entry.bounds, expected, m_config.maxCellsPerEntry) || expected != cells->second)
                 return Fail(error, "Spatial entry cell coverage is stale.");
             for (const WorldSpatialCell cell : cells->second)
             {
