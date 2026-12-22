@@ -89,6 +89,8 @@ namespace GPlatform::Renderer
         for (const InstancedDrawGroup& group : batch.groups)
         {
             if (group.indexCount == 0 || group.instanceCount == 0 ||
+                group.indexCount > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max()) ||
+                group.instanceCount > static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max()) ||
                 group.firstInstance > batch.instanceBuffer.size() ||
                 group.instanceCount > batch.instanceBuffer.size() - group.firstInstance ||
                 group.firstIndex > std::numeric_limits<std::uint32_t>::max() / sizeof(std::uint32_t))
