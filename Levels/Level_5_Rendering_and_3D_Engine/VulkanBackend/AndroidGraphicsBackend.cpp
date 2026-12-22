@@ -413,11 +413,12 @@ bool AndroidGraphicsBackend::CreateVulkanMesh(const void* vertices, std::size_t 
 
 bool AndroidGraphicsBackend::RecordVulkanMeshDraw(void* commandBuffer, std::uint64_t meshHandle,
  std::uint32_t instanceCount) noexcept {
- if(!m_impl||m_impl->api!=GraphicsApi::Vulkan||!m_impl->meshResources) {
-  if(m_impl)m_impl->error="Vulkan mesh draw requires a created mesh and initialized Vulkan backend.";
+ if(!m_impl)return false;
+ std::lock_guard<std::mutex> lock(m_impl->meshResourceMutex);
+ if(m_impl->api!=GraphicsApi::Vulkan||!m_impl->meshResources) {
+  m_impl->error="Vulkan mesh draw requires a created mesh and initialized Vulkan backend.";
   return false;
  }
- std::lock_guard<std::mutex> lock(m_impl->meshResourceMutex);
  const char* diagnostic="";
  if(!m_impl->meshResources->RecordDraw(reinterpret_cast<VkCommandBuffer>(commandBuffer),
                                        meshHandle,instanceCount,&diagnostic)) {
