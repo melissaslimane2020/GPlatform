@@ -53,6 +53,7 @@ The consumer owns its workflow and persistent data model; Level 7 owns audio beh
 - Consumers link exported targets (`GPlatform::Audio`, `GPlatform::AudioDSP`, `GPlatform::AudioMixing`, `GPlatform::AudioDeviceRecovery`, `GPlatform::AudioQualityDiagnostics`, `GPlatform::AudioWorkstation`, and the applicable automation target) and use owner-published include roots. They must not include private source paths or copy public headers.
 - Level 7 must not depend on consumer-level implementations. Cross-level target dependencies must remain acyclic.
 - Real-time callbacks must not perform file/network I/O, UI work, device discovery, command scheduling, blocking waits, unbounded allocation, or graph compilation. Control changes and expensive preparation use bounded non-blocking handoffs; queue-full and failure behavior must be observable.
+- Voice-command overflow policy is explicit: normal updates are rejected with `QueueFull`/`QueueContended`; `Stop` uses a separately bounded reserved lane and is merged by a publication-safe sequence with normal commands. Reserved-lane saturation is also rejected and counted. Mute/group-mute operations are synchronous control-plane calls, while shutdown closes admission and reports pending command cancellation. See `INTEGRATION_CONTRACTS.md` for the normative policy and diagnostics.
 - Durable project identity remains a Level 2 concern. Runtime handles are scoped to their engine/context and must not be persisted as asset identifiers.
 
 ## Build and test commands
