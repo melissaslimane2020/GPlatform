@@ -363,4 +363,4 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
-- Pending commit and remote-main verification.
+- Commit: `f1dc4518d5a8fdf35e35709967e066353c7ce081` (`Harden EventBus journal metadata and peer identity bounds`). Remote `main` was re-read at that SHA and all six EventBus implementation/test paths plus this ledger were fetched again; the timestamp guards, identity bounds, and regression tests were confirmed.
