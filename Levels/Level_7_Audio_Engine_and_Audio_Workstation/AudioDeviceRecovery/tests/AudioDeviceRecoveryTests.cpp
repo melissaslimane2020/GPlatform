@@ -120,8 +120,9 @@ int main() {
 
     // Unavailable and intentionally interrupted endpoints are polled, not
     // repeatedly reopened. Recovery starts only after a Stopped probe.
-    for (const auto probeResult : {AudioDeviceProbeResult::Unavailable,
-             AudioDeviceProbeResult::Interrupted}) {
+    const AudioDeviceProbeResult passiveProbeResults[] = {
+        AudioDeviceProbeResult::Unavailable, AudioDeviceProbeResult::Interrupted};
+    for (const auto probeResult : passiveProbeResults) {
         AudioDeviceRecoveryMonitor passiveMonitor;
         auto passivePolicy = policy;
         passivePolicy.healthyProbeInterval = 10ms;
