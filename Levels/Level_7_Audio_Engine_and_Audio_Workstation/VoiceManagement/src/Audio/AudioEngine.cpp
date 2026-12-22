@@ -583,6 +583,9 @@ struct AudioEngineState {
     // Serializes all control-plane mutations/queries of engine and voice state, including
     // both native sound nodes belonging to a logical voice. Never acquire this mutex from
     // an audio processing callback.
+    // Serializes the complete lifecycle transition, including monitor Stop/Start.
+    // It is always acquired before mutex; the recovery worker only acquires mutex.
+    mutable std::mutex lifecycleMutex;
     mutable std::mutex mutex;
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
@@ -684,6 +687,10 @@ struct AudioEngineState {
     AudioInterruptionController interruptionController;
     AudioDeviceRecoveryMonitor deviceRecoveryMonitor;
     void Shutdown() noexcept {
+        // Keep monitor teardown and the engine-state transition indivisible with
+        // respect to Initialize. Stop must precede mutex acquisition because the
+        // recovery worker may itself be waiting to enter the control mutex.
+        std::scoped_lock lifecycleLock(lifecycleMutex);
         deviceRecoveryMonitor.Stop();
         acceptingTimelinePcmWrites.store(false, std::memory_order_seq_cst);
         while (activeTimelinePcmWriters.load(std::memory_order_seq_cst) != 0)
@@ -1177,6 +1184,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
         config.memoryBudgetBytes == 0 || config.streamVoiceReservationBytes == 0 ||
         config.decodedVoiceReservationBytes == 0) return false;
+    std::scoped_lock lifecycleLock(m_state->lifecycleMutex);
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
     const std::uint64_t timelineBytes = static_cast<std::uint64_t>(config.timelineBufferFrames) *
