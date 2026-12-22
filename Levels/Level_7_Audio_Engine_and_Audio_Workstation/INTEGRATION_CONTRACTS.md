@@ -158,17 +158,18 @@ The Level 9 recording session coordinates the overall capture. It does not becom
 
 ### 6.2 Capture contract
 
-- Level 9 requests an audio capture source with explicit format constraints/capabilities and a cancellation/lifetime token.
-- Level 7 reports the negotiated sample rate, channel layout, sample format, timestamp/clock domain, input latency and device identity in a privacy-safe form.
-- Captured PCM is delivered through bounded buffers/queues with sequence and timestamp information. The Level 9 capture/mux pipeline must not block the audio callback.
-- Level 9 owns the mapping between screen-frame timestamps and audio capture timestamps, including drift/offset policy and discontinuity markers.
-- Device loss, permission denial, format negotiation failure and input overflow are surfaced as distinct structured events. Level 7 owns device recovery; Level 9 owns the recording-session policy (continue silently, pause, stop or request user action).
+- Level 9 requests a microphone or output-loopback source through Level 7's `AudioCaptureStream`, with an explicit sample rate/channel layout and an opaque device identifier. Stream lifetime is controlled by `Start`/`Stop`; the consumer does not own native device handles.
+- Level 7 enumerates microphone/output devices and owns native device activation, capture-client lifetime, PCM conversion to interleaved float32, sample/device positions, monotonic QPC timestamps and packet discontinuity flags.
+- The current Windows provider is implemented in `Engine/include/GPlatform/Audio/AudioCapture.hpp` and `Engine/src/Audio/AudioCapture.cpp`. It uses WASAPI internally; that implementation detail is not exposed to Level 9. Capture packets have an explicit maximum frame bound and are read by the non-real-time recording worker, not by the audio render callback.
+- Level 9 owns the mapping between screen-frame timestamps and Level 7 capture timestamps, including drift/offset policy and how discontinuities affect the final recording timeline.
+- Device/permission/format failures are returned as structured `AudioCaptureError` values with native result codes; timestamp validity and data discontinuity are explicit packet flags. Level 7 owns device-recovery mechanisms. The current capture stream reports capture failure but does not yet provide automatic reconnection after device removal; that remains an explicit implementation gap.
+- Level 9 owns the recording-session policy (continue silently, pause, stop or request user action), encoded media/container output and MP4 validation. Level 7 does not write the final screen-recording container or claim that the recording is valid.
 - Level 9 owns encoded media/container output and MP4 validation. Level 7 does not write the final screen-recording container or claim that the recording is valid.
 - Any persistent audio recording file created by Level 7 must be explicitly registered/handed off according to Level 2 asset rules; temporary capture buffers are not project assets.
 
 ### 6.3 Forbidden coupling
 
-Level 9 must not open/manage native audio devices directly when using the GPlatform audio service, and must not duplicate Level 7 device recovery. Level 7 must not own screen capture, video encoding, MP4 muxing or screen-recording UI/session policy.
+Level 9 must not open/manage native audio devices directly when using the GPlatform audio service, and must not duplicate Level 7 device recovery. `ScreenRecorder.cpp` now consumes `GPlatform::Audio::AudioCaptureStream`; native `IAudioClient`/`IAudioCaptureClient` and device enumeration belong only to Level 7. Level 7 must not own screen capture, video encoding, MP4 muxing or screen-recording UI/session policy.
 
 ## 7. Level 7 ↔ Level 10 — Studio UI and application composition
 
@@ -267,6 +268,8 @@ Required static review for every contract change:
 - Do not trigger GitHub Actions or other workflows as part of this work.
 
 ## 11. Implementation status and change control
+
+The Level 7↔Level 9 capture ownership migration is implemented for the current Windows screen-recorder path: Level 7 now publishes `AudioCaptureStream` and device enumeration, Level 9 links `GPlatform::Audio`, and `ScreenRecorder.cpp` no longer activates or reads native audio capture interfaces directly. The capture API contract unit test is registered as `GPlatform.AudioCaptureContract`; screen recording also exposes audio discontinuity counters. This is not a claim that the full six-boundary acceptance matrix is complete. In particular, automatic capture-device reconnection and a real-device end-to-end capture/mux integration test remain outstanding.
 
 This document establishes the intended ownership contract. It does not certify implementation completeness. The existence of a directory, class, adapter or README is not evidence that the full boundary behavior is implemented.
 
