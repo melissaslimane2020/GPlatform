@@ -8,7 +8,8 @@ int main(){
  PointLight p{}; p.position={1,2,3}; p.range=25; p.attenuation={1,.09F,.032F}; assert(lights.AddPoint(p));
  SpotLight s{}; s.position={0,4,0}; s.direction={0,-4,0}; s.innerAngle=.2F; s.outerAngle=.4F; assert(lights.AddSpot(s));
  auto gpu=lights.BuildGpuUpload(); assert(gpu.counts.x==1&&gpu.counts.y==1&&gpu.counts.z==1);
- assert(std::abs(gpu.directional[0].direction.y+1)<1e-6F); assert(gpu.point[0].positionRange.w==25);
+ assert(std::abs(gpu.directional[0].direction.y+1)<1e-6F);
+ d.direction={1.0e30F,1.0e30F,0}; LightingSystem largeDirection; assert(largeDirection.AddDirectional(d)); auto normalized=largeDirection.BuildGpuUpload(); assert(std::abs(normalized.directional[0].direction.x-0.7071067F)<1e-5F); assert(gpu.point[0].positionRange.w==25);
  assert(std::abs(gpu.spot[0].directionOuterCos.w-std::cos(.4F))<1e-6F);
  assert(std::abs(gpu.spot[0].attenuationInnerCos.w-std::cos(.2F))<1e-6F);
  auto bad=d; bad.direction={}; assert(!lights.AddDirectional(bad,&error)&&error==LightError::InvalidValue);

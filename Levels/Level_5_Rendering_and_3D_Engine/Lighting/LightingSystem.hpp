@@ -73,7 +73,7 @@ private:
     static bool ValidColor(Float3 c) noexcept{return ValidVector(c)&&c.x>=0&&c.y>=0&&c.z>=0;}
     static bool ValidDirection(Float3 v) noexcept{return ValidVector(v)&&(v.x*v.x+v.y*v.y+v.z*v.z)>1.0e-12F;}
     static bool ValidAttenuation(Attenuation a) noexcept{return Finite(a.constant)&&Finite(a.linear)&&Finite(a.quadratic)&&a.constant>=0&&a.linear>=0&&a.quadratic>=0&&(a.constant+a.linear+a.quadratic)>0;}
-    static Float3 Normalize(Float3 v) noexcept{float n=std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);return {v.x/n,v.y/n,v.z/n};}
+    static Float3 Normalize(Float3 v) noexcept{const float n=std::hypot(v.x,v.y,v.z);return {v.x/n,v.y/n,v.z/n};}
     static bool Fail(LightError v,LightError* e) noexcept{if(e)*e=v;return false;}
     static bool Succeed(LightError* e) noexcept{if(e)*e=LightError::None;return true;}
     std::array<DirectionalLight,MaxDirectionalLights> directional_{};
