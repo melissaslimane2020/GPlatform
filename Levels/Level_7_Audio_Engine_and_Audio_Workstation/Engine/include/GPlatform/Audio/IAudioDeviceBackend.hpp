@@ -25,9 +25,11 @@ struct AudioDeviceStreamFormat {
     AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Stereo;
 
     [[nodiscard]] constexpr bool IsValid() const noexcept {
-        return IsSupportedAudioPcmSampleRate(sampleRate) &&
-            AudioPcmFormat::ChannelCountMatches(channels, channelLayout) &&
-            periodFrames >= 1 && periodFrames <= 8192;
+        std::size_t samples = 0, bytes = 0;
+        return channels == AudioPcmFormat::ChannelCount(channelLayout) &&
+            TryGetAudioPcmBufferSize(
+                AudioPcmFormat{sampleRate, channelLayout}, periodFrames, samples, bytes) &&
+            periodFrames <= 8192;
     }
 };
 
@@ -46,6 +48,14 @@ struct AudioDeviceProcessBuffer {
     std::uint32_t sampleRate = 0;
     std::uint32_t channels = 0;
     AudioPcmChannelLayout channelLayout = AudioPcmChannelLayout::Unknown;
+
+    [[nodiscard]] bool IsValid() const noexcept {
+        std::size_t samples = 0, bytes = 0;
+        return (input != nullptr || output != nullptr) &&
+            channels == AudioPcmFormat::ChannelCount(channelLayout) &&
+            TryGetAudioPcmBufferSize(
+                AudioPcmFormat{sampleRate, channelLayout}, frameCount, samples, bytes);
+    }
 };
 
 // Invoked on the native real-time process thread. Implementations must be
