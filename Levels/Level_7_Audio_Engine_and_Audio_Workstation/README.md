@@ -27,7 +27,7 @@ The implementation translation unit is owned by **VoiceManagement (System 65)** 
 
 ### Supporting Level 7 modules
 
-- **`Workstation/` (System 90):** owns the project-bound, platform-independent, non-destructive workstation session and workspace model. It does not own Studio widgets, application composition, or project persistence.
+- **`Workstation/` (System 90):** owns the project-bound, platform-independent, non-destructive workstation session and workspace model, including serialization of workstation-specific session/workspace state under the project audio namespace. It consumes the canonical project identity and asset references from Level 2; it does not own project identity, the canonical asset registry, Studio widgets, or application composition.
 - **`Integrations/`:** contains audio-side adapters and the broader integration/product requirements. Adapters translate public contracts; they do not take ownership of the integrated domain.
 - **`DOC/`:** contains qualification and operational specifications. Documentation does not certify a backend, codec, plug-in format, or device as supported.
 
