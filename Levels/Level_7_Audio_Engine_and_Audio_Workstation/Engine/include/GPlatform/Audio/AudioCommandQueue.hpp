@@ -83,6 +83,17 @@ public:
         return PushResult::Contended;
     }
 
+    // Read the current published head without releasing its slot. The single
+    // consumer may use this to merge multiple bounded priority lanes by sequence.
+    [[nodiscard]] bool TryPeek(T& value) const noexcept {
+        if (!m_initialized.load(std::memory_order_acquire)) return false;
+        const std::uint64_t position = m_dequeuePosition.load(std::memory_order_relaxed);
+        const Slot& slot = m_slots[static_cast<std::size_t>(position) & m_mask];
+        if (slot.sequence.load(std::memory_order_acquire) != position + 1) return false;
+        value = slot.value;
+        return true;
+    }
+
     // Exactly one consumer may call TryPop. An unpublished head reservation is
     // treated as temporarily unavailable; the consumer never waits for it and
     // returns false so the real-time caller can finish the current audio block.
