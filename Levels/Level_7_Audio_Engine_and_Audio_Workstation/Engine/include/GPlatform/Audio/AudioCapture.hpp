@@ -64,6 +64,14 @@ struct AudioCaptureError {
 // platforms report an unsupported-backend error. Start, Read, Stop and destruction must occur
 // on the same thread. Read is a non-blocking poll intended for a non-real-time capture worker.
 // It returns timestamped PCM packets (maximum 65,536 frames per packet); it never writes a media container or performs muxing.
+//
+// Privacy contract: Start opens the native stream immediately; it does not show a consent dialog
+// or request cross-platform microphone authorization. Callers must first complete the platform's
+// user-initiated permission flow and must not expose Start while permission is denied, restricted,
+// unknown, or unsupported. Re-check OS authorization before every new session, stop promptly on
+// revocation/interruption, and provide a visible in-app capture indicator and stop control. Device
+// enumeration must not request permission or activate the microphone. See
+// DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md for the normative per-platform policy.
 class AudioCaptureStream final {
 public:
     AudioCaptureStream();
