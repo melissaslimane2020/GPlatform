@@ -135,6 +135,7 @@ struct AudioFormatInfo {
 struct AudioPcmBufferStats {
     std::uint64_t framesWritten = 0;
     std::uint64_t framesConsumed = 0;
+    std::uint64_t producerContentionEvents = 0;
     std::uint64_t underflowEvents = 0;
     std::uint64_t underflowFrames = 0;
     std::uint64_t overflowEvents = 0;
@@ -698,7 +699,8 @@ public:
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
     // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
     [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
-    // Single-producer / audio-callback-consumer interleaved float PCM ring.
+    // Bounded SPSC interleaved float PCM ring: one producer call stream and one
+    // audio-callback consumer. Concurrent producer calls are rejected without waiting.
     // Returns true only when every requested frame was accepted; framesWritten reports partial writes.
     [[nodiscard]] bool WriteTimelinePcmFrames(const float* input, std::uint64_t frameCount,
         std::uint64_t& framesWritten) noexcept;

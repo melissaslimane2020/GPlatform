@@ -62,15 +62,20 @@ The following implementation details constrain the matrix above:
 
 ## 4. Required handoff contracts
 
-### 4.1 Control commands to the audio callback
+### 4.1 Control commands and their queue cardinality
 
-- Producers submit typed, bounded commands through the Level 7 public command APIs/queues.
-- A successful submission means **accepted/queued**, not executed. Execution occurs at the documented audio block boundary or control-drain point.
-- Queue-full, stale generation/handle, invalid target, cancellation during shutdown, and deferred-command outcomes must remain observable through result values and statistics.
+- **Bus DSP commands (`commandQueue`):** bounded MPSC, zero-to-many concurrent control/game/script producers, exactly one consumer: the Master bus DSP node on the audio callback. Capacity is the configured power-of-two `commandQueueCapacity`; each callback processes at most `maxCommandsPerCallback` (validated to 1..256). Producers make at most 64 reservation CAS attempts per submission and return `QueueFull` or `QueueContended` rather than waiting.
+- **Voice commands (`voiceCommandQueue`):** bounded MPSC, zero-to-many concurrent API producers, exactly one control-thread consumer through `ProcessVoiceCommandQueue`. The consumer is guarded against concurrent drains; this queue is not consumed by the audio callback. Queue-full/contention, invalid voice, deferred batches and shutdown cancellation are counted.
+- Both queues carry trivially-copyable command records only. Successful submission means **accepted/queued**, not executed. Concurrent producer ordering is the successful reservation order; each producer's own sequential submissions retain FIFO order. A producer preempted after reserving the head slot can temporarily delay FIFO consumption; `TryPop` does not spin or skip that slot, so the audio callback completes its current block and retries at a later block.
+- **Memory ordering:** producers acquire-load a slot sequence before reusing it, reserve unique positions with a relaxed CAS, write the POD payload, then release-store the published sequence. The single consumer acquire-loads the sequence before reading the payload, then release-stores the next reuse sequence. The consumer-owned dequeue cursor is relaxed. `ApproximateSize` is diagnostic only and never controls correctness. Queue initialization/reset is permitted only after all participants have stopped.
+- Queue-full, stale generation/handle, invalid target, cancellation during shutdown, and deferred-command outcomes remain observable through result values and statistics.
 - Do not pass owning STL containers, UI objects, script VM objects, file handles, or borrowed pointers through a real-time queue unless the API explicitly defines a stable bounded representation and lifetime.
 
 ### 4.2 Timeline PCM producer to consumer
 
+- This is a strict **SPSC** ring: exactly one timeline renderer/producer call stream and exactly one audio-graph callback consumer. Concurrent producer calls are rejected immediately by an `atomic_flag`; callers must not fan multiple renderer workers into this API without an explicit upstream single-producer handoff.
+- `WriteTimelinePcmFrames` performs no engine-mutex acquisition. A shutdown admission gate plus active-writer count prevents ring storage from being released while a producer is in flight; shutdown closes admission and drains active writers on its non-real-time control thread.
+- The producer owns `ringWriteFrame`; the callback owns `ringReadFrame`. The producer acquire-loads the consumer's read cursor, copies the PCM payload, then release-stores the write cursor. The callback acquire-loads the write cursor before reading PCM and release-stores the read cursor after consumption. These release/acquire pairs publish sample bytes and prevent overwrite of unread frames. Per-side cursor loads are relaxed where that side is the sole writer.
 - The renderer/producer owns decoded source blocks and writes interleaved float PCM to the bounded ring through `WriteTimelinePcmFrames`.
 - The audio callback owns the read cursor. It never waits for the producer and consumes only available frames.
 - Partial writes/underflow/overflow are normal bounded-buffer outcomes and must be measured and handled by the timeline owner; they must not trigger allocation or blocking in the callback.

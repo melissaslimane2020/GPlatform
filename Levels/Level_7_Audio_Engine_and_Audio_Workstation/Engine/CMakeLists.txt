@@ -196,6 +196,21 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioDeviceBackendContract PROPERTIES
         LABELS "audio;device;backend;contract;unit")
 
+    add_executable(GPlatformAudioCommandQueueTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioCommandQueueTests.cpp"
+    )
+    target_include_directories(GPlatformAudioCommandQueueTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_compile_features(GPlatformAudioCommandQueueTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformAudioCommandQueueTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioCommandQueueTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioCommandQueue COMMAND GPlatformAudioCommandQueueTests)
+    set_tests_properties(GPlatform.AudioCommandQueue PROPERTIES
+        LABELS "audio;queue;mpsc;concurrency;unit")
+
     add_test(NAME GPlatform.AudioRealtimeCallbackContract
         COMMAND ${CMAKE_COMMAND}
             -DGPLATFORM_AUDIO_ENGINE_SOURCE=${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/src/Audio/AudioEngine.cpp

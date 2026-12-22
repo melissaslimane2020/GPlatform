@@ -4,13 +4,25 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 namespace GPlatform::Audio::Detail {
 
-// Bounded Vyukov-style MPSC ring. Producers reserve positions with CAS and
-// publish payloads with a release sequence store. One consumer observes only
-// fully published slots and releases each slot for reuse after copying it.
+// Bounded Vyukov-style MPSC ring: any number of concurrent producers, exactly
+// one consumer. This is a bounded low-wait handoff, not a promise of lock-free
+// system-wide progress: a producer preempted after reserving the head slot can
+// temporarily hold up FIFO consumption. TryPop never waits or skips that slot.
+//
+// Memory-order contract:
+// - enqueuePosition CAS is relaxed: it allocates unique reservation tickets only.
+// - Producer sequence acquire observes the consumer's release when that slot
+//   became reusable; payload is then written before sequence.store(release).
+// - Consumer sequence.load(acquire) observes the producer's published payload;
+//   after copying, sequence.store(release) makes the slot reusable.
+// - dequeuePosition is single-consumer-owned and relaxed; ApproximateSize() is
+//   diagnostic only and never a correctness gate.
+// Initialize/Reset require all producers and the consumer to be quiescent.
 template <typename T, std::size_t MaxCapacity>
 class BoundedMpscQueue final {
     static_assert(std::is_trivially_copyable_v<T>, "Audio commands must be trivially copyable.");
@@ -29,6 +41,7 @@ class BoundedMpscQueue final {
 public:
     enum class PushResult : std::uint8_t { Accepted, Full, Contended, NotInitialized };
 
+    // Lifecycle operation: call before publishing the queue to participants.
     [[nodiscard]] bool Initialize(std::size_t capacity) noexcept {
         if (m_initialized.load(std::memory_order_acquire) || capacity < 2 ||
             capacity > MaxCapacity || (capacity & (capacity - 1)) != 0) return false;
@@ -42,13 +55,18 @@ public:
         return true;
     }
 
+    // Each producer call performs at most MaxProducerAttempts reservation CAS
+    // attempts. Full/Contended are immediate outcomes; callers choose whether
+    // to retry on their own non-real-time thread. Never spin until accepted here.
     [[nodiscard]] PushResult TryPush(const T& value) noexcept {
         if (!m_initialized.load(std::memory_order_acquire)) return PushResult::NotInitialized;
         std::uint64_t position = m_enqueuePosition.load(std::memory_order_relaxed);
         for (std::size_t attempt = 0; attempt < MaxProducerAttempts; ++attempt) {
             Slot& slot = m_slots[static_cast<std::size_t>(position) & m_mask];
             const std::uint64_t sequence = slot.sequence.load(std::memory_order_acquire);
-            const auto difference = (static_cast<std::int64_t>(sequence) - static_cast<std::int64_t>(position));
+            // Unsigned modular subtraction avoids signed-overflow UB when the
+            // monotonically increasing ticket counters wrap after long runtimes.
+            const std::uint64_t difference = sequence - position;
             if (difference == 0) {
                 if (m_enqueuePosition.compare_exchange_weak(position, position + 1,
                     std::memory_order_relaxed, std::memory_order_relaxed)) {
@@ -56,7 +74,7 @@ public:
                     slot.sequence.store(position + 1, std::memory_order_release);
                     return PushResult::Accepted;
                 }
-            } else if (difference < 0) {
+            } else if (difference > (std::numeric_limits<std::uint64_t>::max)() / 2) {
                 return PushResult::Full;
             } else {
                 position = m_enqueuePosition.load(std::memory_order_relaxed);
@@ -66,7 +84,8 @@ public:
     }
 
     // Exactly one consumer may call TryPop. An unpublished head reservation is
-    // treated as temporarily unavailable; the consumer never waits for it.
+    // treated as temporarily unavailable; the consumer never waits for it and
+    // returns false so the real-time caller can finish the current audio block.
     [[nodiscard]] bool TryPop(T& value) noexcept {
         if (!m_initialized.load(std::memory_order_acquire)) return false;
         const std::uint64_t position = m_dequeuePosition.load(std::memory_order_relaxed);
@@ -81,6 +100,8 @@ public:
 
     [[nodiscard]] std::size_t Capacity() const noexcept { return m_capacity.load(std::memory_order_acquire); }
 
+    // Diagnostic snapshot only. Concurrent reservations/publications mean this
+    // value is approximate and must not be used for admission or correctness.
     [[nodiscard]] std::size_t ApproximateSize() const noexcept {
         const std::uint64_t write = m_enqueuePosition.load(std::memory_order_acquire);
         const std::uint64_t read = m_dequeuePosition.load(std::memory_order_acquire);

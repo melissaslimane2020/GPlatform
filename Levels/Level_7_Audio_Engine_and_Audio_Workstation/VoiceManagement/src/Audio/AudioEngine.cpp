@@ -129,6 +129,7 @@ struct AudioTimelineSourceNode
     std::atomic<bool> clearRequested{false};
     std::atomic<std::uint64_t> framesWritten{0}, framesConsumed{0};
     std::atomic<std::uint64_t> underflowEvents{0}, underflowFrames{0};
+    std::atomic<std::uint64_t> producerContentionEvents{0};
     std::atomic<std::uint64_t> overflowEvents{0}, overflowFrames{0};
     std::atomic<std::uint64_t> peakOccupancyFrames{0};
     std::uint32_t sampleRate = 48000;
@@ -532,6 +533,11 @@ struct AudioEngineState {
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
     BoundedMpscQueue<AudioVoiceCommand, 1024> voiceCommandQueue;
+    // Timeline PCM is a strict SPSC ring. Admission closes before shutdown waits
+    // for active writers; the atomic_flag rejects accidental concurrent producers.
+    std::atomic<bool> acceptingTimelinePcmWrites{false};
+    std::atomic<std::uint32_t> activeTimelinePcmWriters{0};
+    std::atomic_flag timelinePcmWriterActive = ATOMIC_FLAG_INIT;
     std::atomic<bool> acceptingVoiceCommands{false};
     std::atomic<std::uint32_t> activeVoiceCommandProducers{0}, activeVoiceCommandConsumers{0};
     std::atomic<bool> voiceCommandConsumerActive{false};
@@ -618,12 +624,20 @@ struct AudioEngineState {
     AudioDeviceRecoveryMonitor deviceRecoveryMonitor;
     void Shutdown() noexcept {
         deviceRecoveryMonitor.Stop();
+        acceptingTimelinePcmWrites.store(false, std::memory_order_seq_cst);
+        while (activeTimelinePcmWriters.load(std::memory_order_seq_cst) != 0)
+            std::this_thread::yield();
         // Stop voice-command producers/consumer before taking the engine mutex: the
         // consumer executes AudioVoice methods that acquire this mutex themselves.
         acceptingVoiceCommands.store(false, std::memory_order_seq_cst);
         while (activeVoiceCommandProducers.load(std::memory_order_seq_cst) != 0 ||
             activeVoiceCommandConsumers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
         std::scoped_lock lock(mutex);
+        // Close again under the lifecycle mutex so a concurrent Initialize cannot
+        // reopen producer admission after the first shutdown gate publication.
+        acceptingTimelinePcmWrites.store(false, std::memory_order_seq_cst);
+        while (activeTimelinePcmWriters.load(std::memory_order_seq_cst) != 0)
+            std::this_thread::yield();
         acceptingCommands.store(false, std::memory_order_seq_cst);
         interruptionController.Reset();
         while (activeCommandProducers.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
@@ -1137,6 +1151,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     timelineBuffer.ringWriteFrame.store(0, std::memory_order_relaxed);
     timelineBuffer.framesWritten.store(0, std::memory_order_relaxed);
     timelineBuffer.framesConsumed.store(0, std::memory_order_relaxed);
+    timelineBuffer.producerContentionEvents.store(0, std::memory_order_relaxed);
+    m_state->acceptingTimelinePcmWrites.store(false, std::memory_order_relaxed);
+    m_state->activeTimelinePcmWriters.store(0, std::memory_order_relaxed);
+    m_state->timelinePcmWriterActive.clear(std::memory_order_relaxed);
     timelineBuffer.underflowEvents.store(0, std::memory_order_relaxed);
     timelineBuffer.underflowFrames.store(0, std::memory_order_relaxed);
     timelineBuffer.overflowEvents.store(0, std::memory_order_relaxed);
@@ -1310,6 +1328,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     masterMapIt->second = std::move(master);
     m_state->nextCommandSlot = 1;
     m_state->acceptingCommands.store(true, std::memory_order_release);
+    m_state->acceptingTimelinePcmWrites.store(true, std::memory_order_release);
     if (!m_state->noDevice) {
         ma_device* outputDevice = ma_engine_get_device(&m_state->engine);
         if (outputDevice != nullptr) {
@@ -1448,20 +1467,45 @@ bool AudioEngine::WriteTimelinePcmFrames(const float* input, std::uint64_t frame
 {
     framesWritten = 0;
     if (!m_state || input == nullptr || frameCount == 0) return false;
-    std::scoped_lock lock(m_state->mutex);
-    if (!m_state->initialized || !m_state->timelineSourceNode.initialized) return false;
-    auto& source = m_state->timelineSourceNode;
-    if (source.ringCapacityFrames == 0 || source.ringChannels == 0) return false;
+    auto& state = *m_state;
+    if (!state.acceptingTimelinePcmWrites.load(std::memory_order_seq_cst)) return false;
+
+    // Close the shutdown race: a writer that observed the open gate either becomes
+    // visible to Shutdown's drain count, or observes the closed gate before touching
+    // the ring. No engine mutex is acquired on this producer handoff.
+    state.activeTimelinePcmWriters.fetch_add(1, std::memory_order_seq_cst);
+    struct ActiveWriterGuard {
+        std::atomic<std::uint32_t>& active;
+        ~ActiveWriterGuard() { active.fetch_sub(1, std::memory_order_seq_cst); }
+    } activeGuard{state.activeTimelinePcmWriters};
+    if (!state.acceptingTimelinePcmWrites.load(std::memory_order_seq_cst)) return false;
+
+    // SPSC is part of the API contract. Reject a concurrent second producer rather
+    // than silently corrupting the producer-owned write cursor or PCM storage.
+    if (state.timelinePcmWriterActive.test_and_set(std::memory_order_acquire)) {
+        state.timelineSourceNode.producerContentionEvents.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    struct ProducerGuard {
+        std::atomic_flag& active;
+        ~ProducerGuard() { active.clear(std::memory_order_release); }
+    } producerGuard{state.timelinePcmWriterActive};
+
+    auto& source = state.timelineSourceNode;
+    const std::uint64_t capacity = source.ringCapacityFrames;
+    const std::size_t channels = source.ringChannels;
+    if (capacity == 0 || channels == 0) return false;
+
+    // Producer owns writeFrame; acquire pairs with the callback's release of
+    // ringReadFrame before the producer reuses the corresponding PCM storage.
     const std::uint64_t writeFrame = source.ringWriteFrame.load(std::memory_order_relaxed);
     const std::uint64_t readFrame = source.ringReadFrame.load(std::memory_order_acquire);
-    const std::uint64_t occupied = writeFrame >= readFrame ? writeFrame - readFrame : source.ringCapacityFrames;
-    const std::uint64_t available = occupied < source.ringCapacityFrames
-        ? source.ringCapacityFrames - occupied : 0;
+    const std::uint64_t occupied = writeFrame >= readFrame ? writeFrame - readFrame : capacity;
+    const std::uint64_t available = occupied < capacity ? capacity - occupied : 0;
     framesWritten = (std::min)(frameCount, available);
     if (framesWritten != 0) {
-        const std::uint64_t offset = writeFrame % source.ringCapacityFrames;
-        const std::uint64_t firstFrames = (std::min)(framesWritten, source.ringCapacityFrames - offset);
-        const std::size_t channels = source.ringChannels;
+        const std::uint64_t offset = writeFrame % capacity;
+        const std::uint64_t firstFrames = (std::min)(framesWritten, capacity - offset);
         std::memcpy(source.ringBuffer.data() + static_cast<std::size_t>(offset) * channels,
             input, static_cast<std::size_t>(firstFrames) * channels * sizeof(float));
         const std::uint64_t secondFrames = framesWritten - firstFrames;
@@ -1469,12 +1513,15 @@ bool AudioEngine::WriteTimelinePcmFrames(const float* input, std::uint64_t frame
             std::memcpy(source.ringBuffer.data(),
                 input + static_cast<std::size_t>(firstFrames) * channels,
                 static_cast<std::size_t>(secondFrames) * channels * sizeof(float));
+
+        // Publish PCM only after both wrapped copies are complete. The callback's
+        // acquire load of ringWriteFrame makes these sample writes visible.
         source.ringWriteFrame.store(writeFrame + framesWritten, std::memory_order_release);
         source.framesWritten.fetch_add(framesWritten, std::memory_order_relaxed);
         const std::uint64_t newOccupancy = occupied + framesWritten;
-        auto peak = source.peakOccupancyFrames.load(std::memory_order_relaxed);
-        while (newOccupancy > peak && !source.peakOccupancyFrames.compare_exchange_weak(
-            peak, newOccupancy, std::memory_order_relaxed, std::memory_order_relaxed)) {}
+        const auto peak = source.peakOccupancyFrames.load(std::memory_order_relaxed);
+        if (newOccupancy > peak)
+            source.peakOccupancyFrames.store(newOccupancy, std::memory_order_relaxed);
     }
     if (framesWritten < frameCount) {
         source.overflowEvents.fetch_add(1, std::memory_order_relaxed);
@@ -1490,6 +1537,7 @@ AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats() const noexcept
     const auto& source = m_state->timelineSourceNode;
     stats.framesWritten = source.framesWritten.load(std::memory_order_relaxed);
     stats.framesConsumed = source.framesConsumed.load(std::memory_order_relaxed);
+    stats.producerContentionEvents = source.producerContentionEvents.load(std::memory_order_relaxed);
     stats.underflowEvents = source.underflowEvents.load(std::memory_order_relaxed);
     stats.underflowFrames = source.underflowFrames.load(std::memory_order_relaxed);
     stats.overflowEvents = source.overflowEvents.load(std::memory_order_relaxed);

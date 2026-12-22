@@ -66,4 +66,15 @@ if(NOT "${_engine}" MATCHES "processed[ \t]*<[ \t]*processingLimit")
     message(FATAL_ERROR "Audio callback command consumption is not explicitly bounded.")
 endif()
 
-message(STATUS "Audio real-time callback contract verified.")
+extract_block("${_engine}" "bool AudioEngine::WriteTimelinePcmFrames" "AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats" _timeline_writer)
+if("${_timeline_writer}" MATCHES "scoped_lock|lock_guard|unique_lock|std::mutex|while[ \\t\\r\\n]*\\(|yield[ \\t]*\\(")
+    message(FATAL_ERROR "Timeline PCM producer must not lock, wait, or retry without a bound.")
+endif()
+if(NOT "${_timeline_writer}" MATCHES "acceptingTimelinePcmWrites" OR
+        NOT "${_timeline_writer}" MATCHES "timelinePcmWriterActive" OR
+        NOT "${_timeline_writer}" MATCHES "memory_order_release" OR
+        NOT "${_timeline_writer}" MATCHES "memory_order_acquire")
+    message(FATAL_ERROR "Timeline PCM producer admission/SPSC publication contract is missing.")
+endif()
+
+message(STATUS "Audio real-time callback and bounded handoff contract verified.")
