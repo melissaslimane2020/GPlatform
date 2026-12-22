@@ -138,6 +138,17 @@ struct AudioFormatInfo {
     std::uint32_t channels = 0;
     [[nodiscard]] bool IsValid() const noexcept { return sampleFormat != AudioSampleFormat::Unknown && sampleRate != 0 && channels != 0; }
 };
+
+// Source format is captured from the decoder when a voice is opened and remains
+// stable for that voice's lifetime. Mix format is the engine's negotiated internal
+// float-PCM graph format; it is not the native device endpoint format.
+struct AudioVoiceFormatSnapshot {
+    AudioFormatInfo sourceFormat{};
+    AudioFormatInfo mixFormat{};
+    [[nodiscard]] bool IsValid() const noexcept {
+        return sourceFormat.IsValid() && mixFormat.IsValid();
+    }
+};
 struct AudioPcmBufferStats {
     std::uint64_t framesWritten = 0;
     std::uint64_t framesConsumed = 0;
@@ -513,8 +524,10 @@ public:
     // shared state reference; invalidation is published under the engine mutex so concurrent
     // operations on this same handle object cannot race with a shared_ptr reset.
     [[nodiscard]] bool Release() noexcept;
-    // Native decoded source format, before miniaudio converts it to the engine mix format.
+    // Original decoded source format, retained independently of the live decoder.
     [[nodiscard]] bool GetSourceFormat(AudioFormatInfo& format) const noexcept;
+    // Atomically snapshots the retained source format and current engine mix format.
+    [[nodiscard]] bool GetFormatSnapshot(AudioVoiceFormatSnapshot& snapshot) const noexcept;
     [[nodiscard]] AudioPlaybackMetadata GetMetadata() const;
     [[nodiscard]] bool SetMetadata(const AudioPlaybackMetadata& metadata);
     // Reopens both playback paths and resumes from the last readable source frame.
