@@ -1146,6 +1146,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     if (!m_state->commandQueue.Initialize(config.commandQueueCapacity)) return false;
     if (!m_state->voiceCommandQueue.Initialize(config.commandQueueCapacity)) {
         m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     if (!m_state->criticalVoiceCommandQueue.Initialize(config.commandQueueCapacity)) {
@@ -1200,6 +1202,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         timelineBuffer.ringChannels = 0;
         timelineBuffer.ringBuffer.clear();
         m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     m_state->maxBusSlots = config.maxBuses;
@@ -1290,6 +1294,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     master->scratchBuffer = static_cast<float*>(m_state->audioScratchPool.TryAcquire());
@@ -1298,6 +1304,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     master->id = MasterAudioBus;
@@ -1309,6 +1317,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
             Detail::DestroyOutputDevice(*m_state);
             ma_engine_uninit(&m_state->engine); m_state->initialized = false;
             (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+            m_state->voiceCommandQueue.Reset();
+            m_state->criticalVoiceCommandQueue.Reset();
             return false;
         }
         masterMapIt = inserted.first;
@@ -1317,6 +1327,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         return false;
     }
     master->dspNode.commandOwner = m_state.get();
@@ -1360,6 +1372,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         m_state->buses.erase(masterMapIt);
         (void)m_state->audioScratchPool.Reset();
         m_state->commandQueue.Reset();
+        m_state->voiceCommandQueue.Reset();
+        m_state->criticalVoiceCommandQueue.Reset();
         m_state->lastError = ma_result_description(busResult); return false;
     }
     masterMapIt->second = std::move(master);
