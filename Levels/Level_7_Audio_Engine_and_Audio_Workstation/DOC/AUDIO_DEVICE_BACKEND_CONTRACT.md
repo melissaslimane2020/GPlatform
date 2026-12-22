@@ -156,3 +156,27 @@ against the real adapter and hardware qualification per
 
 A passing fake contract test is not proof of production backend integration or
 physical-device support.
+
+
+## Production engine lifecycle integration
+
+The production voice engine now keeps the miniaudio mixer graph independent from
+its native playback endpoint. The endpoint is created from a separately owned
+`ma_context` and `ma_device`; its data callback feeds the persistent engine
+through `ma_engine_read_pcm_frames()`. Device loss therefore recreates the
+context/device pair instead of attempting to restart an invalid native handle or
+destroying active voices and DSP nodes.
+
+The host-facing permission bridge is
+`AudioEngine::SetDeviceAccessGranted(bool)`. Application focus and system
+suspend/resume are forwarded through
+`AudioEngine::SetInterruptionActive()` with independent reason bits. The detailed
+event policy, callback constraints, recovery backoff, and platform integration
+requirements are documented in
+`DOC/AUDIO_DEVICE_LIFECYCLE_RECOVERY.md`.
+
+miniaudio does not guarantee that every backend reports every physical unplug or
+reroute. The monitor combines notifications with safe device-state polling. OS
+integrations that need guaranteed detection on a backend that leaves the device
+reported as started must add that platform's native device-change watcher; the
+generic monitor does not claim to infer an event the backend never exposes.
