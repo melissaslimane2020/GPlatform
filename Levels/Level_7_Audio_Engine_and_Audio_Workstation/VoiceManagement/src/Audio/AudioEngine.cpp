@@ -79,6 +79,11 @@ struct AudioCommand {
     float value;
 };
 static_assert(std::is_trivial_v<AudioCommand>);
+struct QueuedAudioVoiceCommand {
+    AudioVoiceCommand command{};
+    std::uint64_t sequence = 0;
+};
+static_assert(std::is_trivially_copyable_v<QueuedAudioVoiceCommand>);
 static_assert(std::is_standard_layout_v<AudioCommand>);
 static_assert(std::is_trivially_copyable_v<AudioCommand>);
 static void ProcessAudioCommands(AudioEngineState* state) noexcept;
@@ -532,9 +537,9 @@ struct AudioEngineState {
     mutable std::mutex mutex;
     FixedMemoryPool audioScratchPool;
     BoundedMpscQueue<AudioCommand, 1024> commandQueue;
-    BoundedMpscQueue<AudioVoiceCommand, 1024> voiceCommandQueue;
+    BoundedMpscQueue<QueuedAudioVoiceCommand, 1024> voiceCommandQueue;
     // Reserved bounded lane for Stop: normal traffic cannot consume its capacity.
-    BoundedMpscQueue<AudioVoiceCommand, 1024> criticalVoiceCommandQueue;
+    BoundedMpscQueue<QueuedAudioVoiceCommand, 1024> criticalVoiceCommandQueue;
     // Timeline PCM is a strict SPSC ring. Admission closes before shutdown waits
     // for active writers; the atomic_flag rejects accidental concurrent producers.
     std::atomic<bool> acceptingTimelinePcmWrites{false};
@@ -3255,14 +3260,15 @@ AudioCommandSubmissionResult AudioEngine::SubmitVoiceCommand(const AudioVoiceCom
     } guard{state};
     if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst))
         return AudioCommandSubmissionResult::EngineNotInitialized;
-    AudioVoiceCommand queuedCommand = command;
+    Detail::QueuedAudioVoiceCommand queuedCommand{};
+    queuedCommand.command = command;
     queuedCommand.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
     if (queuedCommand.sequence == 0)
         queuedCommand.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
     auto& destination = command.type == AudioVoiceCommandType::Stop
         ? state.criticalVoiceCommandQueue : state.voiceCommandQueue;
     const auto result = destination.TryPush(queuedCommand);
-    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Accepted) {
+    if (result == Detail::BoundedMpscQueue<Detail::QueuedAudioVoiceCommand, 1024>::PushResult::Accepted) {
         state.voiceCommandsSubmitted.fetch_add(1, std::memory_order_relaxed);
         if (command.type == AudioVoiceCommandType::Stop)
             state.criticalVoiceCommandsSubmitted.fetch_add(1, std::memory_order_relaxed);
@@ -3275,13 +3281,13 @@ AudioCommandSubmissionResult AudioEngine::SubmitVoiceCommand(const AudioVoiceCom
         return AudioCommandSubmissionResult::Accepted;
     }
     state.voiceCommandsRejected.fetch_add(1, std::memory_order_relaxed);
-    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Full) {
+    if (result == Detail::BoundedMpscQueue<Detail::QueuedAudioVoiceCommand, 1024>::PushResult::Full) {
         state.voiceCommandQueueFull.fetch_add(1, std::memory_order_relaxed);
         if (command.type == AudioVoiceCommandType::Stop)
             state.criticalVoiceCommandQueueFull.fetch_add(1, std::memory_order_relaxed);
         return AudioCommandSubmissionResult::QueueFull;
     }
-    if (result == Detail::BoundedMpscQueue<AudioVoiceCommand, 1024>::PushResult::Contended) {
+    if (result == Detail::BoundedMpscQueue<Detail::QueuedAudioVoiceCommand, 1024>::PushResult::Contended) {
         state.voiceCommandProducerContention.fetch_add(1, std::memory_order_relaxed);
         return AudioCommandSubmissionResult::QueueContended;
     }
@@ -3309,17 +3315,18 @@ std::size_t AudioEngine::ProcessVoiceCommandQueue(std::size_t maxCommands) {
     std::size_t processed = 0;
     AudioVoiceCommand command{};
     while (processed < limit) {
-        AudioVoiceCommand criticalHead{}, normalHead{};
+        Detail::QueuedAudioVoiceCommand criticalHead{}, normalHead{}, queued{};
         const bool hasCritical = state.criticalVoiceCommandQueue.TryPeek(criticalHead);
         const bool hasNormal = state.voiceCommandQueue.TryPeek(normalHead);
         if (!hasCritical && !hasNormal) break;
         const bool takeCritical = hasCritical &&
             (!hasNormal || criticalHead.sequence < normalHead.sequence);
         const bool popped = takeCritical
-            ? state.criticalVoiceCommandQueue.TryPop(command)
-            : state.voiceCommandQueue.TryPop(command);
+            ? state.criticalVoiceCommandQueue.TryPop(queued)
+            : state.voiceCommandQueue.TryPop(queued);
         if (!popped) break;
         ++processed;
+        command = queued.command;
         AudioVoice voice = FindVoiceById(command.voiceId);
         bool succeeded = false;
         if (voice) {
