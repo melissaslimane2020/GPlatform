@@ -6,7 +6,7 @@ This ledger is append-oriented. Record evidence, not aspirations. Update it only
 
 ### Status
 
-**PARTIAL — knowledge package authored for initial delivery; ChatGPT Project activation remains a user-side UI step.**
+**REPOSITORY PACKAGE DELIVERED — ChatGPT Project activation remains a user-side UI step.**
 
 ### Repository baseline inspected
 
@@ -38,6 +38,7 @@ The following knowledge assets are intended for use as files in a ChatGPT Projec
 - GitHub tool access is constrained by connected-account permissions and the operations exposed in the current session.
 - Native Windows/MSVC/CMake execution must be reported as not run unless an actual Windows-capable execution environment is used.
 - No Actions workflow was run, dispatched, rerun, or triggered as part of this bootstrap.
+- No build or test workflow was started.
 
 ### Verification record
 
@@ -46,7 +47,9 @@ The following knowledge assets are intended for use as files in a ChatGPT Projec
 - Recursive tree: inspected; 2,669 entries, not truncated.
 - Workflow trigger declarations: inspected in both listed workflow files.
 - C++ build/tests: NOT RUN.
-- Agent package commit/push: pending until successful remote delivery is confirmed.
+- Agent package delivery commit: `678c9f0f8fb6dbcaa1082ebd69dc0bc89274680d`.
+- Remote `main` was re-read after delivery and matched that exact SHA.
+- All five knowledge files were fetched again from remote `main`; all five existed and their blob SHAs matched the created blobs.
 - ChatGPT Project creation/configuration: NOT performed by repository tools.
 
 ## Append future tasks below
