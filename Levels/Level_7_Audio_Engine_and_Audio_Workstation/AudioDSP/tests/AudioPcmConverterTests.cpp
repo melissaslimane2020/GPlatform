@@ -106,7 +106,16 @@ int main() {
     std::int16_t signed16 = 0;
     AudioPcmConverter::EncodeSample(2.0f, &signed16, AudioPcmNativeSampleType::Signed16);
     assert(signed16 == 32767);
-    assert(AudioPcmConverter::DecodeSample(&signed16, AudioPcmNativeSampleType::Signed16) > 0.999f);
+    assert(AudioPcmConverter::DecodeSample(&signed16, AudioPcmNativeSampleType::Signed16) == 32767.0f / 32768.0f);
+    AudioPcmConverter::EncodeSample(-1.0f, &signed16, AudioPcmNativeSampleType::Signed16);
+    assert(signed16 == (-32768));
+    std::uint8_t unsigned8 = 0;
+    AudioPcmConverter::EncodeSample(-1.0f, &unsigned8, AudioPcmNativeSampleType::Unsigned8);
+    assert(unsigned8 == 0);
+    assert(AudioPcmConverter::DecodeSample(&unsigned8, AudioPcmNativeSampleType::Unsigned8) == -1.0f);
+    AudioPcmConverter::EncodeSample(1.0f, &unsigned8, AudioPcmNativeSampleType::Unsigned8);
+    assert(unsigned8 == 255);
+    assert(AudioPcmConverter::DecodeSample(&unsigned8, AudioPcmNativeSampleType::Unsigned8) == 1.0f);
     std::array<std::uint8_t, 3> signed24{};
     AudioPcmConverter::EncodeSample(-1.0f, signed24.data(), AudioPcmNativeSampleType::Signed24);
     assert(signed24[0] == 0x00 && signed24[1] == 0x00 && signed24[2] == 0x80);
