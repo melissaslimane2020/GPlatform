@@ -134,3 +134,14 @@ if(ANDROID AND GPLATFORM_BUILD_TESTS)
         TIMEOUT 1800
     )
 endif()
+
+if(GPLATFORM_AUDIO_BUILD_TESTS)
+    add_test(NAME GPlatform.AudioMiniaudioDependencyPolicy
+        COMMAND "${CMAKE_COMMAND}"
+            "-DGPLATFORM_AUDIO_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+            "-DGPLATFORM_AUDIO_POLICY_TEST_BINARY_DIR=${PROJECT_BINARY_DIR}/GPlatformAudioMiniaudioDependencyPolicy"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/Engine/CMakeTests/VerifyMiniaudioDependencyPolicy.cmake"
+    )
+    set_tests_properties(GPlatform.AudioMiniaudioDependencyPolicy PROPERTIES
+        LABELS "audio;cmake;dependency;version;provenance;negative-test")
+endif()
