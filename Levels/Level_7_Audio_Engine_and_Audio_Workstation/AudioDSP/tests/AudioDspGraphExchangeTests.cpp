@@ -36,7 +36,10 @@ int main() {
     assert(replacement);
     assert(exchange.Publish(replacement));
     assert(!replacement);
-    assert(exchange.Publish(replacement) == false); // occupied-slot backpressure
+    auto occupiedSlot = MakeGraph(-9.0f);
+    assert(occupiedSlot);
+    assert(!exchange.Publish(occupiedSlot)); // occupied-slot backpressure
+    assert(occupiedSlot); // failed publication retains caller ownership
     exchange.Process(pcm.data(), AudioDspGraphExchange::CrossfadeFrames);
     assert(exchange.RetiredCount() == 1);
     assert(exchange.CollectRetired() == 1);
