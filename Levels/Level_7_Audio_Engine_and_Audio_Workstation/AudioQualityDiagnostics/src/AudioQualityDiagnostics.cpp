@@ -82,6 +82,17 @@ void AudioQualityDiagnostics::RecordOverrun(std::uint64_t droppedFrames) noexcep
     m_overrunFrames.fetch_add(droppedFrames, std::memory_order_relaxed);
 }
 
+
+void AudioQualityDiagnostics::ResetStutterStats() noexcept {
+    for (auto& bucket : m_utilizationHistogram) bucket.store(0, std::memory_order_relaxed);
+    m_timedCallbacks.store(0, std::memory_order_relaxed);
+    m_deadlineMisses.store(0, std::memory_order_relaxed);
+    m_underrunEvents.store(0, std::memory_order_relaxed);
+    m_underrunFrames.store(0, std::memory_order_relaxed);
+    m_overrunEvents.store(0, std::memory_order_relaxed);
+    m_overrunFrames.store(0, std::memory_order_relaxed);
+}
+
 AudioStutterStats AudioQualityDiagnostics::GetStutterStats() const noexcept {
     AudioStutterStats stats{};
     stats.platform = CurrentAudioPlatformClass();
