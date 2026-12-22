@@ -122,6 +122,9 @@ public:
                 pcm[ch] = oldFrame[ch] * (1.0f - blend) + newFrame[ch] * blend;
 
             if (++m_fadePosition == CrossfadeFrames) {
+                // Record the outgoing graph before publishing its pointer to
+                // the retire queue, where the maintenance thread may delete it.
+                m_current->RecordProcessedBuffer();
                 // A slot was reserved before the transition began. The
                 // callback is the sole producer, so this push cannot overflow.
                 RetireFromCallback(m_current);
