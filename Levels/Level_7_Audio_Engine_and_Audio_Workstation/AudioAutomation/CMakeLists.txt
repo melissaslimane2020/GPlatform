@@ -7,6 +7,7 @@ add_library(GPlatform::AudioAutomation ALIAS GPlatformAudioAutomation)
 target_include_directories(GPlatformAudioAutomation
     INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(GPlatformAudioAutomation INTERFACE cxx_std_20)
