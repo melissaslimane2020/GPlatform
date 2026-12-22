@@ -36,11 +36,6 @@ double SrgbToLinear(double value) {
     return value <= 0.04045 ? value / 12.92
         : std::pow((value + 0.055) / 1.055, 2.4);
 }
-double LinearToSrgb(double value) {
-    value = std::clamp(value, 0.0, 1.0);
-    return value <= 0.0031308 ? value * 12.92
-        : 1.055 * std::pow(value, 1.0 / 2.4) - 0.055;
-}
 bool Token(std::istream& stream, std::string& token) {
     token.clear();
     char ch{};
@@ -210,17 +205,23 @@ bool Run(int argc, char** argv) {
             ? candidateDirectory / (std::string(scene) + ".ppm") : referencePath;
         Image reference, candidate;
         std::string error;
+        const auto diffPath = artifactDirectory / (std::string(scene) + ".diff.ppm");
+        const auto reportPath = artifactDirectory / (std::string(scene) + ".report.json");
         if (!ReadPpm(referencePath, reference, error)) {
-            std::cerr << "ERROR: " << error << '\n'; success = false; ++failedScenes; continue;
+            std::cerr << "ERROR: " << error << '\n';
+            (void)WriteReport(reportPath, scene, referencePath, candidatePath, Diff{}, false,
+                externalCandidates ? "renderer-capture" : "golden-self-check");
+            success = false; ++failedScenes; continue;
         }
         if (!ReadPpm(candidatePath, candidate, error)) {
-            std::cerr << "ERROR: " << error << '\n'; success = false; ++failedScenes; continue;
+            std::cerr << "ERROR: " << error << '\n';
+            (void)WriteReport(reportPath, scene, referencePath, candidatePath, Diff{}, false,
+                externalCandidates ? "renderer-capture" : "golden-self-check");
+            success = false; ++failedScenes; continue;
         }
         const Diff diff = Compare(reference, candidate);
         const bool passed = diff.dimensionsMatch && diff.maximumChannelError <= PixelThreshold &&
             diff.meanAbsoluteError <= 0.005;
-        const auto diffPath = artifactDirectory / (std::string(scene) + ".diff.ppm");
-        const auto reportPath = artifactDirectory / (std::string(scene) + ".report.json");
         if (diff.dimensionsMatch && !WriteDiffPpm(diffPath, reference, candidate, diff)) {
             std::cerr << "ERROR: could not write diff image " << diffPath << '\n';
             success = false;
