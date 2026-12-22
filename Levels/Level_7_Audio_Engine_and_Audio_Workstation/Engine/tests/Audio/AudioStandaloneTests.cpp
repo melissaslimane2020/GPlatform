@@ -936,8 +936,8 @@ int main()
         allocationConfig.maxPooledVoices = 2;
         allocationConfig.timelineBufferFrames = 256;
         allocationConfig.memoryBudgetBytes = 1024ull * 1024ull;
-        allocationConfig.decodedVoiceReservationBytes = 512ull * 1024ull;
-        allocationConfig.streamVoiceReservationBytes = 1024ull * 1024ull;
+        allocationConfig.decodedVoiceReservationBytes = 256ull * 1024ull;
+        allocationConfig.streamVoiceReservationBytes = 512ull * 1024ull;
         assert(allocationEngine.Initialize(allocationConfig));
         AudioVoice allocated = allocationEngine.PlayFile(wavePath);
         assert(allocated);
@@ -2829,8 +2829,8 @@ int main()
         budget = budgetEngine.GetMemoryBudgetStats();
         assert(budget.currentVoiceReservations == 1);
         assert(budget.streamVoiceReservations == 1);
-        assert(budget.decoderReservationBytes == 1024);
-        assert(budget.streamingBufferReservationBytes == 1024);
+        assert(budget.decoderReservationBytes == 2048);
+        assert(budget.streamingBufferReservationBytes == 2048);
         assert(budget.decodedBufferReservationBytes == 0);
         assert(budget.voiceStateReservationBytes > 0);
         assert(budget.spatialStateReservationBytes == 0);
@@ -2902,8 +2902,8 @@ int main()
         const auto spatialBudget = spatialBudgetEngine.GetMemoryBudgetStats();
         assert(spatialBudget.spatialStateReservationBytes == sizeof(AudioVoiceSpatialState));
         assert(spatialBudget.voiceStateReservationBytes >= spatialBudget.spatialStateReservationBytes);
-        assert(spatialBudget.decoderReservationBytes == 1024);
-        assert(spatialBudget.decodedBufferReservationBytes == 1024);
+        assert(spatialBudget.decoderReservationBytes == 2048);
+        assert(spatialBudget.decodedBufferReservationBytes == 2048);
         assert(spatialBudget.streamingBufferReservationBytes == 0);
         assert(spatialBudget.committedBytes == spatialBudget.engineOwnedBytes +
             spatialBudget.reservedVoiceBytes);
