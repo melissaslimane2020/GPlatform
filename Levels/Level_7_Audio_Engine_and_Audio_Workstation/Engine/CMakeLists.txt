@@ -196,6 +196,21 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioDeviceBackendContract PROPERTIES
         LABELS "audio;device;backend;contract;unit")
 
+    # Platform-neutral clock drift estimator and ASRC ratio qualification.
+    add_executable(GPlatformAudioClockDriftCompensatorTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioClockDriftCompensatorTests.cpp"
+    )
+    target_include_directories(GPlatformAudioClockDriftCompensatorTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include")
+    target_compile_features(GPlatformAudioClockDriftCompensatorTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformAudioClockDriftCompensatorTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioClockDriftCompensatorTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioClockDriftCompensator COMMAND GPlatformAudioClockDriftCompensatorTests)
+    set_tests_properties(GPlatform.AudioClockDriftCompensator PROPERTIES LABELS "audio;clock;drift;asrc;unit")
+
     add_executable(GPlatformAudioCommandQueueTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioCommandQueueTests.cpp"
     )

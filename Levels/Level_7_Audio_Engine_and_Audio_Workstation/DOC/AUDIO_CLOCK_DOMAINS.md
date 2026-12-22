@@ -69,3 +69,30 @@ per-callback rounding error from accumulating. `AudioFrameTime::ToNanoseconds`
 is an explicitly lossy floor conversion for APIs that require integer
 nanoseconds; keep the rational value as the source of truth. Invalid sample
 rates and nanosecond overflow are reported as failures.
+
+
+## Independent device and external-clock drift correction
+
+AudioClockDriftCompensator estimates the relative rate error of two independent
+frame counters from paired observations against one shared monotonic host clock.
+Nominal rates provide the base conversion ratio; measured drift supplies a
+continuously filtered and slew-limited parts-per-million correction.
+
+- Tag each paired observation with source and target stream generations. A device
+  reopen, external-clock relock, or source replacement invalidates the old epoch.
+- Use monotonic nanoseconds, never wall-clock time. Too-short windows do not move
+  the measurement anchor; stale windows and backwards counters re-prime safely.
+- A low-pass filter rejects callback/timestamp jitter. A correction ceiling and
+  ppm-per-second slew limit prevent abrupt resampling changes.
+- Snapshot.sourceFramesPerTargetFrame is the ASRC input step. Positive drift
+  means the source clock is faster and increases the step; negative drift lowers it.
+- Estimation runs on the measurement/control plane. The real-time callback consumes
+  a copied ratio and performs bounded interpolation; it must not run this estimator.
+- The current miniaudio callback counter is a software submission clock, not a
+  hardware DAC clock. End-to-end independent-device or external word-clock
+  correction requires a backend to provide trustworthy hardware frame positions,
+  stream generations, and paired monotonic observations.
+
+GPlatform.AudioClockDriftCompensator tests positive/negative drift, differing
+nominal rates, observation windows, generation resets, stale/backwards counters,
+invalid configuration, correction bounds, and slew limiting without hardware.
