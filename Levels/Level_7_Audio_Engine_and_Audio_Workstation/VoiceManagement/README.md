@@ -124,7 +124,7 @@ Voice Management هو النظام المسؤول عن إنشاء الأصوات
 
 ### 4.1.1 Generation tokens and ABA prevention
 
-The runtime identity is an opaque, process-wide 64-bit generation token allocated from a monotonic sequence shared by all `AudioEngine` instances. A token is never recycled after release, slot reuse, or engine destruction. The C ABI returns the same token exposed by the underlying `AudioVoice::GetId()`; it must not maintain a second per-engine ID counter.
+The runtime identity is an opaque 64-bit generation token allocated from a monotonic sequence shared by all `AudioEngine` instances in the loaded GPlatformAudio runtime. A token is never recycled after release, slot reuse, or engine destruction. The C ABI returns the same token exposed by the underlying `AudioVoice::GetId()`; it must not maintain a second per-engine ID counter.
 
 Identity allocation uses a saturating compare/exchange loop. The final non-zero value may be issued once; the allocator then enters a permanent exhausted state and returns zero. It must never wrap to one. An engine whose engine identity cannot be allocated fails initialization, and a voice whose identity cannot be allocated fails admission before native resources are published.
 
