@@ -796,6 +796,8 @@ struct AudioEngineState {
         timelineSourceNode.ringCapacityFrames = 0;
         timelineSourceNode.ringChannels = 0;
         memoryBudgetStats.engineOwnedBytes = 0;
+        memoryBudgetStats.engineControlStateBytes = 0;
+        memoryBudgetStats.spatialListenerStateBytes = 0;
         memoryBudgetStats.timelineBufferBytes = 0;
         memoryBudgetStats.dspScratchBytes = 0;
         memoryBudgetStats.dspBusStateBytes = 0;
@@ -1366,11 +1368,16 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState) +
             sizeof(std::shared_ptr<Detail::AudioVoiceState>));
     const std::uint64_t voiceRegistryCapacityBytes =
-        static_cast<std::uint64_t>(config.maxVoices) *
+        static_cast<std::uint64_t>(config.maxVoices + 1u) *
         static_cast<std::uint64_t>(sizeof(std::weak_ptr<Detail::AudioVoiceState>));
     const std::uint64_t spatialStateCapacityBytes = pooledVoiceCount *
         static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState));
-    const std::uint64_t fixedBytes = timelineBytes + scratchBytes + dspBusStateBytes + dspCapacityBytes;
+    const std::uint64_t engineControlStateBytes =
+        static_cast<std::uint64_t>(sizeof(Detail::AudioEngineState));
+    const std::uint64_t spatialListenerStateBytes =
+        static_cast<std::uint64_t>(sizeof(Detail::AudioListenerTransform) * 4u);
+    const std::uint64_t fixedBytes = timelineBytes + scratchBytes + dspBusStateBytes +
+        dspCapacityBytes + engineControlStateBytes;
     if (fixedBytes > config.memoryBudgetBytes ||
         voicePoolCapacityBytes > config.memoryBudgetBytes - fixedBytes ||
         voiceRegistryCapacityBytes > config.memoryBudgetBytes - fixedBytes - voicePoolCapacityBytes) {
@@ -1389,6 +1396,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->memoryBudgetStats.voicePoolCapacityBytes = voicePoolCapacityBytes;
     m_state->memoryBudgetStats.voiceRegistryCapacityBytes = voiceRegistryCapacityBytes;
     m_state->memoryBudgetStats.spatialStateCapacityBytes = spatialStateCapacityBytes;
+    m_state->memoryBudgetStats.engineControlStateBytes = engineControlStateBytes;
+    m_state->memoryBudgetStats.spatialListenerStateBytes = spatialListenerStateBytes;
     m_state->memoryBudgetStats.engineOwnedBytes = engineOwnedBytes;
     m_state->memoryBudgetStats.committedBytes = engineOwnedBytes;
     m_state->memoryBudgetStats.peakCommittedBytes = engineOwnedBytes;
@@ -1469,7 +1478,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->voiceAllocationStats = {};
     try {
         m_state->voicePool.reserve(config.maxPooledVoices);
-        m_state->voices.reserve(config.maxVoices);
+        m_state->voices.reserve(config.maxVoices + 1u);
     } catch (...) {
         m_state->lastError = "Could not reserve voice pool and registry storage.";
         return false;
