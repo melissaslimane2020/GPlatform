@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
+#include "GPlatform/AudioDSP/AudioPcmFormat.hpp"
 #include "GPlatform/Audio/AudioCommandQueue.hpp"
 #include <atomic>
 #include <condition_variable>
@@ -1195,9 +1196,14 @@ void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
 AudioEngine::AudioEngine() : m_state(std::make_shared<Detail::AudioEngineState>()) {}
 AudioEngine::~AudioEngine() { Shutdown(); }
 bool AudioEngine::Initialize(const AudioEngineConfig& config) {
+    std::size_t timelineSamples = 0, timelineBytesSize = 0;
     if (!m_state || config.sampleRate != CanonicalAudioPcmSampleRate ||
         !AudioPcmFormat{config.sampleRate, config.channelLayout}.IsCanonical() ||
-        config.channels != AudioPcmFormat::ChannelCount(config.channelLayout) || config.maxBuses == 0 ||
+        config.channels != AudioPcmFormat::ChannelCount(config.channelLayout) ||
+        !TryGetAudioPcmBufferSize(
+            AudioPcmFormat{config.sampleRate, config.channelLayout},
+            config.timelineBufferFrames, timelineSamples, timelineBytesSize) ||
+        config.maxBuses == 0 ||
         config.maxBuses > FixedMemoryPool::MaxBlocks || config.commandQueueCapacity < 2 ||
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
@@ -1212,8 +1218,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     std::scoped_lock lifecycleLock(m_state->lifecycleMutex);
     std::scoped_lock lock(m_state->mutex);
     if (m_state->initialized || m_state->audioScratchPool.IsInitialized()) return false;
-    const std::uint64_t timelineBytes = static_cast<std::uint64_t>(config.timelineBufferFrames) *
-        config.channels * sizeof(float);
+    const std::uint64_t timelineBytes = static_cast<std::uint64_t>(timelineBytesSize);
     constexpr std::uint64_t scratchStrideBytes = 64; // 32-byte max-channel block aligned to 64.
     const std::uint64_t scratchBytes = scratchStrideBytes * config.maxBuses;
     if (timelineBytes > config.memoryBudgetBytes ||
@@ -1283,7 +1288,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     timelineBuffer.overflowEvents.store(0, std::memory_order_relaxed);
     timelineBuffer.overflowFrames.store(0, std::memory_order_relaxed);
     timelineBuffer.peakOccupancyFrames.store(0, std::memory_order_relaxed);
-    try { timelineBuffer.ringBuffer.resize(static_cast<std::size_t>(config.timelineBufferFrames) * config.channels); }
+    try { timelineBuffer.ringBuffer.resize(timelineSamples); }
     catch (...) {
         timelineBuffer.ringCapacityFrames = 0;
         timelineBuffer.ringChannels = 0;
