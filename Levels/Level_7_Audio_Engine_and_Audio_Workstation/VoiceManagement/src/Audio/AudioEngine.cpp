@@ -760,11 +760,11 @@ struct AudioEngineState {
         }
         nextCommandSlot = 0;
         for (auto& weakVoice : voices) if (auto voice = weakVoice.lock()) voice->DestroyLocked(true);
-        voices.clear();
+        std::vector<std::weak_ptr<AudioVoiceState>>().swap(voices);
         voicePrioritySchedulerStats.requestsCancelled += pendingVoiceRequests.size();
         pendingVoiceRequests.clear();
         voicePrioritySchedulerStats.pendingRequests = 0;
-        voicePool.clear();
+        std::vector<std::shared_ptr<AudioVoiceState>>().swap(voicePool);
         voicePoolStats.pooledSlots = 0;
         voicePoolStats.availableSlots = 0;
         while (!buses.empty()) {
@@ -800,6 +800,7 @@ struct AudioEngineState {
         memoryBudgetStats.dspEffectCapacityBytes = 0;
         memoryBudgetStats.reverbStateCapacityBytes = 0;
         memoryBudgetStats.voicePoolCapacityBytes = 0;
+        memoryBudgetStats.voiceRegistryCapacityBytes = 0;
         memoryBudgetStats.spatialStateCapacityBytes = 0;
         memoryBudgetStats.committedBytes = 0;
         memoryBudgetStats.reservedVoiceBytes = 0;
@@ -1359,15 +1360,20 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     const std::uint64_t voicePoolCapacityBytes = pooledVoiceCount *
         static_cast<std::uint64_t>(sizeof(Detail::AudioVoiceState) +
             sizeof(std::shared_ptr<Detail::AudioVoiceState>));
+    const std::uint64_t voiceRegistryCapacityBytes =
+        static_cast<std::uint64_t>(config.maxVoices) *
+        static_cast<std::uint64_t>(sizeof(std::weak_ptr<Detail::AudioVoiceState>));
     const std::uint64_t spatialStateCapacityBytes = pooledVoiceCount *
         static_cast<std::uint64_t>(sizeof(AudioVoiceSpatialState));
     const std::uint64_t fixedBytes = timelineBytes + scratchBytes + dspBusStateBytes + dspCapacityBytes;
     if (fixedBytes > config.memoryBudgetBytes ||
-        voicePoolCapacityBytes > config.memoryBudgetBytes - fixedBytes) {
-        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP state/crossfade capacity and the bounded voice pool.";
+        voicePoolCapacityBytes > config.memoryBudgetBytes - fixedBytes ||
+        voiceRegistryCapacityBytes > config.memoryBudgetBytes - fixedBytes - voicePoolCapacityBytes) {
+        m_state->lastError = "Audio memory budget is too small for timeline PCM, DSP state/crossfade capacity, voice pool and voice registry.";
         return false;
     }
-    const std::uint64_t engineOwnedBytes = fixedBytes + voicePoolCapacityBytes;
+    const std::uint64_t engineOwnedBytes =
+        fixedBytes + voicePoolCapacityBytes + voiceRegistryCapacityBytes;
     m_state->memoryBudgetStats = {};
     m_state->memoryBudgetStats.budgetBytes = config.memoryBudgetBytes;
     m_state->memoryBudgetStats.timelineBufferBytes = timelineBytes;
@@ -1376,6 +1382,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->memoryBudgetStats.dspEffectCapacityBytes = dspCapacityBytes;
     m_state->memoryBudgetStats.reverbStateCapacityBytes = reverbCapacityBytes;
     m_state->memoryBudgetStats.voicePoolCapacityBytes = voicePoolCapacityBytes;
+    m_state->memoryBudgetStats.voiceRegistryCapacityBytes = voiceRegistryCapacityBytes;
     m_state->memoryBudgetStats.spatialStateCapacityBytes = spatialStateCapacityBytes;
     m_state->memoryBudgetStats.engineOwnedBytes = engineOwnedBytes;
     m_state->memoryBudgetStats.committedBytes = engineOwnedBytes;
@@ -1455,8 +1462,34 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->voicePrioritySchedulerStats = {};
     m_state->voicePoolStats = {};
     m_state->voiceAllocationStats = {};
-    try { m_state->voicePool.reserve(config.maxPooledVoices); }
-    catch (...) { m_state->lastError = "Could not reserve voice pool storage."; return false; }
+    try {
+        m_state->voicePool.reserve(config.maxPooledVoices);
+        m_state->voices.reserve(config.maxVoices);
+    } catch (...) {
+        m_state->lastError = "Could not reserve voice pool and registry storage.";
+        return false;
+    }
+    const std::uint64_t actualPoolCapacityBytes =
+        static_cast<std::uint64_t>(config.maxPooledVoices) * sizeof(Detail::AudioVoiceState) +
+        static_cast<std::uint64_t>(m_state->voicePool.capacity()) *
+            sizeof(std::shared_ptr<Detail::AudioVoiceState>);
+    const std::uint64_t actualRegistryCapacityBytes =
+        static_cast<std::uint64_t>(m_state->voices.capacity()) *
+            sizeof(std::weak_ptr<Detail::AudioVoiceState>);
+    const std::uint64_t actualEngineOwnedBytes = m_state->memoryBudgetStats.engineOwnedBytes -
+        m_state->memoryBudgetStats.voicePoolCapacityBytes -
+        m_state->memoryBudgetStats.voiceRegistryCapacityBytes +
+        actualPoolCapacityBytes + actualRegistryCapacityBytes;
+    if (actualEngineOwnedBytes > config.memoryBudgetBytes) {
+        m_state->lastError = "Actual voice pool/registry capacity exceeds the configured audio memory budget.";
+        return false;
+    }
+    m_state->memoryBudgetStats.voicePoolCapacityBytes = actualPoolCapacityBytes;
+    m_state->memoryBudgetStats.voiceRegistryCapacityBytes = actualRegistryCapacityBytes;
+    m_state->memoryBudgetStats.engineOwnedBytes = actualEngineOwnedBytes;
+    m_state->memoryBudgetStats.committedBytes = actualEngineOwnedBytes;
+    m_state->memoryBudgetStats.peakCommittedBytes =
+        (std::max)(m_state->memoryBudgetStats.peakCommittedBytes, actualEngineOwnedBytes);
     m_state->voiceStealingStats = {};
     m_state->voiceVirtualizationStats = {};
     m_state->spatialManagerStats = {};
