@@ -1306,6 +1306,11 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
                     if (device == nullptr || !state->outputDeviceInitialized) return AudioDeviceProbeResult::Stopped;
                     if (state->deviceRestartRequested.load(std::memory_order_acquire))
                         return AudioDeviceProbeResult::Stopped;
+                    // Some backends fail to emit a stop notification on unplug. Querying
+                    // endpoint information on this non-real-time monitor catches many such cases.
+                    ma_device_info endpointInfo{};
+                    if (ma_device_get_info(device, ma_device_type_playback, &endpointInfo) != MA_SUCCESS)
+                        return AudioDeviceProbeResult::Stopped;
                     const auto nativeState = ma_device_get_state(device);
                     if (nativeState == ma_device_state_started || nativeState == ma_device_state_starting)
                         return AudioDeviceProbeResult::Started;
