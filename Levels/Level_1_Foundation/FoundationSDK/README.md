@@ -1,15 +1,19 @@
 # FoundationSDK
 
-`GPlatform::FoundationSDK` is the supported build-tree aggregation target for Level 1 consumers. It provides C++20 requirements, the Foundation include surface and transitive links to the Level 1 foundation graph plus FoundationHealth.
+GPlatform::FoundationSDK is the supported public Level 1 SDK target and the installed CMake package GPlatformFoundationSDK. It exports the Level 1 public dependency closure rather than a source-tree-only aggregation.
 
-## Public identity
+## External consumption
 
-Include `GPlatform/FoundationSDK/FoundationSDK.hpp` for the SDK name and semantic version constants.
+After installing GPlatform, configure an independent consumer project:
 
-## Consumption
+    find_package(GPlatformFoundationSDK 1 CONFIG REQUIRED)
+    add_executable(my_tool main.cpp)
+    target_link_libraries(my_tool PRIVATE GPlatform::FoundationSDK)
 
-Within the GPlatform CMake build, link a consumer to `GPlatform::FoundationSDK`. The consumer test in `tests/FoundationSDKConsumerTests.cpp` compiles against the SDK umbrella identity, FoundationHealth and Diagnostics metrics.
+The package installs public headers, static libraries, namespaced imported targets, package configuration and same-major version metadata. Its config resolves Threads and OpenSSL Crypto before loading the exported target graph. The SDK aggregates FoundationContracts, JobSystem, EventBus, MemoryResources, Configuration, Diagnostics, TracingProfiling, DependencyGraphCore, Subsystems, FoundationComposition, FoundationSecurity, FoundationHealth and CoreEngineRuntime.
 
-## Packaging boundary
+## Relocation and verification
 
-The aggregate target is currently a build-tree target. Its header is installed, but a relocatable external package export for the entire Level 1 dependency graph is not claimed here: several transitive targets still need a single coherent export/config package. The existing Diagnostics and subsystem package exports remain owned by their respective modules.
+Exported targets use install-relative include paths and the config file resolves external dependencies without referring to the source or build tree. GPlatform.FoundationSDK.InstallConsume installs the configured project into a temporary prefix, configures a separate consumer using only that prefix, builds it, and runs it. This test is opt-in through GPLATFORM_BUILD_TESTS; it is not a claim that it has already been run.
+
+The supported platform/toolchain matrix remains governed by the underlying Foundation modules. Packaging does not imply that unsupported operating systems have gained missing platform backends.
