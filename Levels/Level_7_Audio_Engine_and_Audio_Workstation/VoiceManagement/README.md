@@ -779,3 +779,8 @@ Voice Stealing آلية لإفساح موارد عندما يتجاوز الطل
 `committedBytes = engineOwnedBytes + reservedVoiceBytes`
 
 وتُحرر كل فئة عند تحرير الصوت أو فشل تهيئته، وتُصفّر جميع العدادات عند إيقاف المحرك. لا يُسمح لمسار callback اللحظي بتخصيص الذاكرة أو تعديل سجل الميزانية.
+
+
+### Voice pool memory ownership
+
+The configured bounded voice pool is part of the fixed engine commitment: admission reserves both `maxPooledVoices * sizeof(AudioVoiceState)` and its shared-pointer index capacity. Spatial state embedded in pooled voice objects is reported as a subset of that capacity. A voice state allocated outside a full pool is charged dynamically for its active lifetime. This prevents releasing a voice from making retained pool memory appear free.
