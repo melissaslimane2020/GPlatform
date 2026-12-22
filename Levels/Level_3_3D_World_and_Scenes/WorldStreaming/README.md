@@ -674,3 +674,32 @@
 ---
 
 **GPlatform — WorldStreaming | المواصفة المرجعية للمنتج الإنتاجي النهائي**
+
+
+## CPU world spatial index and visibility contract
+
+`WorldStreaming/SpatialIndex/WorldSpatialIndex.cpp` implements the Level 3-owned,
+GPU-independent spatial broad phase. Its public contract is
+`GPlatform/Scene/WorldSpatialIndex.hpp`.
+
+- Entries carry a stable caller-owned ID, their owning `WorldRegionKey`, and a
+  finite world-space 3D AABB.
+- X/Z are partitioned into configurable spatial cells. Y remains part of the
+  exact AABB intersection test, so vertical separation is not lost by the
+  region-oriented streaming grid.
+- `Upsert`, `Remove`, `Query`, and `QueryCell` maintain deterministic
+  cell membership. Per-entry and per-query cell limits reject pathological
+  bounds rather than allocating unbounded cell lists.
+- `WorldStreamingSystem` publishes a region into the index only after its
+  payload has been committed successfully to the live ECS world. A region is
+  removed from the index only after persistence succeeds and its entities are
+  unloaded. Failed or stale saves therefore remain queryable.
+- `QueryResidentRegions` exposes resident region candidates, while
+  `SpatialIndex` exposes the read-only index contract to CPU consumers.
+- Level 5 Visibility links against `GPlatform::WorldStreaming` and exposes
+  `FrustumCulling::QuerySpatialCandidates` as the broad-phase entry point.
+  The index performs no GPU calls and owns no renderer resources.
+
+The `GPlatform.WorldSpatialIndex` test covers negative coordinates, exact
+3D AABB filtering, boundary contact, updates, removals, invalid and oversized
+inputs, and the streaming load/unload lifecycle.
