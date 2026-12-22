@@ -3,6 +3,7 @@ include(GNUInstallDirs)
 
 add_library(GPlatformAudioWorkstation STATIC
     src/AudioWorkstationSession.cpp
+    src/AudioWorkstationWorkspace.cpp
 )
 add_library(GPlatform::AudioWorkstation ALIAS GPlatformAudioWorkstation)
 target_include_directories(GPlatformAudioWorkstation
@@ -23,6 +24,16 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.AudioWorkstationSession COMMAND GPlatformAudioWorkstationSessionTests)
     set_tests_properties(GPlatform.AudioWorkstationSession PROPERTIES LABELS "audio;workstation;session;unit")
+
+    add_executable(GPlatformAudioWorkstationWorkspaceTests tests/AudioWorkstationWorkspaceTests.cpp)
+    target_link_libraries(GPlatformAudioWorkstationWorkspaceTests PRIVATE GPlatform::AudioWorkstation)
+    if(MSVC)
+        target_compile_options(GPlatformAudioWorkstationWorkspaceTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioWorkstationWorkspaceTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioWorkstationWorkspace COMMAND GPlatformAudioWorkstationWorkspaceTests)
+    set_tests_properties(GPlatform.AudioWorkstationWorkspace PROPERTIES LABELS "audio;workstation;workspace;unit")
 endif()
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/"
