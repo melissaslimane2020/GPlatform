@@ -81,7 +81,8 @@ namespace GPlatform::Scene
 
         WorldStreamingSystem(CancellableLoadRegion loader, SaveRegion saver,
             WorldStreamingConfig config = {})
-            : m_loader(std::move(loader)), m_saver(std::move(saver)), m_config(std::move(config)),\n              m_spatialIndex(WorldSpatialIndexConfig{static_cast<double>(m_config.regionSize), 4096, 65536})
+            : m_loader(std::move(loader)), m_saver(std::move(saver)), m_config(std::move(config)),
+              m_spatialIndex(WorldSpatialIndexConfig{static_cast<double>(m_config.regionSize), 4096, 65536})
         {
             ValidateConfig();
         }
