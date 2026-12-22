@@ -1326,6 +1326,10 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     // Keep the mixer graph alive independently from the replaceable OS endpoint.
     nativeConfig.noDevice = MA_TRUE;
     nativeConfig.listenerCount = config.maxListeners;
+    // Decoded source PCM is converted to the fixed engine mix format by the
+    // resource manager. Use the strongest built-in anti-alias low-pass setting
+    // rather than miniaudio's lower-latency fourth-order default.
+    nativeConfig.resourceManagerResampling.linear.lpfOrder = MA_MAX_FILTER_ORDER;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
     if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset();
         m_state->criticalVoiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
