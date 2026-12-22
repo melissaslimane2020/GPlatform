@@ -66,7 +66,7 @@ if(NOT "${_engine}" MATCHES "processed[ \t]*<[ \t]*processingLimit")
     message(FATAL_ERROR "Audio callback command consumption is not explicitly bounded.")
 endif()
 
-if(NOT "${_engine}" MATCHES "std::min\\(frameCount, state->maxCallbackFrames\\)" OR
+if(NOT "${_engine}" MATCHES "\\(std::min\\)\\(frameCount, state->maxCallbackFrames\\)" OR
         NOT "${_engine}" MATCHES "periodSizeInFrames = state.maxCallbackFrames")
     message(FATAL_ERROR "Native audio callback frame processing is not capped by maxCallbackFrames.")
 endif()
@@ -77,6 +77,10 @@ endif()
 if(NOT "${_engine}" MATCHES "chain.EffectCount\\(\\) < m_state->maxEffectsPerBus" OR
         NOT "${_engine}" MATCHES "config.maxEffectsPerBus > AudioDspChain::MaxEffects")
     message(FATAL_ERROR "Per-bus effect count is not constrained by the configured and hard limits.")
+endif()
+if(NOT "${_engine}" MATCHES "config.channels > 8" OR
+        NOT "${_engine}" MATCHES "config.maxVoices > 4096")
+    message(FATAL_ERROR "Audio channel or voice admission limits are missing.")
 endif()
 if(NOT "${_dsp}" MATCHES "MaxEffects = 8" OR NOT "${_dsp}" MATCHES "MaxChannels = 8")
     message(FATAL_ERROR "Audio DSP hard effect/channel limits are missing.")
