@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstddef>
 #include <memory>
+#include <span>
 
 using GPlatform::Audio::AudioDspChain;
 using GPlatform::Audio::AudioDspGraphExchange;
