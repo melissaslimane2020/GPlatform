@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -88,6 +89,7 @@ namespace GPlatform::Scene
 
     private:
         WorldSpatialIndexConfig m_config;
+        mutable std::mutex m_mutex;
         std::map<std::uint64_t, WorldSpatialEntry> m_entries;
         std::map<WorldSpatialCell, std::set<std::uint64_t>> m_cells;
         std::map<std::uint64_t, std::vector<WorldSpatialCell>> m_entryCells;
