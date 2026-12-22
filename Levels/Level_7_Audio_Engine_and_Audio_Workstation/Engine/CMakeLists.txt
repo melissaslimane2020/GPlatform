@@ -196,6 +196,16 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioDeviceBackendContract PROPERTIES
         LABELS "audio;device;backend;contract;unit")
 
+    add_test(NAME GPlatform.AudioRealtimeCallbackContract
+        COMMAND ${CMAKE_COMMAND}
+            -DGPLATFORM_AUDIO_ENGINE_SOURCE=${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/src/Audio/AudioEngine.cpp
+            -DGPLATFORM_AUDIO_DSP_HEADER=${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/AudioDSP/include/GPlatform/AudioDSP/AudioDspChain.hpp
+            -DGPLATFORM_AUDIO_DIAGNOSTICS_SOURCE=${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/AudioQualityDiagnostics/src/AudioQualityDiagnostics.cpp
+            -DGPLATFORM_AUDIO_COMMAND_QUEUE_HEADER=${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/AudioCommandQueue.hpp
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/VerifyRealtimeCallbackContract.cmake)
+    set_tests_properties(GPlatform.AudioRealtimeCallbackContract PROPERTIES
+        LABELS "audio;realtime;callback;static-contract")
+
     # Link against the shared scripting target to prove that the C ABI symbols
     # are provided by the shared library, not duplicated in GPlatformAudio STATIC.
     add_executable(GPlatformAudioCAbiLinkTests
