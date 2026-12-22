@@ -93,6 +93,7 @@ The timeline-source engine frame clock is a 64-bit unsigned frame position owned
 
 - Valid positions are 0 through UINT64_MAX - 1. UINT64_MAX is reserved as the terminal exhausted sentinel and is never exposed as a valid frame position.
 - An advance is all-or-nothing. If the complete callback block would exceed the maximum valid position, the clock atomically enters the exhausted state and rejects that block. It never wraps to zero, clamps silently, or publishes a partial range.
+- The render-path implementation requires `std::atomic<uint64_t>::is_always_lock_free`; unsupported targets fail at compile time rather than silently introducing a blocking library lock into the real-time callback.
 - Once exhausted, all later advances fail, including zero-length advances. Timestamped PCM callbacks are not invoked with an ambiguous frame; their output is zero-filled. The clock remains exhausted for the lifetime of that engine timeline generation.
 - TryGetTimelineMixFramePosition returns false on exhaustion and clears its output. The legacy value-returning getter returns UINT64_MAX as the explicit sentinel; callers requiring a valid timestamp must use the checked getter.
 - Reset to zero is permitted only during engine/timeline initialization after callback admission is closed and in-flight callbacks have quiesced. Device recovery does not reset the engine timeline clock.
