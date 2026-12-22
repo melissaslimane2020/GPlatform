@@ -14,7 +14,7 @@
 namespace GPlatform::Audio {
 namespace {
 constexpr std::array<char, 8> Magic{'G','P','A','U','D','I','O','S'};
-constexpr std::uint32_t SchemaVersion = 1;
+constexpr std::uint32_t SchemaVersion = 2;
 constexpr std::uint64_t MaxFileBytes = 64ull * 1024ull * 1024ull;
 constexpr std::uint32_t MaxTracks = 4096;
 constexpr std::uint32_t MaxClips = 100000;
@@ -126,6 +126,8 @@ std::vector<std::uint8_t> Encode(const AudioWorkstationSession& session) {
         writer.String(clip.sourceUri);
         writer.Integer(clip.timelineStartFrame);
         writer.Integer(clip.sourceStartFrame);
+        writer.Integer(clip.sourceSampleRate);
+        writer.Integer(clip.sourceFrameRemainder);
         writer.Integer(clip.durationFrames);
         writer.Float(clip.gain);
         writer.Float(clip.pan);
@@ -165,7 +167,7 @@ bool Decode(const std::vector<std::uint8_t>& bytes, AudioWorkstationSession& ses
     }
 
     std::uint32_t schema{}, trackCount{}, clipCount{};
-    if (!reader.Integer(schema) || schema != SchemaVersion ||
+    if (!reader.Integer(schema) || (schema != 1 && schema != SchemaVersion) ||
         !reader.String(candidate.projectId) || !reader.String(candidate.sessionId) ||
         !reader.Integer(candidate.sampleRate) || !reader.Integer(candidate.revision) ||
         !reader.Integer(trackCount) || !reader.Integer(clipCount) ||
@@ -195,11 +197,13 @@ bool Decode(const std::vector<std::uint8_t>& bytes, AudioWorkstationSession& ses
         if (!reader.String(clip.id) || !reader.String(clip.trackId) || !reader.String(clip.sourceAssetId) ||
             !reader.String(clip.sourceFingerprint) || !reader.String(clip.sourceUri) ||
             !reader.Integer(clip.timelineStartFrame) || !reader.Integer(clip.sourceStartFrame) ||
+            (schema >= 2 && (!reader.Integer(clip.sourceSampleRate) || !reader.Integer(clip.sourceFrameRemainder))) ||
             !reader.Integer(clip.durationFrames) || !reader.Float(clip.gain) ||
             !reader.Float(clip.pan) || !reader.Integer(muted) || muted > 1) {
             SetError(error, "Clip record is malformed.");
             return false;
         }
+        if (schema == 1) { clip.sourceSampleRate = candidate.sampleRate; clip.sourceFrameRemainder = 0; }
         clip.muted = muted != 0;
         candidate.clips.push_back(std::move(clip));
     }
@@ -251,11 +255,14 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
         }
     }
     for (const auto& clip : clips) {
+        std::uint64_t sourceDurationFrames = 0; std::uint32_t ignoredRemainder = 0;
         if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || (clip.sourceAssetId.empty() && !ValidProjectUri(clip.sourceUri)) ||
             clip.sourceAssetId.size() > 512 || clip.sourceFingerprint.size() > 256 ||
+            clip.sourceSampleRate < 8000 || clip.sourceSampleRate > 384000 || clip.sourceFrameRemainder >= sampleRate ||
             clip.durationFrames == 0 ||
+            !ConvertAudioFrameDeltaWithRemainder(clip.durationFrames, sampleRate, clip.sourceSampleRate, clip.sourceFrameRemainder, sourceDurationFrames, ignoredRemainder) || sourceDurationFrames == 0 ||
             clip.timelineStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
-            clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - clip.durationFrames ||
+            clip.sourceStartFrame > std::numeric_limits<std::uint64_t>::max() - sourceDurationFrames ||
             !ValidMix(clip.gain, 0.0f, 16.0f) || !ValidMix(clip.pan, -1.0f, 1.0f) ||
             !clipIds.insert(clip.id).second) {
             SetError(error, "Clip identity, source URI, range, or gain/pan is invalid.");
@@ -263,6 +270,10 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
         }
     }
     return true;
+}
+
+AudioClockPosition AudioWorkstationSession::GetTimelineClockPosition(std::uint64_t timelineFrame) const noexcept {
+    return {AudioClockDomain::WorkstationTimeline, timelineFrame, sampleRate, sampleRate >= 8000 && sampleRate <= 384000};
 }
 
 bool AudioWorkstationSession::AddTrack(AudioWorkstationTrack track, std::string* error) {
@@ -281,11 +292,15 @@ bool AudioWorkstationSession::AddTrack(AudioWorkstationTrack track, std::string*
 }
 
 bool AudioWorkstationSession::AddClip(AudioWorkstationClip clip, std::string* error) {
+    if (clip.sourceSampleRate == 0) clip.sourceSampleRate = sampleRate;
+    std::uint64_t sourceDurationFrames = 0; std::uint32_t ignoredRemainder = 0;
     if (clips.size() >= MaxClips || !ValidId(clip.id) ||
         std::none_of(tracks.begin(), tracks.end(), [&](const auto& track) { return track.id == clip.trackId; }) ||
-        !ValidProjectUri(clip.sourceUri) || clip.durationFrames == 0 ||
+        !ValidProjectUri(clip.sourceUri) || clip.sourceSampleRate < 8000 || clip.sourceSampleRate > 384000 ||
+        clip.sourceFrameRemainder >= sampleRate || clip.durationFrames == 0 ||
+        !ConvertAudioFrameDeltaWithRemainder(clip.durationFrames, sampleRate, clip.sourceSampleRate, clip.sourceFrameRemainder, sourceDurationFrames, ignoredRemainder) || sourceDurationFrames == 0 ||
         clip.timelineStartFrame > UINT64_MAX - clip.durationFrames ||
-        clip.sourceStartFrame > UINT64_MAX - clip.durationFrames ||
+        clip.sourceStartFrame > UINT64_MAX - sourceDurationFrames ||
         !ValidMix(clip.gain, 0.0f, 16.0f) || !ValidMix(clip.pan, -1.0f, 1.0f)) {
         SetError(error, "Invalid non-destructive clip reference or range.");
         return false;
@@ -312,9 +327,10 @@ bool AudioWorkstationSession::TrimClipStart(const std::string& id, std::uint64_t
     if (it == clips.end() || start < it->timelineStartFrame ||
         start >= it->timelineStartFrame + it->durationFrames) return false;
     const auto delta = start - it->timelineStartFrame;
-    it->timelineStartFrame = start;
-    it->sourceStartFrame += delta;
-    it->durationFrames -= delta;
+    std::uint64_t sourceDelta = 0; std::uint32_t sourceRemainder = 0;
+    if (!ConvertAudioFrameDeltaWithRemainder(delta, sampleRate, it->sourceSampleRate, it->sourceFrameRemainder, sourceDelta, sourceRemainder) || it->sourceStartFrame > UINT64_MAX - sourceDelta) return false;
+    it->timelineStartFrame = start; it->sourceStartFrame += sourceDelta;
+    it->sourceFrameRemainder = sourceRemainder; it->durationFrames -= delta;
     ++revision;
     return true;
 }
@@ -340,9 +356,10 @@ bool AudioWorkstationSession::SplitClip(const std::string& id, std::uint64_t spl
     AudioWorkstationClip right = *it;
     const auto leftLength = split - it->timelineStartFrame;
     right.id = std::move(rightId);
-    right.timelineStartFrame = split;
-    right.sourceStartFrame += leftLength;
-    right.durationFrames -= leftLength;
+    std::uint64_t sourceLeftLength = 0; std::uint32_t sourceRemainder = 0;
+    if (!ConvertAudioFrameDeltaWithRemainder(leftLength, sampleRate, right.sourceSampleRate, right.sourceFrameRemainder, sourceLeftLength, sourceRemainder) || right.sourceStartFrame > UINT64_MAX - sourceLeftLength) return false;
+    right.timelineStartFrame = split; right.sourceStartFrame += sourceLeftLength;
+    right.sourceFrameRemainder = sourceRemainder; right.durationFrames -= leftLength;
     it->durationFrames = leftLength;
     clips.push_back(std::move(right));
     ++revision;
