@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include "GPlatform/Scene/WorldRegionKey.hpp"
+#include "GPlatform/Scene/WorldSpatialIndex.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -230,6 +231,22 @@ namespace GPlatform::Scene
             return found != m_regions.end() && found->second.resident;
         }
 
+        // Visibility and other CPU consumers query the same index that tracks
+        // resident streaming regions. Bounds are world-space AABBs.
+        [[nodiscard]] std::vector<WorldRegionKey> QueryResidentRegions(
+            const WorldSpatialBounds& bounds) const
+        {
+            std::vector<WorldRegionKey> result;
+            for (const auto& entry : m_spatialIndex.Query(bounds))
+                if (IsResident(entry.region)) result.push_back(entry.region);
+            return result;
+        }
+
+        [[nodiscard]] const WorldSpatialIndex& SpatialIndex() const noexcept
+        {
+            return m_spatialIndex;
+        }
+
         // Waits for outstanding provider operations. It does not mutate the World;
         // call Update() afterwards to commit completed jobs on the owning thread.
         void WaitForIo()
@@ -273,6 +290,7 @@ namespace GPlatform::Scene
         SaveRegion m_saver;
         WorldStreamingConfig m_config;
         std::map<WorldRegionKey, RegionState> m_regions;
+        WorldSpatialIndex m_spatialIndex;
         std::size_t m_loadFailures = 0;
         std::size_t m_saveFailures = 0;
         std::size_t m_cancelledLoads = 0;
@@ -489,6 +507,16 @@ namespace GPlatform::Scene
                 region.entities.clear();
                 region.entities.reserve(restored.size());
                 for (const EntityId id : restored) region.entities.push_back(world.GetHandle(id));
+                if (!IndexResidentRegion(key))
+                {
+                    for (const EntityId id : restored) (void)world.DestroyEntity(id);
+                    region.entities.clear();
+                    ++m_loadFailures;
+                    region.loadRetryBlocked = true;
+                    m_lastError = "Could not publish resident region bounds to the world spatial index.";
+                    world.PublishEvent(WorldRegionStreamingFailedEvent{key, true, m_lastError});
+                    continue;
+                }
                 region.resident = true;
                 region.loadRetryBlocked = false;
                 region.estimatedBytes = completedEstimate;
@@ -552,8 +580,28 @@ namespace GPlatform::Scene
                 region.estimatedBytes = 0;
                 region.saveRetryBlocked = false;
                 region.resident = false;
+                (void)m_spatialIndex.Remove(SpatialId(key));
                 world.PublishEvent(WorldRegionUnloadedEvent{key, count});
             }
+        }
+
+        static std::uint64_t SpatialId(WorldRegionKey key) noexcept
+        {
+            return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(key.x)) << 32) |
+                static_cast<std::uint32_t>(key.z);
+        }
+
+        bool IndexResidentRegion(WorldRegionKey key)
+        {
+            const double minX = static_cast<double>(key.x) * m_config.regionSize;
+            const double minZ = static_cast<double>(key.z) * m_config.regionSize;
+            const double maxX = minX + m_config.regionSize;
+            const double maxZ = minZ + m_config.regionSize;
+            const WorldSpatialBounds bounds{
+                {{minX, (std::numeric_limits<double>::lowest)(), minZ}},
+                {{maxX, (std::numeric_limits<double>::max)(), maxZ}}
+            };
+            return m_spatialIndex.Upsert(SpatialId(key), key, bounds);
         }
 
         bool EntityBelongsToRegion(const World& world, EntityId id, WorldRegionKey key) const noexcept
