@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-skeleton-artifact.v1.schema.json",
+  "title": "GPlatform Skeleton Artifact",
+  "description": "Renderer-neutral cooked skeleton and per-vertex four-slot joint influences.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "meshName", "joints", "vertexInfluences"],
+  "properties": {
+    "format": { "const": "GPlatform.SkeletonArtifact" },
+    "schemaVersion": { "const": 1 },
+    "meshName": { "type": "string" },
+    "joints": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/joint" }
+    },
+    "vertexInfluences": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/influence" }
+    }
+  },
+  "$defs": {
+    "joint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "parentIndex", "inverseBindMatrix"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "parentIndex": { "type": "integer", "minimum": -1 },
+        "inverseBindMatrix": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": { "type": "number" }
+        }
+      }
+    },
+    "influence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["joints", "weights"],
+      "properties": {
+        "joints": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+        },
+        "weights": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    }
+  }
+}
