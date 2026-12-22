@@ -622,10 +622,19 @@ private:
         const std::uint64_t frame = s.limiterFrameIndex++;
         const std::uint64_t peakFrame = frame >= TruePeakFilterDelay ? frame - TruePeakFilterDelay : 0;
         const std::size_t cap = Slot::PeakQueueCapacity;
-        while (s.limiterPeakHead < s.limiterPeakTail &&
-            s.limiterPeakIndices[s.limiterPeakHead % cap] + delay < frame) ++s.limiterPeakHead;
-        while (s.limiterPeakHead < s.limiterPeakTail &&
-            s.limiterPeaks[(s.limiterPeakTail - 1) % cap] <= peak) --s.limiterPeakTail;
+        // The monotonic peak deque is fixed-capacity. Bound both pruning
+        // passes explicitly so malformed state can never create an unbounded
+        // retry inside the real-time DSP callback.
+        for (std::size_t attempt = 0; attempt < cap &&
+            s.limiterPeakHead < s.limiterPeakTail &&
+            s.limiterPeakIndices[s.limiterPeakHead % cap] + delay < frame; ++attempt) {
+            ++s.limiterPeakHead;
+        }
+        for (std::size_t attempt = 0; attempt < cap &&
+            s.limiterPeakHead < s.limiterPeakTail &&
+            s.limiterPeaks[(s.limiterPeakTail - 1) % cap] <= peak; ++attempt) {
+            --s.limiterPeakTail;
+        }
         s.limiterPeaks[s.limiterPeakTail % cap] = peak;
         s.limiterPeakIndices[s.limiterPeakTail % cap] = peakFrame;
         ++s.limiterPeakTail;
