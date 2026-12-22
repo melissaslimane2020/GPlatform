@@ -186,8 +186,7 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioCaptureContract PROPERTIES
         LABELS "audio;capture;contract;unit")
 
-    # Link against the shared scripting target to prove that the C ABI symbols
-    # are provided by the shared library, not duplicated in GPlatformAudio STATIC.
+    # Exercise the platform-neutral device contract independently of hardware.
     add_executable(GPlatformAudioDeviceBackendContractTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioDeviceBackendContractTests.cpp"
     )
@@ -201,6 +200,8 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioDeviceBackendContract PROPERTIES
         LABELS "audio;device;backend;contract;unit")
 
+    # Link against the shared scripting target to prove that the C ABI symbols
+    # are provided by the shared library, not duplicated in GPlatformAudio STATIC.
     add_executable(GPlatformAudioCAbiLinkTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioPlaybackCAbiLinkTests.cpp"
     )
