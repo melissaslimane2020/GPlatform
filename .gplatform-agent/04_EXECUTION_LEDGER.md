@@ -202,4 +202,29 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `15559f8eae0c7876c48666d739a3c0156f60f145` (`Use owner packages in Runtime export closure`). Remote `main` was re-read at that SHA; RuntimeBuild, RuntimeConfig, and the ledger were fetched again from `main` and their expected changes were confirmed.
+
+
+## 2026-12-22 — Runtime export closure for Level 8 playback and composition
+
+### Baseline and root cause
+- Re-read remote `main`: `15559f8eae0c7876c48666d739a3c0156f60f145`.
+- RuntimeBuild links `GPlatformTimelinePlaybackRuntime`, `GPlatformMediaFoundationDecoder`, and `GPlatformVideoComposition` PUBLIC into `GPlatformRuntime`, but none of those three targets was registered in `GPlatformRuntimeTargets`. A minimal CMake 3.31.6 reproduction confirmed the generator failure: `install(EXPORT ...)` rejects an exported target that depends on an interface target absent from every export set (configure/generate exit code 1).
+- The TimelinePlaybackRuntime public header also included the concrete Level 5 D3D11Viewport header solely for a reference/pointer declaration, unnecessarily forcing the higher-level playback API to parse that implementation header.
+- The previous Runtime package split removed the broad EventBus header copy, but the owning Events package installed only `GPlatform/Events`; its `GPlatform/Core/EventBus.hpp` compatibility facade was consequently absent from the installed package.
+
+### Implementation
+- Added stable exported names and owner aliases for the Level 8 TimelinePlaybackRuntime, MediaFoundationDecoder, and VideoComposition targets; registered each in the shared Runtime export set from its owning module.
+- Added build/install include interfaces and installed the public header trees for TimelinePlaybackRuntime, TimelineClips, MediaFoundationDecoder, and VideoComposition. VideoComposition now declares its MediaFoundationDecoder public dependency; TimelinePlaybackRuntime's interface target declares its decoder/composition dependencies.
+- Configured MediaFoundationDecoder and VideoComposition before TimelinePlaybackRuntime so the owner targets exist before their consumers are linked.
+- Replaced the public D3D11Viewport include in TimelinePlaybackRuntime.hpp with a forward declaration; the implementation includes the concrete viewport header.
+- Restored installation of `GPlatform/Core/EventBus.hpp` in the owning GPlatformEvents package, so removing duplicate Runtime header copies does not remove the compatibility facade.
+
+### Verification
+- Executed an isolated CMake 3.31.6 / GNU C++ 14.2.0 package fixture with independently installed Diagnostics, Engine, Events, and Audio packages plus Runtime-exported MediaFoundationDecoder, VideoComposition, TimelinePlaybackRuntime, and CoreEngineRuntime targets. The package chain configured, installed, imported, linked, and executed its external consumer successfully; final exit status 0.
+- The isolated fixture verifies CMake export/import closure semantics, not compilation of the actual GPlatform Windows/Media Foundation/D3D11 sources.
+- Full GPlatform Windows/MSVC configure/build, CTest, package consumer against actual binaries, and Android NDK build: NOT RUN (no supported native execution environment was available).
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.

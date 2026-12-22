@@ -3,7 +3,6 @@
 #include "GPlatform/Audio/TimelineAudioMixer.hpp"
 #include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
-#include "GPlatform/Renderer/D3D11Viewport.hpp"
 #include "GPlatform/Timeline/TimelinePlaybackScheduler.hpp"
 #include "GPlatform/Timeline/TimelineVideoCompositionRuntime.hpp"
 #include "GPlatform/Timeline/TimelineVisualEffectsEngine.hpp"
@@ -14,6 +13,8 @@
 #include <thread>
 #include <vector>
 #include <string>
+
+namespace GPlatform::Renderer { class D3D11Viewport; }
 
 namespace GPlatform::Timeline
 {

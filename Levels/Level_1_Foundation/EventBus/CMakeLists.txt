@@ -182,6 +182,9 @@ install(TARGETS GPlatformLevel1EventBus EXPORT GPlatformEventsTargets
 install(DIRECTORY include/GPlatform/Events
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform
 )
+install(FILES include/GPlatform/Core/EventBus.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Core
+)
 install(EXPORT GPlatformEventsTargets FILE GPlatformEventsTargets.cmake NAMESPACE GPlatform::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformEvents
 )

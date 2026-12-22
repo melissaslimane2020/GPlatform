@@ -1,4 +1,5 @@
 #include "GPlatform/Timeline/TimelinePlaybackRuntime.hpp"
+#include "GPlatform/Renderer/D3D11Viewport.hpp"
 
 #include <algorithm>
 #include <cmath>

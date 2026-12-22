@@ -24,12 +24,8 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Auto
     ${CMAKE_CURRENT_BINARY_DIR}/CommandScheduling)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformCommandScheduling)
 
-# System 78 owns interactive timeline transport, decoder scheduling and A/V playback orchestration.
-add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime
-    ${CMAKE_CURRENT_BINARY_DIR}/TimelinePlaybackRuntime)
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformTimelinePlaybackRuntime)
-
-# Media Foundation Decoder is the sole owner of the Media Foundation decoding API.
+# System 77 owns the Media Foundation decoding API; configure it before the
+# timeline and composition consumers that publish its public target dependency.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder
     ${CMAKE_CURRENT_BINARY_DIR}/MediaFoundationDecoder)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformMediaFoundationDecoder)
@@ -38,6 +34,11 @@ target_link_libraries(GPlatformRuntime PUBLIC GPlatformMediaFoundationDecoder)
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/VideoComposition
     ${CMAKE_CURRENT_BINARY_DIR}/VideoComposition)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformVideoComposition)
+
+# System 78 owns interactive timeline transport, decoder scheduling and A/V playback orchestration.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime
+    ${CMAKE_CURRENT_BINARY_DIR}/TimelinePlaybackRuntime)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformTimelinePlaybackRuntime)
 
 # Dependency Extraction owns format-specific dependency discovery used by project packaging.
 add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction
@@ -225,6 +226,12 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Executi
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransactionalSceneSave/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
 )
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/VideoComposition/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/DependencyExtraction/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
