@@ -142,7 +142,7 @@ namespace GPlatform::Materials
             return it == materials_.end() ? nullptr : &it->second;
         }
 
-        [[nodiscard]] MaterialResult BuildGpuMaterial(std::uint64_t id, GpuMaterial& output) const noexcept
+        [[nodiscard]] MaterialResult BuildGpuMaterial(std::uint64_t id, GpuMaterial& output) const
         {
             const auto* material = Find(id);
             if (material == nullptr) return {MaterialError::InvalidId, "Material id was not found."};
