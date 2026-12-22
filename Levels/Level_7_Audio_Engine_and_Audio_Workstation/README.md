@@ -121,6 +121,10 @@ In particular:
 - Do not advertise VST3, CLAP, LV2 or Audio Unit hosting unless an actual host/ABI and its isolation tests exist.
 - Accessibility and performance claims require the documented assistive-technology and benchmark evidence.
 
+## Native backend assessment
+
+- [Modern native audio backend assessment and qualification gate](DOC/NATIVE_AUDIO_BACKEND_ASSESSMENT.md)
+
 ## Related contracts and documents
 
 - [Cross-level ownership and integration contracts](INTEGRATION_CONTRACTS.md)
