@@ -5,6 +5,10 @@
 
 ---
 
+
+
+> **Normative cross-level ownership:** The authoritative Level 7 contracts for Levels 2, 6, 8, 9, 10 and 11 are defined in [`../INTEGRATION_CONTRACTS.md`](../INTEGRATION_CONTRACTS.md). That document governs domain ownership, public API direction, clock/lifetime/threading rules, failure behavior and integration-test acceptance. This product requirements document must not be interpreted as permission for a consumer level to duplicate audio ownership.
+
 ## 1. الهوية والغاية
 
 تمثل **Audio Integrations** طبقة الربط الرسمية بين محرك الصوت ومحطة العمل الصوتية وبين بقية منظومة GPlatform والأنظمة الخارجية المصرح بها. وهي ليست مجموعة محولات سطحية أو نقاط ربط متفرقة؛ بل منظومة عقود تكامل مستقرة، آمنة، قابلة للتوسع والإصدار والاختبار، تجعل قدرات الصوت متاحة للمنتجات والخدمات والأدوات دون كشف تفاصيل التنفيذ الداخلية أو خلق اعتماد متبادل هش.
