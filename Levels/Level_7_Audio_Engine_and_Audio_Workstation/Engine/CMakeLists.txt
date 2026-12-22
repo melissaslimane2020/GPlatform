@@ -2,7 +2,53 @@
 # miniaudio selects/implements the native device backend for the target toolchain.
 include(GNUInstallDirs)
 
-find_path(GPLATFORM_MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h REQUIRED)
+# miniaudio is supplied only by the repository's pinned vcpkg manifest. Never
+# fall back to an arbitrary system or developer-local miniaudio.h.
+if(NOT DEFINED VCPKG_INSTALLED_DIR OR VCPKG_INSTALLED_DIR STREQUAL ""
+        OR NOT DEFINED VCPKG_TARGET_TRIPLET OR VCPKG_TARGET_TRIPLET STREQUAL "")
+    message(FATAL_ERROR
+        "GPlatformAudio requires the vcpkg manifest toolchain. Configure with the repository's vcpkg toolchain so miniaudio 0.11.26 is restored from the pinned baseline.")
+endif()
+set(_gplatform_miniaudio_expected_include_dir
+    "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include")
+if(DEFINED GPLATFORM_MINIAUDIO_INCLUDE_DIR
+        AND NOT GPLATFORM_MINIAUDIO_INCLUDE_DIR STREQUAL "")
+    file(REAL_PATH "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}" _gplatform_miniaudio_supplied_dir)
+    file(REAL_PATH "${_gplatform_miniaudio_expected_include_dir}" _gplatform_miniaudio_expected_real_dir)
+    if(NOT _gplatform_miniaudio_supplied_dir STREQUAL _gplatform_miniaudio_expected_real_dir)
+        message(FATAL_ERROR
+            "GPLATFORM_MINIAUDIO_INCLUDE_DIR must resolve to the pinned vcpkg triplet include directory; arbitrary local headers are not accepted.")
+    endif()
+endif()
+set(GPLATFORM_MINIAUDIO_INCLUDE_DIR "${_gplatform_miniaudio_expected_include_dir}"
+    CACHE PATH "Pinned vcpkg miniaudio include directory" FORCE)
+if(NOT EXISTS "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}/miniaudio.h")
+    message(FATAL_ERROR
+        "Pinned miniaudio 0.11.26 was not found at ${GPLATFORM_MINIAUDIO_INCLUDE_DIR}. Restore vcpkg manifest dependencies before configuring GPlatformAudio.")
+endif()
+
+# Verify the actual header version as a second line of defense against stale,
+# modified, or mismatched vcpkg installed trees.
+file(STRINGS "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}/miniaudio.h"
+    _gplatform_miniaudio_version_definitions
+    REGEX "^#define MA_VERSION_(MAJOR|MINOR|REVISION)[ \\t]+[0-9]+$")
+foreach(_component IN ITEMS MAJOR MINOR REVISION)
+    string(REGEX MATCH
+        "#define MA_VERSION_${_component}[ \\t]+([0-9]+)"
+        _gplatform_miniaudio_version_match
+        "${_gplatform_miniaudio_version_definitions}")
+    if(NOT _gplatform_miniaudio_version_match)
+        message(FATAL_ERROR
+            "Could not read MA_VERSION_${_component} from the pinned miniaudio.h.")
+    endif()
+    set("_gplatform_miniaudio_${_component}" "${CMAKE_MATCH_1}")
+endforeach()
+if(NOT _gplatform_miniaudio_MAJOR EQUAL 0
+        OR NOT _gplatform_miniaudio_MINOR EQUAL 11
+        OR NOT _gplatform_miniaudio_REVISION EQUAL 26)
+    message(FATAL_ERROR
+        "GPlatform requires miniaudio 0.11.26; found ${_gplatform_miniaudio_MAJOR}.${_gplatform_miniaudio_MINOR}.${_gplatform_miniaudio_REVISION}. Update the dependency policy and vcpkg pins together.")
+endif()
 
 set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
     "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include")

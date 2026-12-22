@@ -7,5 +7,11 @@
     "stb",
     "nlohmann-json",
     "openssl"
+  ],
+  "overrides": [
+    {
+      "name": "miniaudio",
+      "version": "0.11.26"
+    }
   ]
 }

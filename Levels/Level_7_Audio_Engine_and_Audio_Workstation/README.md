@@ -57,7 +57,7 @@ The consumer owns its workflow and persistent data model; Level 7 owns audio beh
 
 ## Build and test commands
 
-Run from the repository root with an installed C++20 toolchain, CMake, and the required miniaudio header dependency available to CMake. Use an out-of-source build directory.
+Run from the repository root with an installed C++20 toolchain, CMake, and the repository-configured vcpkg toolchain. The vcpkg manifest and baseline pin miniaudio to 0.11.26; CMake rejects system/developer-local headers and verifies the version macros. Follow [DOC/MINIAUDIO_DEPENDENCY_POLICY.md](DOC/MINIAUDIO_DEPENDENCY_POLICY.md) for the reproducible restore command and update procedure. Use an out-of-source build directory.
 
 ### Standalone, cross-platform audio build with tests
 
@@ -126,6 +126,8 @@ In particular:
 - [Cross-level ownership and integration contracts](INTEGRATION_CONTRACTS.md)
 - [Audio integration product requirements](Integrations/README.md)
 - [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
+- [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
+- [Third-party miniaudio license notice](../../ThirdPartyNotices/miniaudio-LICENSE.txt)
 
 ## Verification and change acceptance
 
