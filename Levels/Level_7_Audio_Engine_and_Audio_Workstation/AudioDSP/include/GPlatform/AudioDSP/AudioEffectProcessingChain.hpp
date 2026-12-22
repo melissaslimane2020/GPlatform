@@ -64,7 +64,7 @@ public:
 
     [[nodiscard]] bool GetEffectConfig(std::size_t index, EffectConfig& config) const noexcept {
         if (index >= m_count) return false;
-        config = m_slots[index].config;
+        config = m_slots[index]->config;
         return true;
     }
 
