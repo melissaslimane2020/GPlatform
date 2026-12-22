@@ -46,8 +46,10 @@ updates its mapped contents, binds it at vertex slot 1 and issues
 `DrawIndexedInstanced` with each group's first-instance offset. The Vulkan
 mesh-resource owner exposes host-visible instance-buffer allocation/upload
 and `vkCmdDrawIndexed` recording with first-instance and index-range arguments.
-GLES 3 still requires its renderer submission path to be wired to this shared
-contract; no GLES support is claimed by the CPU builder alone.
+The Android OpenGLESBackend target compiles the shared builder and a GLES 3
+executor that uploads the matrix stream, configures four divisor-1 attributes,
+and issues `glDrawElementsInstanced` for each group. The caller binds the
+program, VAO, mesh/index buffers and material through the group callback.
 
 ## Verification
 
