@@ -16,7 +16,15 @@ target_include_directories(GPlatformLevel1TracingProfiling
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
-target_link_libraries(GPlatformLevel1TracingProfiling PUBLIC GPlatformDiagnostics GPlatformJobSystem GPlatformLevel1EventBus GPlatformLevel1MemoryResources)
+target_link_libraries(GPlatformLevel1TracingProfiling PUBLIC
+    $<BUILD_INTERFACE:GPlatformDiagnostics>
+    $<INSTALL_INTERFACE:GPlatform::Diagnostics>
+    GPlatformJobSystem
+    $<BUILD_INTERFACE:GPlatformLevel1EventBus>
+    $<INSTALL_INTERFACE:GPlatform::Events>
+    $<BUILD_INTERFACE:GPlatformLevel1MemoryResources>
+    $<INSTALL_INTERFACE:EngineMemory::EngineMemory>
+)
 if(MSVC)
     target_compile_options(GPlatformLevel1TracingProfiling PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()

@@ -227,4 +227,26 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `c5c8716a46a2d27f1fafdb7f558dd112d7ab8958` (`Complete Runtime export closure for playback targets`). Remote `main` was re-read at that SHA; all eight changed source/config files and this ledger were fetched from `main`, and the target exports, include paths, EventBus facade install rule, and header boundary change were confirmed.
+
+
+## 2026-12-22 — Runtime export closure for conditional commands and tracing dependencies
+
+### Baseline and root cause
+- Re-read remote `main`: `c5c8716a46a2d27f1fafdb7f558dd112d7ab8958`.
+- RuntimeBuild links `GPlatformConditionalCommandExecution` PUBLIC into `GPlatformRuntime`, but the interface target had no install/export rule. It therefore remained another missing target in `GPlatformRuntimeTargets`.
+- `GPlatformLevel1TracingProfiling` is exported in `GPlatformRuntimeTargets`, but its PUBLIC interface directly referenced `GPlatformDiagnostics`, `GPlatformLevel1EventBus`, and `GPlatformLevel1MemoryResources`. Those are owned by independent Diagnostics, Events, and EngineMemory packages, not by the Runtime export set. The exported target therefore needed installed target identities from those packages rather than build-tree target names.
+
+### Implementation
+- ConditionalCommandExecution now exports as `GPlatform::ConditionalCommandExecution`, has build/install include interfaces, installs its public headers, and joins `GPlatformRuntimeTargets`.
+- TracingProfiling now uses build-tree target references while building and installed references `GPlatform::Diagnostics`, `GPlatform::Events`, and `EngineMemory::EngineMemory` for its exported interface. JobSystem remains an in-set Runtime target.
+- RuntimeConfig now resolves EngineMemory explicitly before loading RuntimeTargets, in addition to the Engine dependency.
+
+### Verification
+- Executed an isolated installed-package fixture using CMake 3.31.6 and GNU C++ 14.2.0. The fixture configured and installed EngineMemory, Diagnostics, Events, Audio, Engine, and Runtime packages; Runtime exported the Level 8 decoder/composition/playback targets, ConditionalCommandExecution, JobSystem, and TracingProfiling. The external consumer configured, built, linked, and executed successfully (exit status 0).
+- The fixture verifies exported-target dependency resolution, not actual GPlatform source compilation or native Windows package behavior.
+- Full GPlatform Windows/MSVC configure/build, CTest, install-consumer tests against actual binaries, and Android NDK build: NOT RUN (no supported native execution environment was available).
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.

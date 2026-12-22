@@ -5,6 +5,7 @@ include(CMakeFindDependencyMacro)
 # Resolve every package dependency referenced by exported public target interfaces
 # before loading GPlatformRuntimeTargets.cmake.
 find_dependency(assimp CONFIG REQUIRED)
+find_dependency(EngineMemory CONFIG REQUIRED)
 find_dependency(Engine CONFIG REQUIRED)
 find_dependency(GPlatformAudio CONFIG REQUIRED)
 find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
