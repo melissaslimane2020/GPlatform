@@ -12,5 +12,7 @@ set(GPLATFORM_AUDIO_VOICE_MANAGEMENT_INCLUDE_DIR
 
 # System 65 owns the AudioEngine public header. Install it from its owner rather
 # than relying on the Engine target to copy another system's interface.
-install(FILES "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioEngine.hpp"
+install(FILES
+    "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioClock.hpp"
+    "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioEngine.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
