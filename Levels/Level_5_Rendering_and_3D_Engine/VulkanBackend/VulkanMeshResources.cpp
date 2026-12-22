@@ -162,7 +162,6 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
     }
 
     if (vkWaitForFences(m_device, 1, &m_uploadFence, VK_TRUE, UINT64_MAX) != VK_SUCCESS ||
-        vkResetFences(m_device, 1, &m_uploadFence) != VK_SUCCESS ||
         vkResetCommandBuffer(m_commandBuffer, 0) != VK_SUCCESS) {
         DestroyBuffer(staging);
         DestroyBuffer(output.vertex);
@@ -197,6 +196,12 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
                          VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, nullptr,
                          static_cast<std::uint32_t>(barriers.size()), barriers.data(), 0, nullptr);
     if (vkEndCommandBuffer(m_commandBuffer) != VK_SUCCESS) {
+        DestroyBuffer(staging);
+        DestroyBuffer(output.vertex);
+        DestroyBuffer(output.index);
+        return false;
+    }
+    if (vkResetFences(m_device, 1, &m_uploadFence) != VK_SUCCESS) {
         DestroyBuffer(staging);
         DestroyBuffer(output.vertex);
         DestroyBuffer(output.index);
@@ -288,7 +293,10 @@ void VulkanMeshResources::Destroy(std::uint64_t handle) noexcept {
     if (found == m_meshes.end()) return;
     // The caller may have recorded this mesh in earlier submissions. Retire only
     // after the device has completed those submissions, before freeing its memory.
-    if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
+    {
+        std::lock_guard<std::mutex> queueLock(m_queueMutex);
+        if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
+    }
     DestroyBuffer(found->second.vertex);
     DestroyBuffer(found->second.index);
     m_meshes.erase(found);
