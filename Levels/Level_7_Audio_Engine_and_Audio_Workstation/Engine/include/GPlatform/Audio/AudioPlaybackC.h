@@ -52,6 +52,13 @@ typedef struct GpAudioFormat {
     uint32_t channels;
 } GpAudioFormat;
 
+// Source format is the original decoder format; mix format is the engine's
+// internal negotiated float-PCM format. Device endpoint format is separate.
+typedef struct GpAudioVoiceFormatInfo {
+    GpAudioFormat source_format;
+    GpAudioFormat mix_format;
+} GpAudioVoiceFormatInfo;
+
 typedef struct GpAudioVoiceLifecycleStats {
     uint64_t voices_created, voices_released, active_voices, peak_active_voices;
     uint64_t ready, scheduled, playing, paused, virtualized, stopped, finished, failed;
@@ -122,6 +129,7 @@ int32_t gp_audio_voice_get_metadata(GpAudioPlaybackEngine* engine, GpAudioVoiceI
 int32_t gp_audio_voice_set_position(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const float position[3]);
 int32_t gp_audio_voice_set_velocity(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, const float velocity[3]);
 int32_t gp_audio_voice_get_source_format(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, GpAudioFormat* out_format);
+int32_t gp_audio_voice_get_format_info(GpAudioPlaybackEngine* engine, GpAudioVoiceId voice, GpAudioVoiceFormatInfo* out_format_info);
 int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* engine,
     GpAudioPlaybackEvent* events, uint32_t capacity, uint32_t* out_count);
 int32_t gp_audio_engine_get_last_error(GpAudioPlaybackEngine* engine, char* buffer, uint32_t capacity);
