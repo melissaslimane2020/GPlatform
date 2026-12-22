@@ -1,4 +1,5 @@
 #include "D3D11SceneRenderer.hpp"
+#include "PBRVertexShaderSource.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -54,14 +55,6 @@ bool D3D11SceneRenderer::Initialize() noexcept
             cbuffer MaterialConstants : register(b1) { float4 DiffuseColor; uint HasTexture; float3 MaterialPadding; };
             Texture2D DiffuseTexture : register(t0);
             SamplerState MaterialSampler : register(s0);
-            struct VSInput
-            {
-                float3 position : POSITION;
-                float3 color : COLOR;
-                float3 normal : NORMAL;
-                float4 tangent : TANGENT;
-                float2 uv : TEXCOORD0;
-            };
             struct VSOutput
             {
                 float4 position : SV_POSITION;
@@ -71,20 +64,6 @@ bool D3D11SceneRenderer::Initialize() noexcept
                 float4 tangent : TANGENT;
                 float2 uv : TEXCOORD0;
             };
-            VSOutput VSMain(VSInput input)
-            {
-                VSOutput output;
-                float4 worldPosition = mul(float4(input.position, 1.0f), World);
-                output.position = mul(float4(input.position, 1.0f), WorldViewProjection);
-                output.worldPosition = worldPosition.xyz;
-                output.color = input.color;
-                output.normal = normalize(mul(input.normal, (float3x3)NormalMatrix));
-                float3 worldTangent = mul(input.tangent.xyz, (float3x3)World);
-                worldTangent = normalize(worldTangent - output.normal * dot(worldTangent, output.normal));
-                output.tangent = float4(worldTangent, input.tangent.w);
-                output.uv = input.uv;
-                return output;
-            }
             float4 PSMain(VSOutput input) : SV_TARGET
             {
                 float4 texel = HasTexture != 0 ? DiffuseTexture.Sample(MaterialSampler, input.uv) : float4(1, 1, 1, 1);
@@ -109,7 +88,7 @@ bool D3D11SceneRenderer::Initialize() noexcept
 
         ComPtr<ID3DBlob> vertexCode;
         ComPtr<ID3DBlob> pixelCode;
-        if (!CompileShader(shaderSource, "VSMain", "vs_4_0", vertexCode) ||
+        if (!CompileShader(Shaders::PBRVertexShaderSource, "VSMain", "vs_4_0", vertexCode) ||
             !CompileShader(shaderSource, "PSMain", "ps_4_0", pixelCode))
             return false;
 
