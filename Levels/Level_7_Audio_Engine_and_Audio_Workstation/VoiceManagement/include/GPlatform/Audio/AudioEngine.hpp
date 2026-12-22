@@ -108,6 +108,8 @@ struct AudioMemoryBudgetStats {
     std::uint64_t committedBytes = 0;
     std::uint64_t peakCommittedBytes = 0;
     std::uint64_t engineOwnedBytes = 0;
+    std::uint64_t engineControlStateBytes = 0;
+    std::uint64_t spatialListenerStateBytes = 0;
     std::uint64_t timelineBufferBytes = 0;
     std::uint64_t dspScratchBytes = 0;
     std::uint64_t dspBusStateBytes = 0;
