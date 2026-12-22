@@ -1209,6 +1209,27 @@ float CalculateVoiceBusPathGain(const Detail::AudioEngineState& engine,
     if (anySolo && !underSolo) return 0.0f;
     return std::clamp(gain, 0.0f, 4.0f);
 }
+float EstimateVoiceAudibility(const Detail::AudioEngineState& engine,
+    const Detail::AudioVoiceState& voice) noexcept {
+    const float dx = voice.position[0] - engine.listenerPosition[0];
+    const float dy = voice.position[1] - engine.listenerPosition[1];
+    const float dz = voice.position[2] - engine.listenerPosition[2];
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    float distanceGain = 1.0f;
+    if (voice.spatialBlend > 0.0f) {
+        const float range = (std::max)(voice.maxDistance - voice.minDistance, 1.0e-4f);
+        distanceGain = distance <= voice.minDistance ? 1.0f :
+            distance >= voice.maxDistance ? 0.0f :
+            1.0f - (distance - voice.minDistance) / range;
+    }
+    const float spatialGain = 1.0f - voice.spatialBlend +
+        voice.spatialBlend * distanceGain;
+    const float envelopeGain = voice.envelopeState.active
+        ? voice.envelopeState.gain : 1.0f;
+    return Detail::CalculateVoiceAudibility(voice.volume, voice.groupGain,
+        envelopeGain, voice.acousticOcclusionGain, spatialGain,
+        CalculateVoiceBusPathGain(engine, voice), voice.groupMuted);
+}
 void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
     constexpr float halfPi = 1.57079632679489661923f;
     const float groupGain = voice.groupMuted ? 0.0f : voice.groupGain;
@@ -1930,22 +1951,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             const float dy = existing->position[1] - m_state->listenerPosition[1];
             const float dz = existing->position[2] - m_state->listenerPosition[2];
             const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-            float distanceGain = 1.0f;
-            if (existing->spatialBlend > 0.0f) {
-                const float range = (std::max)(existing->maxDistance - existing->minDistance, 1.0e-4f);
-                distanceGain = distance <= existing->minDistance ? 1.0f :
-                    distance >= existing->maxDistance ? 0.0f :
-                    1.0f - (distance - existing->minDistance) / range;
-            }
-            const float spatialGain = 1.0f - existing->spatialBlend +
-                existing->spatialBlend * distanceGain;
-            const float envelopeGain = existing->envelopeState.active
-                ? existing->envelopeState.gain : 1.0f;
-            const float busPathGain = CalculateVoiceBusPathGain(*m_state, *existing);
-            const float estimatedAudibility = Detail::CalculateVoiceAudibility(
-                existing->volume, existing->groupGain, envelopeGain,
-                existing->acousticOcclusionGain, spatialGain, busPathGain,
-                existing->groupMuted);
+            const float estimatedAudibility = EstimateVoiceAudibility(*m_state, *existing);
             ++stealing.eligibleVictims;
             const Detail::AudioVoiceStealCandidate candidateRank{
                 existing->priority, estimatedAudibility,
@@ -2010,14 +2016,21 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         std::shared_ptr<Detail::AudioVoiceState> candidate;
         for (const auto& member : members) {
             if (!member->stealable || member->playbackState != AudioPlaybackState::Playing) continue;
-            if (!candidate ||
-                (rule.policy == AudioConcurrencyPolicy::ReplaceOldest &&
-                    member->startEngineFrame < candidate->startEngineFrame) ||
-                (rule.policy == AudioConcurrencyPolicy::ReplaceLowestPriority &&
-                    (member->priority < candidate->priority ||
-                        (member->priority == candidate->priority &&
-                            member->startEngineFrame < candidate->startEngineFrame))))
-                candidate = member;
+            bool betterCandidate = !candidate;
+            if (candidate && rule.policy == AudioConcurrencyPolicy::ReplaceOldest) {
+                betterCandidate = member->startEngineFrame < candidate->startEngineFrame ||
+                    (member->startEngineFrame == candidate->startEngineFrame &&
+                        member->identity < candidate->identity);
+            } else if (candidate && rule.policy == AudioConcurrencyPolicy::ReplaceLowestPriority) {
+                const Detail::AudioVoiceStealCandidate memberRank{
+                    member->priority, EstimateVoiceAudibility(*m_state, *member),
+                    member->startEngineFrame, member->identity};
+                const Detail::AudioVoiceStealCandidate currentRank{
+                    candidate->priority, EstimateVoiceAudibility(*m_state, *candidate),
+                    candidate->startEngineFrame, candidate->identity};
+                betterCandidate = Detail::IsBetterVoiceStealVictim(memberRank, currentRank);
+            }
+            if (betterCandidate) candidate = member;
         }
         if (!candidate || (rule.policy == AudioConcurrencyPolicy::ReplaceLowestPriority &&
             options.priority <= candidate->priority) || (concurrencyVictim && concurrencyVictim != candidate)) {
