@@ -75,6 +75,7 @@ namespace GPlatform::Scene
     bool WorldSpatialIndex::Upsert(std::uint64_t id, WorldRegionKey region,
         const WorldSpatialBounds& bounds, std::string* error)
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         std::vector<WorldSpatialCell> nextCells;
         if (!BuildCells(bounds, nextCells, m_config.maxCellsPerEntry))
             return Fail(error, "Spatial entry bounds are invalid, out of range, or exceed the cell-reference limit.");
@@ -106,6 +107,7 @@ namespace GPlatform::Scene
 
     bool WorldSpatialIndex::Remove(std::uint64_t id) noexcept
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         const auto found = m_entries.find(id);
         if (found == m_entries.end()) return false;
         RemoveFromCells(id);
@@ -116,6 +118,7 @@ namespace GPlatform::Scene
 
     void WorldSpatialIndex::Clear() noexcept
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         m_entries.clear();
         m_cells.clear();
         m_entryCells.clear();
@@ -125,6 +128,7 @@ namespace GPlatform::Scene
     std::vector<WorldSpatialEntry> WorldSpatialIndex::Query(
         const WorldSpatialBounds& bounds) const
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         ++m_stats.queries;
         std::vector<WorldSpatialEntry> result;
         std::vector<WorldSpatialCell> cells;
@@ -152,6 +156,7 @@ namespace GPlatform::Scene
 
     std::vector<WorldSpatialEntry> WorldSpatialIndex::QueryCell(WorldSpatialCell cell) const
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         ++m_stats.queries;
         std::vector<WorldSpatialEntry> result;
         const auto bucket = m_cells.find(cell);
@@ -167,6 +172,7 @@ namespace GPlatform::Scene
 
     WorldSpatialIndexStats WorldSpatialIndex::Stats() const noexcept
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         WorldSpatialIndexStats result = m_stats;
         result.entries = m_entries.size();
         result.occupiedCells = m_cells.size();
@@ -180,6 +186,7 @@ namespace GPlatform::Scene
 
     bool WorldSpatialIndex::Validate(std::string* error) const
     {
+        std::lock_guard<std::mutex> lock(m_mutex);
         if (m_entries.size() != m_entryCells.size())
             return Fail(error, "Spatial entry and cell-membership counts differ.");
         std::size_t references = 0;
