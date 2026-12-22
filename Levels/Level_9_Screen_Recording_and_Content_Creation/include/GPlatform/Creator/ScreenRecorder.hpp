@@ -1,4 +1,5 @@
 #pragma once
+#include "GPlatform/Audio/AudioCapture.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -12,11 +13,7 @@ namespace GPlatform::Creator
     enum class RecordingState { Idle, Starting, Recording, Stopping, Failed };
     enum class VideoEncoderPreference { PreferHardware, HardwareOnly, SoftwareOnly };
     enum class VideoEncoderKind { Unknown, Hardware, Software };
-    struct AudioCaptureDevice
-    {
-        std::wstring id;
-        std::wstring name;
-    };
+    using AudioCaptureDevice = GPlatform::Audio::AudioCaptureDeviceInfo;
     [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateMicrophoneDevices();
     [[nodiscard]] std::vector<AudioCaptureDevice> EnumerateAudioOutputDevices();
     struct DisplayCaptureDevice
