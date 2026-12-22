@@ -51,6 +51,11 @@ int main() {
     assert(stutterStats.p999UtilizationPermille >= stutterStats.p99UtilizationPermille);
     assert(!stutterStats.withinBudget);
 
+    stutter.ResetStutterStats();
+    const auto resetStutterStats = stutter.GetStutterStats();
+    assert(resetStutterStats.callbacks == 0 && resetStutterStats.deadlineMisses == 0);
+    assert(resetStutterStats.underrunEvents == 0 && resetStutterStats.overrunEvents == 0);
+
     AudioQualityDiagnostics silence;
     std::array<float, 8> zeros{};
     silence.ProcessBlock(zeros.data(), 4, 2);
