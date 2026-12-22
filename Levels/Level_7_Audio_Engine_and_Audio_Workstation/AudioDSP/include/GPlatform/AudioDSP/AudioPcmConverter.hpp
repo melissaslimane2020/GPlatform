@@ -147,7 +147,7 @@ public:
             break;
         case AudioPcmNativeSampleType::Signed16:
             { const auto encoded = static_cast<std::int16_t>(
-                (std::clamp)(std::lrint(value * 32767.0f), -32768l, 32767l));
+                (std::clamp)(std::lrint(value * (value < 0.0f ? 32768.0f : 32767.0f)), -32768l, 32767l));
               std::memcpy(bytes, &encoded, sizeof(encoded)); }
             break;
         case AudioPcmNativeSampleType::Signed24: {
