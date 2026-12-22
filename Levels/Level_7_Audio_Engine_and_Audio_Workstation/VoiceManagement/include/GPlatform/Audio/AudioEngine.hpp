@@ -310,9 +310,9 @@ struct AudioPlaybackMetadata {
 struct AudioPlaybackHistoryEntry {
     std::string sourcePath;
     AudioPlaybackMetadata metadata{};
-    std::uint64_t positionFrames = 0;
-    std::uint64_t durationFrames = 0;
-    std::uint32_t sampleRate = 0;
+    std::uint64_t positionFrames = 0; // Native audio-source frames, not engine-mix frames.
+    std::uint64_t durationFrames = 0; // Native audio-source frames.
+    std::uint32_t sampleRate = 0; // Native source sample rate for the two frame counters.
     std::uint64_t playCount = 0;
     bool completed = false;
 };
@@ -333,7 +333,7 @@ struct AudioPlaybackStateSnapshot {
     std::string sourcePath;
     AudioPlaybackMetadata metadata{};
     AudioPlaybackState state = AudioPlaybackState::Stopped;
-    std::uint64_t positionFrames = 0;
+    std::uint64_t positionFrames = 0; // Native audio-source frame position.
     AudioPlaybackOptions options{};
     std::uint32_t listenerIndex = AudioClosestListenerIndex;
     AudioVoiceEnvelopeConfig envelopeConfig{};
@@ -347,9 +347,9 @@ struct AudioPlaybackEvent {
     AudioPlaybackEventType type = AudioPlaybackEventType::Started;
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     std::string sourcePath;
-    std::uint64_t engineFrame = 0;
+    std::uint64_t engineFrame = 0; // Engine-mix clock domain.
     std::uint32_t engineSampleRate = 0;
-    std::uint64_t sourceFrame = 0;
+    std::uint64_t sourceFrame = 0; // Native audio-source clock domain.
     std::uint32_t sourceSampleRate = 0;
     AudioPlaybackError error{};
     AudioPlaybackMetadata metadata{};
