@@ -42,7 +42,7 @@ The allocator uses a deterministic linear-gain estimate, clamped to `[0, 4]`, ra
 - Spatial blend and distance attenuation.
 - The gain and mute state of the routed bus and its parent-bus path.
 
-For a spatial voice, distance attenuation is 1 at/below `minDistance`, 0 at/above `maxDistance`, and linearly interpolated between them. The non-spatial portion remains audible according to the spatial-blend setting. A non-spatial voice uses a spatial gain of 1.
+For a spatial voice, distance attenuation is 1 at/below `minDistance`, 0 at/above `maxDistance`, and linearly interpolated between them. The spatial gain combines the two native render paths: `cos(spatialBlend * π/2)` for the non-spatial path plus `sin(spatialBlend * π/2) * distanceGain` for the spatial path. The pinned listener is used when set; otherwise the nearest configured listener is selected, with the lowest listener index winning an exact distance tie. A non-spatial voice uses a spatial gain of 1.
 
 This is an allocator estimate, not a promise of measured acoustic loudness. Content waveform, frequency masking, downstream external processing and listener perception are not inferred. It must not perform DSP, decode samples, inspect waveform data, or wait for the callback. A muted group/bus or fully occluded/out-of-range spatial voice receives zero estimated audibility.
 
