@@ -97,4 +97,52 @@ if(NOT "${_timeline_writer}" MATCHES "acceptingTimelinePcmWrites" OR
     message(FATAL_ERROR "Timeline PCM producer admission/SPSC publication contract is missing.")
 endif()
 
-message(STATUS "Audio real-time callback and bounded handoff contract verified.")
+# Callback user-context lifetime is guarded by one packed admission/count state.
+# A separate reader counter can report zero just before a newly-starting callback
+# increments it, allowing the control thread to reclaim the old context too early.
+extract_block("${_engine}" "static void AudioTimelineSourceProcess" "static const ma_node_vtable gAudioTimelineSourceVtable" _timeline_lifetime_callback)
+extract_block("${_engine}" "static bool TryEnterTimelineSourceCallback" "static void AudioTimelineSourceProcess" _timeline_admission)
+extract_block("${_engine}" "static void CloseTimelineSourceCallbacks" "static void OpenTimelineSourceCallbacks" _timeline_close)
+extract_block("${_engine}" "static void OpenTimelineSourceCallbacks" "static void AudioTimelineSourceProcess" _timeline_open)
+extract_block("${_engine}" "bool AudioEngine::SetTimelinePcmCallback" "bool AudioEngine::WriteTimelinePcmFrames" _timeline_callback_replacement)
+extract_block("${_engine}" "void Shutdown() noexcept {" "~AudioEngineState()" _engine_shutdown_lifetime)
+
+if(NOT "${_timeline_lifetime_callback}" MATCHES "TryEnterTimelineSourceCallback" OR
+        NOT "${_timeline_lifetime_callback}" MATCHES "LeaveTimelineSourceCallback" OR
+        NOT "${_timeline_lifetime_callback}" MATCHES "std::memset")
+    message(FATAL_ERROR "Timeline callback does not reject closed admission safely and release its reader lease.")
+endif()
+string(FIND "${_timeline_lifetime_callback}" "TryEnterTimelineSourceCallback" _gate_position)
+string(FIND "${_timeline_lifetime_callback}" "mixFrames.fetch_add" _mix_position)
+string(FIND "${_timeline_lifetime_callback}" "callback.load" _callback_position)
+if(_gate_position LESS 0 OR _mix_position LESS 0 OR _callback_position LESS 0 OR
+        NOT _gate_position LESS _mix_position OR NOT _gate_position LESS _callback_position)
+    message(FATAL_ERROR "Timeline callback reads context-bearing state before acquiring its lifetime lease.")
+endif()
+if(NOT "${_timeline_admission}" MATCHES "compare_exchange_weak" OR
+        NOT "${_timeline_admission}" MATCHES "CallbackReadersClosed" OR
+        NOT "${_timeline_admission}" MATCHES "CallbackReaderCountMask")
+    message(FATAL_ERROR "Timeline callback admission is not atomically closed against new readers.")
+endif()
+if(NOT "${_timeline_close}" MATCHES "fetch_or" OR
+        NOT "${_timeline_close}" MATCHES "CallbackReaderCountMask" OR
+        NOT "${_timeline_close}" MATCHES "yield")
+    message(FATAL_ERROR "Timeline callback retirement does not close admission and drain admitted readers.")
+endif()
+if(NOT "${_timeline_callback_replacement}" MATCHES "CloseTimelineSourceCallbacks" OR
+        NOT "${_timeline_callback_replacement}" MATCHES "source.context.store" OR
+        NOT "${_timeline_callback_replacement}" MATCHES "source.callback.store" OR
+        NOT "${_timeline_callback_replacement}" MATCHES "OpenTimelineSourceCallbacks")
+    message(FATAL_ERROR "Replacing a timeline callback does not retire readers before publishing its new context.")
+endif()
+string(FIND "${_engine_shutdown_lifetime}" "CloseTimelineSourceCallbacks" _shutdown_gate_position)
+string(FIND "${_engine_shutdown_lifetime}" "DestroyOutputDevice" _shutdown_device_position)
+string(FIND "${_engine_shutdown_lifetime}" "ma_node_uninit" _shutdown_node_position)
+if(_shutdown_gate_position LESS 0 OR _shutdown_device_position LESS 0 OR
+        _shutdown_node_position LESS 0 OR
+        NOT _shutdown_gate_position LESS _shutdown_device_position OR
+        NOT _shutdown_device_position LESS _shutdown_node_position)
+    message(FATAL_ERROR "Engine shutdown does not close callback admission, stop/join the device, then uninitialize the graph node.")
+endif()
+
+${marker}
