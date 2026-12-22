@@ -1,694 +1,698 @@
-# Audio System: Full-Project Architecture, Gap Analysis, and Implementation Roadmap
+# نظام الصوت في GPlatform: التدقيق المعماري الشامل، تحليل الفجوات وخارطة التنفيذ
 
-> **Document status:** Architecture audit and requirements baseline  
-> **Repository:** `melissaslimane2020/GPlatform`  
-> **Audited branch:** `main`  
-> **Canonical owner:** Level 7 — `Levels/Level_7_Audio_Engine_and_Audio_Workstation/`  
-> **Scope:** Runtime audio engine, audio workstation, recording, editing, mixing, DSP, project/assets, scene/game integration, video synchronization, Studio UX, export, testing, diagnostics, and platform support.
+> **حالة الوثيقة:** خط أساس للتدقيق المعماري والمتطلبات  
+> **المستودع:** `melissaslimane2020/GPlatform`  
+> **الفرع الذي جرى تدقيقه:** `main`  
+> **المالك المعماري الأساسي:** المستوى 7 — `Levels/Level_7_Audio_Engine_and_Audio_Workstation/`  
+> **النطاق:** محرك الصوت وقت التشغيل، محطة العمل الصوتية، التسجيل، التحرير، المكساج، معالجة الإشارة الرقمية، المشروع والأصول، تكامل المشاهد والألعاب، مزامنة الفيديو، واجهة الاستوديو، التصدير، الاختبارات، التشخيص ودعم المنصات.
 
 ---
 
-## 1. Purpose and audit rules
+## 1. الهدف وقواعد التدقيق
 
-This document defines the complete target scope for GPlatform Audio. It is not a claim that every listed capability already exists. Each item is classified as:
+تحدد هذه الوثيقة النطاق المستهدف الكامل لنظام الصوت في GPlatform. وهي لا تدّعي أن كل وظيفة مذكورة منفذة حالياً. تُستخدم التصنيفات التالية:
 
-- **Present:** directly visible in the inspected source or build files.
-- **Partial:** a foundation exists, but it does not yet constitute the complete production workflow.
-- **Missing / not evidenced:** the inspected implementation does not establish the capability. It must be verified against the full tree before being treated as an implementation defect.
-- **Required:** target behavior that the product must provide, regardless of current status.
+- **موجود:** شوهد مباشرة في الشيفرة المصدرية أو ملفات البناء التي جرى فحصها.
+- **جزئي:** توجد قاعدة أو بنية أولية، لكنها لا تحقق سير عمل إنتاجياً متكاملاً.
+- **غير مثبت / لم يظهر في الملفات المفحوصة:** لا تثبت الملفات التي جرى فحصها وجود الوظيفة. يجب التحقق من شجرة المشروع كاملة قبل اعتبارها عيباً مؤكداً.
+- **مطلوب:** سلوك مستهدف يجب أن يوفره المنتج، بصرف النظر عن حالته الحالية.
 
-The audit distinguishes the **Audio Engine** (real-time playback and signal processing), the **Audio Workstation** (authoring, editing, recording, mixing and mastering), and the **Studio presentation layer**. These are related but must not be collapsed into one ownership boundary.
+يفصل التدقيق بين ثلاثة نطاقات مترابطة لكنها مختلفة في الملكية:
 
-No duplicate public API tree should be introduced at repository root. Public C++ interfaces remain in the owning Level 7 system's `include/` directory. Level 7 owns audio-domain contracts and runtime behavior; other levels own their own project, scene, video, runtime and UI domains.
+1. **محرك الصوت:** التشغيل والمعالجة الفورية للإشارة وإدارة الأجهزة والأصوات.
+2. **محطة العمل الصوتية:** التأليف والتحرير والتسجيل والمكساج والماسترينغ وإدارة الجلسات.
+3. **طبقة العرض في Studio:** النوافذ والأدوات والتفاعل المرئي الذي يستهلك عقود المحرك ومحطة العمل.
 
-## 2. Executive assessment
+يجب عدم دمج هذه المسؤوليات في نظام واحد ضخم أو تكرار ملكيتها بين المستويات. لا تُنشأ شجرة عامة موازية في جذر المستودع. تبقى واجهات C++ العامة داخل `include/` التابعة للنظام المالك في المستوى 7. ويملك المستوى 7 عقود الصوت وسلوكه، بينما تحتفظ المستويات الأخرى بملكية المشروع والمشاهد والفيديو ودورة حياة اللعبة والواجهات.
 
-The current Level 7 foundation is substantial in playback/runtime engineering. The inspected source demonstrates:
+## 2. التقييم التنفيذي
 
-- A standalone, platform-neutral C++20 audio target using miniaudio as the device/playback backend.
-- A C ABI intended for scripting and FFI clients.
-- Voice lifecycle/state management, bounded command queues, voice pooling, allocation admission and memory budgets.
-- Priority scheduling, voice stealing, virtualization, concurrency rules and named voice groups.
-- Hierarchical mixer buses, routing, mute/solo, per-bus DSP, ducking and acoustic environment configuration.
-- Frame-domain scheduling, seeking, loop regions, gapless preloading, playback queues and playback-state/history persistence.
-- Multi-listener spatial playback, distance management, Doppler, acoustic zones, geometry occlusion and smoothed transmission.
-- DSP chain publication/retirement, callback profiling and a quality-diagnostics stage.
-- Audio automation lanes and playback automation for buses, voices, sources and DSP parameters.
-- Waveform peak/RMS pyramids and a destructive PCM waveform editor with selection, clipboard-like operations and local undo/redo.
-- Device interruption/recovery components and offline/no-device PCM testing.
-- Scene audio-source serialization and Level 6 runtime audio-source integration tests.
+تُظهر الملفات المفحوصة أن أساس المستوى 7 متقدم نسبياً في جانب تشغيل الصوت وقت التنفيذ. وقد ظهرت العناصر التالية:
 
-This is a strong **engine core**, not yet proof of a complete professional DAW/workstation. The most important product gaps to close are:
+- هدف صوت مستقل ومتوافق مع C++20 ويستخدم miniaudio كطبقة للأجهزة والتشغيل.
+- واجهة C ABI موجهة إلى السكربتات والعملاء الذين يستخدمون FFI.
+- إدارة دورة حياة الأصوات وحالاتها، وطوابير أوامر محدودة، وتجميع الأصوات، والتحكم في قبول التخصيص وميزانيات الذاكرة.
+- جدولة حسب الأولوية، وسرقة الأصوات عند بلوغ السعة، وتحويل الأصوات إلى وضع افتراضي، وقواعد التزامن ومجموعات الأصوات المسماة.
+- ناقلات مكساج هرمية، وتوجيه، وكتم وعزل، ومعالجة DSP لكل ناقل، وخفض تلقائي للصوت، وإعدادات البيئة الصوتية.
+- جدولة على مستوى إطارات الصوت، والبحث داخل التشغيل، ومناطق التكرار، والتحميل المسبق للانتقال دون فجوات، وطوابير التشغيل وحفظ حالة التشغيل وسجله.
+- تشغيل مكاني متعدد المستمعين، وإدارة المسافة، وتأثير دوبلر، ومناطق صوتية، وحجب هندسي وانتقال صوتي متدرج.
+- نشر سلاسل DSP والتخلص الآمن من النسخ القديمة، وقياس زمن callback ومرحلة لتشخيص جودة الصوت.
+- مسارات أتمتة صوتية وتحكم أثناء التشغيل في الناقلات والأصوات والمصادر ومعاملات DSP.
+- بيانات قمم ومتوسطات RMS متعددة الدقة للموجة الصوتية، ومحرر PCM هدّام يتضمن التحديد وعمليات شبيهة بالحافظة وتراجعاً/إعادة محليين.
+- مكونات لمقاطعة الجهاز واستعادته، واختبارات PCM دون جهاز فعلي.
+- تسلسل مكونات مصادر الصوت في المشاهد واختبارات تكامل لمصادر الصوت في المستوى 6.
 
-1. A durable, non-destructive, project-backed multitrack editing model.
-2. A real recording/capture pipeline with input-device selection, monitoring, latency compensation and take management.
-3. A complete workstation session model, track/clip/lane graph, editing tools and persistence/recovery.
-4. A coherent project asset pipeline for audio import, metadata, analysis, proxies, cache, relinking and export.
-5. A production mixer workflow with sends/returns, sidechains, metering, automation modes, routing validation and mastering/export.
-6. Explicit ownership and integration contracts between Level 7 and Levels 2, 6, 8, 9, 10 and 11.
-7. Evidence-based cross-platform backend, format, plugin, accessibility and performance qualification.
+هذا أساس قوي لمحرك صوت، لكنه لا يثبت بمفرده اكتمال محطة عمل احترافية من فئة DAW. وأهم الفجوات التي ينبغي إغلاقها على مستوى المنتج هي:
 
-These are product-level requirements. They should be delivered incrementally, with real code and tests, not as empty folders or UI-only controls.
+1. نموذج تحرير متعدد المسارات، دائم وغير هدّام، ومرتبط بملف المشروع.
+2. مسار تسجيل والتقاط حقيقي يتضمن اختيار أجهزة الإدخال والمراقبة وتعويض التأخير وإدارة التسجيلات المتعددة.
+3. نموذج جلسة متكامل لمحطة العمل، ومخطط للمسارات والمقاطع والطبقات وأدوات تحرير وحفظ واستعادة.
+4. خط أصول متماسك لاستيراد الصوت وبياناته وتحليله وإنشاء الملفات الوسيطة والتخزين المؤقت وإعادة الربط والتصدير.
+5. سير مكساج إنتاجي يشمل الإرسال والإرجاع والقنوات الجانبية والقياس وأنماط الأتمتة والتحقق من التوجيه والماسترينغ والتصدير.
+6. عقود ملكية وتكامل واضحة بين المستوى 7 والمستويات 2 و6 و8 و9 و10 و11.
+7. تأهيل موثق للأجهزة والصيغ والإضافات وإمكانية الوصول والأداء عبر المنصات.
 
-## 3. Current repository structure and ownership observed
+هذه متطلبات منتج يجب تنفيذها تدريجياً بشيفرة واختبارات حقيقية، لا بإنشاء مجلدات فارغة أو عناصر واجهة شكلية.
 
-The Level 7 root CMake file currently configures these subdirectories, in this order:
+## 3. البنية الحالية للمستوى 7 والملكية التي ظهرت في الملفات
 
-| System | Current build role | Responsibility evidenced |
+يهيئ ملف CMake الجذري للمستوى 7 الأنظمة الفرعية السبعة التالية:
+
+| النظام | دور هدف البناء الحالي | المسؤولية التي ظهرت في الملفات |
 |---|---|---|
-| `AudioAutomation/` | INTERFACE target | Frame-keyed automation lanes and bindings |
-| `AudioDSP/` | INTERFACE target | Header-based PCM DSP chain |
-| `VoiceManagement/` | Source/header owner | AudioEngine implementation and public engine header |
-| `AudioDeviceRecovery/` | STATIC target | Device interruption and recovery monitor |
-| `AudioQualityDiagnostics/` | STATIC target | PCM click/clipping/non-finite/silence diagnostics |
-| `Engine/` | STATIC + SHARED targets | Public engine integration, miniaudio, C ABI, platform linkage and tests |
-| `Workstation/` | INTERFACE target | Reusable workstation-facing playback-control contract |
-
-The Level 7 root CMake explicitly describes Level 7 as the sole audio source/build ownership boundary. The `Workstation` presentation adapter is explicitly left to Level 10. The `Engine` CMake builds `GPlatformAudio`, `GPlatformAudioScripting`, and an Android shared-library target when applicable.
-
-### 3.1 Immediate build/ownership checks
-
-- [ ] Add a Level 7 README documenting all seven configured systems, their ownership, public targets, dependencies, build modes and test commands.
-- [ ] Document the actual location of the public engine header: `VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp`.
-- [ ] Document the implementation source ownership: `VoiceManagement/src/Audio/AudioEngine.cpp` (referenced through the Level 7 CMake variable).
-- [ ] Remove the repeated `AudioDeviceRecovery/include` entry in `Engine/CMakeLists.txt`.
-- [ ] Review the relationship between `GPlatformAudio` and `GPlatformAudioScripting`: the C ABI translation unit is listed in both targets. Confirm symbol/link behavior and ensure there is one authoritative implementation with intentional static/shared linkage.
-- [ ] Give `Workstation` a documented contract and real consumer. An INTERFACE target alone is not a workstation implementation.
-- [ ] Ensure install/export rules include all public Level 7 headers and their transitive dependencies, with no source-tree-only include path leaking into installed consumers.
-- [ ] Add CMake configure/build/install consumer tests for desktop, Android and each supported toolchain.
-- [ ] Ensure the standalone audio-only configuration does not accidentally require Windows editor, renderer or Level 6 runtime targets.
-- [ ] Define a dependency policy for miniaudio: pinned version, license notice, update procedure, supported backend matrix and reproducible acquisition. Do not rely on an undocumented machine-local header installation.
-
-## 4. Audio Engine: required runtime architecture
-
-### 4.1 Device and backend layer
-
-**Present:** miniaudio is used as the native device/backend abstraction. CMake contains Windows, Android, Apple and Unix linkage paths; Android currently links OpenSLES.
-
-**Required additions and verification:**
-
-- [ ] Define a backend-neutral `IAudioDeviceBackend`-style contract owned by Level 7, without leaking platform-native types into public engine APIs.
-- [ ] Separate device enumeration, device opening, stream configuration, callback delivery, clock reporting and recovery.
-- [ ] Enumerate input and output devices, stable IDs, friendly names, default-device changes and channel capabilities.
-- [ ] Support explicit input/output device selection and safe fallback when a selected device disappears.
-- [ ] Handle sample-rate, channel-count and buffer-size negotiation; expose the actual negotiated format.
-- [ ] Support configurable callback period/buffer size with documented latency and stability trade-offs.
-- [ ] Distinguish device clock, engine mix clock, source clock and workstation timeline clock.
-- [ ] Handle hot-plug, device invalidation, driver reset, sleep/resume, focus loss, permission denial and device-format changes.
-- [ ] Make recovery state observable and deterministic. Retry with bounded exponential backoff and cancellation; never spin or block the real-time callback.
-- [ ] Add explicit backend conformance tests and hardware tests that are opt-in and report the exact device/driver configuration.
-- [ ] Evaluate modern platform paths (WASAPI shared/exclusive and event-driven operation on Windows; CoreAudio on Apple; AAudio as the preferred Android low-latency path with a justified fallback; ALSA/PipeWire on Linux). Do not claim a backend is supported until it passes the same conformance suite.
-- [ ] Define permission and privacy behavior for microphone capture on every platform.
-
-### 4.2 Real-time callback and thread model
-
-The callback is a hard real-time boundary. All work must be designed around that constraint.
-
-- [ ] Document thread ownership for device callback, engine control, decode workers, asset workers, UI, timeline renderer and scripting.
-- [ ] Prohibit heap allocation/deallocation, filesystem access, blocking locks, waits, logging, exception propagation and unbounded loops in the callback.
-- [ ] Use bounded lock-free or wait-free data exchange where justified; document memory ordering and producer/consumer cardinality.
-- [ ] Keep callback work bounded by configured maximum frames, channels, voices and effects.
-- [ ] Make queue overflow behavior explicit: reject, coalesce or defer commands, with counters and diagnostics. Never silently lose critical stop/mute/shutdown commands.
-- [ ] Make DSP graph replacement safe: publish immutable prepared graphs, crossfade when required, retire old graphs off the callback and apply bounded backpressure.
-- [ ] Ensure every callback-visible object has a lifetime guarantee through shutdown, device restart and concurrent control operations.
-- [ ] Test shutdown racing with callback, command producers, voice release, graph publication, device recovery and callback registration.
-- [ ] Test callback behavior under CPU saturation, disk stalls, decoder stalls and UI load.
-- [ ] Establish glitch budgets (underruns, overruns, missed deadlines) per target profile and collect percentile data, not only averages.
-
-### 4.3 Clock, format and sample conversion
-
-- [ ] Define canonical internal PCM: floating-point format, channel layout, sample-rate policy and maximum channel count.
-- [ ] Implement and test resampling quality, anti-aliasing, channel rematrixing and format conversion at source/device boundaries.
-- [ ] Preserve source-native metadata while exposing the engine's negotiated mix format.
-- [ ] Define frame-to-time conversion with integer/rational arithmetic to avoid cumulative drift.
-- [ ] Use a monotonic 64-bit engine frame clock and specify wrap/overflow behavior.
-- [ ] Add drift correction for independent input/output devices and external clock sources.
-- [ ] Define deterministic rounding rules for frame conversion, clip boundaries, loop points and automation keys.
-- [ ] Validate all sample rates, channel maps, frame counts and buffer sizes before allocation.
-
-### 4.4 Voice lifecycle, allocation and scheduling
-
-**Present:** voice handles/states, bounded priority requests, stealing, virtualization, pooling, concurrency rules, scheduling, looping, envelopes, ownership checks and statistics are represented in the inspected API/tests.
-
-**Required:**
-
-- [ ] Publish the full state machine and allowed transitions, including invalidation and decoder/device failure.
-- [ ] Guarantee stable IDs with generation protection against stale-handle/ABA reuse.
-- [ ] Specify ownership and thread-safety for voice handles and engine lifetime.
-- [ ] Define priority policy, audibility calculation, protected voices and deterministic tie-break rules.
-- [ ] Make voice stealing perceptually safe through fade-out/fade-in and click prevention.
-- [ ] Preserve cursor, loop, envelope, routing and automation state through virtualization/reactivation.
-- [ ] Distinguish paused, scheduled, virtualized, starved, suspended and finished states.
-- [ ] Define concurrency scope semantics for source/category/group and behavior for policy changes while voices are active.
-- [ ] Add category-based budgets, reserved voice pools and per-platform caps.
-- [ ] Ensure admission control accounts for decoder buffers, streaming buffers, DSP state, reverb memory, spatial state and timeline buffers, not only estimated voice reservations.
-- [ ] Add deterministic voice stress tests at and beyond every configured capacity.
-- [ ] Define behavior for missing, corrupt, unsupported, truncated and changing source files.
-
-### 4.5 Mixer graph and routing
-
-**Present:** named buses, parent relationships, volume, mute/solo, routing rules, DSP per bus, ducking and master control are visible in the API.
-
-**Required mixer capabilities:**
-
-- [ ] Formalize a directed acyclic routing graph with cycle detection and transactional graph updates.
-- [ ] Support unlimited-by-policy (bounded in practice) bus hierarchy, groups, folders and named channel strips.
-- [ ] Support stereo, mono, surround and immersive channel layouts with explicit channel maps.
-- [ ] Add pre-fader and post-fader sends, auxiliary returns, bus-to-bus sends and configurable send taps.
-- [ ] Add sidechain inputs and sidechain routing for compressors, gates, duckers and dynamics processors.
-- [ ] Define insert order, pre/post fader processing, bypass, wet/dry, latency and channel adaptation for every insert.
-- [ ] Add track input monitoring, record-enable, input routing and output routing.
-- [ ] Add solo-in-place, AFL/PFL solo modes, solo-safe, mute groups and exclusive groups.
-- [ ] Add VCA/control groups that alter linked faders without changing underlying track automation.
-- [ ] Add trim, polarity inversion, pan/balance and stereo-width controls.
-- [ ] Add equal-power pan laws and configurable pan law per session.
-- [ ] Add gain staging conventions and headroom warnings at track, bus and master stages.
-- [ ] Make routing edits atomic and undoable; reject cycles and dangling references before publication.
-- [ ] Add routing graph visualization data and machine-readable diagnostics.
-- [ ] Persist bus identity independently of display names.
-
-### 4.6 Metering and loudness
-
-**Present:** peak/RMS and some click/clipping/non-finite/silence counters are available.
-
-**Required professional metering:**
-
-- [ ] Sample peak and true peak with oversampling/inter-sample peak detection.
-- [ ] RMS, momentary/short-term/integrated loudness (ITU-R BS.1770 family), loudness range and loudness history.
-- [ ] K-weighting and channel weighting appropriate to the selected channel layout.
-- [ ] Per-channel and stereo correlation/phase meters.
-- [ ] Peak hold, clip hold, reset and configurable meter ballistics.
-- [ ] Crest factor, DC offset, silence detection and noise-floor estimates.
-- [ ] LUFS targets and delivery presets for common distribution classes.
-- [ ] Loudness normalization as an explicit render/export operation, never an invisible playback mutation.
-- [ ] Meter data snapshots that do not allocate or block the callback.
-- [ ] Calibration and test vectors with known expected readings.
-
-### 4.7 DSP and effects
-
-**Present:** fixed-capacity allocation-free DSP chain with EQ, filters, shelves, compressor, limiter, reverb, room reverb, delay, saturation, gain ramp, pan, tremolo and bit crusher. Effects can be enabled, moved and removed; tests exercise real PCM changes and graph replacement.
-
-**Required expansion and quality work:**
-
-- [ ] Parametric EQ with multiple bands, filter slope options, dynamic EQ and analyzer overlay data.
-- [ ] High/low/band-pass and notch filters with documented topology and stability at all supported sample rates.
-- [ ] Compressor with RMS/peak detection, knee, attack/release, lookahead, sidechain, auto makeup and gain-reduction metering.
-- [ ] Limiter with true-peak mode, oversampling, lookahead and transparent release behavior.
-- [ ] Gate/expander, de-esser, transient shaper, multiband dynamics and upward/downward compression.
-- [ ] Convolution reverb, algorithmic room/hall/plate, early reflections and impulse-response asset management.
-- [ ] Delay variants (tempo-synced, ping-pong, multi-tap), chorus, flanger, phaser, pitch shift and time stretch.
-- [ ] Saturation, tape/tube models, distortion, bit-depth reduction and noise generators.
-- [ ] Stereo tools: width, mid/side, balance, mono compatibility and phase correction.
-- [ ] Loudness, spectrum, spectrogram and phase analysis as non-destructive analysis tools.
-- [ ] Oversampling modes and quality/performance presets.
-- [ ] Effect parameter ranges, units, default values, automation support and serialization schema.
-- [ ] Per-effect latency reporting and compensation.
-- [ ] Denormal handling, NaN/Inf containment, state reset and deterministic bypass.
-- [ ] Preset format, version migration, factory/user preset separation and safe import.
-- [ ] DSP reference tests using impulse, sine, sweep, noise, silence, multichannel and pathological inputs.
-- [ ] Frequency response, phase response, THD+N, noise, latency and CPU benchmarks per effect.
-- [ ] A documented plugin ABI for third-party effects (see section 10); do not load arbitrary binaries into the real-time process without isolation and validation.
-
-## 5. Audio Workstation: production authoring and editing
-
-The current waveform editor and automation lane are useful primitives. They do not, by themselves, provide a full multitrack workstation. The workstation must become a first-class project editor with a persistent document model.
-
-### 5.1 Session and project model
-
-- [ ] Create a versioned `AudioSession` document with stable session, track, clip, take, bus, send, effect, marker and automation IDs.
-- [ ] Separate source media from clip instances. A clip references an asset plus source in/out frames; it does not own a duplicate PCM copy.
-- [ ] Support multiple sessions per project and session templates.
-- [ ] Persist sample rate, channel layout, tempo map, meter map, time display mode, routing graph, plugin state, color/labels and editor layout.
-- [ ] Store relative asset references and content identity/hash, never machine-specific absolute paths as the only identity.
-- [ ] Add schema versioning, migration, validation and forward-compatibility policy.
-- [ ] Save atomically with backup/recovery and clear dirty-state semantics.
-- [ ] Add autosave, crash recovery, session snapshots and restore preview.
-- [ ] Keep audio-session history distinct from runtime playback history.
-- [ ] Make session loading robust against missing media, missing plugins, corrupt state and changed sample rates.
-
-### 5.2 Tracks and lanes
-
-- [ ] Audio tracks, instrument/MIDI tracks, bus/aux tracks, folder tracks, VCA tracks, master track and marker/tempo tracks.
-- [ ] Mono, stereo and multichannel track formats.
-- [ ] Track name, color, icon, height, grouping, visibility, lock, freeze and archive.
-- [ ] Record-arm, input monitoring, input selection, output routing, mute, solo, phase, pan and fader.
-- [ ] Multiple takes and playlists per track.
-- [ ] Comping lanes and take selection.
-- [ ] Track groups with linked editing, linked selection and grouped mute/solo/record behavior.
-- [ ] Track-level inserts, sends, automation and meter state.
-- [ ] Track freeze/bounce with invalidation when upstream content changes.
-- [ ] Track templates and reusable channel-strip presets.
-
-### 5.3 Clips, regions and timeline editing
-
-- [ ] Non-destructive clip placement with source offset, duration, gain, fades and time-stretch state.
-- [ ] Split, trim, slip, slide, nudge, duplicate, move, ripple edit, overwrite, insert and range selection.
-- [ ] Snap to grid, transient, zero crossing, markers, beats, bars, frames and sample boundaries.
-- [ ] Configurable snap strength and magnetic behavior.
-- [ ] Crossfades with equal-power, linear and custom curves.
-- [ ] Clip gain envelopes, fades, reverse playback and time/pitch processing.
-- [ ] Loop regions, cycle recording and punch-in/punch-out ranges.
-- [ ] Consolidate/bounce selected regions with source provenance.
-- [ ] Comping, playlists and take lanes with non-destructive source preservation.
-- [ ] Group editing across multiple selected clips/tracks.
-- [ ] Ripple modes scoped to track, group or whole session.
-- [ ] Silence insertion/removal and gap detection.
-- [ ] Transient detection and transient-aware editing.
-- [ ] Zero-crossing and click-safe boundary handling.
-- [ ] Time-stretch and pitch-shift quality modes with algorithm metadata.
-- [ ] Clip relinking and missing-media resolution without losing edits.
-
-### 5.4 Waveform, spectral and destructive editing
-
-**Present:** multiresolution peak/RMS waveform data and a PCM editor with trim/delete/copy/cut/paste/reverse/fade/normalize/split and WAV16 output.
-
-**Required:**
-
-- [ ] Keep the current destructive editor as a source-editing tool, separate from non-destructive timeline editing.
-- [ ] Add undoable destructive operations with explicit source backup and transaction boundaries.
-- [ ] Add spectral selection and spectral repair workflows.
-- [ ] Add noise reduction, de-click, de-crackle, de-hum, denoise and restoration tools with preview.
-- [ ] Add silence detection, strip silence, normalize peak/RMS/LUFS, DC offset removal and channel swap.
-- [ ] Add gain, invert polarity, channel extraction, mono/stereo conversion and channel remapping.
-- [ ] Add fades with editable curves and preview.
-- [ ] Add batch processing with deterministic presets and per-file reports.
-- [ ] Add waveform cache invalidation based on source content hash and edit version.
-- [ ] Add spectrogram generation at multiple FFT sizes/window functions and channel modes.
-- [ ] Add transient/beat markers and editable region metadata.
-- [ ] Support undo-safe processing of large files without loading the entire source into RAM.
-
-### 5.5 Recording and input monitoring
-
-This is a critical workstation capability and must be treated as a separate production pipeline, not inferred from playback support.
-
-- [ ] Capture microphone, line input, loopback/system audio and supported multi-channel hardware inputs.
-- [ ] Device and channel selection, input naming, channel mapping and input trim.
-- [ ] Record-arm, input monitoring, direct/software monitoring and monitor mute.
-- [ ] Recording formats, bit depth, sample rate, channel count and file-splitting policy.
-- [ ] Pre-roll, post-roll, count-in, punch recording and loop recording.
-- [ ] Multiple takes, take lanes, comping and safe overwrite protection.
-- [ ] Input latency measurement and manual/automatic recording offset compensation.
-- [ ] Round-trip latency calibration and monitoring latency display.
-- [ ] Clock drift correction for long recordings and independent devices.
-- [ ] Dropout detection with exact frame/time ranges and recovery markers.
-- [ ] Pre-record buffer where supported.
-- [ ] Record to temporary files, flush safely, finalize atomically and recover interrupted recordings.
-- [ ] Never discard an unfinished recording after a crash or device disconnect.
-- [ ] Permission prompts and clear microphone-active indicators.
-- [ ] Input peak meters, clipping warnings, channel health and monitoring path diagnostics.
-- [ ] Automated loopback recording tests and hardware qualification tests.
-
-### 5.6 MIDI, instruments and composition
-
-- [ ] MIDI clip/event model with note-on/off, velocity, channel, controller, pitch bend, pressure and program changes.
-- [ ] Piano roll, drum editor, step sequencer and event list.
-- [ ] MIDI quantize, humanize, transpose, velocity editing, note length and groove templates.
-- [ ] MIDI input/output device routing and clock synchronization.
-- [ ] Virtual instruments and sampler instruments with sample mapping, zones, envelopes and modulation.
-- [ ] Instrument presets, state serialization and deterministic restoration.
-- [ ] Tempo-synced arpeggiator, metronome and count-in.
-- [ ] MIDI learn and controller mapping.
-- [ ] If MIDI/instrument production is outside the first release, define it as a named roadmap boundary rather than leaving the workstation architecture unable to add it.
-
-### 5.7 Tempo, meter and musical time
-
-- [ ] Tempo map with tempo changes, ramps and supported time signatures.
-- [ ] Musical bars/beats/ticks and sample-frame timeline display.
-- [ ] Conversion between musical time, seconds, source frames, engine frames and video frames.
-- [ ] Tempo-aware loops, delay, quantization and time-stretch.
-- [ ] Metronome with accent patterns and count-in.
-- [ ] Beat/transient analysis with user-editable results.
-- [ ] Define behavior for tempo changes over already placed audio clips.
-
-### 5.8 Editing interaction and workflow
-
-- [ ] Tool modes: pointer, range, split, trim, slip, draw, automation, fade and spectral selection.
-- [ ] Keyboard shortcuts, configurable key maps and command search.
-- [ ] Multi-selection, linked selection, groups, clipboard and drag/drop.
-- [ ] Context menus and precise numeric editing.
-- [ ] Zoom, scroll, track height, ruler modes and follow-playhead.
-- [ ] Loop playback, audition, pre-listen and solo audition.
-- [ ] Non-modal background rendering with progress, cancel and retry.
-- [ ] Full undo/redo for session edits, with clear transaction grouping.
-- [ ] Accessible controls, keyboard navigation, screen-reader names and scalable UI.
-- [ ] Workspace layouts for recording, editing, mixing, mastering and sound design.
-
-## 6. Mixing, automation and mastering
-
-### 6.1 Professional channel strip
-
-- [ ] Input trim, polarity, high-pass/low-pass filters, inserts, sends, gate, EQ, dynamics, fader, pan, meter and output.
-- [ ] Pre/post-fader sends and independent send pan/level.
-- [ ] Sidechain source selection and sidechain filtering.
-- [ ] Plugin delay compensation across inserts, buses and parallel paths.
-- [ ] Latency-aware routing with feedback loop prevention.
-- [ ] Channel-strip presets and track templates.
-- [ ] Gain-reduction, spectrum and loudness overlays.
-- [ ] VCA and control groups.
-- [ ] Snapshot/scenes for alternate mix states.
-- [ ] Mix recall and A/B comparison.
-
-### 6.2 Automation
-
-**Present:** frame-keyed linear lanes and playback evaluation for bus volume, DSP effect parameters, audio sources and voices.
-
-**Required:**
-
-- [ ] Automation modes: Read, Touch, Latch, Write, Trim and Off.
-- [ ] Curves: linear, stepped, bezier, exponential/logarithmic and custom.
-- [ ] Editable breakpoints, tangent handles, range selection, copy/paste and scaling.
-- [ ] Parameter discovery and stable binding IDs that survive rename/reorder.
-- [ ] Automation for fader, pan, sends, mute, bypass, plugin parameters, clip gain, tempo and spatial properties.
-- [ ] Sample-accurate or block-interpolated execution with documented precision.
-- [ ] Conflict arbitration between automation, UI gestures, MIDI control, scripts and runtime/gameplay commands.
-- [ ] Read-only automation playback snapshots and deterministic offline evaluation.
-- [ ] Lane versioning, validation and migration.
-- [ ] Automation write capture must not allocate or serialize on the real-time callback.
-- [ ] Test interpolation, discontinuities, parameter bounds, deleted targets, reordered effects and session reload.
-
-### 6.3 Mastering and delivery
-
-- [ ] Dedicated mastering chain and reference-track workflow.
-- [ ] Loudness, true-peak, phase, stereo and spectrum analysis.
-- [ ] Limiting, EQ, compression, saturation, stereo control and dither.
-- [ ] Dither only when reducing bit depth, with selectable noise-shaping profiles.
-- [ ] Export presets with codec, container, sample rate, bit depth, channel layout and metadata.
-- [ ] Loudness target and true-peak ceiling validation.
-- [ ] Real-time and offline export with identical graph semantics where required.
-- [ ] Offline rendering must be deterministic for a fixed session, source set, plugin versions and render profile.
-- [ ] Render stems, selected tracks, buses, master, regions and multichannel outputs.
-- [ ] Export cue sheets/markers and metadata.
-- [ ] Export reports containing source revision, session revision, render settings, warnings and output hashes.
-- [ ] Verify output by reopening/decoding it and checking duration, channels, sample rate, peak, loudness and corruption.
-- [ ] Safe overwrite policy, temporary output and atomic finalization.
-
-## 7. Spatial and interactive audio for games
-
-**Present:** source/listener transforms, multiple listeners, Doppler, distance suspension, acoustic zones, geometry occlusion, bus acoustic environments and scene AudioSource serialization/runtime tests.
-
-**Required game-audio features:**
-
-- [ ] Explicit 2D, 2.5D and 3D source modes.
-- [ ] Attenuation curves (linear, inverse, exponential and custom) with validated min/max distance.
-- [ ] Cone direction, inner/outer cone gain and cone filtering.
-- [ ] Per-source rolloff, spread, directivity and stereo/ambisonic source handling.
-- [ ] Listener selection policy for split-screen/multi-listener scenarios.
-- [ ] Occlusion and obstruction separated; frequency-dependent transmission and smoothing.
-- [ ] Reverb sends derived from acoustic zones and room transitions.
-- [ ] Geometry acceleration structure supplied by Level 5/3 through a stable snapshot contract; Level 7 must not own scene geometry.
-- [ ] Acoustic material properties supplied by scene/content data, with absorption/transmission validation.
-- [ ] Portal/room connectivity for large indoor environments.
-- [ ] Dynamic obstruction updates with bounded query budget and stale-result handling.
-- [ ] Voice prioritization by audibility, gameplay importance and user-defined priority.
-- [ ] Distance-based virtualization preserving playback cursor and DSP/envelope state.
-- [ ] Randomized sound variation, pitch/volume ranges, cooldowns and deterministic seeds.
-- [ ] Sound event definitions and parameter/state-driven music transitions.
-- [ ] Adaptive music layers/stems, transition quantization and beat/bar synchronization.
-- [ ] Dialogue priority, ducking, subtitle/event synchronization and localization hooks.
-- [ ] Accessibility mix controls: dialogue boost, reduced bass, reduced dynamic range and independent music/SFX/ambience/dialogue controls.
-- [ ] Runtime controls must be data-driven and not require direct engine calls from gameplay scripts for every sound.
-
-## 8. Project, asset and content pipeline (Level 2 integration)
-
-Level 2 owns project files, asset identity, import, metadata, dependency resolution, cooking and export. Level 7 owns audio runtime semantics and audio-specific decoding/processing contracts. Neither level should duplicate the other's registry or persistence engine.
-
-### 8.1 Import and asset identity
-
-- [ ] Register audio assets with stable GUIDs and content hashes.
-- [ ] Preserve original source file and provenance; generated files are derived artifacts.
-- [ ] Extract metadata: duration, sample rate, bit depth, channels, codec, bitrate, tags, artwork and embedded cues where applicable.
-- [ ] Validate headers, truncated files, malformed chunks, oversized metadata and decompression limits.
-- [ ] Detect duplicates by content hash, not filename.
-- [ ] Support missing-file relink, rename/move tracking and case-sensitive path behavior.
-- [ ] Add import profiles for game audio, music production, dialogue, ambience and reference media.
-- [ ] Generate waveform peaks, loudness analysis, thumbnails/artwork and preview proxies asynchronously.
-- [ ] Store analysis version and source hash so stale results are invalidated.
-- [ ] Add safe format transcoding and batch import with cancellation and per-file diagnostics.
-- [ ] Preserve metadata and cue/loop markers across supported conversions.
-- [ ] Track rights/license/source attribution metadata where the project workflow requires it.
-
-### 8.2 Asset formats
-
-Create a documented compatibility matrix, not an unbounded promise. Evaluate and test at minimum:
-
-- PCM WAV/BWF, AIFF, FLAC and raw PCM.
-- MP3, AAC/M4A, Ogg Vorbis and Opus.
-- Broadcast metadata, embedded artwork, cue points and loop metadata.
-- Multichannel PCM and supported surround channel layouts.
-- MIDI files and supported instrument/sample formats if composition is in scope.
-- Compressed game-runtime formats selected for each target platform.
-
-For each format record: decode support, encode support, streaming support, metadata support, multichannel support, licensing/patent considerations, platform availability and test fixtures. The engine's miniaudio capability must not be confused with a complete professional import/export format matrix.
-
-### 8.3 Cooking, caching and packaging
-
-- [ ] Add audio-specific cook profiles per target platform.
-- [ ] Choose decoded vs streamed assets based on duration, memory, latency and concurrency.
-- [ ] Support sample-rate conversion, channel downmix/upmix, loudness normalization and codec encoding as explicit reproducible cook steps.
-- [ ] Generate loop-aware streaming chunks and seek tables where the codec supports them.
-- [ ] Build a content-addressed derived cache with quotas, eviction and invalidation.
-- [ ] Store dependencies for sound events, playlists, impulse responses, plugins, presets and session media.
-- [ ] Build dependency closure for game packages and video/audio deliverables.
-- [ ] Verify all referenced assets before package/export.
-- [ ] Never package editor-only waveforms, caches or temporary recordings unless explicitly requested.
-- [ ] Preserve original files and avoid destructive transcoding of source assets.
-
-## 9. Cross-level integration contracts
-
-| Level | Owner responsibility | Audio integration required |
+| `AudioAutomation/` | هدف INTERFACE | مسارات أتمتة مرتبطة بإطارات الصوت وربط المعاملات |
+| `AudioDSP/` | هدف INTERFACE | سلسلة DSP لمعالجة PCM معتمدة على الترويسات |
+| `VoiceManagement/` | مالك المصدر والترويسات | تنفيذ AudioEngine وترويسته العامة |
+| `AudioDeviceRecovery/` | هدف STATIC | مراقبة انقطاع الجهاز واستعادته |
+| `AudioQualityDiagnostics/` | هدف STATIC | تشخيص النقرات والقص والقيم غير المنتهية والصمت في PCM |
+| `Engine/` | هدفا STATIC وSHARED | تكامل المحرك العام وminiaudio وC ABI والربط بالمنصات والاختبارات |
+| `Workstation/` | هدف INTERFACE | عقد قابل لإعادة الاستخدام للتحكم بالتشغيل من محطة العمل |
+
+يصف CMake الجذري للمستوى 7 هذا المستوى بأنه الحد الوحيد لملكية مصدر الصوت وبنائه. كما يترك محول العرض الخاص بمحطة العمل للمستوى 10. وينشئ CMake الخاص بـ `Engine` الأهداف `GPlatformAudio` و`GPlatformAudioScripting` وهدف مكتبة مشتركة لـ Android عند انطباقه.
+
+### 3.1 فحوص البناء والملكية ذات الأولوية
+
+- [ ] إضافة README للمستوى 7 يوثق الأنظمة السبعة وملكيتها وأهدافها العامة واعتمادياتها وأنماط بنائها وأوامر اختبارها.
+- [ ] توثيق الموقع الفعلي للترويسة العامة للمحرك: `VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp`.
+- [ ] توثيق ملكية ملف التنفيذ: `VoiceManagement/src/Audio/AudioEngine.cpp` كما تتم الإشارة إليه عبر متغير CMake في المستوى 7.
+- [ ] إزالة إدخال `AudioDeviceRecovery/include` المكرر في `Engine/CMakeLists.txt`.
+- [ ] مراجعة العلاقة بين `GPlatformAudio` و`GPlatformAudioScripting`: ملف ترجمة C ABI مدرج في الهدفين. يجب التحقق من سلوك الرموز والربط، وضمان وجود تنفيذ مرجعي واحد مع ربط STATIC/SHARED مقصود وواضح.
+- [ ] توثيق عقد `Workstation` وتحديد مستهلك فعلي له. هدف INTERFACE وحده لا يمثل محطة عمل منفذة.
+- [ ] ضمان تضمين جميع الترويسات العامة والاعتماديات الانتقالية في قواعد install/export، ومنع تسرب مسارات خاصة بشجرة المصدر إلى المستهلكين المثبتين.
+- [ ] إضافة اختبارات CMake للتهيئة والبناء والتثبيت ومستهلك خارجي على سطح المكتب وAndroid وكل أداة بناء مدعومة.
+- [ ] ضمان ألا يتطلب إعداد الصوت المستقل أهداف محرر Windows أو المصيّر أو Runtime في المستوى 6 دون ضرورة.
+- [ ] وضع سياسة اعتماد واضحة لـ miniaudio تشمل تثبيت الإصدار، والإشعار بالترخيص، وإجراءات التحديث، ومصفوفة الواجهات المدعومة وطريقة جلب قابلة لإعادة الإنتاج. لا تعتمدوا على وجود ترويسة مجهولة المصدر في جهاز المطور.
+
+## 4. محرك الصوت: البنية المطلوبة وقت التشغيل
+
+### 4.1 طبقة الأجهزة والواجهات الخلفية
+
+**الموجود:** تُستخدم miniaudio كطبقة تجريد للأجهزة الأصلية. ويتضمن CMake مسارات ربط لـ Windows وAndroid وApple وUnix، ويربط Android حالياً بـ OpenSLES.
+
+**الإضافات والتحقق المطلوبان:**
+
+- [ ] تعريف عقد محايد عن المنصة، مثل `IAudioDeviceBackend`، يملكه المستوى 7 ولا يسرّب الأنواع الأصلية للمنصات إلى الواجهات العامة.
+- [ ] فصل تعداد الأجهزة وفتحها وتهيئة التدفق وتسليم callback والإبلاغ عن الساعة والاستعادة.
+- [ ] تعداد أجهزة الإدخال والإخراج ومعرفاتها المستقرة وأسمائها وقدرات قنواتها وتغير الجهاز الافتراضي.
+- [ ] دعم الاختيار الصريح لأجهزة الإدخال والإخراج والانتقال الآمن إلى بديل عند اختفاء الجهاز المختار.
+- [ ] التفاوض على معدل العينات وعدد القنوات وحجم المخزن المؤقت، وإظهار الصيغة الفعلية التي تم التفاوض عليها.
+- [ ] دعم فترة callback وحجم المخزن القابلين للضبط، مع توثيق المفاضلة بين التأخير والاستقرار.
+- [ ] التمييز بين ساعة الجهاز وساعة مزج المحرك وساعة المصدر وساعة الخط الزمني لمحطة العمل.
+- [ ] معالجة فصل الجهاز وإعادة توصيله، وإبطال الجهاز، وإعادة ضبط برنامج التشغيل، والسكون والاستئناف وفقدان التركيز ورفض الأذونات وتغير صيغة الجهاز.
+- [ ] جعل حالة الاستعادة قابلة للرصد وحتمية قدر الإمكان. تستخدم إعادة المحاولة تراجعاً أُسّياً محدوداً وقابلاً للإلغاء، ولا تدور أو تحجب callback الفورية.
+- [ ] إضافة اختبارات مطابقة لكل واجهة خلفية واختبارات أجهزة اختيارية تسجل الجهاز وبرنامج التشغيل وإعداداتهما.
+- [ ] تقييم المسارات الحديثة: WASAPI المشترك/الحصري والمعتمد على الأحداث في Windows، وCoreAudio في Apple، وAAudio كخيار Android منخفض التأخير مع بديل مبرر، وALSA/PipeWire في Linux. لا يُعلن دعم واجهة قبل اجتيازها مجموعة المطابقة نفسها.
+- [ ] تعريف سلوك الأذونات والخصوصية لالتقاط الميكروفون في كل منصة.
+
+### 4.2 callback الفورية ونموذج الخيوط
+
+تمثل callback الصوتية حداً زمنياً حرجاً. ويجب تصميم كل العمليات وفق هذا القيد.
+
+- [ ] توثيق ملكية الخيوط الخاصة بـ callback الجهاز والتحكم بالمحرك وعمال فك الترميز والأصول والواجهة ومصيّر الخط الزمني والسكربتات.
+- [ ] منع تخصيص/تحرير الذاكرة الديناميكية والوصول إلى الملفات والأقفال الحاجبة والانتظار والتسجيل النصي ورمي الاستثناءات والحلقات غير المحدودة داخل callback.
+- [ ] استخدام تبادل بيانات محدود وخالٍ من الأقفال أو قليل الانتظار عند تبرير ذلك، مع توثيق ترتيب الذاكرة وعدد المنتجين والمستهلكين.
+- [ ] إبقاء تكلفة callback محدودة وفق الحدود القصوى المضبوطة للإطارات والقنوات والأصوات والمؤثرات.
+- [ ] تحديد سلوك امتلاء الطوابير صراحة: رفض أو دمج أو تأجيل الأوامر، مع عدادات وتشخيصات. لا يجوز إسقاط أوامر الإيقاف أو الكتم أو الإغلاق المهمة بصمت.
+- [ ] جعل استبدال مخطط DSP آمناً: نشر مخططات مجهزة وغير قابلة للتغيير، واستخدام التلاشي المتقاطع عند الحاجة، والتخلص من المخططات القديمة خارج callback، وفرض ضغط عكسي محدود.
+- [ ] ضمان عمر كل كائن يمكن لـ callback الوصول إليه أثناء الإغلاق وإعادة تشغيل الجهاز وعمليات التحكم المتزامنة.
+- [ ] اختبار سباقات الإغلاق مع callback ومنتجي الأوامر وتحرير الأصوات ونشر مخطط DSP واستعادة الجهاز وتسجيل callback.
+- [ ] اختبار callback تحت ضغط المعالج وتعطل القرص وتأخر فك الترميز وحمل الواجهة.
+- [ ] وضع ميزانيات للتقطّع الصوتي، بما في ذلك underrun وoverrun وفوات المواعيد، لكل فئة منصة، وجمع القيم المئوية لا المتوسطات فقط.
+
+### 4.3 الساعة والصيغة وتحويل العينات
+
+- [ ] تحديد صيغة PCM داخلية معيارية: عينات عائمة، وتخطيط القنوات، وسياسة معدل العينات والحد الأقصى للقنوات.
+- [ ] تنفيذ واختبار إعادة أخذ العينات وجودة مرشحات منع الطي الطيفي وإعادة توزيع القنوات وتحويل الصيغ عند حدود المصدر والجهاز.
+- [ ] الاحتفاظ ببيانات الصيغة الأصلية للمصدر مع إظهار صيغة المزج التي تفاوض عليها المحرك.
+- [ ] تعريف تحويل الإطارات إلى الزمن باستخدام حسابات صحيحة/نسبية لتجنب الانجراف التراكمي.
+- [ ] استخدام ساعة إطارات محرك رتيبة بعرض 64 بت وتحديد سلوك الالتفاف وتجاوز السعة.
+- [ ] إضافة تصحيح الانجراف بين أجهزة إدخال وإخراج مستقلة ومصادر الساعة الخارجية.
+- [ ] تحديد قواعد تقريب حتمية لتحويل الزمن وحدود المقاطع ونقاط التكرار ومفاتيح الأتمتة.
+- [ ] التحقق من جميع معدلات العينات وخرائط القنوات وأعداد الإطارات وأحجام المخازن قبل التخصيص.
+
+### 4.4 دورة حياة الأصوات والتخصيص والجدولة
+
+**الموجود:** تظهر في الواجهات والاختبارات مقابض الأصوات وحالاتها وطلبات الأولوية المحدودة وسرقة الأصوات والتحويل الافتراضي والتجميع وقواعد التزامن والجدولة والتكرار والأغلفة والتحقق من الملكية والإحصاءات.
+
+**المطلوب:**
+
+- [ ] نشر مخطط الحالات الكامل والانتقالات المسموح بها، بما فيها الإبطال وفشل الجهاز أو فك الترميز.
+- [ ] ضمان معرفات مستقرة مع أجيال تمنع استخدام المقابض القديمة ومشكلات ABA.
+- [ ] تحديد الملكية وسلامة الاستخدام المتزامن لمقابض الأصوات وعمر المحرك.
+- [ ] تعريف سياسة الأولوية وحساب قابلية السماع والأصوات المحمية وقواعد فض التعادل الحتمية.
+- [ ] جعل سرقة الصوت آمنة سمعياً باستخدام تلاشي الخروج والدخول ومنع النقرات.
+- [ ] الحفاظ على موضع التشغيل والتكرار والغلاف والتوجيه والأتمتة عند تحويل الصوت إلى افتراضي وإعادته.
+- [ ] التمييز بين الحالات: متوقف مؤقتاً، مجدول، افتراضي، محروم مؤقتاً من البيانات، معلّق ومنتهٍ.
+- [ ] تعريف نطاق قواعد التزامن للمصدر والفئة والمجموعة وسلوك تغيير السياسة أثناء نشاط الأصوات.
+- [ ] إضافة ميزانيات حسب الفئة ومجموعات أصوات محجوزة وحدود لكل منصة.
+- [ ] ضمان أن قبول الأصوات يراعي مخازن فك الترميز والبث وحالة DSP وذاكرة الصدى والحالة المكانية ومخازن الخط الزمني، لا حجوزات الأصوات التقديرية وحدها.
+- [ ] إضافة اختبارات ضغط حتمية عند كل سعة مضبوطة وفوقها.
+- [ ] تعريف السلوك عند غياب الملفات أو تلفها أو عدم دعمها أو اقتطاعها أو تغيرها أثناء الاستخدام.
+
+### 4.5 مخطط المكساج والتوجيه
+
+**الموجود:** تظهر في الواجهة ناقلات مسماة وعلاقات أب/ابن ومستوى الصوت والكتم والعزل وقواعد التوجيه وDSP لكل ناقل وخفض الصوت والتحكم بالناقل الرئيسي.
+
+**قدرات المكساج المطلوبة:**
+
+- [ ] إضفاء صيغة رسمية على مخطط توجيه لا دوري، مع اكتشاف الدورات وتحديثات ذرية.
+- [ ] دعم تسلسل هرمي للناقلات والمجموعات والمجلدات وشرائط القنوات ضمن حدود موارد موثقة.
+- [ ] دعم تخطيطات قنوات أحادية وستيريو ومحيطية وغامرة مع خرائط صريحة.
+- [ ] إضافة إرسال قبل الخافض وبعده، وقنوات إرجاع مساعدة، وإرسال بين الناقلات ونقاط إرسال قابلة للضبط.
+- [ ] إضافة مداخل قنوات جانبية وتوجيهها للضواغط والبوابات وخافضات الصوت ومعالجات الديناميكيات.
+- [ ] تعريف ترتيب المؤثرات ومواضع المعالجة قبل/بعد الخافض والتجاوز ومزج الجاف/المعالج والتأخير ومواءمة القنوات لكل مؤثر.
+- [ ] إضافة مراقبة دخل المسار وتمكين التسجيل وتوجيه الإدخال والإخراج.
+- [ ] إضافة أوضاع العزل داخل المكساج وAFL/PFL والعزل الآمن ومجموعات الكتم والمجموعات الحصرية.
+- [ ] إضافة مجموعات VCA/التحكم التي تغير خافضات المسارات المرتبطة دون تعديل أتمتة المسارات الأصلية.
+- [ ] إضافة ضبط أولي للكسب وعكس القطبية والتحريك يميناً/يساراً والتوازن وعرض الستيريو.
+- [ ] إضافة قوانين تحريك متساوي الطاقة وقانون تحريك قابل للضبط لكل جلسة.
+- [ ] وضع قواعد لمراحل الكسب وتحذيرات هامش الرأس عند المسار والناقل والماستر.
+- [ ] جعل تعديلات التوجيه ذرية وقابلة للتراجع، ورفض الدورات والمراجع المعلقة قبل النشر.
+- [ ] توفير بيانات لعرض مخطط التوجيه وتشخيصات قابلة للقراءة آلياً.
+- [ ] حفظ هوية الناقل مستقلة عن اسمه الظاهر.
+
+### 4.6 القياس وارتفاع الصوت
+
+**الموجود:** تتوفر قياسات peak وRMS وبعض عدادات النقرات والقص والقيم غير المنتهية والصمت.
+
+**القياس الاحترافي المطلوب:**
+
+- [ ] قياس قمة العينات والقمة الحقيقية مع زيادة أخذ العينات واكتشاف القمم بين العينات.
+- [ ] RMS وارتفاع الصوت اللحظي والقصير الأمد والمتكامل وفق عائلة ITU-R BS.1770، ومدى ارتفاع الصوت وسجله.
+- [ ] ترجيح K وترجيح القنوات بما يناسب تخطيط القنوات المختار.
+- [ ] مقاييس الترابط والطور لكل قناة وللستيريو.
+- [ ] تثبيت القمة والقص وإعادة الضبط وسلوك حركة العدادات القابل للضبط.
+- [ ] عامل القمة إلى المتوسط Crest Factor وإزاحة DC واكتشاف الصمت وتقدير أرضية الضوضاء.
+- [ ] أهداف LUFS وإعدادات تسليم مسبقة لفئات التوزيع الشائعة.
+- [ ] جعل تطبيع ارتفاع الصوت عملية صريحة أثناء التصيير/التصدير، لا تغييراً خفياً أثناء التشغيل.
+- [ ] لقطات بيانات للعدادات لا تخصص ذاكرة ولا تحجب callback.
+- [ ] متجهات اختبار ومعايرة ذات قراءات متوقعة معروفة.
+
+### 4.7 معالجة الإشارة الرقمية والمؤثرات
+
+**الموجود:** سلسلة DSP ثابتة السعة وخالية من التخصيص أثناء المعالجة، وتتضمن EQ والمرشحات ومرشحات الرفوف والضاغط ومحدد القمم والصدى وصدى الغرفة والتأخير والتشبع وتدرج الكسب والتحريك وTremolo وخفض عمق البت. ويمكن تفعيل المؤثرات وتحريكها وإزالتها، وتختبر الاختبارات تغيير PCM فعلياً واستبدال المخطط.
+
+**التوسعة وتحسين الجودة المطلوبة:**
+
+- [ ] معادل بارامتري متعدد النطاقات مع خيارات ميل المرشح ومعادل ديناميكي وبيانات عرض محلل الطيف.
+- [ ] مرشحات تمرير عالٍ ومنخفض ونطاقي ومانع للنطاق، مع توثيق البنية والاستقرار في كل معدل عينات مدعوم.
+- [ ] ضاغط يدعم كشف RMS/القمة والركبة والهجوم والتحرير والنظر المسبق والقناة الجانبية والتعويض التلقائي للكسب وقياس خفض الكسب.
+- [ ] محدد قمم يدعم القمة الحقيقية وزيادة أخذ العينات والنظر المسبق وسلوك تحرير شفاف.
+- [ ] بوابة وموسع ومزيل صفير ومشكّل عابرات وضغط متعدد النطاقات وضغط تصاعدي/تنازلي.
+- [ ] صدى التفاف وصدى خوارزمي للغرفة والقاعة واللوحة وانعكاسات مبكرة وإدارة أصول الاستجابة النبضية.
+- [ ] أنواع تأخير متزامنة مع الإيقاع وPing-Pong ومتعددة النقرات، وChorus وFlanger وPhaser وتغيير طبقة الصوت وتمديد الزمن.
+- [ ] تشبع ونماذج شريط/أنبوب وتشويه وخفض عمق البت ومولدات ضوضاء.
+- [ ] أدوات ستيريو: العرض وMid/Side والتوازن والتوافق الأحادي وتصحيح الطور.
+- [ ] تحليل ارتفاع الصوت والطيف والمخطط الطيفي والطور كأدوات تحليل غير هدّامة.
+- [ ] أوضاع زيادة أخذ العينات وإعدادات مسبقة للجودة/الأداء.
+- [ ] نطاقات معاملات المؤثرات ووحداتها وقيمها الافتراضية ودعم الأتمتة ومخطط التسلسل.
+- [ ] الإبلاغ عن تأخير كل مؤثر وتعويضه.
+- [ ] معالجة الأعداد غير الطبيعية واحتواء NaN/Inf وإعادة ضبط الحالة والتجاوز الحتمي.
+- [ ] صيغة إعدادات مسبقة وترحيل إصدارات وفصل إعدادات المصنع عن المستخدم واستيراد آمن.
+- [ ] اختبارات مرجعية لـ DSP باستخدام النبضة والجيب والمسح والضوضاء والصمت ومتعدد القنوات والمدخلات الشاذة.
+- [ ] قياس استجابة التردد والطور وTHD+N والضوضاء والتأخير واستهلاك المعالج لكل مؤثر.
+- [ ] توثيق ABI للإضافات الخارجية، وعدم تحميل ملفات تنفيذية عشوائية داخل عملية الصوت الفورية دون عزل والتحقق.
+
+## 5. محطة العمل الصوتية: التأليف والتحرير الإنتاجي
+
+تعد أداة تحرير الموجة ومسارات الأتمتة الحالية عناصر أولية مفيدة، لكنها لا تشكل وحدها محطة عمل متعددة المسارات. يجب أن تصبح محطة العمل محرراً أساسياً للمشروع، مع نموذج بيانات دائم.
+
+### 5.1 نموذج الجلسة والمشروع
+
+- [ ] إنشاء مستند `AudioSession` ذي إصدار واضح ومعرفات مستقرة للجلسة والمسار والمقطع والتسجيل والناقل والإرسال والمؤثر والعلامة والأتمتة.
+- [ ] فصل ملف الوسائط الأصلي عن نسخ المقاطع الموضوعة على الخط الزمني. يشير المقطع إلى أصل وإطارات بداية ونهاية، ولا ينسخ PCM كاملاً.
+- [ ] دعم عدة جلسات في المشروع الواحد وقوالب للجلسات.
+- [ ] حفظ معدل العينات وتخطيط القنوات وخريطة الإيقاع والميزان ونمط عرض الزمن ومخطط التوجيه وحالة الإضافات والألوان والتسميات وتخطيط المحرر.
+- [ ] تخزين مراجع نسبية للأصول وهوية/بصمة المحتوى، وعدم جعل المسارات المطلقة الخاصة بجهاز واحد وسيلة التعريف الوحيدة.
+- [ ] إضافة إصدارات لمخطط البيانات والترحيل والتحقق وسياسة التوافق المستقبلي.
+- [ ] حفظ ذري مع نسخ احتياطية واستعادة وحالة واضحة للتغييرات غير المحفوظة.
+- [ ] إضافة حفظ تلقائي واستعادة بعد الانهيار ولقطات للجلسة ومعاينة الاستعادة.
+- [ ] فصل سجل جلسة الصوت عن سجل تشغيل الصوت وقت التنفيذ.
+- [ ] جعل فتح الجلسة متيناً عند فقدان الوسائط أو الإضافات أو تلف الحالة أو تغير معدل العينات.
+
+### 5.2 المسارات والطبقات
+
+- [ ] مسارات صوتية ومسارات آلات/MIDI ومسارات ناقلات/مساعدة ومجلدات ومسارات VCA ومسار رئيسي ومسارات علامات/إيقاع.
+- [ ] صيغ مسارات أحادية وستيريو ومتعددة القنوات.
+- [ ] اسم المسار ولونه وأيقونته وارتفاعه وتجميعه وإظهاره وقَفله وتجميده وأرشفته.
+- [ ] تسليح التسجيل ومراقبة الإدخال واختيار الإدخال وتوجيه الإخراج والكتم والعزل والطور والتحريك وخافض الصوت.
+- [ ] تسجيلات متعددة وقوائم تشغيل متعددة لكل مسار.
+- [ ] طبقات تجميع التسجيلات واختيار اللقطة.
+- [ ] مجموعات مسارات ذات تحرير وتحديد وكتم وعزل وتسليح مترابط.
+- [ ] مؤثرات وإرسالات وأتمتة وقياس على مستوى المسار.
+- [ ] تجميد/دمج المسار مع إبطال النتيجة عند تغير المحتوى السابق.
+- [ ] قوالب للمسارات وإعدادات مسبقة قابلة لإعادة الاستخدام لشرائط القنوات.
+
+### 5.3 المقاطع والمناطق وتحرير الخط الزمني
+
+- [ ] وضع مقطع غير هدّام يتضمن إزاحة المصدر والمدة والكسب والتلاشي وحالة تمديد الزمن.
+- [ ] تقسيم وقص وتحريك محتوى المصدر داخل المقطع ونقل المقطع وإزاحته وتكراره وتحريكه وتحرير تموجي واستبدال وإدراج وتحديد نطاق.
+- [ ] الالتقاط إلى الشبكة أو العابر الصوتي أو عبور الصفر أو العلامات أو النبضات أو الموازير أو إطارات الفيديو أو حدود العينات.
+- [ ] قوة التقاط وسلوك مغناطيسي قابلان للضبط.
+- [ ] تلاشي متقاطع بمنحنيات متساوية الطاقة أو خطية أو مخصصة.
+- [ ] أغلفة كسب للمقطع وتلاشي وتشغيل عكسي ومعالجة زمن/طبقة.
+- [ ] مناطق تكرار وتشغيل دائري وتسجيل مع دخول/خروج محددين.
+- [ ] دمج/تصيير مناطق محددة مع الاحتفاظ بمصدرها وتاريخها.
+- [ ] تجميع التسجيلات وقوائم التشغيل وطبقات اللقطات دون إتلاف المصادر.
+- [ ] تحرير جماعي لمقاطع ومسارات متعددة.
+- [ ] أوضاع تموج محددة بمسار أو مجموعة أو الجلسة كلها.
+- [ ] إدراج الصمت وإزالته واكتشاف الفجوات.
+- [ ] اكتشاف العابر الصوتي والتحرير الواعي بالعابر.
+- [ ] معالجة حدود المقاطع عند عبور الصفر ومنع النقرات.
+- [ ] تمديد الزمن وتغيير الطبقة مع حفظ بيانات خوارزمية المعالجة والجودة.
+- [ ] إعادة ربط المقاطع بالوسائط المفقودة دون فقد التعديلات.
+
+### 5.4 الموجة والتحرير الطيفي والتحرير الهدّام
+
+**الموجود:** بيانات موجة متعددة الدقة للقمم وRMS، ومحرر PCM يدعم القص والحذف والنسخ والقطع واللصق والعكس والتلاشي والتطبيع والتقسيم وإخراج WAV16.
+
+**المطلوب:**
+
+- [ ] الإبقاء على المحرر الهدّام الحالي كأداة لتحرير المصدر، مع فصله عن تحرير الخط الزمني غير الهدّام.
+- [ ] إضافة عمليات تحرير هدّام قابلة للتراجع مع نسخ مصدر احتياطية وحدود معاملات واضحة.
+- [ ] إضافة تحديد طيفي وإصلاح طيفي.
+- [ ] إضافة تقليل الضوضاء وإزالة النقرات والطقطقة والطنين والترميم.
+- [ ] إضافة كشف الصمت وإزالة مقاطعه وتطبيع القمة/RMS/LUFS وإزالة إزاحة DC.
+- [ ] إضافة الكسب وعكس القطبية واستخراج القنوات والتحويل بين أحادي وستيريو وإعادة توزيع القنوات.
+- [ ] إضافة تلاشي بمنحنيات قابلة للتحرير والمعاينة.
+- [ ] إضافة معالجة دفعية بإعدادات حتمية وتقارير لكل ملف.
+- [ ] إبطال مخبأ الموجة وفق بصمة محتوى المصدر وإصدار التحرير.
+- [ ] إنشاء مخططات طيفية بأحجام FFT ونوافذ وأنماط قنوات متعددة.
+- [ ] إضافة علامات العبور والإيقاع وبيانات مناطق قابلة للتحرير.
+- [ ] دعم معالجة الملفات الكبيرة القابلة للتراجع باستخدام كتل محدودة، دون تحميل المصدر كله في RAM.
+
+### 5.5 التسجيل ومراقبة الإدخال
+
+هذه قدرة أساسية لمحطة العمل، ويجب تنفيذها كمسار إنتاج مستقل، لا استنتاج وجودها من دعم التشغيل.
+
+- [ ] التقاط الميكروفون وإدخال الخط والصوت الراجع من النظام ومداخل الأجهزة متعددة القنوات المدعومة.
+- [ ] اختيار الجهاز والقناة وتسمية الإدخال وتوزيع القنوات وضبط كسب الإدخال.
+- [ ] تسليح التسجيل ومراقبة الإدخال والمراقبة المباشرة/البرمجية وكتم المراقبة.
+- [ ] صيغ التسجيل وعمق البت ومعدل العينات وعدد القنوات وسياسة تقسيم الملفات.
+- [ ] ما قبل التسجيل وما بعده والعد التنازلي والتسجيل المثقوب والتسجيل الدائري.
+- [ ] لقطات متعددة وطبقات تسجيل وتجميع وحماية من الاستبدال غير المقصود.
+- [ ] قياس تأخير الإدخال وتعويض إزاحة التسجيل يدوياً أو تلقائياً.
+- [ ] معايرة التأخير ذهاباً وإياباً وإظهار تأخير المراقبة.
+- [ ] تصحيح انجراف الساعة في التسجيلات الطويلة والأجهزة المستقلة.
+- [ ] اكتشاف انقطاع التسجيل مع تحديد الإطارات/الأزمنة بدقة وإنشاء علامات استعادة.
+- [ ] مخزن ما قبل التسجيل حيث تسمح المنصة.
+- [ ] التسجيل في ملفات مؤقتة ثم تفريغها بأمان وإنهاؤها ذرياً واستعادة التسجيل المنقطع.
+- [ ] عدم التخلص من تسجيل غير مكتمل بعد انهيار البرنامج أو فصل الجهاز.
+- [ ] طلب الأذونات وإظهار مؤشر واضح لنشاط الميكروفون.
+- [ ] عدادات قمة الإدخال وتحذيرات القص وصحة القنوات وتشخيص مسار المراقبة.
+- [ ] اختبارات تسجيل عبر loopback واختبارات تأهيل للأجهزة الفعلية.
+
+### 5.6 MIDI والآلات والتأليف
+
+- [ ] نموذج أحداث MIDI للمقاطع: تشغيل/إيقاف النغمة والسرعة والقناة والتحكم وتغيير الطبقة والضغط وتغيير البرنامج.
+- [ ] محرر Piano Roll ومحرر الطبول ومتتابع خطوات وقائمة أحداث.
+- [ ] تكميم MIDI وإضفاء طابع بشري وتغيير الطبقة وتحرير السرعة والمدة وقوالب الإحساس الإيقاعي.
+- [ ] توجيه أجهزة MIDI للإدخال والإخراج ومزامنة الساعة.
+- [ ] آلات افتراضية وآلات عينات مع خرائط العينات والمناطق والأغلفة والتعديل.
+- [ ] إعدادات الآلات المسبقة وتسلسل الحالة واستعادتها الحتمية.
+- [ ] Arpeggiator متزامن مع الإيقاع ومترونوم وعد تنازلي.
+- [ ] تعلم MIDI وربط وحدات التحكم.
+- [ ] إذا كان إنتاج MIDI/الآلات خارج الإصدار الأول، فيجب توثيق ذلك كحد واضح في خارطة الطريق، لا ترك المعمارية عاجزة عن إضافته لاحقاً.
+
+### 5.7 الإيقاع والميزان والزمن الموسيقي
+
+- [ ] خريطة إيقاع تتضمن تغيرات السرعة والتدرجات والتواقيع الزمنية المدعومة.
+- [ ] عرض الموازير والنبضات والوحدات الموسيقية وإطارات العينات.
+- [ ] التحويل بين الزمن الموسيقي والثواني وإطارات المصدر وإطارات المحرك وإطارات الفيديو.
+- [ ] تكرار متزامن مع الإيقاع وتأخير وتكميم وتمديد زمن.
+- [ ] مترونوم بأنماط تأكيد وعد تنازلي.
+- [ ] تحليل النبضات والعابرات مع إمكانية تعديل النتائج يدوياً.
+- [ ] تحديد سلوك تغير الإيقاع على المقاطع الصوتية الموضوعة مسبقاً.
+
+### 5.8 التفاعل وسير عمل التحرير
+
+- [ ] أوضاع أدوات: المؤشر والنطاق والتقسيم والقص والانزلاق والرسم والأتمتة والتلاشي والتحديد الطيفي.
+- [ ] اختصارات لوحة المفاتيح وخرائط مفاتيح قابلة للتخصيص والبحث عن الأوامر.
+- [ ] تحديد متعدد وتحديد مترابط ومجموعات وحافظة وسحب وإفلات.
+- [ ] قوائم سياقية وتحرير رقمي دقيق.
+- [ ] تكبير وتمرير وارتفاع المسارات وأنماط المسطرة وتتبع مؤشر التشغيل.
+- [ ] تشغيل دائري واستماع تجريبي واستماع مسبق وعزل تجريبي.
+- [ ] تصيير خلفي غير حاجب مع تقدم وإلغاء وإعادة محاولة.
+- [ ] تراجع/إعادة كاملان لتعديلات الجلسة مع تجميع واضح للمعاملات.
+- [ ] عناصر قابلة للوصول والتنقل بلوحة المفاتيح وأسماء لقارئات الشاشة وواجهة قابلة لتغيير الحجم.
+- [ ] تخطيطات عمل للتسجيل والتحرير والمكساج والماسترينغ وتصميم الصوت.
+
+## 6. المكساج والأتمتة والماسترينغ
+
+### 6.1 شريط القناة الاحترافي
+
+- [ ] ضبط الإدخال وعكس القطبية ومرشحات تمرير عالٍ/منخفض والمؤثرات والإرسالات والبوابة والمعادل والديناميكيات والخافض والتحريك والعداد والإخراج.
+- [ ] إرسالات قبل/بعد الخافض مع تحريك ومستوى مستقلين لكل إرسال.
+- [ ] اختيار مصدر القناة الجانبية ومرشحاتها.
+- [ ] تعويض تأخير الإضافات عبر المؤثرات والناقلات والمسارات المتوازية.
+- [ ] توجيه يراعي التأخير مع منع حلقات التغذية الراجعة.
+- [ ] إعدادات مسبقة لشرائط القنوات وقوالب المسارات.
+- [ ] عروض خفض الكسب والطيف وارتفاع الصوت.
+- [ ] مجموعات VCA والتحكم.
+- [ ] لقطات/مشاهد لحالات مكساج بديلة.
+- [ ] استدعاء المكساج ومقارنة A/B.
+
+### 6.2 الأتمتة
+
+**الموجود:** مسارات مرتبطة بإطارات الصوت وتقييم أثناء التشغيل للتحكم في مستوى الناقل ومعاملات DSP ومصادر الصوت والأصوات.
+
+**المطلوب:**
+
+- [ ] أوضاع الأتمتة: قراءة وTouch وLatch وWrite وTrim وإيقاف.
+- [ ] منحنيات خطية ومتدرجة وBezier وأسية/لوغاريتمية ومخصصة.
+- [ ] نقاط تحكم ومقابض مماس وتحديد نطاق ونسخ/لصق وتغيير مقياس.
+- [ ] اكتشاف المعاملات ومعرفات ربط مستقرة تصمد أمام إعادة التسمية والترتيب.
+- [ ] أتمتة الخافض والتحريك والإرسالات والكتم والتجاوز ومعاملات الإضافات وكسب المقطع والإيقاع والخصائص المكانية.
+- [ ] تنفيذ بدقة عينة أو باستيفاء كتلي مع توثيق الدقة.
+- [ ] فض التعارض بين الأتمتة وإيماءات الواجهة والتحكم عبر MIDI والسكربتات وأوامر اللعب.
+- [ ] لقطات تشغيل للأتمتة للقراءة فقط وتقييم حتمي للتصيير غير المتصل.
+- [ ] إصدار مسارات الأتمتة والتحقق منها وترحيلها.
+- [ ] يجب ألا تؤدي كتابة الأتمتة إلى تخصيص أو تسلسل بيانات داخل callback الفورية.
+- [ ] اختبار الاستيفاء والانقطاعات وحدود المعاملات والأهداف المحذوفة والمؤثرات المعاد ترتيبها وإعادة تحميل الجلسة.
+
+### 6.3 الماسترينغ والتسليم
+
+- [ ] سلسلة ماسترينغ مخصصة وسير عمل للمقارنة بمسار مرجعي.
+- [ ] تحليل ارتفاع الصوت والقمة الحقيقية والطور والستيريو والطيف.
+- [ ] تحديد القمم والمعادل والضغط والتشبع والتحكم بالستيريو وDither.
+- [ ] تطبيق Dither فقط عند خفض عمق البت، مع ملفات تشكيل ضوضاء قابلة للاختيار.
+- [ ] إعدادات تصدير مسبقة تشمل الترميز والحاوية ومعدل العينات وعمق البت وتخطيط القنوات والبيانات الوصفية.
+- [ ] التحقق من هدف ارتفاع الصوت وحد القمة الحقيقية.
+- [ ] تصدير آني وغير متصل مع تطابق دلالات مخطط المعالجة حيث يلزم.
+- [ ] يجب أن يكون التصيير غير المتصل حتمياً عند ثبات الجلسة والمصادر وإصدارات الإضافات وإعدادات التصيير.
+- [ ] تصدير المسارات المنفصلة Stems والمسارات المحددة والناقلات والماستر والمناطق والمخرجات متعددة القنوات.
+- [ ] تصدير أوراق العلامات والبيانات الوصفية.
+- [ ] تقارير تصدير تتضمن إصدار المصدر والجلسة وإعدادات التصيير والتحذيرات وبصمات المخرجات.
+- [ ] التحقق من الملف بإعادة فتحه/فك ترميزه وفحص المدة والقنوات ومعدل العينات والقمة وارتفاع الصوت والتلف.
+- [ ] سياسة آمنة للاستبدال وملف إخراج مؤقت وإنهاء ذري.
+
+## 7. الصوت المكاني والتفاعلي للألعاب
+
+**الموجود:** تحويلات المصدر والمستمع، ومستمعون متعددون، وتأثير دوبلر، وتعليق بحسب المسافة، ومناطق صوتية، وحجب هندسي، وبيئات صوتية للناقلات، وتسلسل AudioSource في المشهد واختبارات Runtime.
+
+**القدرات المطلوبة لصوت الألعاب:**
+
+- [ ] أوضاع مصدر ثنائي الأبعاد و2.5D وثلاثي الأبعاد.
+- [ ] منحنيات توهين خطية وعكسية وأسّية ومخصصة مع التحقق من المسافة الدنيا/القصوى.
+- [ ] اتجاه المخروط وكسب المخروط الداخلي/الخارجي ومرشح المخروط.
+- [ ] تدحرج مستوى المصدر وانتشاره وتوجيهه ومصادر ستيريو/أمبيسونيك.
+- [ ] سياسة اختيار المستمع لسيناريوهات الشاشة المنقسمة وتعدد المستمعين.
+- [ ] فصل الحجب عن العرقلة، مع انتقال يعتمد على التردد وتنعيم.
+- [ ] إرسالات الصدى المستمدة من المناطق الصوتية وانتقالات الغرف.
+- [ ] توفير بنية تسريع هندسية من المستوى 5/3 عبر عقد لقطة مستقرة؛ لا يملك المستوى 7 هندسة المشهد.
+- [ ] توفير خصائص المواد الصوتية من بيانات المشهد/المحتوى، مع التحقق من الامتصاص والانتقال.
+- [ ] اتصال الغرف والبوابات للبيئات الداخلية الكبيرة.
+- [ ] تحديث العوائق الديناميكية بميزانية استعلام محدودة ومعالجة النتائج القديمة.
+- [ ] ترتيب أولوية الأصوات حسب قابلية السماع وأهمية اللعب وأولوية المستخدم.
+- [ ] تحويل الأصوات البعيدة إلى افتراضية مع الحفاظ على موضع التشغيل وحالة DSP والغلاف.
+- [ ] تنويع عشوائي للصوت ونطاقات الطبقة/المستوى وفترات منع التكرار وبذور حتمية.
+- [ ] تعريفات أحداث صوتية وانتقالات موسيقى قائمة على المعاملات/الحالة.
+- [ ] طبقات ومقاطع موسيقية تكيفية وانتقالات متزامنة مع النبض والمازورة.
+- [ ] أولوية الحوار وخفض الموسيقى ومزامنة الترجمة/الأحداث وخطافات التعريب.
+- [ ] تحكمات إتاحة للمزيج: تعزيز الحوار وتقليل الجهير والمدى الديناميكي والتحكم المستقل بالموسيقى والمؤثرات والجو والحوار.
+- [ ] جعل تحكمات وقت التشغيل قائمة على البيانات، لا تتطلب استدعاء المحرك مباشرة من سكربت اللعب لكل صوت.
+
+## 8. تكامل المشروع والأصول وخط المحتوى: المستوى 2
+
+يملك المستوى 2 ملفات المشروع وهوية الأصول والاستيراد والبيانات الوصفية وحل الاعتماديات والطهي والتصدير. ويملك المستوى 7 دلالات تشغيل الصوت وعقود فك الترميز والمعالجة الخاصة بالصوت. لا ينبغي لأي منهما نسخ سجل الآخر أو محرك حفظه.
+
+### 8.1 الاستيراد وهوية الأصول
+
+- [ ] تسجيل أصول الصوت بمعرفات GUID مستقرة وبصمات محتوى.
+- [ ] الاحتفاظ بالمصدر الأصلي وسجل منشئه؛ الملفات المولدة مشتقات وليست بديلاً عن المصدر.
+- [ ] استخراج البيانات: المدة ومعدل العينات وعمق البت والقنوات والترميز ومعدل البت والوسوم والغلاف والعلامات المضمنة حيث تدعمها الصيغة.
+- [ ] التحقق من الترويسات والملفات المقتطعة والكتل المشوهة والبيانات الوصفية الضخمة وحدود فك الضغط.
+- [ ] اكتشاف التكرار ببصمة المحتوى لا باسم الملف.
+- [ ] دعم إعادة ربط الملف المفقود وتتبع النقل/إعادة التسمية وسلوك حساسية حالة الأحرف في المسارات.
+- [ ] إضافة ملفات استيراد مسبقة لصوت الألعاب والإنتاج الموسيقي والحوار والأجواء والوسائط المرجعية.
+- [ ] توليد قمم الموجة وتحليل ارتفاع الصوت والصور المصغرة/الأغلفة ونسخ المعاينة بصورة غير متزامنة.
+- [ ] حفظ إصدار التحليل وبصمة المصدر لإبطال النتائج القديمة.
+- [ ] إضافة تحويل آمن للصيغ واستيراد دفعي مع الإلغاء وتشخيصات لكل ملف.
+- [ ] الاحتفاظ بالبيانات الوصفية وعلامات التكرار/الحلقات خلال التحويلات المدعومة.
+- [ ] تتبع بيانات الحقوق والترخيص والمصدر حيث يتطلب سير عمل المشروع ذلك.
+
+### 8.2 صيغ الأصول
+
+يجب إنشاء مصفوفة توافق موثقة بدلاً من تقديم وعود غير محدودة. ينبغي تقييم واختبار ما يلي على الأقل:
+
+- PCM WAV/BWF وAIFF وFLAC وPCM الخام.
+- MP3 وAAC/M4A وOgg Vorbis وOpus.
+- البيانات الإذاعية الوصفية والأغلفة المضمنة ونقاط التحديد وبيانات التكرار.
+- PCM متعدد القنوات وتخطيطات الصوت المحيطي المدعومة.
+- ملفات MIDI وصيغ الآلات/العينات المدعومة إذا كان التأليف ضمن النطاق.
+- صيغ مضغوطة مخصصة لتشغيل اللعبة، يحددها كل هدف منصة.
+
+لكل صيغة يجب تسجيل: دعم فك الترميز، ودعم الترميز، والبث، والبيانات الوصفية، وتعدد القنوات، واعتبارات الترخيص/براءات الاختراع، وتوفرها على المنصات وملفات الاختبار. لا يجوز الخلط بين قدرات miniaudio وبين مصفوفة استيراد/تصدير احترافية مكتملة.
+
+### 8.3 الطهي والتخزين المؤقت والتغليف
+
+- [ ] إضافة ملفات طهي صوتية خاصة بكل منصة مستهدفة.
+- [ ] اختيار الأصول المفكوكة مسبقاً أو المتدفقة وفق المدة والذاكرة والتأخير والتزامن.
+- [ ] دعم إعادة أخذ العينات وخلط القنوات وتطبيع ارتفاع الصوت وترميز الملفات كخطوات طهي صريحة قابلة لإعادة الإنتاج.
+- [ ] إنشاء كتل بث واعية بنقاط التكرار وجداول بحث حيث تدعمها الشفرة.
+- [ ] بناء مخبأ مشتقات قائم على المحتوى مع حصص وإخلاء وإبطال.
+- [ ] تخزين اعتماديات الأحداث الصوتية وقوائم التشغيل والاستجابات النبضية والإضافات والإعدادات المسبقة ووسائط الجلسة.
+- [ ] بناء إغلاق الاعتماديات لحزم الألعاب ومخرجات الفيديو/الصوت.
+- [ ] التحقق من كل أصل مشار إليه قبل التغليف/التصدير.
+- [ ] عدم تضمين أشكال الموجة الخاصة بالمحرر أو المخابئ أو التسجيلات المؤقتة في الحزم إلا بطلب صريح.
+- [ ] الاحتفاظ بالملفات الأصلية وتجنب التحويل الهدّام للمصادر.
+
+## 9. عقود التكامل بين المستويات
+
+| المستوى | المسؤولية التي يملكها | تكامل الصوت المطلوب |
 |---|---|---|
-| **1 — Foundation** | Memory, jobs, events, diagnostics, tracing, configuration | Bounded worker scheduling, allocator contracts, event delivery, telemetry and shutdown ordering. Real-time callback must not depend on general-purpose blocking services. |
-| **2 — Project & Asset Content Management** | Asset registry, import, metadata, references, cooking, project persistence | Audio asset type, importers, metadata extraction, derived waveform/analysis cache, dependency closure, relink and target-specific cooking. |
-| **3 — World & Scenes** | Scene/entity/component ownership and transforms | Serialize AudioSource components and provide immutable transform/listener snapshots. Level 7 consumes snapshots; it does not own ECS or scene persistence. |
-| **4 — 3D Content Creation** | Content authoring and acoustic material authoring if introduced | Author acoustic material/zone metadata through Level 4/3 data contracts; no duplicate runtime audio material registry. |
-| **5 — Rendering & 3D Engine** | Render backend, scene visibility and geometry | Publish stable geometry/acoustic query data or a bounded occlusion adapter; audio must not reach into renderer-private objects. |
-| **6 — Game Runtime & Execution** | Runtime lifecycle, game session, frame/update orchestration | Own audio engine lifecycle integration, pause/resume policy, frame snapshots, game events, runtime audio components and deterministic shutdown. Level 7 remains the audio implementation owner. |
-| **7 — Audio** | Audio engine, DSP, workstation domain contracts | Own all audio runtime and audio-domain public interfaces, audio session model contracts, recording/mixing/render semantics and audio diagnostics. |
-| **8 — Video Editing Studio** | Video timeline, clip model, video render/export | Share timeline clock and synchronization contracts; video owns video clips/rendering, Level 7 owns audio processing and audio clips' audio-domain data. |
-| **9 — Screen Recording & Content Creation** | Capture session and screen/video sources | Route captured system/microphone audio through explicit capture sources into a recording session; timestamp and preserve sync metadata. |
-| **10 — Studio UI/UX** | Editor windows, panels, interaction, layouts | Own waveform/timeline/mixer presentation, transport UI, device-selection UI and workstation interaction adapters. It consumes Level 7 contracts and must not reimplement the audio engine. |
-| **11 — Commands & Automation** | Command execution, permissions, workflow history | Expose validated commands for import, edit, mix, render and export; permission checks and audit records remain in Level 11. Audio callback never executes commands. |
+| **1 — الأساس** | الذاكرة والمهام والأحداث والتشخيص والتتبع والإعدادات | عقود العمال المحدودة والمخصصات وتسليم الأحداث والقياس وترتيب الإغلاق. يجب ألا تعتمد callback الفورية على خدمات عامة حاجبة. |
+| **2 — إدارة المشروع والأصول والمحتوى** | سجل الأصول والاستيراد والبيانات الوصفية والمراجع والطهي والحفظ | نوع أصل صوتي، ومستوردات، واستخراج بيانات، ومخبأ موجة/تحليل مشتق، وإغلاق اعتماديات، وإعادة ربط وطهي خاص بالأهداف. |
+| **3 — العالم والمشاهد** | ملكية المشهد والكيانات والمكونات والتحويلات | تسلسل مكونات AudioSource وتوفير لقطات ثابتة لتحويلات المصدر والمستمع. يستهلك المستوى 7 اللقطات ولا يملك ECS أو حفظ المشهد. |
+| **4 — إنشاء المحتوى ثلاثي الأبعاد** | تأليف المحتوى وبيانات المواد/المناطق الصوتية عند إضافتها | تأليف بيانات المواد/المناطق عبر عقود بيانات المستوى 4/3، دون سجل مواد صوتية مكرر وقت التشغيل. |
+| **5 — التصيير والمحرك ثلاثي الأبعاد** | واجهة التصيير الخلفية ورؤية المشهد والهندسة | نشر بيانات هندسية/صوتية مستقرة أو محول حجب محدود؛ لا يصل الصوت إلى كائنات داخلية خاصة بالمصيّر. |
+| **6 — تشغيل اللعبة وتنفيذها** | دورة حياة التشغيل وتنسيق الإطار/التحديث | يملك تكامل دورة حياة محرك الصوت وسياسة الإيقاف/الاستئناف ولقطات الإطارات وأحداث اللعبة ومكونات الصوت وقت التشغيل والإغلاق الحتمي. يبقى تنفيذ الصوت ملك المستوى 7. |
+| **7 — الصوت** | محرك الصوت وDSP وعقود محطة العمل | يملك كل واجهات وقت تشغيل الصوت والعقود العامة الصوتية ونموذج جلسة الصوت ودلالات التسجيل والمكساج والتصيير وتشخيص الصوت. |
+| **8 — استوديو تحرير الفيديو** | خط الفيديو الزمني والمقاطع وتصـيير/تصدير الفيديو | مشاركة ساعة خط زمني وعقود مزامنة؛ يملك المستوى 8 مقاطع الفيديو وتصـييرها، ويملك المستوى 7 معالجة الصوت وبيانات المقاطع الصوتية. |
+| **9 — تسجيل الشاشة وإنشاء المحتوى** | جلسة الالتقاط ومصادر الشاشة/الفيديو | تمرير صوت النظام والميكروفون كمصادر التقاط صريحة إلى جلسة التسجيل مع الطوابع الزمنية وبيانات المزامنة. |
+| **10 — واجهة Studio وتجربة المستخدم** | المحررات والنوافذ واللوحات والتفاعل والتخطيطات | يملك عرض الموجة والخط الزمني والمكساج وواجهة النقل واختيار الأجهزة ومحولات التفاعل. يستهلك عقود المستوى 7 ولا يعيد تنفيذ المحرك. |
+| **11 — الأوامر والأتمتة** | تنفيذ الأوامر والأذونات وسجل سير العمل | توفير أوامر متحققة للاستيراد والتحرير والمكساج والتصيير والتصدير؛ تبقى الأذونات وسجلات التدقيق في المستوى 11. لا تنفذ callback أوامر. |
 
-### 9.1 Level 6 runtime lifecycle contract
+### 9.1 عقد دورة حياة التشغيل في المستوى 6
 
-- [ ] Initialize audio only after required Foundation services and project/runtime configuration are available.
-- [ ] Define dedicated policies for editor preview, game preview, standalone runtime, headless tests and offline rendering.
-- [ ] Pause/duck/continue behavior must be explicit for focus loss, application suspend, scene transition, game pause and background execution.
-- [ ] On shutdown, stop accepting commands, detach callbacks, stop device/recovery workers, drain or cancel queues, release voices/decoders, retire DSP graphs and close the device in a documented order.
-- [ ] Avoid tying audio processing to variable frame rate. Audio rendering follows device callback/clock; game state is transferred through bounded snapshots/commands.
-- [ ] Add lifecycle tests for repeated start/stop, failed initialization, partial startup and device loss during shutdown.
+- [ ] تهيئة الصوت بعد توفر خدمات الأساس وإعدادات المشروع/التشغيل المطلوبة فقط.
+- [ ] تعريف سياسات منفصلة لمعاينة المحرر ومعاينة اللعبة والتشغيل المستقل والاختبارات دون جهاز والتصيير غير المتصل.
+- [ ] تحديد سلوك الإيقاف أو الخفض أو الاستمرار عند فقدان التركيز وتعليق التطبيق وانتقال المشهد وإيقاف اللعبة والعمل في الخلفية.
+- [ ] عند الإغلاق: إيقاف استقبال الأوامر وفصل callbacks وإيقاف عمال الجهاز والاستعادة وتفريغ الطوابير أو إلغاؤها وتحرير الأصوات وفك الترميز والتخلص من مخططات DSP وإغلاق الجهاز بترتيب موثق.
+- [ ] عدم ربط معالجة الصوت بمعدل إطارات متغير. يتبع التصيير callback/ساعة الجهاز، وتنقل حالة اللعبة عبر لقطات/أوامر محدودة.
+- [ ] إضافة اختبارات دورة حياة لإعادة البدء/الإيقاف وفشل التهيئة وبدء جزئي وفقد الجهاز أثناء الإغلاق.
 
-### 9.2 Level 8/9 synchronization contract
+### 9.2 عقد المزامنة للمستويين 8 و9
 
-- [ ] Define one shared rational timeline timebase and explicit conversion to audio sample frames and video frame timestamps.
-- [ ] Preserve source timestamps, presentation timestamps, capture timestamps and discontinuity markers.
-- [ ] Support audio sample-accurate trim while video edits remain frame-accurate.
-- [ ] Define sync policy for variable-frame-rate video, dropped frames, resampling, speed changes and time-stretch.
-- [ ] Support linked A/V clips, unlink/relink, grouped move/trim and sync-lock.
-- [ ] Add drift tests over long durations and after seek, pause/resume, speed changes and device restart.
-- [ ] Capture system audio and microphone as separate sources so post-recording mixing remains possible.
-- [ ] Make Level 8 timeline offline rendering consume Level 7 audio render interfaces instead of maintaining a second audio DSP implementation.
+- [ ] تعريف قاعدة زمنية نسبية مشتركة للخط الزمني والتحويل الصريح إلى إطارات عينات الصوت والطوابع الزمنية لإطارات الفيديو.
+- [ ] الاحتفاظ بالطوابع الزمنية للمصدر والعرض والالتقاط وعلامات الانقطاع.
+- [ ] دعم قص الصوت بدقة العينة مع بقاء تحرير الفيديو بدقة الإطار.
+- [ ] تعريف سياسة المزامنة للفيديو ذي معدل الإطارات المتغير والإطارات المسقطة وإعادة أخذ العينات وتغيير السرعة وتمديد الزمن.
+- [ ] دعم مقاطع صوت/فيديو مترابطة وفصلها وإعادة ربطها وتحريكها/قصها جماعياً وقفل المزامنة.
+- [ ] إضافة اختبارات انجراف لفترات طويلة وبعد البحث والإيقاف/الاستئناف وتغيير السرعة وإعادة تشغيل الجهاز.
+- [ ] التقاط صوت النظام والميكروفون كمصدرين منفصلين لإتاحة المكساج بعد التسجيل.
+- [ ] جعل تصيير الخط الزمني غير المتصل في المستوى 8 يستهلك واجهات تصيير الصوت في المستوى 7 بدلاً من إنشاء DSP صوتي ثانٍ.
 
-## 10. Plugin and extensibility architecture
+## 10. بنية الإضافات وقابلية التوسع
 
-A professional workstation requires a deliberate extension strategy. This must be a separate, versioned contract.
+تتطلب محطة العمل الاحترافية استراتيجية توسعة مقصودة. ويجب أن تكون هذه الاستراتيجية عقداً منفصلاً ذا إصدار.
 
-- [ ] Decide supported plugin standards and platforms (for example VST3; evaluate CLAP; evaluate AU on Apple and AAX only if licensing/business requirements justify it).
-- [ ] Document that plugin standards have separate SDK/license/distribution requirements.
-- [ ] Define plugin discovery, scan isolation, architecture matching, signing/trust and quarantine behavior.
-- [ ] Run plugin scanning out of process so a crashing or hanging plugin cannot hang Studio startup.
-- [ ] Define an ABI with versioning, capability negotiation, parameter metadata, bus layouts, latency, state serialization and error reporting.
-- [ ] Define real-time safe process contract and prohibit UI/filesystem/network work in the audio callback.
-- [ ] Support plugin sandboxing or process isolation for unstable/untrusted plugins.
-- [ ] Add plugin delay compensation and sidechain/multibus support.
-- [ ] Preserve missing-plugin placeholders and bypass state without destroying session data.
-- [ ] Store plugin identity/version/vendor/format and state blob with bounded size and migration rules.
-- [ ] Add plugin crash recovery and session reopen tests.
-- [ ] Define a native GPlatform effect plugin API separately from external commercial plugin formats.
+- [ ] تحديد معايير الإضافات والمنصات المدعومة، مثل VST3، وتقييم CLAP، وتقييم AU على Apple، وعدم اعتماد AAX إلا إذا برر الترخيص ونموذج العمل ذلك.
+- [ ] توثيق أن معايير الإضافات لها متطلبات SDK وترخيص وتوزيع مستقلة.
+- [ ] تعريف اكتشاف الإضافات وعزل الفحص ومطابقة المعمارية والتوقيع/الثقة والحجر.
+- [ ] تشغيل فحص الإضافات خارج العملية حتى لا يؤدي انهيار إضافة أو تعليقها إلى تعليق بدء Studio.
+- [ ] تعريف ABI بإصدارات وتفاوض قدرات وبيانات معاملات وتخطيطات ناقلات وتأخير وتسلسل حالة وتقارير أخطاء.
+- [ ] تعريف عقد معالجة آمن للزمن الحقيقي ومنع أعمال الواجهة والملفات والشبكة داخل callback الصوتية.
+- [ ] دعم عزل الإضافات أو تشغيلها في عملية مستقلة عند عدم موثوقيتها أو عدم استقرارها.
+- [ ] إضافة تعويض تأخير الإضافات ودعم القنوات الجانبية والناقلات المتعددة.
+- [ ] الاحتفاظ بعناصر بديلة للإضافات المفقودة وحالة التجاوز دون تدمير بيانات الجلسة.
+- [ ] تخزين هوية الإضافة وإصدارها وموردها وصيغتها وكتلة حالتها مع حدود حجم وقواعد ترحيل.
+- [ ] إضافة استعادة من انهيار الإضافة واختبارات إعادة فتح الجلسة.
+- [ ] تعريف API أصلي لإضافات مؤثرات GPlatform بصورة منفصلة عن صيغ الإضافات التجارية الخارجية.
 
-## 11. Persistence, undo/redo and data safety
+## 11. الحفظ والتراجع/الإعادة وسلامة البيانات
 
-**Present:** playback history/state snapshots and a session-scoped audio undo manager are visible. The undo manager explicitly does not persist executable lambdas across process restarts; the editor is expected to serialize project data.
+**الموجود:** تظهر لقطات حالة/سجل التشغيل ومدير تراجع صوتي خاص بالجلسة. ويصرح مدير التراجع بأنه لا يحفظ دوال lambda التنفيذية بين عمليات تشغيل البرنامج؛ لذلك يتعين على المحرر تسلسل بيانات المشروع.
 
-**Required:**
+**المطلوب:**
 
-- [ ] Distinguish playback resume history, editor command history, session document state and recording recovery data.
-- [ ] Persist session edits as versioned data/operations, not serialized executable lambdas.
-- [ ] Integrate with the project's transaction/journal system where appropriate, without creating a competing project-wide journal.
-- [ ] Ensure every edit either commits fully or leaves the prior state intact.
-- [ ] Make undo/redo transactional for multi-object operations (split/move/group, routing edits, plugin replacement, destructive processing).
-- [ ] Store large PCM edits as bounded chunks/deltas or immutable derived assets, not unbounded full-buffer copies.
-- [ ] Define memory and disk quotas for undo, autosave, waveform cache, temporary renders and recordings.
-- [ ] Provide crash recovery for active recording, session save, offline render and import.
-- [ ] Add checksum and schema validation for persisted PCM/session metadata.
-- [ ] Never silently discard unsaved work when history limits are reached; clearly report when an operation cannot be undone.
-- [ ] Add fault-injection tests for disk-full, permission errors, process termination, corrupted session, interrupted rename and partial write.
+- [ ] التمييز بين سجل استئناف التشغيل وسجل أوامر المحرر وحالة مستند الجلسة وبيانات استعادة التسجيل.
+- [ ] حفظ تعديلات الجلسة كبيانات/عمليات ذات إصدار، لا كدوال تنفيذية متسلسلة.
+- [ ] التكامل مع نظام معاملات/سجل المشروع عند الحاجة، دون إنشاء سجل منافس على مستوى المشروع كله.
+- [ ] ضمان أن كل تعديل إما يكتمل بالكامل أو يترك الحالة السابقة سليمة.
+- [ ] جعل التراجع/الإعادة ذريين للعمليات متعددة الكائنات مثل التقسيم/النقل/التجميع وتعديلات التوجيه واستبدال الإضافات والمعالجة الهدّامة.
+- [ ] تخزين تعديلات PCM الكبيرة ككتل/فروق محدودة أو أصول مشتقة غير قابلة للتغيير، لا نسخ كاملة غير محدودة.
+- [ ] تعريف حصص ذاكرة وقرص للتراجع والحفظ التلقائي ومخبأ الموجة والتصييرات المؤقتة والتسجيلات.
+- [ ] توفير استعادة بعد الانهيار للتسجيل النشط وحفظ الجلسة والتصيير غير المتصل والاستيراد.
+- [ ] إضافة التحقق من البصمات ومخططات البيانات الوصفية/PCM المحفوظة.
+- [ ] عدم إسقاط العمل غير المحفوظ بصمت عند بلوغ حدود سجل التراجع؛ يجب الإبلاغ بوضوح إذا تعذر جعل عملية ما قابلة للتراجع.
+- [ ] إضافة اختبارات حقن أعطال لامتلاء القرص وأخطاء الأذونات وإنهاء العملية وتلف الجلسة وانقطاع إعادة التسمية والكتابة الجزئية.
 
-## 12. Performance, scalability and resource budgets
+## 12. الأداء والتوسع وميزانيات الموارد
 
-- [ ] Define reference project sizes: tracks, clips, simultaneous voices, buses, effects, plugin count, source duration, sample rate and channel layout.
-- [ ] Benchmark callback cost at 64/128/256/512 frame periods and target sample rates.
-- [ ] Measure p50/p95/p99/max callback time, underruns, queue depth, CPU, memory and disk throughput.
-- [ ] Measure decode worker saturation and streaming buffer starvation.
-- [ ] Implement bounded priority scheduling for decode, waveform generation, analysis, freeze/bounce and export.
-- [ ] Keep UI waveform rendering on precomputed multiresolution peaks, not by scanning full PCM on every repaint.
-- [ ] Cache spectrograms and analysis results with source-hash invalidation.
-- [ ] Stream large files and avoid requiring full decoded PCM in memory for ordinary editing/playback.
-- [ ] Add per-session, per-track and global budgets for voices, effects, plugin instances, memory, disk cache and render jobs.
-- [ ] Add graceful degradation policies (lower analysis quality, defer noncritical jobs, virtualize inaudible voices) without compromising recording integrity.
-- [ ] Test long-running sessions and memory/resource stability over hours, not only short unit tests.
-- [ ] Establish thermal and battery budgets for mobile game runtime and Android capture/playback.
+- [ ] تحديد أحجام مشاريع مرجعية: المسارات والمقاطع والأصوات المتزامنة والناقلات والمؤثرات والإضافات ومدة المصدر ومعدل العينات وتخطيط القنوات.
+- [ ] قياس تكلفة callback عند فترات 64/128/256/512 إطاراً ومعدلات العينات المستهدفة.
+- [ ] قياس زمن callback عند p50 وp95 وp99 والحد الأقصى، وunderrun وعمق الطوابير والمعالج والذاكرة ومعدل القرص.
+- [ ] قياس تشبع عمال فك الترميز ونفاد مخازن البث.
+- [ ] تنفيذ جدولة أولوية محدودة لفك الترميز وتوليد الموجة والتحليل والتجميد/الدمج والتصدير.
+- [ ] إبقاء عرض موجة الواجهة معتمداً على قمم متعددة الدقة مسبقة الحساب، لا مسح PCM كاملاً في كل إعادة رسم.
+- [ ] تخزين المخططات الطيفية ونتائج التحليل مؤقتاً مع إبطالها وفق بصمة المصدر.
+- [ ] بث الملفات الكبيرة وتجنب اشتراط فك المصدر كله في الذاكرة للتشغيل/التحرير المعتاد.
+- [ ] إضافة ميزانيات على مستوى الجلسة والمسار والنظام للأصوات والمؤثرات والإضافات والذاكرة ومخبأ القرص ومهام التصيير.
+- [ ] إضافة سياسات تدهور مرن: خفض جودة التحليل وتأجيل المهام غير الحرجة وتحويل الأصوات غير المسموعة إلى افتراضية، دون المساس بسلامة التسجيل.
+- [ ] اختبار الجلسات الطويلة واستقرار الموارد لساعات، لا اختبارات قصيرة فقط.
+- [ ] وضع ميزانيات حرارية وبطارية لتشغيل الألعاب والتسجيل/التشغيل على الأجهزة المحمولة.
 
-## 13. Security, privacy and robustness
+## 13. الأمان والخصوصية والمتانة
 
-- [ ] Treat imported media and metadata as untrusted input.
-- [ ] Bound file sizes, duration, channel count, sample rate, chunk counts, metadata lengths and decompressed output.
-- [ ] Fuzz parsers/decoders and malformed WAV/AIFF/FLAC/MP3/Ogg/Opus/container inputs.
-- [ ] Prevent path traversal, symlink escapes and unsafe temporary-file names during import/export.
-- [ ] Never load untrusted plugins in-process without an explicit trust policy and isolation strategy.
-- [ ] Do not transmit microphone/audio content or telemetry without explicit user consent.
-- [ ] Show a visible recording/microphone-active state and clear permissions.
-- [ ] Sanitize logs so private paths and audio metadata are not leaked unnecessarily.
-- [ ] Validate C ABI pointers, lengths, nullability, enum values, string encoding and buffer capacities.
-- [ ] Define error categories and stable machine-readable error codes; do not rely solely on free-form strings.
-- [ ] Add fuzzing, sanitizers, race tests and malformed-state tests.
-- [ ] Define licensing compliance for codecs, plugin SDKs, impulse responses and bundled presets.
+- [ ] التعامل مع الوسائط المستوردة وبياناتها الوصفية على أنها مدخلات غير موثوقة.
+- [ ] فرض حدود لحجم الملفات ومدتها وعدد القنوات ومعدل العينات وعدد الكتل وطول البيانات الوصفية وحجم الناتج بعد فك الضغط.
+- [ ] اختبار عشوائي Fuzzing للمحللات وفاكّات الترميز وملفات WAV/AIFF/FLAC/MP3/Ogg/Opus والحاويات المشوهة.
+- [ ] منع اجتياز المسارات وحدود الروابط الرمزية وأسماء الملفات المؤقتة غير الآمنة أثناء الاستيراد/التصدير.
+- [ ] عدم تحميل إضافات غير موثوقة داخل العملية دون سياسة ثقة وعزل صريحة.
+- [ ] عدم إرسال محتوى الميكروفون/الصوت أو بيانات القياس عن بعد دون موافقة المستخدم الصريحة.
+- [ ] إظهار مؤشر واضح للتسجيل/نشاط الميكروفون والأذونات.
+- [ ] تنقية السجلات لمنع تسريب المسارات الخاصة وبيانات الصوت غير الضرورية.
+- [ ] التحقق من مؤشرات C ABI وأطوالها وقبول null وقيم enum وترميز النص وسعات المخازن.
+- [ ] تعريف فئات أخطاء ورموز مستقرة قابلة للقراءة آلياً؛ لا يكفي الاعتماد على رسائل نصية حرة.
+- [ ] إضافة Fuzzing وSanitizers واختبارات سباقات وحالات محفوظة مشوهة.
+- [ ] تعريف الامتثال للتراخيص الخاصة بالترميزات وSDK الإضافات والاستجابات النبضية والإعدادات المسبقة المرفقة.
 
-## 14. Diagnostics and observability
+## 14. التشخيص وقابلية الرصد
 
-- [ ] Unified audio diagnostics panel: device, backend, sample rate, channels, buffer period, latency, callback load, underruns and recovery state.
-- [ ] Per-voice diagnostics: source, state, priority, audibility, cursor, decoder status and memory reservation.
-- [ ] Mixer graph diagnostics: routing, cycles, sends, sidechains, bus latency and active DSP.
-- [ ] Per-effect CPU and latency metrics.
-- [ ] Per-track/bus/master peak, true peak, RMS and loudness meters.
-- [ ] Recording diagnostics: input level, clipping, dropouts, drift, disk throughput and recovery file status.
-- [ ] Streaming diagnostics: buffer occupancy, decode latency, starvation and cache hit/miss.
-- [ ] Structured event codes with timestamps in engine frames and wall-clock time.
-- [ ] Export/import reports with reproducible settings and source hashes.
-- [ ] Diagnostic snapshots that can be attached to bug reports without including raw user audio by default.
-- [ ] Counters must be thread-safe, bounded and cheap; aggregation/formatting belongs off the callback.
+- [ ] لوحة تشخيص صوت موحدة: الجهاز والواجهة الخلفية ومعدل العينات والقنوات وفترة المخزن والتأخير وحمل callback وunderrun وحالة الاستعادة.
+- [ ] تشخيص لكل صوت: المصدر والحالة والأولوية وقابلية السماع والمؤشر وحالة فك الترميز وحجز الذاكرة.
+- [ ] تشخيص مخطط المكساج: التوجيه والدورات والإرسالات والقنوات الجانبية وتأخير الناقلات وDSP النشط.
+- [ ] مقاييس المعالج والتأخير لكل مؤثر.
+- [ ] عدادات القمة والقمة الحقيقية وRMS وارتفاع الصوت لكل مسار/ناقل/ماستر.
+- [ ] تشخيص التسجيل: مستوى الإدخال والقص والانقطاعات والانجراف ومعدل القرص وحالة ملف الاستعادة.
+- [ ] تشخيص البث: امتلاء المخزن وتأخير فك الترميز والنفاد وإصابة/إخفاق المخبأ.
+- [ ] رموز أحداث منظمة بطوابع زمنية وفق إطارات المحرك والزمن الفعلي.
+- [ ] تقارير استيراد/تصدير تتضمن إعدادات قابلة لإعادة الإنتاج وبصمات المصادر.
+- [ ] لقطات تشخيص يمكن إرفاقها ببلاغات الأخطاء دون تضمين الصوت الخام للمستخدم افتراضياً.
+- [ ] يجب أن تكون العدادات آمنة للخيوط ومحدودة ورخيصة؛ يتم التجميع والتنسيق خارج callback.
 
-## 15. Testing and acceptance strategy
+## 15. استراتيجية الاختبار ومعايير القبول
 
-Existing tests are a useful base: standalone/no-device playback, PCM output, voice state/ownership, queues, scheduling, gapless transitions, concurrency, memory admission, spatial behavior, automation, playback snapshots/history, waveform editing, DSP processing, device interruption and quality diagnostics are represented in the inspected test sources.
+تمثل الاختبارات الحالية أساساً مفيداً؛ إذ تظهر في ملفات الاختبار اختبارات التشغيل المستقل/دون جهاز، وإخراج PCM، وحالة الصوت وملكيته، والطوابير والجدولة والانتقالات دون فجوات والتزامن وقبول الذاكرة والسلوك المكاني والأتمتة ولقطات/سجل التشغيل وتحرير الموجة ومعالجة DSP ومقاطعة الجهاز وتشخيص الجودة.
 
-The test suite must be expanded into layers:
+يجب توسيع الاختبارات إلى الطبقات التالية:
 
-### 15.1 Unit tests
+### 15.1 اختبارات الوحدة
 
-- [ ] Every DSP effect: impulse response, frequency response, stability, clipping, denormals, NaN/Inf and reset.
-- [ ] Mixer graph: hierarchy, sends, sidechains, mute/solo, cycle rejection and transactional replacement.
-- [ ] Automation: every curve, parameter type, mode and invalid target.
-- [ ] Session model: serialization, migration, identity, references and validation.
-- [ ] Timeline: frame conversion, clip edits, crossfades, snap, tempo map and edge boundaries.
-- [ ] Recording: file finalization, interrupted writes, channel mapping and dropout markers.
-- [ ] Import/export: format fixtures, malformed files, metadata, multichannel and round-trip checks.
-- [ ] Metering: known calibrated test vectors and loudness conformance.
-- [ ] Plugin host: scan failure, missing plugin, crash isolation, state corruption and latency reporting.
+- [ ] كل مؤثر DSP: استجابة النبضة والتردد والاستقرار والقص والأعداد غير الطبيعية وNaN/Inf وإعادة الضبط.
+- [ ] مخطط المكساج: التسلسل الهرمي والإرسالات والقنوات الجانبية والكتم/العزل ورفض الدورات والاستبدال الذري.
+- [ ] الأتمتة: كل منحنى ونوع معامل ووضع وهدف غير صالح.
+- [ ] نموذج الجلسة: التسلسل والترحيل والهوية والمراجع والتحقق.
+- [ ] الخط الزمني: تحويل الإطارات وتحرير المقاطع والتلاشي المتقاطع والالتقاط وخريطة الإيقاع وحدود الأطراف.
+- [ ] التسجيل: إنهاء الملفات والكتابة المنقطعة وتوزيع القنوات وعلامات الانقطاع.
+- [ ] الاستيراد/التصدير: عينات الصيغ والملفات المشوهة والبيانات الوصفية وتعدد القنوات واختبارات الذهاب والإياب.
+- [ ] القياس: متجهات اختبار معايرة معروفة ومطابقة ارتفاع الصوت.
+- [ ] مضيف الإضافات: فشل الفحص والإضافة المفقودة وعزل الانهيار وتلف الحالة والإبلاغ عن التأخير.
 
-### 15.2 Integration tests
+### 15.2 اختبارات التكامل
 
-- [ ] Project creation → import audio → edit session → save → close → reopen → render.
-- [ ] Asset rename/move → relink → session remains intact.
-- [ ] Record → take selection → comp → mix → export.
-- [ ] Scene AudioSource → Level 6 runtime → Level 7 playback → device loss/recovery.
-- [ ] Spatial audio consumes scene/listener snapshots without accessing ECS internals.
-- [ ] Level 8 linked A/V timeline → seek/edit/render with sync verification.
-- [ ] Level 9 system/microphone capture → Level 8 edit → Level 7 mix/export.
-- [ ] Level 10 editor UI invokes domain commands and displays real engine state.
-- [ ] Level 11 command/permission/history integration for destructive and export operations.
+- [ ] إنشاء مشروع ← استيراد صوت ← تحرير جلسة ← حفظ ← إغلاق ← إعادة فتح ← تصيير.
+- [ ] إعادة تسمية/نقل أصل ← إعادة ربطه ← بقاء الجلسة سليمة.
+- [ ] تسجيل ← اختيار لقطة ← تجميع ← مكساج ← تصدير.
+- [ ] AudioSource في المشهد ← Runtime المستوى 6 ← تشغيل المستوى 7 ← فقد الجهاز/استعادته.
+- [ ] استهلاك الصوت المكاني لقطات المشهد/المستمع دون الوصول إلى تفاصيل ECS الداخلية.
+- [ ] خط زمني A/V مترابط في المستوى 8 ← بحث/تحرير/تصيير مع التحقق من المزامنة.
+- [ ] التقاط النظام/الميكروفون في المستوى 9 ← تحرير المستوى 8 ← مكساج/تصدير المستوى 7.
+- [ ] واجهة المستوى 10 تستدعي أوامر النطاق وتعرض حالة المحرك الحقيقية.
+- [ ] تكامل أوامر/أذونات/سجل المستوى 11 للعمليات الهدّامة والتصدير.
 
-### 15.3 Real-time and stress tests
+### 15.3 اختبارات الزمن الحقيقي والضغط
 
-- [ ] Prove zero allocations and zero deallocations in callback under every supported graph configuration.
-- [ ] Run concurrent command producers while rendering and while devices restart.
-- [ ] Stress maximum voices, buses, effects, automation lanes, tracks and streaming decoders.
-- [ ] Stress queue saturation and verify explicit rejection/deferral behavior.
-- [ ] Run long-duration playback/recording and verify no drift, leaks or unbounded memory growth.
-- [ ] Inject disk stalls, decoder errors, device loss, CPU contention and shutdown races.
-- [ ] Measure p99 callback budget and glitch counts on reference hardware.
+- [ ] إثبات عدم حدوث تخصيص أو تحرير ذاكرة داخل callback في كل تكوين مخطط مدعوم.
+- [ ] تشغيل منتجي أوامر متزامنين أثناء التصيير وأثناء إعادة تشغيل الأجهزة.
+- [ ] الضغط على الحد الأقصى للأصوات والناقلات والمؤثرات ومسارات الأتمتة والمسارات وفاكّات تدفق الصوت.
+- [ ] الضغط على امتلاء الطوابير والتحقق من الرفض/التأجيل الصريح.
+- [ ] تشغيل/تسجيل طويل والتحقق من عدم الانجراف أو التسرب أو النمو غير المحدود للذاكرة.
+- [ ] حقن تأخر القرص وأخطاء فك الترميز وفقد الجهاز وتنافس المعالج وسباقات الإغلاق.
+- [ ] قياس ميزانية callback عند p99 وعدد التقطعات على أجهزة مرجعية.
 
-### 15.4 Platform and compatibility matrix
+### 15.4 مصفوفة المنصات والتوافق
 
-- [ ] Windows x64: device enumeration, shared/exclusive modes where supported, hot-plug, loopback and recording.
-- [ ] Android arm64: low-latency output/input, lifecycle suspension, permission handling, 16 KB page compatibility and battery/thermal behavior.
-- [ ] Apple platforms: CoreAudio device changes, input permissions and native channel layouts if officially supported.
-- [ ] Linux: supported ALSA/PipeWire configuration and device lifecycle if officially supported.
-- [ ] Headless/offline mode: deterministic render with no physical device.
-- [ ] Every platform uses the same behavioral conformance tests; platform-specific tests supplement rather than replace them.
+- [ ] Windows x64: تعداد الأجهزة والأوضاع المشتركة/الحصرية حيث تدعمها المنصة والتوصيل والفصل والتقاط loopback والتسجيل.
+- [ ] Android arm64: تشغيل/إدخال منخفض التأخير وتعليق دورة الحياة والأذونات وتوافق صفحات ELF بحجم 16 KB وسلوك البطارية/الحرارة.
+- [ ] منصات Apple: تغير أجهزة CoreAudio وأذونات الإدخال وتخطيطات القنوات الأصلية إذا كانت مدعومة رسمياً.
+- [ ] Linux: تكوين ALSA/PipeWire المدعوم ودورة حياة الجهاز إذا كان مدعوماً رسمياً.
+- [ ] الوضع دون واجهة/دون جهاز: تصيير حتمي دون جهاز مادي.
+- [ ] استخدام اختبارات السلوك والمطابقة نفسها على كل منصة؛ وتكمل الاختبارات الخاصة بالمنصة تلك الاختبارات ولا تستبدلها.
 
-## 16. Prioritized implementation roadmap
+## 16. خارطة التنفيذ حسب الأولوية
 
-This order addresses architecture and data safety before adding large numbers of effects or UI panels.
+يعالج هذا الترتيب العقود المعمارية وسلامة البيانات قبل إضافة أعداد كبيرة من المؤثرات أو لوحات الواجهة.
 
-### P0 — Correctness and architecture contracts
+### P0 — الصحة والعقود المعمارية
 
-- [ ] Publish Level 7 README and system ownership/dependency map.
-- [ ] Resolve build-target duplication and install/export correctness.
-- [ ] Formalize callback/thread/lifecycle/clock contracts.
-- [ ] Define the versioned AudioSession and asset-reference contracts.
-- [ ] Define Level 6 lifecycle and Level 8 timeline synchronization contracts.
-- [ ] Define recording architecture and device input backend requirements.
-- [ ] Add build/install/ABI conformance tests.
+- [ ] نشر README للمستوى 7 وخريطة ملكية الأنظمة واعتمادياتها.
+- [ ] حل ازدواج أهداف البناء وصحة install/export.
+- [ ] توثيق عقود callback والخيوط ودورة الحياة والساعة.
+- [ ] تعريف عقود AudioSession ومراجع الأصول ذات الإصدارات.
+- [ ] تعريف عقد دورة حياة المستوى 6 ومزامنة الخط الزمني للمستوى 8.
+- [ ] تعريف معمارية التسجيل ومتطلبات واجهة إدخال الأجهزة.
+- [ ] إضافة اختبارات مطابقة البناء والتثبيت وABI.
 
-### P1 — Workstation data foundation
+### P1 — أساس بيانات محطة العمل
 
-- [ ] Implement persistent AudioSession, tracks, clips, buses, sends, markers and automation.
-- [ ] Implement non-destructive clip editing and transactional undo/redo.
-- [ ] Integrate Level 2 asset IDs, metadata, relinking and waveform cache.
-- [ ] Add autosave, crash recovery and recording recovery.
-- [ ] Add timeline clock and tempo/meter map.
+- [ ] تنفيذ AudioSession دائم والمسارات والمقاطع والناقلات والإرسالات والعلامات والأتمتة.
+- [ ] تنفيذ تحرير غير هدّام للمقاطع وتراجع/إعادة ذريين.
+- [ ] دمج معرفات أصول المستوى 2 وبياناتها الوصفية وإعادة ربطها ومخبأ الموجة.
+- [ ] إضافة الحفظ التلقائي والاستعادة بعد الانهيار واستعادة التسجيل.
+- [ ] إضافة ساعة الخط الزمني وخريطة الإيقاع/الميزان.
 
-### P2 — Recording and editing workflow
+### P2 — التسجيل والتحرير
 
-- [ ] Implement input device enumeration/capture and monitoring.
-- [ ] Implement latency measurement/compensation and dropout detection.
-- [ ] Implement take lanes, punch/loop recording and comping.
-- [ ] Complete core clip edit operations, crossfades, fades and slip/slide/ripple modes.
-- [ ] Add spectral analysis and safe destructive processing.
+- [ ] تنفيذ تعداد أجهزة الإدخال والتقاط الصوت ومراقبته.
+- [ ] تنفيذ قياس التأخير وتعويضه واكتشاف الانقطاعات.
+- [ ] تنفيذ طبقات اللقطات والتسجيل المثقوب/الدائري والتجميع.
+- [ ] استكمال عمليات تحرير المقاطع الأساسية والتلاشي المتقاطع والتلاشي وأنماط الانزلاق/التحريك/التموج.
+- [ ] إضافة التحليل الطيفي والمعالجة الهدّامة الآمنة.
 
-### P3 — Professional mixer and automation
+### P3 — المكساج الاحترافي والأتمتة
 
-- [ ] Complete sends/returns, sidechains, channel strips, VCA and solo modes.
-- [ ] Add automation modes and curve types.
-- [ ] Add true-peak/loudness/phase metering.
-- [ ] Add latency reporting and plugin delay compensation.
-- [ ] Add mix snapshots and reference workflow.
+- [ ] استكمال الإرسال/الإرجاع والقنوات الجانبية وشرائط القنوات وVCA وأوضاع العزل.
+- [ ] إضافة أوضاع الأتمتة وأنواع المنحنيات.
+- [ ] إضافة قياس القمة الحقيقية وارتفاع الصوت والطور.
+- [ ] إضافة الإبلاغ عن التأخير وتعويض تأخير الإضافات.
+- [ ] إضافة لقطات المكساج وسير العمل المرجعي.
 
-### P4 — Mastering, extensibility and production delivery
+### P4 — الماسترينغ والتوسعة والتسليم الإنتاجي
 
-- [ ] Complete mastering chain, dither and loudness validation.
-- [ ] Implement offline stem/region/master rendering and export verification.
-- [ ] Decide and implement plugin ABI/host strategy.
-- [ ] Add presets, batch processing and reusable templates.
-- [ ] Complete codec/format compatibility and licensing matrix.
+- [ ] استكمال سلسلة الماسترينغ وDither والتحقق من ارتفاع الصوت.
+- [ ] تنفيذ تصيير المسارات المنفصلة/المناطق/الماستر والتحقق من التصدير.
+- [ ] اتخاذ قرار استراتيجية ABI/مضيف الإضافات وتنفيذها.
+- [ ] إضافة الإعدادات المسبقة والمعالجة الدفعية والقوالب القابلة لإعادة الاستخدام.
+- [ ] استكمال مصفوفة توافق الصيغ والتراخيص.
 
-### P5 — Platform qualification and advanced audio
+### P5 — تأهيل المنصات والصوت المتقدم
 
-- [ ] Qualify Android low-latency backend and input capture.
-- [ ] Qualify Apple/Linux backends if in product scope.
-- [ ] Add advanced spatial/room/portal acoustics and adaptive music.
-- [ ] Add advanced restoration, time-stretch, pitch and spectral tools.
-- [ ] Run long-duration, hardware, performance and recovery qualification.
+- [ ] تأهيل واجهة Android منخفضة التأخير والتقاط الإدخال.
+- [ ] تأهيل واجهات Apple/Linux إذا كانت ضمن نطاق المنتج.
+- [ ] إضافة صوت مكاني/غرف/بوابات متقدم وموسيقى تكيفية.
+- [ ] إضافة ترميم متقدم وتمديد زمن وتغيير طبقة وأدوات طيفية.
+- [ ] تنفيذ تأهيل طويل المدة وعلى الأجهزة والأداء والاستعادة.
 
-## 17. Definition of done
+## 17. تعريف اكتمال الوظيفة
 
-A capability is not complete because a class, header, UI panel or CMake target exists. Each feature is complete only when all applicable criteria are met:
+لا تُعد الوظيفة مكتملة لمجرد وجود صنف أو ترويسة أو لوحة واجهة أو هدف CMake. لا تكتمل أي ميزة إلا عند تحقق المعايير المنطبقة التالية:
 
-1. A clear owning system and documented public contract exist.
-2. The implementation performs the real operation on real audio/session data.
-3. Invalid input, capacity exhaustion, device loss and failure paths are handled.
-4. Threading and real-time constraints are respected.
-5. Persistence, undo/redo and recovery are implemented where the operation changes project data.
-6. Diagnostics expose meaningful state and actionable errors.
-7. Unit and integration tests verify both success and failure paths.
-8. Performance is measured against a stated budget.
-9. Build, install and supported-platform behavior are verified.
-10. Cross-level consumers use the owning public API rather than copied or private implementation details.
+1. وجود نظام مالك واضح وعقد عام موثق.
+2. تنفيذ العملية الحقيقية على بيانات صوت/جلسة حقيقية.
+3. معالجة المدخلات غير الصالحة ونفاد السعة وفقد الجهاز ومسارات الفشل.
+4. احترام قيود الخيوط والزمن الحقيقي.
+5. تنفيذ الحفظ والتراجع/الإعادة والاستعادة عندما تغير العملية بيانات المشروع.
+6. إظهار التشخيصات لحالة مفيدة وأخطاء قابلة للتصرف.
+7. اختبار مسارات النجاح والفشل باختبارات وحدة وتكامل.
+8. قياس الأداء مقارنة بميزانية معلنة.
+9. التحقق من البناء والتثبيت والسلوك على المنصات المدعومة.
+10. استخدام المستهلكين عبر المستويات الواجهة العامة للنظام المالك، لا نسخاً أو تفاصيل تنفيذ خاصة.
 
-## 18. Source files inspected for this baseline
+## 18. ملفات المصدر التي فُحصت لهذا الخط الأساسي
 
-The following repository files were directly inspected on `main` and informed the present/partial findings:
+الملفات التالية فُحصت مباشرة على الفرع `main` وأسهمت في تحديد العناصر الموجودة/الجزئية:
 
 - `CMakeLists.txt`
 - `Levels/Level_7_Audio_Engine_and_Audio_Workstation/CMakeLists.txt`
@@ -717,4 +721,4 @@ The following repository files were directly inspected on `main` and informed th
 - `Levels/Level_8_Video_Editing_Studio/AudioVideoSynchronization/CMakeLists.txt`
 - `Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/CMakeLists.txt`
 
-**Audit boundary:** this baseline is grounded in the files above and the repository root README/build graph. A follow-up implementation audit should enumerate every file under Level 7 and the relevant Level 2/3/5/6/8/9/10/11 consumers, then map each checklist item to exact source path, defect/evidence, implementation change and test. Items marked missing/not evidenced must not be declared absent until that exhaustive tree-level pass is complete.
+**حدود هذا التدقيق:** يستند هذا الخط الأساسي إلى الملفات المذكورة أعلاه وإلى README الجذر ومخطط البناء في المستودع. يجب أن تتضمن جولة التدقيق التالية تعداداً لكل ملف تحت المستوى 7 والمستهلكين ذوي الصلة في المستويات 2 و3 و5 و6 و8 و9 و10 و11، ثم ربط كل بند بمسار المصدر الدقيق والدليل/الخلل والتعديل واختباره. لا يجوز إعلان البنود المصنفة «غير مثبت/لم يظهر» غائبة قبل إتمام هذا الفحص الشامل لشجرة الملفات.
