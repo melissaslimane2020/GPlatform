@@ -107,7 +107,12 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     add_executable(GPlatformAudioStandaloneTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioStandaloneTests.cpp"
     )
-    target_link_libraries(GPlatformAudioStandaloneTests PRIVATE GPlatformAudio)
+    # Native C++ API comes from the static engine; the C ABI is consumed only
+    # through its designated shared scripting library.
+    target_link_libraries(GPlatformAudioStandaloneTests PRIVATE
+        GPlatformAudio
+        GPlatformAudioScripting
+    )
     if(MSVC)
         target_compile_options(GPlatformAudioStandaloneTests PRIVATE /UNDEBUG)
     else()
