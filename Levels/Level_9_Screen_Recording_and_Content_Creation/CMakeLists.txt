@@ -26,7 +26,6 @@ target_link_libraries(GPlatformScreenRecorder
         mfreadwrite
         mfuuid
         ole32
-        propsys
         uuid
 )
 
