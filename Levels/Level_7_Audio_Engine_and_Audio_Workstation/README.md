@@ -82,7 +82,7 @@ After configuring with both test options enabled, run the core suites by CTest n
 
 ```sh
 ctest --test-dir build/audio -C Release --output-on-failure \
-  -R 'GPlatform\.(AudioStandalone|AudioCaptureContract|AudioDSP|AudioMixing|AudioAutomation|AudioDeviceRecovery|AudioQualityDiagnostics)'
+  -R 'GPlatform\.(AudioStandalone|AudioCaptureContract|AudioDeviceBackendContract|AudioDSP|AudioMixing|AudioAutomation|AudioDeviceRecovery|AudioQualityDiagnostics)'
 ```
 
 Run the workstation session/workspace suites separately:
@@ -127,6 +127,7 @@ In particular:
 - [Audio integration product requirements](Integrations/README.md)
 - [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
 - [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
+- [Platform-neutral audio device backend contract](DOC/AUDIO_DEVICE_BACKEND_CONTRACT.md)
 - [Third-party miniaudio license notice](../../ThirdPartyNotices/miniaudio-LICENSE.txt)
 
 ## Verification and change acceptance
