@@ -702,6 +702,8 @@ public:
     [[nodiscard]] AudioDspRuntimeStats GetBusDspRuntimeStats(const std::string& name) const noexcept;
     // Scans post-DSP PCM blocks for click-like jumps, clipping, invalid samples and silence.
     [[nodiscard]] AudioQualityDiagnosticsStats GetBusQualityDiagnosticsStats(const std::string& name) const noexcept;
+    [[nodiscard]] AudioStutterStats GetBusStutterStats(const std::string& name) const noexcept;
+    [[nodiscard]] AudioStutterStats GetTimelineStutterStats() const noexcept;
     [[nodiscard]] bool ReadPcmFrames(float* output, std::uint64_t frameCount, std::uint64_t& framesRead) noexcept;
     // External timeline PCM source. Replacing/clearing waits for in-flight callbacks on the control thread.
     [[nodiscard]] bool SetTimelinePcmCallback(AudioPcmCallback callback, void* context) noexcept;
