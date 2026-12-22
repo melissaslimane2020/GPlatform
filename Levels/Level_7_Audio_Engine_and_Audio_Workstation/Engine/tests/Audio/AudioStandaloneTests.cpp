@@ -80,6 +80,14 @@ namespace
 int main()
 {
     using namespace GPlatform::Audio;
+    {
+        AudioClockMapping mapping{AudioClockDomain::WorkstationTimeline, AudioClockDomain::EngineMix, 48000, 44100, 48000, 44100};
+        std::uint64_t mapped = 0;
+        assert(mapping.MapSourceToTarget(96000, mapped) && mapped == 88200);
+        assert(mapping.MapTargetToSource(88200, mapped) && mapped == 96000);
+        AudioClockPosition timeline{AudioClockDomain::WorkstationTimeline, 48000, 48000, true};
+        assert(timeline.Seconds() == 1.0 && !ConvertAudioFrameDelta(1, 0, 48000, mapped));
+    }
 
     // Waveform data is measured from actual interleaved PCM and kept per channel.
     {
@@ -358,6 +366,18 @@ int main()
     config.maxVoices = 1;
     assert(engine.Initialize(config));
     assert(engine.IsInitialized());
+    {
+        const auto clocks = engine.GetClockSnapshot();
+        assert(clocks.engineMix.available && clocks.engineMix.domain == AudioClockDomain::EngineMix);
+        assert(!clocks.deviceOutput.available && clocks.deviceOutput.domain == AudioClockDomain::DeviceOutput);
+        const auto before = clocks.engineMix.framePosition;
+        std::vector<float> renderedClockBlock(32u * config.channels, 0.0f);
+        std::uint64_t clockFramesRead = 0;
+        assert(engine.ReadPcmFrames(renderedClockBlock.data(), 32, clockFramesRead) && clockFramesRead == 32);
+        const auto after = engine.GetClockSnapshot();
+        assert(after.engineMix.framePosition >= before + 32 && after.deviceOutput.framePosition == 0);
+        assert(engine.GetTimelineMixFramePosition() >= 32);
+    }
     // The timeline source has a bounded SPSC PCM ring. A full ring rejects
     // excess frames without overwriting unread audio; an empty ring is zero-filled.
     {
@@ -1361,6 +1381,10 @@ int main()
     assert(sourceFormat.IsValid());
     assert(sourceFormat.sampleFormat == AudioSampleFormat::Signed16);
     assert(sourceFormat.sampleRate == 48000 && sourceFormat.channels == 2);
+    AudioSourceClockSnapshot sourceClock{};
+    assert(voice.GetSourceClockSnapshot(sourceClock));
+    assert(sourceClock.source.available && sourceClock.source.domain == AudioClockDomain::AudioSource);
+    assert(sourceClock.source.sampleRate == sourceFormat.sampleRate && sourceClock.engineMixSampleRate == engine.GetSampleRate());
     const AudioFormatInfo outputFormat = engine.GetOutputFormat();
     assert(outputFormat.IsValid());
     assert(outputFormat.sampleFormat == AudioSampleFormat::Float32);
