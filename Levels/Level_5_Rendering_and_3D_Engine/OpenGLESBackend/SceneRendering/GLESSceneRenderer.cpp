@@ -304,7 +304,13 @@ void GLESSceneRenderer::RemoveMeshAsset(const std::string& id) noexcept {
 }
 void GLESSceneRenderer::RemoveMaterialAsset(const std::string& id) noexcept {
     if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
-    auto it=m_impl->materials.find(id); if(it!=m_impl->materials.end()){m_impl->DeleteTexture(it->second.embeddedTexture);m_impl->materials.erase(it);}
+    auto it=m_impl->materials.find(id); if(it!=m_impl->materials.end())m_impl->materials.erase(it);
+    const auto cpu=m_impl->materialAssets.find(id);
+    if(cpu!=m_impl->materialAssets.end()&&cpu->second.textureGuid==id+".__embedded_diffuse") {
+        auto texture=m_impl->textures.find(cpu->second.textureGuid);
+        if(texture!=m_impl->textures.end()){m_impl->DeleteTexture(texture->second);m_impl->textures.erase(texture);}
+        m_impl->textureAssets.erase(cpu->second.textureGuid);
+    }
     m_impl->materialAssets.erase(id);
 }
 void GLESSceneRenderer::RemoveTextureAsset(const std::string& id) noexcept {
@@ -316,7 +322,7 @@ void GLESSceneRenderer::ClearAssets() noexcept {
     if(!m_impl)return; std::lock_guard lock(m_impl->mutex);
     for(auto& x:m_impl->meshes)m_impl->DeleteMesh(x.second); m_impl->meshes.clear();
     for(auto& x:m_impl->textures)m_impl->DeleteTexture(x.second); m_impl->textures.clear();
-    for(auto& x:m_impl->materials)m_impl->DeleteTexture(x.second.embeddedTexture); m_impl->materials.clear();
+    m_impl->materials.clear();
     m_impl->meshAssets.clear();m_impl->textureAssets.clear();m_impl->materialAssets.clear();
 }
 
