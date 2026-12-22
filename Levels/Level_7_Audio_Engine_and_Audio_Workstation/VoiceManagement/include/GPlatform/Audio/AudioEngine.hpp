@@ -611,6 +611,11 @@ struct AudioVoicePriorityDispatch {
     std::uint64_t requestId = 0;
     AudioVoice voice;
 };
+// Engine control methods and Shutdown are synchronized and may run concurrently
+// while this AudioEngine object remains alive. The wrapper object's destruction must
+// be externally synchronized with all member calls, as required by C++ object lifetime.
+// AudioVoice handles retain their own state, may outlive this wrapper, and are invalidated
+// by Shutdown/destruction; they never extend the engine's operational lifetime.
 class AudioEngine final {
 public:
     AudioEngine();

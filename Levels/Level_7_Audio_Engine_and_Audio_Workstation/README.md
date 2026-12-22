@@ -146,3 +146,8 @@ A documentation update is not evidence that implementation or hardware qualifica
 ## Microphone permissions and privacy
 
 The normative cross-platform policy is [DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md](DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md). It defines just-in-time user intent, OS authorization, fail-closed denial/revocation handling, visible capture state, data minimization, and the platform support gate. Current implementation status is intentionally explicit: `Engine/AudioCaptureStream` provides Windows/WASAPI capture only; macOS, iOS, Android, Linux and Web microphone providers and their native permission handshakes are not implemented. Android playback support is not microphone-capture support. `AudioCaptureStream::Start` opens a stream and does not display a permission prompt, so callers must enforce the documented authorization flow before calling it.
+
+
+## Runtime safety contracts
+
+- [Audio handle ownership, concurrency, and engine lifetime](DOC/AUDIO_HANDLE_OWNERSHIP_AND_LIFETIME.md)

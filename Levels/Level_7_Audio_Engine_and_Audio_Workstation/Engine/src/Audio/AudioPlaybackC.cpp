@@ -26,7 +26,7 @@ std::mutex gAudioEngineRegistryMutex;
 std::unordered_map<GpAudioPlaybackEngine*, std::shared_ptr<GpAudioPlaybackEngineState>> gAudioEngineRegistry;
 // Keep opaque token addresses stable for the process lifetime to prevent pointer ABA.
 std::vector<std::unique_ptr<GpAudioPlaybackEngine>> gAudioEngineTokens;
-std::shared_ptr<GpAudioPlaybackEngineState> AcquireEngine(GpAudioPlaybackEngine* handle) noexcept {
+std::shared_ptr<GpAudioPlaybackEngineState> AcquireEngine(GpAudioPlaybackEngine* handle) {
     if (!handle) return {};
     std::scoped_lock lock(gAudioEngineRegistryMutex);
     const auto it = gAudioEngineRegistry.find(handle);

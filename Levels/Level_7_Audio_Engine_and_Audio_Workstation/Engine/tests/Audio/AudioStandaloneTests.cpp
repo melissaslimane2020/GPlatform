@@ -983,6 +983,28 @@ int main()
         assert(lifecycle.activeVoices == 0);
     }
 
+    // A voice handle may outlive its AudioEngine wrapper without retaining
+    // the engine's operational lifetime or touching destroyed native resources.
+    {
+        AudioVoice survivingVoice;
+        {
+            AudioEngine temporaryEngine;
+            AudioEngineConfig temporaryConfig{};
+            temporaryConfig.noDevice = true;
+            temporaryConfig.maxBuses = 1;
+            temporaryConfig.timelineBufferFrames = 256;
+            assert(temporaryEngine.Initialize(temporaryConfig));
+            survivingVoice = temporaryEngine.PlayFile(wavePath);
+            assert(survivingVoice);
+            assert(survivingVoice.GetId() != 0);
+        }
+        assert(!survivingVoice);
+        assert(survivingVoice.GetId() == 0);
+        assert(survivingVoice.GetPlaybackState() == AudioPlaybackState::Invalidated);
+        assert(!survivingVoice.SetVolume(0.5f));
+        survivingVoice = {};
+    }
+
     // Cross-platform conformance contract. This exact test is compiled from
     // the shared audio source for Desktop and Android toolchains: source format,
     // configured float-mix format, transport state transitions, seeking, and
