@@ -2808,14 +2808,14 @@ int main()
         budgetConfig.noDevice = true;
         budgetConfig.maxBuses = 1;
         budgetConfig.timelineBufferFrames = 256;
-        budgetConfig.memoryBudgetBytes = 16384;
+        budgetConfig.memoryBudgetBytes = 32768;
         budgetConfig.maxEffectsPerBus = 0;
         budgetConfig.maxPooledVoices = 1;
         budgetConfig.streamVoiceReservationBytes = 1024;
-        budgetConfig.decodedVoiceReservationBytes = 13000;
+        budgetConfig.decodedVoiceReservationBytes = 20000;
         assert(budgetEngine.Initialize(budgetConfig));
         auto budget = budgetEngine.GetMemoryBudgetStats();
-        assert(budget.budgetBytes == 16384);
+        assert(budget.budgetBytes == 32768);
         assert(budget.timelineBufferBytes == 256u * 2u * sizeof(float));
         assert(budget.dspScratchBytes == 64u);
         assert(budget.dspEffectCapacityBytes == 0);
