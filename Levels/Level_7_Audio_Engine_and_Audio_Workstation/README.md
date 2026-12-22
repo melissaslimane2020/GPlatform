@@ -1,57 +1,125 @@
 # Level 7 — Audio Engine and Audio Workstation
 
-## Purpose and sole ownership
+## Purpose and ownership boundary
 
-Level 7 is the canonical owner of GPlatform's audio domain. It owns audio engine execution, DSP, mixing/routing, voice management, audio-specific automation, audio device recovery, audio quality diagnostics and the platform-independent audio workstation session model.
+Level 7 is the single owner of GPlatform's audio domain. It owns audio execution, signal processing, mixing, voices, audio-specific automation, device recovery, audio quality diagnostics, and the platform-independent workstation session model.
 
-Other levels consume Level 7's public contracts. They do not create duplicate audio engines, mixers, voice managers, device managers, audio session models or audio resource registries.
+The seven core audio systems are listed below. `Workstation/` is the additional System 90 project/session model, and `Integrations/` contains boundary adapters and product-level integration requirements; neither is counted as a core runtime audio system. These distinctions keep the seven-system inventory explicit without hiding real Level 7 modules.
 
-This README describes the current system ownership layout. The cross-level contract is normative at [INTEGRATION_CONTRACTS.md](INTEGRATION_CONTRACTS.md). The broader adapter/product requirements remain in [Integrations/README.md](Integrations/README.md).
+A consumer level may submit requests, retain documented opaque handles or immutable snapshots, and consume results through published contracts. It must not create a competing audio engine, mixer, voice allocator, device manager, audio session authority, or audio resource registry.
 
-## Systems in this level
+## Seven core systems
 
-| System | Ownership and responsibility |
-|---|---|
-| `Engine/` | Audio engine API, playback and the Level 7-owned `AudioCaptureStream` provider (device enumeration, microphone/loopback capture and timestamped PCM packets) |
-| `AudioDSP/` | Audio signal processing primitives and processing behavior |
-| `AudioMixing/` | Production mixer graph, routing, buses, sidechain, metering and mix/export operations |
-| `VoiceManagement/` | Audio voice/source allocation, concurrency limits and voice lifecycle |
-| `AudioAutomation/` | Audio parameter automation and safe delivery to audio controls |
-| `AudioDeviceRecovery/` | Audio device loss/change detection, stream recovery and reconfiguration |
-| `AudioQualityDiagnostics/` | Signal/runtime quality measurements and diagnostics |
-| `Workstation/` | Project-bound, platform-independent and non-destructive audio workstation session/workspace model |
-| `Integrations/` | Audio-side adapters that expose Level 7 capabilities through other platform contracts without transferring domain ownership |
+| Core system | Canonical owner | Goal and responsibility | Build target / pattern | Direct dependencies |
+|---|---|---|---|---|
+| Audio engine and I/O | `Engine/` | Own engine initialization, playback/capture execution, stream/device interaction, timestamped capture packets, and the public audio service. | `GPlatformAudio` static library; C++20; platform backend selected by CMake; optional `GPlatformAudioScripting` shared C ABI and Android `GPlatformAndroidAudio`. | miniaudio headers; Foundation `MemoryResources`; `AudioDSP`; `AudioDeviceRecovery`; `AudioQualityDiagnostics`; native platform libraries. |
+| Audio DSP | `AudioDSP/` | Own reusable signal-processing primitives and DSP chain behavior. | `GPlatformAudioDSP` interface target; C++20; header-oriented module. | C++20 standard library; no engine or UI dependency. |
+| Audio mixing | `AudioMixing/` | Own mixer graph, buses, routing, sidechain, metering, gain flow, and mix/export operations. | `GPlatformAudioMixing` interface target; C++20; header-oriented module. | `GPlatform::AudioDSP`. |
+| Voice management | `VoiceManagement/` | Own voice/source allocation, concurrency limits, scheduling, stealing/virtualization policy, and voice lifecycle. | Source is compiled into `GPlatformAudio` from the VoiceManagement-owned translation unit; public engine header remains in this system's `include/` tree. | Audio engine private implementation context; Foundation audio memory contracts. |
+| Audio automation | `AudioAutomation/` | Own audio parameter automation semantics and safe delivery to audio controls. | `GPlatformAudioAutomation` interface target; C++20; header-oriented module. | C++20 standard library; no global command scheduler ownership. |
+| Audio device recovery | `AudioDeviceRecovery/` | Own device-change/loss state, recovery decisions, retry/reconfiguration state, and structured recovery outcomes. | `GPlatformAudioDeviceRecovery` static library; C++20. | C++20 standard library; called by the engine through its public target. |
+| Audio quality diagnostics | `AudioQualityDiagnostics/` | Own audio-specific quality measurements and diagnostic reporting without putting heavyweight work on the real-time callback. | `GPlatformAudioQualityDiagnostics` static library; C++20. | C++20 standard library; engine consumes its public target. |
 
-## Cross-level ownership
+### Supporting Level 7 modules
 
-| Consumer | Consumer owns | Level 7 provides |
+- **`Workstation/` (System 90):** owns the project-bound, platform-independent, non-destructive workstation session and workspace model. It does not own Studio widgets, application composition, or project persistence.
+- **`Integrations/`:** contains audio-side adapters and the broader integration/product requirements. Adapters translate public contracts; they do not take ownership of the integrated domain.
+- **`DOC/`:** contains qualification and operational specifications. Documentation does not certify a backend, codec, plug-in format, or device as supported.
+
+## Ownership across levels
+
+| Level | That level owns | Level 7 owns/provides |
 |---|---|---|
-| Level 2 — Project/Asset/Content | Project identity, canonical asset references, registry, import, metadata, dependency extraction, cooking and durable asset records | Audio runtime resource creation/use and audio-domain validation from Level 2-resolved content |
-| Level 6 — Game Runtime | Engine-wide lifecycle, game/session lifecycle, frame execution and input | Audio service, mixing, voices, audio clock/stream state and device recovery |
-| Level 8 — Video Editing | Video timeline/clips, video composition, audio/video synchronization policy and video/offline rendering | Audio sample execution, mixing, audio clock anchors and offline audio rendering service |
-| Level 9 — Screen Recording | Screen capture, frame timing, recording orchestration, video encoding/muxing and MP4 validation | Audio input stream/capture, PCM format and sample timestamps, device status/recovery |
-| Level 10 — Studio UI | Windows, widgets, interaction/presentation state and application composition | Workstation session/workspace model and audio services through public APIs |
-| Level 11 — Commands/Automation | Cross-level command permissions, dependency graph, durable history, transactional execution and scheduling | Typed audio operations, audio-specific automation semantics and safe parameter application |
+| Level 1 — Foundation | Generic memory, threading, diagnostics and platform primitives. | Audio-specific behavior built on approved Foundation contracts. |
+| Level 2 — Project, assets and content | Project identity/persistence, canonical asset references, registry, import, metadata, dependency extraction, cooking and durable derived-asset records. | Runtime audio resource use, decoding/playback behavior, audio validation and transient runtime caches for content resolved by Level 2. |
+| Level 6 — Game runtime | Engine-wide lifecycle, game/session lifecycle, frame execution, input and subsystem orchestration. | Audio service lifecycle internals, audio clock/stream state, mixing, voices, DSP and device recovery. |
+| Level 8 — Video editing | Video timeline/clips, composition, synchronization policy and video/offline rendering orchestration. | Audio samples, audio rendering/mixing, audio clock anchors and offline audio rendering service. |
+| Level 9 — Screen recording | Screen capture, frame timing, recording orchestration, video encoding/muxing and final container validation. | Audio capture stream, PCM format/timestamps, audio device status and recovery. |
+| Level 10 — Studio | Windows, widgets, interaction/presentation state and application composition. | Workstation session/workspace model and audio services through public APIs. |
+| Level 11 — Commands and automation | Cross-level permissions, dependency graph, durable command history, transactional execution and scheduling. | Typed audio operations, audio-specific automation semantics and safe parameter application. |
 
-The consumer owns its workflow and data model; Level 7 owns the audio behavior and runtime state. See the normative integration contract for call direction, lifecycle, clock domains, errors, thread rules, forbidden coupling and tests.
+The consumer owns its workflow and persistent data model; Level 7 owns audio behavior and runtime audio state. The normative call direction, timebase, lifetime, threading, failure, and verification rules are in [INTEGRATION_CONTRACTS.md](INTEGRATION_CONTRACTS.md).
 
-## Build and public API rules
+## Dependency and real-time rules
 
-- The Level 7 `CMakeLists.txt` is the owner-level build entry point and adds the system subdirectories.
-- Consumers must link the exporting public target and use owner-published include roots. They must not include private source paths or copy public headers.
-- Audio engine and Workstation public interfaces remain under their owning system's `include/` tree.
-- Audio provider adapters may live under `Integrations/`; consumer-specific workflow adapters belong to the consumer level.
-- No consumer may make Level 7 depend on its implementation. Cross-level target dependencies must remain acyclic.
-- Audio callbacks remain non-blocking and free of I/O, UI, command scheduling, unbounded allocation and waits.
+- The Level 7 root `CMakeLists.txt` is the only build entry point for these systems. It adds the system directories in dependency order; do not configure a child system as an independent repository project.
+- The principal dependency path is `AudioMixing -> AudioDSP`; `Engine -> AudioDSP + AudioDeviceRecovery + AudioQualityDiagnostics + Foundation MemoryResources`. Voice management is compiled as part of the engine implementation, not as a second engine library.
+- `Workstation` is a separate static library and does not make the audio engine depend on Studio UI or project-storage internals.
+- Consumers link exported targets (`GPlatform::Audio`, `GPlatform::AudioDSP`, `GPlatform::AudioMixing`, `GPlatform::AudioDeviceRecovery`, `GPlatform::AudioQualityDiagnostics`, `GPlatform::AudioWorkstation`, and the applicable automation target) and use owner-published include roots. They must not include private source paths or copy public headers.
+- Level 7 must not depend on consumer-level implementations. Cross-level target dependencies must remain acyclic.
+- Real-time callbacks must not perform file/network I/O, UI work, device discovery, command scheduling, blocking waits, unbounded allocation, or graph compilation. Control changes and expensive preparation use bounded non-blocking handoffs; queue-full and failure behavior must be observable.
+- Durable project identity remains a Level 2 concern. Runtime handles are scoped to their engine/context and must not be persisted as asset identifiers.
 
-## Platform qualification
+## Build and test commands
 
-The normative qualification protocol for physical devices/backends, audio containers and codecs, third-party plug-ins, accessibility and performance is [DOC/PLATFORM_QUALIFICATION.md](DOC/PLATFORM_QUALIFICATION.md).
+Run from the repository root with an installed C++20 toolchain, CMake, and the required miniaudio header dependency available to CMake. Use an out-of-source build directory.
 
-The protocol distinguishes implemented code from build-, runtime- and hardware-verified capabilities. A platform or format must not be advertised as supported until its evidence record passes the applicable gates. The presence of miniaudio or a platform-specific CMake branch is not proof of complete device qualification, and built-in DSP is not proof of a third-party plug-in host.
+### Standalone, cross-platform audio build with tests
 
-## Verification
+```sh
+cmake -S . -B build/audio \
+  -DGPLATFORM_AUDIO_ONLY_BUILD=ON \
+  -DGPLATFORM_BUILD_TESTS=ON \
+  -DGPLATFORM_AUDIO_BUILD_TESTS=ON
+cmake --build build/audio --config Release --parallel
+ctest --test-dir build/audio -C Release --output-on-failure
+```
 
-Unit tests belong to the system that owns the behavior. Cross-level tests must be explicitly labelled as integration tests and cover the matrix in [INTEGRATION_CONTRACTS.md](INTEGRATION_CONTRACTS.md).
+The audio-only profile configures Level 7 without the Windows editor/player and is the recommended first verification path for audio changes. To build without tests, set `GPLATFORM_BUILD_TESTS=OFF` and `GPLATFORM_AUDIO_BUILD_TESTS=OFF`.
 
-At minimum, changes affecting a boundary must verify ownership, public API use, lifetime, thread-safety, timebase conversion, cancellation, failure propagation, CMake direction and the relevant integration tests. Documentation alone does not certify implementation completion.
+### Focused test selection
+
+After configuring with both test options enabled, run the core suites by CTest name:
+
+```sh
+ctest --test-dir build/audio -C Release --output-on-failure \
+  -R 'GPlatform\.(AudioStandalone|AudioCaptureContract|AudioDSP|AudioMixing|AudioAutomation|AudioDeviceRecovery|AudioQualityDiagnostics)'
+```
+
+Run the workstation session/workspace suites separately:
+
+```sh
+ctest --test-dir build/audio -C Release --output-on-failure \
+  -R 'GPlatform\.AudioWorkstation(Session|Workspace)'
+```
+
+The seven core system test ownership is:
+
+| System | CTest test | Notes |
+|---|---|---|
+| Engine | `GPlatform.AudioStandalone`, `GPlatform.AudioCaptureContract` | Playback conformance and capture contract; the standalone suite also exercises engine/voice behavior. |
+| AudioDSP | `GPlatform.AudioDSP` | DSP chain tests. |
+| AudioMixing | `GPlatform.AudioMixing` | Mixer graph/routing tests. |
+| VoiceManagement | `GPlatform.AudioStandalone` | Voice behavior is compiled into the engine translation unit and verified through engine tests; it has no separate CMake test executable today. |
+| AudioAutomation | `GPlatform.AudioAutomation` | Automation behavior tests. |
+| AudioDeviceRecovery | `GPlatform.AudioDeviceRecovery` | Recovery state and lifecycle tests. |
+| AudioQualityDiagnostics | `GPlatform.AudioQualityDiagnostics` | Quality metric and diagnostic tests. |
+
+Workstation tests are `GPlatform.AudioWorkstationSession` and `GPlatform.AudioWorkstationWorkspace`. Do not claim a test exists for a system unless its target is actually registered by the relevant CMake configuration.
+
+### Full Windows product build
+
+The full editor/player configuration is Windows 10/11 x64 only. Configure from the repository root with the repository's supported dependency/toolchain setup and `-DGPLATFORM_BUILD_TESTS=ON`, then build and run CTest from that same out-of-source build directory. The standalone audio profile above is the portable Level 7-specific command and should not be replaced with an unverified platform-specific claim.
+
+## Platform and support qualification
+
+The presence of a platform branch or successful compilation is not proof of runtime or hardware support. Use [DOC/PLATFORM_QUALIFICATION.md](DOC/PLATFORM_QUALIFICATION.md) to record exact OS, architecture, compiler, dependency, backend, device/driver, negotiated stream format, test corpus, and evidence.
+
+In particular:
+- Windows, Apple, Android and Unix build/link paths are not automatically qualified hardware backends.
+- The current Android path must not be described as AAudio-qualified; the qualification document records the OpenSL ES path as partial and physical-device evidence as missing.
+- Do not advertise codec/container support based only on miniaudio being present. Decoder and encoder support are separate and require a format manifest and test corpus.
+- Do not advertise VST3, CLAP, LV2 or Audio Unit hosting unless an actual host/ABI and its isolation tests exist.
+- Accessibility and performance claims require the documented assistive-technology and benchmark evidence.
+
+## Related contracts and documents
+
+- [Cross-level ownership and integration contracts](INTEGRATION_CONTRACTS.md)
+- [Audio integration product requirements](Integrations/README.md)
+- [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
+
+## Verification and change acceptance
+
+For every change, verify the owning system's unit tests, public API and CMake dependency direction. For cross-level changes, also verify the relevant integration contract: provider/consumer, data authority, public surface, lifetime, thread rules, timebase, failure/cancellation, capability/version behavior and integration tests.
+
+A documentation update is not evidence that implementation or hardware qualification is complete. Record what was actually built, executed and qualified; never convert an unrun test or an untested platform into a passing claim.
