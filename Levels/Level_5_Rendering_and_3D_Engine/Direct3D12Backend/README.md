@@ -599,3 +599,41 @@ Direct3D 12 Backend جزء من منظومة، ولا يكتمل بمجرد نج
 ---
 
 **Direct3D 12 Backend — مسار عرض رسومي إنتاجي ضمن محرك GPlatform، مصمم للجودة والصحة والأداء والتكامل طويل الأمد.**
+
+
+---
+
+## 17. Implemented resource and pipeline entry points
+
+The current backend implementation exposes concrete Direct3D 12 operations through
+`D3D12Backend`:
+
+- `CreateTexture` creates 2D textures and texture arrays with explicit dimensions,
+  format, mip count, flags, heap type, and initial state. Upload and readback heaps
+  are restricted to the D3D12-required states and cannot be used with resource flags.
+- `CreateDescriptorHeap` creates typed CBV/SRV/UAV, sampler, RTV, or DSV heaps.
+  `GetDescriptor` validates heap generation and descriptor index and returns CPU
+  and, for shader-visible heaps, GPU handles.
+- `CreateShaderResourceView`, `CreateUnorderedAccessView`,
+  `CreateRenderTargetView`, and `CreateDepthStencilView` write typed views into
+  validated heap slots. `CreateSampler` writes sampler descriptors into sampler heaps.
+- `TransitionResource` records an explicit transition barrier on a caller-owned
+  graphics command list. The caller remains responsible for submitting that list
+  and supplying truthful before/after states.
+- `CreateGraphicsPipeline` and `CreateComputePipeline` create native PSOs from
+  validated-by-D3D12 native pipeline descriptions. PSO lifetime is owned by the
+  returned WRL `ComPtr`.
+
+Texture, buffer, and descriptor-heap handles share one monotonically allocated ID
+space and carry the device generation. Retiring resources or heaps used by submitted
+GPU work defers their release until the associated fence completes. The backend
+remains render-thread-affine, and native D3D12 objects/handles are an explicit
+backend extension rather than part of the cross-backend `IRenderBackend` contract.
+
+This API is an implemented resource foundation, not a claim that every production
+criterion in this specification is complete. In particular, automatic descriptor
+suballocation/recycling, descriptor-table/root-signature layout management, PSO
+caching, upload/readback staging workflows, cross-queue ownership transfers,
+swap-chain presentation, device-loss reconstruction, and a general GPU memory
+allocator remain separate work. Callers must not assume those services are supplied
+by these entry points.
