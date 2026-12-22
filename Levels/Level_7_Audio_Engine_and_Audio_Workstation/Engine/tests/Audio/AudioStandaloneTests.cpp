@@ -1419,6 +1419,53 @@ int main()
     assert(engine.StopVoiceGroup("dialogue") == 1);
     persistentGroupVoice = {};
 
+    // Tightening a rule while voices are active never retroactively stops them.
+    {
+        AudioPlaybackOptions liveOptions = completedOptions;
+        liveOptions.looping = true;
+        liveOptions.concurrencySource = "live-limit-change";
+        AudioVoice liveLimitFirst = engine.PlayFile(wavePath, liveOptions);
+        AudioVoice liveLimitSecond = engine.PlayFile(wavePath, liveOptions);
+        assert(liveLimitFirst && liveLimitSecond);
+        AudioConcurrencyRule tightenedRule{AudioConcurrencyScope::Source, "live-limit-change", 1,
+            AudioConcurrencyPolicy::RejectNew};
+        assert(engine.SetConcurrencyRule(tightenedRule));
+        assert(liveLimitFirst.IsPlaying() && liveLimitSecond.IsPlaying());
+        AudioVoice overLimitRequest = engine.PlayFile(wavePath, liveOptions);
+        assert(!overLimitRequest);
+        assert(liveLimitFirst.IsPlaying() && liveLimitSecond.IsPlaying());
+        assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Source, "live-limit-change"));
+        assert(liveLimitFirst.Stop() && liveLimitSecond.Stop());
+        liveLimitFirst = {};
+        liveLimitSecond = {};
+    }
+
+    // Replacing an active rule changes the next admission, not the current voice.
+    {
+        AudioPlaybackOptions liveOptions = completedOptions;
+        liveOptions.looping = true;
+        liveOptions.concurrencySource = "live-policy-change";
+        AudioVoice beforePolicy = engine.PlayFile(wavePath, liveOptions);
+        assert(beforePolicy);
+        AudioConcurrencyRule liveRule{AudioConcurrencyScope::Source, "live-policy-change", 1,
+            AudioConcurrencyPolicy::RejectNew};
+        assert(engine.SetConcurrencyRule(liveRule));
+        AudioVoice rejectedByNewRule = engine.PlayFile(wavePath, liveOptions);
+        assert(!rejectedByNewRule && beforePolicy.IsPlaying());
+
+        liveRule.policy = AudioConcurrencyPolicy::ReplaceOldest;
+        assert(engine.SetConcurrencyRule(liveRule));
+        AudioVoice replacementAfterUpdate = engine.PlayFile(wavePath, liveOptions);
+        assert(replacementAfterUpdate && !beforePolicy.IsPlaying());
+        assert(engine.RemoveConcurrencyRule(AudioConcurrencyScope::Source, "live-policy-change"));
+        AudioVoice afterRuleRemoval = engine.PlayFile(wavePath, liveOptions);
+        assert(afterRuleRemoval && replacementAfterUpdate.IsPlaying());
+        assert(replacementAfterUpdate.Stop() && afterRuleRemoval.Stop());
+        beforePolicy = {};
+        replacementAfterUpdate = {};
+        afterRuleRemoval = {};
+    }
+
     // Source and listener transforms carry position, orientation and velocity into native spatial playback.
     {
         AudioPlaybackOptions spatialOptions = completedOptions;
