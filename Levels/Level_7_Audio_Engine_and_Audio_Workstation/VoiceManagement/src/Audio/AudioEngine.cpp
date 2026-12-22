@@ -746,7 +746,11 @@ static void AudioEngineOutputNotificationCallback(
 static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     if (!state.outputContextInitialized) {
         const ma_result contextResult = ma_context_init(nullptr, 0, nullptr, &state.outputContext);
-        if (contextResult != MA_SUCCESS) return contextResult;
+        if (contextResult != MA_SUCCESS) {
+            if (contextResult == MA_ACCESS_DENIED)
+                state.deviceAccessGranted.store(false, std::memory_order_release);
+            return contextResult;
+        }
         state.outputContextInitialized = true;
     }
     ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
@@ -758,7 +762,11 @@ static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     deviceConfig.pUserData = &state;
     const ma_result result = ma_device_init(
         &state.outputContext, &deviceConfig, &state.outputDevice);
-    if (result != MA_SUCCESS) return result;
+    if (result != MA_SUCCESS) {
+        if (result == MA_ACCESS_DENIED)
+            state.deviceAccessGranted.store(false, std::memory_order_release);
+        return result;
+    }
     state.outputDeviceInitialized = true;
     state.engine.pDevice = &state.outputDevice;
     state.engine.ownsDevice = MA_FALSE;
@@ -787,6 +795,8 @@ static ma_result RecreateOutputDevice(AudioEngineState& state) noexcept {
     if (createResult != MA_SUCCESS) return createResult;
     const ma_result startResult = ma_device_start(&state.outputDevice);
     if (startResult != MA_SUCCESS) {
+        if (startResult == MA_ACCESS_DENIED)
+            state.deviceAccessGranted.store(false, std::memory_order_release);
         DestroyOutputDevice(state);
         return startResult;
     }
@@ -1226,6 +1236,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         masterMapIt = inserted.first;
     } catch (...) {
         (void)m_state->audioScratchPool.Release(master->scratchBuffer);
+        Detail::DestroyOutputDevice(*m_state);
         ma_engine_uninit(&m_state->engine); m_state->initialized = false;
         (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset();
         return false;
