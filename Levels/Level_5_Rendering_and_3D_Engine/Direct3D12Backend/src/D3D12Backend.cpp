@@ -58,6 +58,12 @@ bool D3D12Backend::CreateBuffer(const BackendBufferDesc& d, const void* initialD
 bool D3D12Backend::CreateTexture(const D3D12TextureDesc& d, BackendResourceHandle* output) noexcept {
     if (!IsReady() || !CheckRenderThread() || !output || d.width == 0 || d.height == 0 ||
         d.arraySize == 0 || d.mipLevels == 0 || d.format == DXGI_FORMAT_UNKNOWN) return false;
+    if ((d.heapType == D3D12_HEAP_TYPE_UPLOAD &&
+         (d.initialState != D3D12_RESOURCE_STATE_GENERIC_READ || d.flags != D3D12_RESOURCE_FLAG_NONE)) ||
+        (d.heapType == D3D12_HEAP_TYPE_READBACK &&
+         (d.initialState != D3D12_RESOURCE_STATE_COPY_DEST || d.flags != D3D12_RESOURCE_FLAG_NONE)) ||
+        (d.heapType != D3D12_HEAP_TYPE_DEFAULT && d.heapType != D3D12_HEAP_TYPE_UPLOAD &&
+         d.heapType != D3D12_HEAP_TYPE_READBACK)) return false;
     D3D12_HEAP_PROPERTIES heap{};
     heap.Type = d.heapType; heap.CreationNodeMask = 1; heap.VisibleNodeMask = 1;
     D3D12_RESOURCE_DESC desc{};
