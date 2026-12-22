@@ -12,7 +12,7 @@ This README describes the current system ownership layout. The cross-level contr
 
 | System | Ownership and responsibility |
 |---|---|
-| `Engine/` | Audio engine API and runtime playback/capture stream execution, including the platform backend boundary |
+| `Engine/` | Audio engine API, playback and the Level 7-owned `AudioCaptureStream` provider (device enumeration, microphone/loopback capture and timestamped PCM packets) |
 | `AudioDSP/` | Audio signal processing primitives and processing behavior |
 | `AudioMixing/` | Production mixer graph, routing, buses, sidechain, metering and mix/export operations |
 | `VoiceManagement/` | Audio voice/source allocation, concurrency limits and voice lifecycle |
