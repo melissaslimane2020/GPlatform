@@ -62,7 +62,6 @@ public:
     [[nodiscard]] Subsystems::Result<void> Start();
     [[nodiscard]] Subsystems::Result<void> Stop();
     [[nodiscard]] Subsystems::Result<void> Shutdown();
-    [[nodiscard]] Subsystems::Result<void> Recover(const Subsystems::SubsystemId& id);
     [[nodiscard]] Subsystems::LifecycleState State(const Subsystems::SubsystemId& id) const;
     [[nodiscard]] std::vector<Subsystems::SubsystemSnapshot> Snapshot() const;
     [[nodiscard]] Subsystems::ObserverSubscription Subscribe(Subsystems::SubsystemObserverCallbacks callbacks);

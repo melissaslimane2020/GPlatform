@@ -29,7 +29,6 @@ Subsystems::Result<Subsystems::DependencyPlan> FoundationComposition::Initialize
 Subsystems::Result<void> FoundationComposition::Start() { return orchestrator_.Start(); }
 Subsystems::Result<void> FoundationComposition::Stop() { return orchestrator_.Stop(); }
 Subsystems::Result<void> FoundationComposition::Shutdown() { return orchestrator_.Shutdown(); }
-Subsystems::Result<void> FoundationComposition::Recover(const Subsystems::SubsystemId& id) { return orchestrator_.Recover(id); }
 Subsystems::LifecycleState FoundationComposition::State(const Subsystems::SubsystemId& id) const { return orchestrator_.State(id); }
 std::vector<Subsystems::SubsystemSnapshot> FoundationComposition::Snapshot() const { return orchestrator_.Snapshot(); }
 Subsystems::ObserverSubscription FoundationComposition::Subscribe(Subsystems::SubsystemObserverCallbacks callbacks) {

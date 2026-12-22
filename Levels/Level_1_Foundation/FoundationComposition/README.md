@@ -9,7 +9,7 @@ FoundationComposition is the application-facing composition boundary for Level 1
 - Retain registered service instances through the composition lifetime.
 - Register service IDs, versions, platform constraints and required/optional dependency edges.
 - Adapt typed service callbacks to the existing subsystem lifecycle contract.
-- Delegate dependency resolution, ordered initialization/start, reverse stop/shutdown, rollback, snapshots, observer notifications and recovery to LifecycleOrchestrator.
+- Delegate dependency resolution, ordered initialization/start, reverse stop/shutdown, rollback, snapshots and observer notifications to LifecycleOrchestrator.
 - Expose lifecycle results and diagnostics to the application.
 
 ## Ownership

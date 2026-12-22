@@ -7,7 +7,7 @@
 using namespace GPlatform;
 namespace {
 struct Probe { std::string name; std::vector<std::string>* events; };
-Foundation::FoundationServiceLifecycle<Probe> bind(const std::shared_ptr<Probe>& p) {
+Foundation::FoundationServiceLifecycle<Probe> bind(const std::shared_ptr<Probe>&) {
     Foundation::FoundationServiceLifecycle<Probe> l;
     l.initialize=[](Probe& s){s.events->push_back("init:"+s.name);return Subsystems::Result<void>::Success();};
     l.start=[](Probe& s){s.events->push_back("start:"+s.name);return Subsystems::Result<void>::Success();};
