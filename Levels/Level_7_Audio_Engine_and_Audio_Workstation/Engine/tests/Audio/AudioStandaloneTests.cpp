@@ -193,6 +193,29 @@ int main()
         assert(overflowClock.TryAdvance(AudioFrameClock::MaxPosition - 2, firstFrame));
         assert(!overflowClock.TryAdvance(3, firstFrame));
         assert(overflowClock.IsExhausted());
+
+        // Concurrent producers receive disjoint, contiguous frame intervals.
+        AudioFrameClock concurrentClock;
+        std::array<std::vector<std::uint64_t>, 4> starts;
+        std::array<std::thread, 4> producers;
+        for (std::size_t producer = 0; producer < producers.size(); ++producer) {
+            producers[producer] = std::thread([&, producer] {
+                for (std::size_t block = 0; block < 1000; ++block) {
+                    std::uint64_t start = 0;
+                    assert(concurrentClock.TryAdvance(3, start));
+                    starts[producer].push_back(start);
+                }
+            });
+        }
+        for (auto& producer : producers) producer.join();
+        std::vector<std::uint64_t> orderedStarts;
+        for (const auto& producerStarts : starts)
+            orderedStarts.insert(orderedStarts.end(), producerStarts.begin(), producerStarts.end());
+        std::sort(orderedStarts.begin(), orderedStarts.end());
+        assert(orderedStarts.size() == 4000);
+        for (std::size_t block = 0; block < orderedStarts.size(); ++block)
+            assert(orderedStarts[block] == block * 3);
+        assert(concurrentClock.TryGetPosition(position) && position == 12000);
     }
     {
         AudioClockMapping mapping{AudioClockDomain::WorkstationTimeline, AudioClockDomain::EngineMix, 48000, 44100, 48000, 44100};
