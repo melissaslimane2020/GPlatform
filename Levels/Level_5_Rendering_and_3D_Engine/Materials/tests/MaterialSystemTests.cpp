@@ -49,7 +49,7 @@ int main()
         {"baseColor", GPlatform::ShaderPipeline::MaterialValueType::Float4, 0, true},
         {"emissiveMetallic", GPlatform::ShaderPipeline::MaterialValueType::Float4, 16, true},
         {"surface", GPlatform::ShaderPipeline::MaterialValueType::Float4, 32, true},
-        {"metadata", GPlatform::ShaderPipeline::MaterialValueType::UInt, 48, true}
+        {"metadata", GPlatform::ShaderPipeline::MaterialValueType::UInt4, 48, true}
     };
     assert(system.ValidateShaderInterface(shader));
     shader.parameters[2].offset = 36;

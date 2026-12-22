@@ -597,3 +597,29 @@ The current runtime contract and its tests are documented in
 it does not imply that every compiler backend already produces material
 reflection until its adapter is implemented and validated against compiler
 output.
+
+
+## Runtime reflection validation
+
+`GPlatform/ShaderPipeline/ShaderReflection.hpp` defines the backend-neutral
+reflection snapshot, material binding contract, backend capability profile,
+and structured validation diagnostics. The implementation is owned by
+`Reflection/ShaderReflection.cpp`; compiler adapters populate the snapshot
+from actual compiler reflection, while Material System and renderer binding
+code provide the expected contract and selected backend capabilities.
+
+`ValidateShaderReflection` rejects mismatched shader/material ABI versions,
+missing or unexpected vertex inputs, input location/type mismatches,
+descriptor set/binding/name/kind/count/stage mismatches, uniform member
+type/offset/size mismatches, missing or unexpected resources, incompatible
+resource formats, unsupported backend descriptor kinds/formats, duplicate
+bindings, and backend descriptor limits. A non-empty diagnostic list is a
+hard failure: callers must not create the graphics pipeline or bind the
+material. The validator does not silently convert formats or reinterpret
+unknown ABI versions.
+
+The `GPlatform.ShaderReflection` CTest target exercises valid reflection and
+negative cases for inputs, uniforms, descriptors, formats, and ABI versions.
+The legacy `MaterialInterface` validator remains available for existing
+material-layout consumers; new backend binding paths should use the unified
+reflection contract.

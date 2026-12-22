@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/ShaderPipeline/MaterialInterface.hpp"
+#include "GPlatform/ShaderPipeline/ShaderReflection.hpp"
 
 #include <algorithm>
 #include <array>
@@ -176,6 +177,14 @@ namespace GPlatform::Materials
                     return {MaterialError::ParameterOffsetMismatch, "Shader material parameter offset does not match the GPU ABI."};
             }
             return {};
+        }
+
+        [[nodiscard]] ShaderPipeline::ShaderInterfaceValidation ValidateShaderBindings(
+            const ShaderPipeline::ShaderReflection& reflection,
+            const ShaderPipeline::MaterialShaderContract& contract,
+            const ShaderPipeline::ShaderBackendBindingProfile& backend) const
+        {
+            return ShaderPipeline::ValidateShaderReflection(reflection, contract, backend);
         }
 
         [[nodiscard]] std::size_t Size() const noexcept { return materials_.size(); }
