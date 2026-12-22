@@ -114,4 +114,7 @@ int main() {
     request.context.tenantId = "tenant-A";
     request.eventType = "unlisted.event";
     assert(!access.Authorize(request, reason));
+    audit_records = audit.Snapshot();
+    assert(!audit_records.empty());
+    assert(audit_records.back().outcome == AuditOutcome::Denied);
 }
