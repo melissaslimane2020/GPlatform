@@ -1,5 +1,7 @@
 #include "VulkanMeshResources.hpp"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -31,6 +33,7 @@ VulkanMeshResources::VulkanMeshResources(VkPhysicalDevice physical, VkDevice dev
         return;
     }
     VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     if (vkCreateFence(device, &fenceInfo, nullptr, &m_uploadFence) != VK_SUCCESS) {
         Shutdown();
         return;
@@ -190,6 +193,9 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
     }
     barriers[0].buffer = output.vertex.buffer;
     barriers[1].buffer = output.index.buffer;
+    vkCmdPipelineBarrier(m_commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 0, nullptr,
+                         static_cast<std::uint32_t>(barriers.size()), barriers.data(), 0, nullptr);
     if (vkEndCommandBuffer(m_commandBuffer) != VK_SUCCESS) {
         DestroyBuffer(staging);
         DestroyBuffer(output.vertex);
@@ -204,9 +210,22 @@ bool VulkanMeshResources::Upload(const void* vertexData, VkDeviceSize vertexByte
         std::lock_guard<std::mutex> queueLock(m_queueMutex);
         submitted = vkQueueSubmit(m_queue, 1, &submit, m_uploadFence);
     }
-    if (submitted != VK_SUCCESS ||
-        vkWaitForFences(m_device, 1, &m_uploadFence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
-        vkQueueWaitIdle(m_queue);
+    if (submitted != VK_SUCCESS) {
+        // A failed submit leaves the reset fence unsignaled. Recreate it in the
+        // signaled state so a later upload cannot wait forever on an unused fence.
+        vkDestroyFence(m_device, m_uploadFence, nullptr);
+        m_uploadFence = VK_NULL_HANDLE;
+        VkFenceCreateInfo recoveryFence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        recoveryFence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        if (vkCreateFence(m_device, &recoveryFence, nullptr, &m_uploadFence) != VK_SUCCESS)
+            m_ready = false;
+        DestroyBuffer(staging);
+        DestroyBuffer(output.vertex);
+        DestroyBuffer(output.index);
+        return false;
+    }
+    if (vkWaitForFences(m_device, 1, &m_uploadFence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+        m_ready = false; // Device loss or an unrecoverable synchronization failure.
         DestroyBuffer(staging);
         DestroyBuffer(output.vertex);
         DestroyBuffer(output.index);
