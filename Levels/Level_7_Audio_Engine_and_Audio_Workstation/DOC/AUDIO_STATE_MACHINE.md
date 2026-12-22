@@ -253,7 +253,13 @@ stateDiagram-v2
 - `Playing`: both logical playback paths are active and synchronized.
 - `Paused`: the source cursor is retained and playback can resume.
 - `Virtualized`: the voice is intentionally removed from active rendering while
-  retaining its cursor and logical identity; reactivation returns it to `Playing`.
+  retaining its source-frame cursor and logical identity; reactivation seeks both
+  spatial and non-spatial playback paths to that retained frame before either path
+  is allowed to resume. A seek issued while virtualized updates the retained cursor,
+  not a stale native cursor. The existing source objects, loop points, loop-enabled
+  state, bus connections, voice identity, automation bindings, and envelope state
+  remain owned by the same live voice. Envelope time is frozen while the voice is
+  virtualized because envelope evaluation is limited to `Playing` voices.
 - `Stopped`: playback is stopped and its cursor is reset; it may be played or
   scheduled again.
 - `Finished`: natural source completion was observed. A finished voice may be
@@ -312,12 +318,17 @@ previous stored state was different. A completed `Finished` handle remains
    across a new stream generation or a released voice lifetime.
 8. A failure to restore a decoder or endpoint is observable and never reported as
    successful playback.
+9. Virtualization is a render-activity transition, not voice reconstruction: source
+   cursor reads/seeks, playback events, and playback-history snapshots use the
+   retained source frame while virtualized; loop configuration, bus routing,
+   automation identity, and envelope phase remain attached to the same voice.
 
 ## 5. Verification map
 
 | Contract | Existing verification |
 |---|---|
 | Voice legal-edge accounting | `GPlatform.AudioStandalone`: Ready → Playing → Paused → Playing → Stopped and per-edge counters. |
+| Virtual voice continuity | `GPlatform.AudioStandalone`: source cursor read/seek and source-clock snapshot while virtualized; loop region and looping flag; unchanged voice ID and bus route; automation application by voice ID; frozen envelope phase; cursor and state continuity after reactivation. |
 | Voice invalidation | `GPlatform.AudioStandalone`: explicit release and engine shutdown invalidate retained handles. |
 | Decoder recovery | `GPlatform.AudioStandalone`: recovery preserves source/mix formats, cursor, and Playing/Paused state. |
 | Initial decoder rejection | `GPlatform.AudioStandalone`: malformed source produces `SourceFileRejected` and does not steal an active voice. |
