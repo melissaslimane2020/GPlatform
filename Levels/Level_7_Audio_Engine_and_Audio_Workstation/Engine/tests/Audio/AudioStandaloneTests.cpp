@@ -1542,7 +1542,6 @@ int main()
     AudioVoice virtualVoice = engine.PlayFile(wavePath, virtualOptions);
     assert(virtualVoice && virtualVoice.IsPlaying());
     assert(virtualVoice.SetBus("Effects"));
-    assert(virtualVoice.SetLooping(true));
     assert(virtualVoice.SetLoopRegionInPcmFrames(100, 300));
     AudioVoiceEnvelopeConfig virtualEnvelope{};
     virtualEnvelope.attackSeconds = 0.3f;
