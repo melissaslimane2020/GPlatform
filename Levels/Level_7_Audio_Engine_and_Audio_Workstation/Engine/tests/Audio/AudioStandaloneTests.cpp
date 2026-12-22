@@ -931,6 +931,7 @@ int main()
         AudioEngineConfig allocationConfig{};
         allocationConfig.noDevice = true;
         allocationConfig.maxBuses = 1;
+        allocationConfig.maxEffectsPerBus = 0;
         allocationConfig.maxVoices = 1;
         allocationConfig.maxPooledVoices = 2;
         allocationConfig.timelineBufferFrames = 256;
@@ -2813,7 +2814,7 @@ int main()
         budgetConfig.decodedVoiceReservationBytes = 13000;
         assert(budgetEngine.Initialize(budgetConfig));
         auto budget = budgetEngine.GetMemoryBudgetStats();
-        assert(budget.budgetBytes == 4096);
+        assert(budget.budgetBytes == 16384);
         assert(budget.timelineBufferBytes == 256u * 2u * sizeof(float));
         assert(budget.dspScratchBytes == 64u);
         assert(budget.dspEffectCapacityBytes == 0);
