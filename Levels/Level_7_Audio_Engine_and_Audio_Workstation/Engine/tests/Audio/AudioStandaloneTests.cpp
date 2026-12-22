@@ -182,6 +182,31 @@ int main()
         AudioClockPosition wrongDomain{AudioClockDomain::AudioSource, 96000, 48000, true};
         assert(!mapping.MapSourceToTarget(wrongDomain, engineMix));
         assert((AudioClockPosition{AudioClockDomain::WorkstationTimeline, 48000, 48000, true}.Seconds() == 1.0));
+
+        // Frame-to-time remains an exact rational value at non-integral rates.
+        AudioFrameTime frameTime{};
+        assert(AudioFrameToTime(1, 3, frameTime));
+        assert(frameTime.IsValid() && frameTime.wholeSeconds == 0);
+        assert(frameTime.fractionalFrames == 1 && frameTime.sampleRate == 3);
+        assert(std::abs(frameTime.Seconds() - (1.0 / 3.0)) < 1e-15);
+        std::uint64_t frameTimeNanoseconds = 0;
+        assert(frameTime.ToNanoseconds(frameTimeNanoseconds) && frameTimeNanoseconds == 333333333ull);
+
+        // Derive the final timestamp from the absolute frame count, not by
+        // repeatedly adding a rounded callback duration.
+        constexpr std::uint64_t callbackFrames = 127;
+        constexpr std::uint64_t callbackCount = 1000000;
+        constexpr std::uint64_t totalFrames = callbackFrames * callbackCount;
+        assert(AudioFrameToTime(totalFrames, 44100, frameTime));
+        assert(frameTime.wholeSeconds == totalFrames / 44100);
+        assert(frameTime.fractionalFrames == totalFrames % 44100);
+        assert(frameTime.ToNanoseconds(frameTimeNanoseconds));
+        assert(frameTimeNanoseconds ==
+            (totalFrames / 44100) * 1000000000ull +
+            ((totalFrames % 44100) * 1000000000ull) / 44100ull);
+
+        assert(!AudioFrameToTime(1, 0, frameTime));
+        assert(!frameTime.IsValid());
         assert(!ConvertAudioFrameDelta(1, 0, 48000, mapped));
     }
 
