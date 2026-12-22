@@ -3350,7 +3350,7 @@ std::size_t AudioEngine::ProcessVoiceCommandQueue(std::size_t maxCommands) {
         if (succeeded) state.voiceCommandsExecuted.fetch_add(1, std::memory_order_relaxed);
         else state.voiceCommandsRejected.fetch_add(1, std::memory_order_relaxed);
     }
-    if (pendingAtBoundary > limit && processed == limit)
+    if (pendingAtBoundary > processed)
         state.voiceCommandDeferredBatches.fetch_add(1, std::memory_order_relaxed);
     return processed;
 }
