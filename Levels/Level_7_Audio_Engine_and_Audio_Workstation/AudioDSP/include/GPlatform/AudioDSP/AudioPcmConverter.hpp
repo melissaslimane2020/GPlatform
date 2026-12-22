@@ -111,7 +111,7 @@ public:
         if (bytes == nullptr) return 0.0f;
         switch (type) {
         case AudioPcmNativeSampleType::Unsigned8:
-            return (static_cast<float>(*static_cast<const std::uint8_t*>(bytes)) - 128.0f) / 128.0f;
+            const auto value = *static_cast<const std::uint8_t*>(bytes);\n            return value < 128 ? (static_cast<float>(value) - 128.0f) / 128.0f :\n                (static_cast<float>(value) - 128.0f) / 127.0f;
         case AudioPcmNativeSampleType::Signed16:
             { std::int16_t value{}; std::memcpy(&value, bytes, sizeof(value)); return static_cast<float>(value) / 32768.0f; }
         case AudioPcmNativeSampleType::Signed24: {
@@ -143,7 +143,7 @@ public:
         switch (type) {
         case AudioPcmNativeSampleType::Unsigned8:
             *static_cast<std::uint8_t*>(bytes) = static_cast<std::uint8_t>(
-                (std::clamp)(static_cast<int>(std::lrint(value * 127.5f + 127.5f)), 0, 255));
+                (std::clamp)(static_cast<int>(std::lrint(128.0f + value * (value < 0.0f ? 128.0f : 127.0f))), 0, 255));
             break;
         case AudioPcmNativeSampleType::Signed16:
             { const auto encoded = static_cast<std::int16_t>(
@@ -152,7 +152,7 @@ public:
             break;
         case AudioPcmNativeSampleType::Signed24: {
             const auto v = static_cast<std::int32_t>(
-                (std::clamp)(std::llround(static_cast<double>(value) * 8388607.0),
+                (std::clamp)(std::llround(static_cast<double>(value) * (value < 0.0f ? 8388608.0 : 8388607.0)),
                     -8388608ll, 8388607ll));
             auto* b = static_cast<std::uint8_t*>(bytes);
             b[0] = static_cast<std::uint8_t>(v & 0xff);
@@ -162,7 +162,7 @@ public:
         }
         case AudioPcmNativeSampleType::Signed32:
             { const auto encoded = static_cast<std::int32_t>(
-                (std::clamp)(std::llround(static_cast<double>(value) * 2147483647.0),
+                (std::clamp)(std::llround(static_cast<double>(value) * (value < 0.0f ? 2147483648.0 : 2147483647.0)),
                     -2147483648ll, 2147483647ll));
               std::memcpy(bytes, &encoded, sizeof(encoded)); }
             break;
