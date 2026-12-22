@@ -4,12 +4,12 @@
 
 The Level 7 voice engine owns the persistent mixer graph, voices, buses, DSP nodes,
 resource manager, and engine-frame timeline. The native playback endpoint is a
-separate \`ma_context\` + \`ma_device\` owned by the same \`AudioEngineState\`.
+separate `ma_context` + `ma_device` owned by the same `AudioEngineState`.
 
 The mixer is initialized in miniaudio no-device mode with the configured engine
 sample rate and channel count. The separately initialized playback device requests
 interleaved float32 at that stable mix format and calls
-\`ma_engine_read_pcm_frames()\` from its data callback. Miniaudio performs the
+`ma_engine_read_pcm_frames()` from its data callback. Miniaudio performs the
 conversion between this application format and the native endpoint format.
 
 This is deliberate: losing an OS endpoint must not destroy the mixer graph or
@@ -25,12 +25,12 @@ context/device, then reconnects it to the same engine graph.
 | Device invalidation | Stopped/rerouted notification or endpoint query failure | Never reuse the invalid native handle; destroy it and open a new endpoint |
 | Driver reset | Device leaves the started state | Recreate both context and device, not merely call start on the stale device |
 | Format / route change | Rerouted notification; new endpoint opened using the engine's stable float32 mix contract | Reopen endpoint; miniaudio converts native rate/channel layout to the engine mix format without changing live mixer state |
-| Application focus loss | Host calls \`SetInterruptionActive(ApplicationFocusLost, true)\` | Stop output while retaining voices and graph state |
+| Application focus loss | Host calls `SetInterruptionActive(ApplicationFocusLost, true)` | Stop output while retaining voices and graph state |
 | Application focus regain | Host clears the focus-loss reason | Restart current endpoint; if it is stale, recreate it before clearing the interruption |
-| System suspend | Host calls \`SetInterruptionActive(SystemSuspended, true)\` | Stop output and retain graph state |
+| System suspend | Host calls `SetInterruptionActive(SystemSuspended, true)` | Stop output and retain graph state |
 | System resume | Host clears the suspended reason | Restart or recreate output; resume only after all active interruption reasons are cleared |
-| Permission denied | miniaudio returns \`MA_ACCESS_DENIED\`, or the host calls \`SetDeviceAccessGranted(false)\` | Mark access unavailable, stop output, and suppress retry churn |
-| Permission granted | Host calls \`SetDeviceAccessGranted(true)\` | Queue endpoint recreation on the recovery control thread |
+| Permission denied | miniaudio returns `MA_ACCESS_DENIED`, or the host calls `SetDeviceAccessGranted(false)` | Mark access unavailable, stop output, and suppress retry churn |
+| Permission granted | Host calls `SetDeviceAccessGranted(true)` | Queue endpoint recreation on the recovery control thread |
 
 ## Threading and lifetime rules
 
@@ -54,7 +54,7 @@ context/device, then reconnects it to the same engine graph.
 The engine cannot infer every application-level focus or suspend transition.
 Window, game, and mobile lifecycle owners must forward those transitions:
 
-\`\`\`cpp
+```cpp
 engine.SetInterruptionActive(
     GPlatform::Audio::AudioInterruptionReason::ApplicationFocusLost, true);
 
@@ -63,10 +63,10 @@ engine.SetInterruptionActive(
     GPlatform::Audio::AudioInterruptionReason::ApplicationFocusLost, false);
 
 // On OS suspend/resume use SystemSuspended in the same way.
-\`\`\`
+```
 
-The host's permission broker must call \`SetDeviceAccessGranted(false)\` when the
-platform denies/revokes audio access and call it with \`true\` after access is
+The host's permission broker must call `SetDeviceAccessGranted(false)` when the
+platform denies/revokes audio access and call it with `true` after access is
 granted again. A permission denial is not treated as a transient unplug event.
 
 ## Backend limits and verification boundary
