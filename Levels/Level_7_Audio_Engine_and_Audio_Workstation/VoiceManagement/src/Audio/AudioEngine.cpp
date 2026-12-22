@@ -2249,8 +2249,8 @@ std::uint64_t AudioEngine::QueueVoicePlayback(const std::filesystem::path& path,
         ++stats.queueFullRejections;
         return 0;
     }
-    const std::uint64_t id = AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestId);
-    const std::uint64_t sequence = AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestSequence);
+    const std::uint64_t id = Detail::AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestId);
+    const std::uint64_t sequence = Detail::AllocateMonotonicAudioIdentity(m_state->nextVoiceRequestSequence);
     if (id == 0 || sequence == 0) {
         ++stats.requestsRejected;
         return 0;
