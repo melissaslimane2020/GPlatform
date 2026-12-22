@@ -67,7 +67,7 @@ bool D3D12Swapchain::CreateTargets() noexcept {
 bool D3D12Swapchain::Resize(std::uint32_t w,std::uint32_t h) noexcept {
  if(!m_backend.IsReady()||!m_backend.IsRenderThread()||!m_chain||m_deviceLost) return false;
  if(!w||!h){m_width=w;m_height=h;m_desc.width=w;m_desc.height=h;m_suspended=true;m_prepared=false;return true;}
- if(w==m_width&&h==m_height&&!m_suspended) return true;
+ if(w==m_width&&h==m_height&&!m_suspended&&IsReady()) return true;
  if(!WaitForAllFrames()) return false;
  ReleaseTargets(); const UINT flags=(m_desc.allowTearing&&m_tearing)?DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING:0;
  HRESULT hr=m_chain->ResizeBuffers(m_desc.bufferCount,w,h,m_desc.colorFormat,flags);
