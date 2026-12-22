@@ -68,6 +68,14 @@ struct AudioClockMapping {
         if (!ConvertAudioFrameDelta(targetAnchorFrame-targetFrame,targetSampleRate,sourceSampleRate,delta) || delta>sourceAnchorFrame) return false;
         sourceFrame=sourceAnchorFrame-delta; return true;
     }
+    [[nodiscard]] bool MapTargetToSource(const AudioClockPosition& target, AudioClockPosition& source) const noexcept {
+        source = {};
+        if (!target.available || target.domain != targetDomain || target.sampleRate != targetSampleRate) return false;
+        std::uint64_t mappedFrame = 0;
+        if (!MapTargetToSource(target.framePosition, mappedFrame)) return false;
+        source = {sourceDomain, mappedFrame, sourceSampleRate, true};
+        return true;
+    }
 };
 struct AudioEngineClockSnapshot {
     AudioClockPosition deviceOutput{}, engineMix{};
