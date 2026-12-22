@@ -552,6 +552,7 @@ struct AudioEngineState {
     std::atomic<std::uint64_t> voiceCommandQueueFull{0}, voiceCommandProducerContention{0}, voiceCommandInvalidVoice{0};
     std::atomic<std::uint64_t> criticalVoiceCommandsSubmitted{0}, criticalVoiceCommandQueueFull{0};
     std::atomic<std::uint64_t> nextVoiceCommandSequence{1};
+    std::uint64_t nextVoiceCommandToExecute = 1;
     std::atomic<std::uint64_t> voiceCommandsCancelledOnShutdown{0}, voiceCommandDeferredBatches{0}, voiceCommandMaxOccupancy{0};
     std::array<std::atomic<AudioBusDspNode*>, FixedMemoryPool::MaxBlocks> commandBusNodes{};
     std::array<std::atomic<AudioBusId>, FixedMemoryPool::MaxBlocks> commandBusIds{};
@@ -1164,6 +1165,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->criticalVoiceCommandsSubmitted.store(0, std::memory_order_relaxed);
     m_state->criticalVoiceCommandQueueFull.store(0, std::memory_order_relaxed);
     m_state->nextVoiceCommandSequence.store(1, std::memory_order_relaxed);
+    m_state->nextVoiceCommandToExecute = 1;
     m_state->voiceCommandProducerContention.store(0, std::memory_order_relaxed);
     m_state->voiceCommandInvalidVoice.store(0, std::memory_order_relaxed);
     m_state->voiceCommandsCancelledOnShutdown.store(0, std::memory_order_relaxed);
@@ -3260,14 +3262,14 @@ AudioCommandSubmissionResult AudioEngine::SubmitVoiceCommand(const AudioVoiceCom
     } guard{state};
     if (!state.acceptingVoiceCommands.load(std::memory_order_seq_cst))
         return AudioCommandSubmissionResult::EngineNotInitialized;
-    Detail::QueuedAudioVoiceCommand queuedCommand{};
-    queuedCommand.command = command;
-    queuedCommand.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
-    if (queuedCommand.sequence == 0)
-        queuedCommand.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
     auto& destination = command.type == AudioVoiceCommandType::Stop
         ? state.criticalVoiceCommandQueue : state.voiceCommandQueue;
-    const auto result = destination.TryPush(queuedCommand);
+    const auto result = destination.TryPushWith([&command, &state](Detail::QueuedAudioVoiceCommand& queued) noexcept {
+        queued.command = command;
+        queued.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
+        if (queued.sequence == 0)
+            queued.sequence = state.nextVoiceCommandSequence.fetch_add(1, std::memory_order_relaxed);
+    });
     if (result == Detail::BoundedMpscQueue<Detail::QueuedAudioVoiceCommand, 1024>::PushResult::Accepted) {
         state.voiceCommandsSubmitted.fetch_add(1, std::memory_order_relaxed);
         if (command.type == AudioVoiceCommandType::Stop)
@@ -3321,12 +3323,18 @@ std::size_t AudioEngine::ProcessVoiceCommandQueue(std::size_t maxCommands) {
         if (!hasCritical && !hasNormal) break;
         const bool takeCritical = hasCritical &&
             (!hasNormal || criticalHead.sequence < normalHead.sequence);
+        const std::uint64_t nextSequence = takeCritical ? criticalHead.sequence : normalHead.sequence;
+        // A producer may have reserved an earlier slot but not published it yet.
+        // Never execute a later command from the other lane across that gap.
+        if (nextSequence != state.nextVoiceCommandToExecute) break;
         const bool popped = takeCritical
             ? state.criticalVoiceCommandQueue.TryPop(queued)
             : state.voiceCommandQueue.TryPop(queued);
         if (!popped) break;
         ++processed;
         command = queued.command;
+        ++state.nextVoiceCommandToExecute;
+        if (state.nextVoiceCommandToExecute == 0) ++state.nextVoiceCommandToExecute;
         AudioVoice voice = FindVoiceById(command.voiceId);
         bool succeeded = false;
         if (voice) {
