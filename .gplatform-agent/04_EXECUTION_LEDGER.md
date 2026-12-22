@@ -178,4 +178,28 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 
 ### Delivery
+- Commit: `0791459c2882af3d1a02ea6f226490d297c9f067` (`Fix Engine and Runtime package dependency exports`). Remote `main` was re-read at that SHA; all five changed files were fetched again from `main`, and the expected target/config/ledger changes were confirmed.
+
+
+## 2026-12-22 — Runtime package ownership for Audio and EventBus
+
+### Baseline and root cause
+- Re-read remote `main`: `0791459c2882af3d1a02ea6f226490d297c9f067`.
+- Inspected the EventBus package config/export, Audio package config/export, RuntimeBuild link interface/export membership, Runtime header install rules, and RuntimeConfig dependency resolution.
+- EventBus already owns and installs `GPlatform::Events` in `GPlatformEventsTargets`, and its package config resolves Threads and OpenSSL. Audio already owns and installs `GPlatform::Audio` plus its component targets in `GPlatformAudioTargets`. RuntimeBuild also installed both EventBus and Audio into `GPlatformRuntimeTargets`, creating duplicate imported-target ownership when consumers load the owning packages and Runtime together.
+- RuntimeBuild additionally copied EventBus and Diagnostics public headers into the Runtime prefix even though the independent owner packages install those headers.
+
+### Implementation
+- Runtime now links Audio, EventBus, and Diagnostics through build-tree targets and their owning installed package targets.
+- Removed Audio and EventBus from the Runtime export set; Runtime now resolves `GPlatformAudio`, `GPlatformEvents`, and `GPlatformDiagnostics` before loading its own targets.
+- Removed Runtime's duplicate installation of EventBus and Diagnostics public headers. Their owning packages supply those headers.
+- Removed Runtime's direct OpenSSL dependency lookup; the EventBus package config owns that transitive dependency and resolves it before importing its target.
+
+### Verification
+- Executed an isolated installed-package chain fixture for Diagnostics, Engine, Events, Audio, and Runtime using CMake 3.31.6 and GNU C++ 14.2.0. Each package was configured and installed in dependency order with `cmake -S <fixture>/<Package> -B <build>/<package> -DCMAKE_PREFIX_PATH=<prefix> -DCMAKE_INSTALL_PREFIX=<prefix>` and `cmake --build <build>/<package> --target install`; the external consumer was then configured with `cmake -S <fixture>/Consumer -B <build>/consumer -DCMAKE_PREFIX_PATH=<prefix>`, built with `cmake --build <build>/consumer`, and executed. Final exit status: 0. This fixture verifies independent imported-target ownership and dependency resolution semantics; it does not build the actual GPlatform sources or validate Windows/MSVC relocation.
+- Static source-level dependency graph reviewed: owner packages define their targets once, Runtime imports those targets, and Runtime's own export no longer re-exports Audio or EventBus.
+- Full GPlatform Windows/MSVC configure/build, CTest, install-consumer tests, and Android NDK build: NOT RUN (no supported Windows/MSVC or Android NDK execution environment was available in this session).
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+### Delivery
 - Pending commit and remote-main verification.
