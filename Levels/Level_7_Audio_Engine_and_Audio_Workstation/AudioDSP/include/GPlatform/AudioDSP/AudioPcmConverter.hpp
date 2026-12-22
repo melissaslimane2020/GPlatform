@@ -110,8 +110,11 @@ public:
         AudioPcmNativeSampleType type) noexcept {
         if (bytes == nullptr) return 0.0f;
         switch (type) {
-        case AudioPcmNativeSampleType::Unsigned8:
-            const auto value = *static_cast<const std::uint8_t*>(bytes);\n            return value < 128 ? (static_cast<float>(value) - 128.0f) / 128.0f :\n                (static_cast<float>(value) - 128.0f) / 127.0f;
+        case AudioPcmNativeSampleType::Unsigned8: {
+            const auto value = *static_cast<const std::uint8_t*>(bytes);
+            return value < 128 ? (static_cast<float>(value) - 128.0f) / 128.0f :
+                (static_cast<float>(value) - 128.0f) / 127.0f;
+        }
         case AudioPcmNativeSampleType::Signed16:
             { std::int16_t value{}; std::memcpy(&value, bytes, sizeof(value)); return static_cast<float>(value) / 32768.0f; }
         case AudioPcmNativeSampleType::Signed24: {
