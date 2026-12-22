@@ -59,18 +59,24 @@ public:
     // attempts. Full/Contended are immediate outcomes; callers choose whether
     // to retry on their own non-real-time thread. Never spin until accepted here.
     [[nodiscard]] PushResult TryPush(const T& value) noexcept {
+        return TryPushWith([&value](T& slotValue) noexcept { slotValue = value; });
+    }
+
+    // The populate callback runs only after a slot has been reserved and before
+    // release-publication. This lets multi-lane users assign a global sequence
+    // without creating gaps for Full/Contended attempts.
+    template <typename Populate>
+    [[nodiscard]] PushResult TryPushWith(Populate&& populate) noexcept {
         if (!m_initialized.load(std::memory_order_acquire)) return PushResult::NotInitialized;
         std::uint64_t position = m_enqueuePosition.load(std::memory_order_relaxed);
         for (std::size_t attempt = 0; attempt < MaxProducerAttempts; ++attempt) {
             Slot& slot = m_slots[static_cast<std::size_t>(position) & m_mask];
             const std::uint64_t sequence = slot.sequence.load(std::memory_order_acquire);
-            // Unsigned modular subtraction avoids signed-overflow UB when the
-            // monotonically increasing ticket counters wrap after long runtimes.
             const std::uint64_t difference = sequence - position;
             if (difference == 0) {
                 if (m_enqueuePosition.compare_exchange_weak(position, position + 1,
                     std::memory_order_relaxed, std::memory_order_relaxed)) {
-                    slot.value = value;
+                    populate(slot.value);
                     slot.sequence.store(position + 1, std::memory_order_release);
                     return PushResult::Accepted;
                 }
