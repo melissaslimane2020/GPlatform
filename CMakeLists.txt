@@ -203,6 +203,8 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Materials)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Lighting)
 # Backend-neutral extraction is configured before any graphics-specific renderer.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
+# Instancing consumes backend-neutral render items and publishes packed instance draw groups.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Instancing)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Visibility)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RenderGraph)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
@@ -236,7 +238,7 @@ add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEdi
 # parallel runtime-profile tree in either the source or binary working directory.
 
 if(GPLATFORM_SANITIZER STREQUAL "ADDRESS")
-    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformSceneRendering GPlatformRenderQueueBuilderTests GPlatformD3D11RenderCore GPlatformGpuProfiler GPlatformGpuProfilerTests GPlatformRenderingBackend GPlatformD3D12BackendTests GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformMaterialSystemTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
+    foreach(target IN ITEMS GPlatformAudio GPlatformJobSystem GPlatformLevel1EventBus GPlatformCoreEngineRuntime GPlatformDiagnostics GPlatformMediaMetadataExtraction GPlatformMediaMetadataExtractionTests GPlatformRuntime GPlatformSceneRendering GPlatformRenderQueueBuilderTests GPlatformInstancing GPlatformInstancedDrawBuilderTests GPlatformD3D11RenderCore GPlatformGpuProfiler GPlatformGpuProfilerTests GPlatformRenderingBackend GPlatformD3D12BackendTests GPlatformD3D11GpuLifetimeTests GPlatformD3D11SceneRendererAssetLifecycleTests GPlatformMaterialSystemTests GPlatformModelRendering GPlatformD3D11RuntimeRenderer GPlatformPlayerHost GPlatformSubsystemAdapters GPlatformSubsystemAdaptersTests GPlatformPlayerHostLifecycleTests GPlatform GPlatformPlayer GPlatformCooker)
         if(TARGET ${target})
             target_compile_options(${target} PRIVATE /fsanitize=address)
             get_target_property(target_type ${target} TYPE)
