@@ -1,0 +1,127 @@
+#include "GPlatform/Audio/AudioPlaybackC.h"
+#include "GPlatform/Audio/Detail/AudioIdentity.hpp"
+
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <limits>
+#include <string>
+
+namespace {
+
+void WriteU16(std::ofstream& stream, std::uint16_t value) {
+    const char bytes[] = {
+        static_cast<char>(value & 0xffu),
+        static_cast<char>((value >> 8u) & 0xffu)
+    };
+    stream.write(bytes, sizeof(bytes));
+}
+
+void WriteU32(std::ofstream& stream, std::uint32_t value) {
+    const char bytes[] = {
+        static_cast<char>(value & 0xffu),
+        static_cast<char>((value >> 8u) & 0xffu),
+        static_cast<char>((value >> 16u) & 0xffu),
+        static_cast<char>((value >> 24u) & 0xffu)
+    };
+    stream.write(bytes, sizeof(bytes));
+}
+
+std::filesystem::path CreateSilentWaveFile() {
+    const auto path = std::filesystem::temp_directory_path() /
+        "gplatform_audio_stable_identity_test.wav";
+    constexpr std::uint32_t sampleRate = 48000;
+    constexpr std::uint16_t channels = 1;
+    constexpr std::uint16_t bitsPerSample = 16;
+    constexpr std::uint32_t frames = 480;
+    constexpr std::uint32_t dataBytes = frames * channels * (bitsPerSample / 8);
+
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    assert(stream.good());
+    stream.write("RIFF", 4);
+    WriteU32(stream, 36u + dataBytes);
+    stream.write("WAVE", 4);
+    stream.write("fmt ", 4);
+    WriteU32(stream, 16);
+    WriteU16(stream, 1);
+    WriteU16(stream, channels);
+    WriteU32(stream, sampleRate);
+    WriteU32(stream, sampleRate * channels * (bitsPerSample / 8));
+    WriteU16(stream, channels * (bitsPerSample / 8));
+    WriteU16(stream, bitsPerSample);
+    stream.write("data", 4);
+    WriteU32(stream, dataBytes);
+    for (std::uint32_t i = 0; i < frames; ++i) WriteU16(stream, 0);
+    stream.close();
+    assert(stream.good());
+    return path;
+}
+
+} // namespace
+
+int main() {
+    using GPlatform::Audio::Detail::AllocateMonotonicAudioIdentity;
+
+    // The exhaustion boundary is deterministic: UINT64_MAX is issued once,
+    // then zero remains the permanent invalid/exhausted result.
+    std::atomic<std::uint64_t> boundary{
+        (std::numeric_limits<std::uint64_t>::max)() - 1};
+    assert(AllocateMonotonicAudioIdentity(boundary) ==
+        (std::numeric_limits<std::uint64_t>::max)() - 1);
+    assert(AllocateMonotonicAudioIdentity(boundary) ==
+        (std::numeric_limits<std::uint64_t>::max)());
+    assert(AllocateMonotonicAudioIdentity(boundary) == 0);
+    assert(AllocateMonotonicAudioIdentity(boundary) == 0);
+
+    const auto wavePath = CreateSilentWaveFile();
+    const std::string utf8Path = wavePath.u8string().empty()
+        ? std::string{}
+        : std::string(wavePath.string());
+
+    GpAudioEngineConfig config{};
+    gp_audio_engine_config_init(&config);
+    config.no_device = 1;
+    config.max_voices = 8;
+
+    GpAudioPlayOptions options{};
+    gp_audio_play_options_init(&options);
+
+    GpAudioPlaybackEngine* firstEngine = nullptr;
+    GpAudioPlaybackEngine* secondEngine = nullptr;
+    assert(gp_audio_engine_create(&config, &firstEngine) == 1);
+    assert(firstEngine != nullptr);
+    assert(gp_audio_engine_create(&config, &secondEngine) == 1);
+    assert(secondEngine != nullptr);
+
+    GpAudioVoiceId oldId = 0;
+    assert(gp_audio_play_file(firstEngine, utf8Path.c_str(), &options, &oldId) == 1);
+    assert(oldId != 0);
+    assert(gp_audio_voice_release(firstEngine, oldId) == 1);
+    assert(gp_audio_voice_play(firstEngine, oldId) == 0);
+
+    GpAudioVoiceId replacementId = 0;
+    assert(gp_audio_play_file(firstEngine, utf8Path.c_str(), &options, &replacementId) == 1);
+    assert(replacementId != 0);
+    assert(replacementId != oldId);
+    assert(gp_audio_voice_set_volume(firstEngine, oldId, 0.0f) == 0);
+    assert(gp_audio_voice_set_volume(firstEngine, replacementId, 0.5f) == 1);
+
+    // IDs are process-wide, not local counters that restart for each engine.
+    GpAudioVoiceId otherEngineId = 0;
+    assert(gp_audio_play_file(secondEngine, utf8Path.c_str(), &options, &otherEngineId) == 1);
+    assert(otherEngineId != 0);
+    assert(otherEngineId != oldId);
+    assert(otherEngineId != replacementId);
+    assert(gp_audio_voice_pause(secondEngine, oldId) == 0);
+    assert(gp_audio_voice_pause(secondEngine, otherEngineId) == 1);
+
+    assert(gp_audio_voice_release(firstEngine, replacementId) == 1);
+    assert(gp_audio_voice_release(secondEngine, otherEngineId) == 1);
+    gp_audio_engine_destroy(firstEngine);
+    gp_audio_engine_destroy(secondEngine);
+    std::error_code ignored;
+    std::filesystem::remove(wavePath, ignored);
+    return 0;
+}
