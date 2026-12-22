@@ -247,6 +247,36 @@ namespace
         manager.Shutdown();
     }
 
+    void TestReloadDuringUploadNeverPublishesStaleGeneration()
+    {
+        FakeBackend backend;
+        backend.autoCompleteEvictions = false;
+        ResidencyManager manager(backend);
+        assert(manager.SetBudget(ResourceClass::Texture, 128));
+        assert(manager.Register(Resource(50, ResourceClass::Texture, 64)));
+        assert(manager.RequestResident(50));
+        assert(backend.WaitForUploads(1));
+        auto first = backend.TakeUpload(0);
+        const auto firstGeneration = first.request.generation;
+        assert(manager.RequestReload(50));
+        first.completion(true);
+        first.completion(true); // Duplicate completion must not consume another operation's accounting.
+        assert(WaitForState(manager, 50, ResidencyState::Resident));
+        assert(!manager.Acquire(50));
+        assert(!manager.MarkUsed(50, 77));
+        assert(backend.WaitForEvictions(1));
+        auto eviction = backend.TakeEviction(0);
+        assert(eviction.id == 50);
+        eviction.completion(true);
+        assert(backend.WaitForUploads(2));
+        auto second = backend.TakeUpload(1);
+        assert(second.request.generation > firstGeneration);
+        second.completion(true);
+        assert(WaitForState(manager, 50, ResidencyState::Resident));
+        backend.autoCompleteEvictions = true;
+        manager.Shutdown();
+    }
+
     void TestShutdownRetiresResidentAllocations()
     {
         FakeBackend backend;
@@ -294,5 +324,6 @@ int main()
     TestReloadWaitsForGpuFenceAndUsesNewGeneration();
     TestPinnedResourcesAreNotEvicted();
     TestShutdownRetiresResidentAllocations();
+    TestReloadDuringUploadNeverPublishesStaleGeneration();
     return 0;
 }
