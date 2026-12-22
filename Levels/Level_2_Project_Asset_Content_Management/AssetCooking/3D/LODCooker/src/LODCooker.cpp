@@ -81,10 +81,11 @@ namespace
         std::int64_t cell[3]{};
         for (std::size_t axis = 0; axis < 3; ++axis)
         {
-            const double scaled = std::floor(coordinates[axis] / cellSize);
-            const double bounded = std::clamp(scaled,
-                static_cast<double>(std::numeric_limits<std::int64_t>::min() + 1),
-                static_cast<double>(std::numeric_limits<std::int64_t>::max() - 1));
+            const long double scaled = std::floor(
+                static_cast<long double>(coordinates[axis]) / static_cast<long double>(cellSize));
+            const long double bounded = std::clamp(scaled,
+                static_cast<long double>(std::numeric_limits<std::int64_t>::min()) + 2.0L,
+                static_cast<long double>(std::numeric_limits<std::int64_t>::max()) - 2.0L);
             cell[axis] = static_cast<std::int64_t>(bounded);
         }
 
@@ -98,10 +99,11 @@ namespace
         const double uvCell = std::max(cellSize / meshDiagonal, 1.0e-6);
         for (const auto uv : vertex.uv0)
         {
-            const auto uvCellIndex = static_cast<std::int64_t>(std::floor(
-                std::clamp(static_cast<double>(uv) / uvCell,
-                    static_cast<double>(std::numeric_limits<std::int64_t>::min() + 1),
-                    static_cast<double>(std::numeric_limits<std::int64_t>::max() - 1))));
+            const long double scaledUv = std::floor(
+                static_cast<long double>(uv) / static_cast<long double>(uvCell));
+            const auto uvCellIndex = static_cast<std::int64_t>(std::clamp(scaledUv,
+                static_cast<long double>(std::numeric_limits<std::int64_t>::min()) + 2.0L,
+                static_cast<long double>(std::numeric_limits<std::int64_t>::max()) - 2.0L));
             AppendKey(key, uvCellIndex);
         }
         for (const auto joint : vertex.joints) AppendKey(key, joint);
@@ -541,12 +543,31 @@ namespace
                     return false;
                 }
             }
+            const double measuredRatio =
+                static_cast<double>(level.indices.size() / 3) /
+                static_cast<double>(level.sourceTriangleCount);
+            if (level.sourceVertexCount != artifact.levels.front().sourceVertexCount ||
+                level.sourceTriangleCount != artifact.levels.front().sourceTriangleCount ||
+                std::abs(measuredRatio - level.actualTriangleRatio) > 1.0e-5 ||
+                (level.level > 0 && measuredRatio > level.targetTriangleRatio + 1.0e-5))
+            {
+                SetError(error, "LOD triangle counts do not match their source or recorded reduction metadata.");
+                return false;
+            }
             for (const auto index : level.indices)
                 if (index >= level.vertices.size())
                 {
                     SetError(error, "LOD index references a missing vertex.");
                     return false;
                 }
+            for (const auto& vertex : level.vertices)
+                for (std::size_t axis = 0; axis < 3; ++axis)
+                    if (vertex.position[axis] < level.bounds.minimum[axis] - 1.0e-5f ||
+                        vertex.position[axis] > level.bounds.maximum[axis] + 1.0e-5f)
+                    {
+                        SetError(error, "LOD bounds do not enclose every cooked vertex.");
+                        return false;
+                    }
             for (const auto& morph : level.morphTargets)
             {
                 const auto valid = [&level](const auto& channel)
@@ -571,6 +592,8 @@ namespace
                 }
         }
         if (artifact.levels.front().level != 0 ||
+            artifact.levels.front().vertices.size() != artifact.levels.front().sourceVertexCount ||
+            artifact.levels.front().indices.size() / 3 != artifact.levels.front().sourceTriangleCount ||
             artifact.levels.front().vertices.empty() ||
             artifact.levels.front().indices.empty())
         {
