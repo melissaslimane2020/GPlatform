@@ -2841,11 +2841,14 @@ bool AudioEngine::SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangl
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
     const auto oldGeometryBytes = m_state->memoryBudgetStats.spatialGeometryBytes;
-    const auto committedWithoutOld = m_state->memoryBudgetStats.committedBytes >= oldGeometryBytes
-        ? m_state->memoryBudgetStats.committedBytes - oldGeometryBytes
+    const auto committedBeforeReplacement = m_state->memoryBudgetStats.committedBytes;
+    const auto committedWithoutOld = committedBeforeReplacement >= oldGeometryBytes
+        ? committedBeforeReplacement - oldGeometryBytes
         : m_state->memoryBudgetStats.engineOwnedBytes;
-    if (committedWithoutOld > m_state->memoryBudgetStats.budgetBytes ||
-        newGeometryBytes > m_state->memoryBudgetStats.budgetBytes - committedWithoutOld) {
+    // The incoming vector already exists while the previous scene is still live.
+    // Require headroom for both before replacing the owned allocation.
+    if (committedBeforeReplacement > m_state->memoryBudgetStats.budgetBytes ||
+        newGeometryBytes > m_state->memoryBudgetStats.budgetBytes - committedBeforeReplacement) {
         m_state->lastError = "Spatial acoustic geometry exceeds the remaining audio memory budget.";
         return false;
     }
@@ -2884,6 +2887,8 @@ bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
         }
         if (!SetBusAcousticEnvironment(z.busName,z.environment)) return false;
     }
+    if (zones.capacity() >
+        (std::numeric_limits<std::uint64_t>::max)() / sizeof(AudioAcousticZone)) return false;
     std::uint64_t newZoneBytes =
         static_cast<std::uint64_t>(zones.capacity()) * sizeof(AudioAcousticZone);
     for (const auto& zone : zones) {
@@ -2897,11 +2902,12 @@ bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
     const auto oldZoneBytes = m_state->memoryBudgetStats.spatialZoneStateBytes;
-    const auto committedWithoutOld = m_state->memoryBudgetStats.committedBytes >= oldZoneBytes
-        ? m_state->memoryBudgetStats.committedBytes - oldZoneBytes
+    const auto committedBeforeReplacement = m_state->memoryBudgetStats.committedBytes;
+    const auto committedWithoutOld = committedBeforeReplacement >= oldZoneBytes
+        ? committedBeforeReplacement - oldZoneBytes
         : m_state->memoryBudgetStats.engineOwnedBytes;
-    if (committedWithoutOld > m_state->memoryBudgetStats.budgetBytes ||
-        newZoneBytes > m_state->memoryBudgetStats.budgetBytes - committedWithoutOld) {
+    if (committedBeforeReplacement > m_state->memoryBudgetStats.budgetBytes ||
+        newZoneBytes > m_state->memoryBudgetStats.budgetBytes - committedBeforeReplacement) {
         m_state->lastError = "Acoustic zone state exceeds the remaining audio memory budget.";
         return false;
     }
