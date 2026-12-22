@@ -93,12 +93,14 @@ int main() {
 
     // A successful recovery is observable and clears the previous failure.
     AudioDeviceRecoveryMonitor successfulMonitor;
+    auto successPolicy = policy;
+    successPolicy.healthyProbeInterval = 500ms; // Keep Recovered observable for the assertion.
     std::atomic<unsigned> successAttempts{0};
     assert(successfulMonitor.Start(
         [] { return AudioDeviceProbeResult::Stopped; },
         [&] {
             return ++successAttempts == 1 ? std::string{"transient failure"} : std::string{};
-        }, policy));
+        }, successPolicy));
     assert(WaitUntil([&] {
         const auto current = successfulMonitor.GetStats();
         return current.successfulRecoveries == 1 &&
