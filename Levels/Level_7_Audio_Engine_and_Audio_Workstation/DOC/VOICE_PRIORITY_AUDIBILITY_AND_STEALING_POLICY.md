@@ -50,7 +50,7 @@ This is an allocator estimate, not a promise of measured acoustic loudness. Cont
 
 Protection is an absolute exclusion from global stealing, not a priority bonus. Protected voices remain active even if their priority and estimated audibility are both lower than the incoming request. When every active voice is protected, paused, scheduled, or otherwise ineligible, the new request is rejected with `VoiceLimitReached`; existing playback is unchanged.
 
-Concurrency-rule replacement remains a separate admission constraint. It must not bypass `stealable == false`, and a request must satisfy every applicable concurrency rule with one consistent victim before any victim is destroyed.
+Concurrency-rule replacement remains a separate admission constraint. It must not bypass `stealable == false`, and a request must satisfy every applicable concurrency rule with one consistent victim before any victim is destroyed. For `ReplaceOldest`, equal start frames are resolved by lower immutable voice identity. For `ReplaceLowestPriority`, the same priority/audibility/age/identity ordering is used, and the incoming priority must be strictly greater than the selected member.
 
 ## 5. Determinism and diagnostics
 
