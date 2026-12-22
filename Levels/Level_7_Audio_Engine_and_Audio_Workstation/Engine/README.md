@@ -930,3 +930,8 @@ flowchart TB
 
 هذه الوثيقة تحدد **ما يجب أن يكون عليه المنتج النهائي**، ولا تصف ما هو موجود حالياً ولا تقرر أن المتطلبات قد نُفذت. عند تحويل أي بند إلى تنفيذ، يجب أن يكون قابلاً للاختبار، وأن يرتبط بعقد واضح ومسؤولية معمارية محددة ومعيار قبول. وإذا تعارض تفصيل تنفيذي مع هدف هذه المواصفة، فيجب معالجة التعارض هندسياً بدلاً من خفض متطلبات المنتج بصمت.
 
+## Level 7 audio capture provider
+
+The Engine public API now includes `include/GPlatform/Audio/AudioCapture.hpp` and its implementation is compiled into `GPlatform::Audio`. `AudioCaptureStream` owns native capture-device activation, microphone/output-loopback packet acquisition, float32 format conversion, device/sample positions, monotonic WASAPI QPC timestamps and discontinuity reporting. The current native backend is Windows/WASAPI; unsupported platforms return an explicit error rather than pretending capture succeeded.
+
+The stream is a non-real-time polling API. Its Start/Read/Stop/destruction operations are thread-affine and must remain on the same worker thread. It returns bounded timestamped PCM packets and does not encode or mux media. Level 9 ScreenRecorder consumes this service; it must not include or activate native audio device interfaces itself. See [Level 7 cross-level contracts](../INTEGRATION_CONTRACTS.md).
