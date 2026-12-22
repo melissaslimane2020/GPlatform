@@ -4,7 +4,7 @@ FoundationHealth is the Level 1 operational health registry. It snapshots regist
 
 ## Probe contract
 
-Each probe has a stable ID, owning component, criticality and positive timeout (default 2 seconds). Existing zero-argument callbacks remain source-compatible for short bounded checks. Long-running probes should use the cancellation-aware callback:
+Each probe has a stable ID, owning component, criticality and positive timeout (default 2 seconds). The MakeFilesystemHealthCheck factory provides a real directory existence/type and available-capacity probe with a configurable free-space threshold. Existing zero-argument callbacks remain source-compatible for short bounded checks. Long-running probes should use the cancellation-aware callback:
 
     HealthCheck probe;
     probe.id = "storage.primary";
