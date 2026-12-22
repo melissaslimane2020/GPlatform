@@ -208,6 +208,8 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/LOD)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Instancing)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Visibility)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RenderGraph)
+# Backend-neutral GPU residency policy is owned by Level 5 and shared by renderer backends.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ResourceStreaming)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Viewport3D)
