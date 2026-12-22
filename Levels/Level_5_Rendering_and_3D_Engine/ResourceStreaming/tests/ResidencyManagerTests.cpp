@@ -30,6 +30,11 @@ namespace
         bool EvictAsync(GpuResourceId id, std::uint64_t generation, std::uint64_t fence,
             Completion completion) noexcept override
         {
+            if (autoCompleteEvictions)
+            {
+                completion(true);
+                return true;
+            }
             std::lock_guard lock(mutex);
             evictions.push_back({id, generation, fence, std::move(completion)});
             changed.notify_all();
@@ -64,6 +69,7 @@ namespace
 
         std::size_t EvictionCount() const { std::lock_guard lock(mutex); return evictions.size(); }
 
+        bool autoCompleteEvictions{true};
         mutable std::mutex mutex;
         std::condition_variable changed;
         std::vector<PendingUpload> uploads;
@@ -119,6 +125,7 @@ namespace
     void TestPriorityLruEvictionHonorsLeaseAndFence()
     {
         FakeBackend backend;
+        backend.autoCompleteEvictions = false;
         ResidencyManager manager(backend);
         assert(manager.SetBudget(ResourceClass::Texture, 80));
         assert(manager.Register(Resource(10, ResourceClass::Texture, 40, 8)));
@@ -150,12 +157,14 @@ namespace
         assert(WaitForState(manager, 12, ResidencyState::Resident));
         assert(manager.Snapshot(10).state == ResidencyState::Unloaded);
         assert(manager.Snapshot(11).state == ResidencyState::Resident);
+        backend.autoCompleteEvictions = true;
         manager.Shutdown();
     }
 
     void TestPriorityEvictionPrecedesLruWithinClass()
     {
         FakeBackend backend;
+        backend.autoCompleteEvictions = false;
         ResidencyManager manager(backend);
         assert(manager.SetBudget(ResourceClass::Texture, 80));
         assert(manager.Register(Resource(15, ResourceClass::Texture, 40, 1)));
@@ -175,12 +184,14 @@ namespace
         assert(backend.WaitForUploads(3)); backend.TakeUpload(2).completion(true);
         assert(WaitForState(manager, 17, ResidencyState::Resident));
         assert(manager.Snapshot(16).state == ResidencyState::Resident);
+        backend.autoCompleteEvictions = true;
         manager.Shutdown();
     }
 
     void TestLruBreaksPriorityTies()
     {
         FakeBackend backend;
+        backend.autoCompleteEvictions = false;
         ResidencyManager manager(backend);
         assert(manager.SetBudget(ResourceClass::GeometryBuffer, 80));
         assert(manager.Register(Resource(24, ResourceClass::GeometryBuffer, 40, 4)));
@@ -200,12 +211,14 @@ namespace
         eviction.completion(true);
         assert(backend.WaitForUploads(3)); backend.TakeUpload(2).completion(true);
         assert(WaitForState(manager, 26, ResidencyState::Resident));
+        backend.autoCompleteEvictions = true;
         manager.Shutdown();
     }
 
     void TestReloadWaitsForGpuFenceAndUsesNewGeneration()
     {
         FakeBackend backend;
+        backend.autoCompleteEvictions = false;
         ResidencyManager manager(backend);
         assert(manager.SetBudget(ResourceClass::Mesh, 128));
         assert(manager.Register(Resource(20, ResourceClass::Mesh, 64)));
@@ -230,7 +243,28 @@ namespace
         second.completion(true);
         assert(WaitForState(manager, 20, ResidencyState::Resident));
         assert(manager.Snapshot(20).generation == second.request.generation);
+        backend.autoCompleteEvictions = true;
         manager.Shutdown();
+    }
+
+    void TestShutdownRetiresResidentAllocations()
+    {
+        FakeBackend backend;
+        backend.autoCompleteEvictions = false;
+        ResidencyManager manager(backend);
+        assert(manager.SetBudget(ResourceClass::Shader, 64));
+        assert(manager.Register(Resource(40, ResourceClass::Shader, 64)));
+        assert(manager.RequestResident(40));
+        assert(backend.WaitForUploads(1));
+        backend.TakeUpload(0).completion(true);
+        assert(WaitForState(manager, 40, ResidencyState::Resident));
+        std::thread shutdown([&] { manager.Shutdown(); });
+        assert(backend.WaitForEvictions(1));
+        const auto retirement = backend.TakeEviction(0);
+        assert(retirement.id == 40);
+        retirement.completion(true);
+        shutdown.join();
+        assert(manager.Budget(ResourceClass::Shader) == 0);
     }
 
     void TestPinnedResourcesAreNotEvicted()
@@ -259,5 +293,6 @@ int main()
     TestLruBreaksPriorityTies();
     TestReloadWaitsForGpuFenceAndUsesNewGeneration();
     TestPinnedResourcesAreNotEvicted();
+    TestShutdownRetiresResidentAllocations();
     return 0;
 }
