@@ -203,6 +203,7 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Materials)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Lighting)
 # Backend-neutral extraction is configured before any graphics-specific renderer.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/LOD)
 # Instancing consumes backend-neutral render items and publishes packed instance draw groups.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Instancing)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Visibility)
