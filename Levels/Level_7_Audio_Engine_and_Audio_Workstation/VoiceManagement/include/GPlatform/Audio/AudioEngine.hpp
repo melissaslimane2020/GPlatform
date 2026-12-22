@@ -144,6 +144,9 @@ struct AudioPcmBufferStats {
     std::uint64_t capacityFrames = 0;
 };
 
+// Executed inside the real-time mixer callback. The context must remain valid
+// until callback detachment has completed and readers have quiesced. Implementations
+// must not allocate/free, lock, wait, perform I/O, log, throw, or run unbounded work.
 using AudioPcmCallback = void(*)(void* context, float* output, std::uint32_t frames,
     std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t engineMixFrameStart) noexcept;
 
