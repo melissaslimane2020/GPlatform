@@ -95,8 +95,8 @@ struct AudioEngineConfig {
     unsigned int maxQueuedVoiceRequests = 256;
     // Interleaved timeline PCM ring capacity. Used when no direct timeline callback is installed.
     unsigned int timelineBufferFrames = 16384;
-    // Total engine-managed memory budget. Voice reservations are admission-control
-    // charges for opaque miniaudio decoder/resource-manager allocations.
+    // Total engine-managed memory budget. Admission includes timeline PCM,
+    // DSP effect-state capacity, spatial/runtime voice state and decoder buffers.
     std::uint64_t memoryBudgetBytes = 512ull * 1024ull * 1024ull;
     std::uint64_t streamVoiceReservationBytes = 512ull * 1024ull;
     std::uint64_t decodedVoiceReservationBytes = 1024ull * 1024ull;
@@ -106,7 +106,16 @@ struct AudioMemoryBudgetStats {
     std::uint64_t committedBytes = 0;
     std::uint64_t peakCommittedBytes = 0;
     std::uint64_t engineOwnedBytes = 0;
+    std::uint64_t timelineBufferBytes = 0;
+    std::uint64_t dspScratchBytes = 0;
+    std::uint64_t dspEffectCapacityBytes = 0;
+    // Subset of dspEffectCapacityBytes occupied by each effect slot's reverb lines.
+    std::uint64_t reverbStateCapacityBytes = 0;
     std::uint64_t reservedVoiceBytes = 0;
+    std::uint64_t decoderReservationBytes = 0;
+    std::uint64_t voiceStateReservationBytes = 0;
+    // Subset of voiceStateReservationBytes for spatial voices.
+    std::uint64_t spatialStateReservationBytes = 0;
     std::uint64_t streamVoiceReservations = 0;
     std::uint64_t decodedVoiceReservations = 0;
     std::uint64_t currentVoiceReservations = 0;
