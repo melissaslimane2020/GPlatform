@@ -4,10 +4,14 @@ endif()
 find_library(GPLATFORM_OPENGLES_LIBRARY GLESv3 REQUIRED)
 find_library(GPLATFORM_EGL_LIBRARY EGL REQUIRED)
 
-add_library(GPlatformOpenGLESBackend STATIC SceneRendering/GLESSceneRenderer.cpp)
+add_library(GPlatformOpenGLESBackend STATIC
+    SceneRendering/GLESSceneRenderer.cpp
+    ../Instancing/InstancedDrawBuilder.cpp
+    ../Instancing/Backends/GLESInstancedDrawExecutor.cpp)
 add_library(GPlatform::OpenGLESBackend ALIAS GPlatformOpenGLESBackend)
 target_include_directories(GPlatformOpenGLESBackend PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/SceneRendering/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Instancing/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/SceneRendering/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include"
