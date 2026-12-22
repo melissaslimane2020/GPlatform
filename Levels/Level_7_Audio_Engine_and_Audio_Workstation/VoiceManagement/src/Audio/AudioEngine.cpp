@@ -791,6 +791,8 @@ struct AudioEngineState {
         if (initialized) { ma_engine_uninit(&engine); initialized = false; }
         (void)audioScratchPool.Reset();
         std::vector<float>().swap(timelineSourceNode.ringBuffer);
+        std::vector<AudioAcousticTriangle>().swap(acousticGeometry);
+        std::vector<AudioAcousticZone>().swap(acousticZones);
         timelineSourceNode.ringCapacityFrames = 0;
         timelineSourceNode.ringChannels = 0;
         memoryBudgetStats.engineOwnedBytes = 0;
@@ -802,6 +804,9 @@ struct AudioEngineState {
         memoryBudgetStats.voicePoolCapacityBytes = 0;
         memoryBudgetStats.voiceRegistryCapacityBytes = 0;
         memoryBudgetStats.spatialStateCapacityBytes = 0;
+        memoryBudgetStats.spatialGeometryBytes = 0;
+        memoryBudgetStats.spatialZoneStateBytes = 0;
+        memoryBudgetStats.spatialSceneStateBytes = 0;
         memoryBudgetStats.committedBytes = 0;
         memoryBudgetStats.reservedVoiceBytes = 0;
         memoryBudgetStats.decoderReservationBytes = 0;
@@ -2820,6 +2825,10 @@ bool AudioEngine::ResetBusAcousticEnvironment(const std::string& name) {
 }
 
 bool AudioEngine::SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangles) {
+    if (triangles.capacity() >
+        (std::numeric_limits<std::uint64_t>::max)() / sizeof(AudioAcousticTriangle)) return false;
+    const std::uint64_t newGeometryBytes =
+        static_cast<std::uint64_t>(triangles.capacity()) * sizeof(AudioAcousticTriangle);
     for (const auto& t : triangles) {
         if (!IsFiniteVector(t.a) || !IsFiniteVector(t.b) || !IsFiniteVector(t.c) ||
             !std::isfinite(t.absorption) || t.absorption < 0.0f || t.absorption > 1.0f) return false;
@@ -2831,6 +2840,23 @@ bool AudioEngine::SetAcousticGeometry(std::vector<AudioAcousticTriangle> triangl
     if (!m_state) return false;
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
+    const auto oldGeometryBytes = m_state->memoryBudgetStats.spatialGeometryBytes;
+    const auto committedWithoutOld = m_state->memoryBudgetStats.committedBytes >= oldGeometryBytes
+        ? m_state->memoryBudgetStats.committedBytes - oldGeometryBytes
+        : m_state->memoryBudgetStats.engineOwnedBytes;
+    if (committedWithoutOld > m_state->memoryBudgetStats.budgetBytes ||
+        newGeometryBytes > m_state->memoryBudgetStats.budgetBytes - committedWithoutOld) {
+        m_state->lastError = "Spatial acoustic geometry exceeds the remaining audio memory budget.";
+        return false;
+    }
+    m_state->memoryBudgetStats.spatialGeometryBytes = newGeometryBytes;
+    m_state->memoryBudgetStats.spatialSceneStateBytes =
+        newGeometryBytes + m_state->memoryBudgetStats.spatialZoneStateBytes;
+    m_state->memoryBudgetStats.engineOwnedBytes =
+        m_state->memoryBudgetStats.engineOwnedBytes - oldGeometryBytes + newGeometryBytes;
+    m_state->memoryBudgetStats.committedBytes = committedWithoutOld + newGeometryBytes;
+    m_state->memoryBudgetStats.peakCommittedBytes = (std::max)(
+        m_state->memoryBudgetStats.peakCommittedBytes, m_state->memoryBudgetStats.committedBytes);
     m_state->acousticGeometry=std::move(triangles);
     return true;
 }
@@ -2858,8 +2884,35 @@ bool AudioEngine::SetAcousticZones(std::vector<AudioAcousticZone> zones) {
         }
         if (!SetBusAcousticEnvironment(z.busName,z.environment)) return false;
     }
+    std::uint64_t newZoneBytes =
+        static_cast<std::uint64_t>(zones.capacity()) * sizeof(AudioAcousticZone);
+    for (const auto& zone : zones) {
+        const std::uint64_t stringBytes =
+            static_cast<std::uint64_t>(zone.name.capacity() + 1u) +
+            static_cast<std::uint64_t>(zone.busName.capacity() + 1u);
+        if (newZoneBytes > (std::numeric_limits<std::uint64_t>::max)() - stringBytes)
+            return false;
+        newZoneBytes += stringBytes;
+    }
     std::scoped_lock lock(m_state->mutex);
     if (!m_state->initialized) return false;
+    const auto oldZoneBytes = m_state->memoryBudgetStats.spatialZoneStateBytes;
+    const auto committedWithoutOld = m_state->memoryBudgetStats.committedBytes >= oldZoneBytes
+        ? m_state->memoryBudgetStats.committedBytes - oldZoneBytes
+        : m_state->memoryBudgetStats.engineOwnedBytes;
+    if (committedWithoutOld > m_state->memoryBudgetStats.budgetBytes ||
+        newZoneBytes > m_state->memoryBudgetStats.budgetBytes - committedWithoutOld) {
+        m_state->lastError = "Acoustic zone state exceeds the remaining audio memory budget.";
+        return false;
+    }
+    m_state->memoryBudgetStats.spatialZoneStateBytes = newZoneBytes;
+    m_state->memoryBudgetStats.spatialSceneStateBytes =
+        m_state->memoryBudgetStats.spatialGeometryBytes + newZoneBytes;
+    m_state->memoryBudgetStats.engineOwnedBytes =
+        m_state->memoryBudgetStats.engineOwnedBytes - oldZoneBytes + newZoneBytes;
+    m_state->memoryBudgetStats.committedBytes = committedWithoutOld + newZoneBytes;
+    m_state->memoryBudgetStats.peakCommittedBytes = (std::max)(
+        m_state->memoryBudgetStats.peakCommittedBytes, m_state->memoryBudgetStats.committedBytes);
     for (auto& weak : m_state->voices) if (auto v=weak.lock()) {
         if (!v->initialized.load(std::memory_order_acquire)) continue;
         const auto base=m_state->buses.find(v->baseBusName);
