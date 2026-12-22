@@ -42,3 +42,18 @@ set_tests_properties(GPlatform.AssetCooking.SkeletonCooker PROPERTIES
     LABELS "asset-cooking;3d;skeleton;skinning;serialization"
     TIMEOUT 30
 )
+
+add_executable(GPlatformLODCookerTests
+    ../3D/LODCooker/tests/LODCookerTests.cpp
+)
+target_link_libraries(GPlatformLODCookerTests PRIVATE GPlatformRuntime)
+target_include_directories(GPlatformLODCookerTests PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/3D/LODCooker/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetImportPipeline/include"
+)
+target_compile_options(GPlatformLODCookerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+add_test(NAME GPlatform.AssetCooking.LODCooker COMMAND GPlatformLODCookerTests)
+set_tests_properties(GPlatform.AssetCooking.LODCooker PROPERTIES
+    LABELS "asset-cooking;3d;lod;mesh-simplification;serialization"
+    TIMEOUT 30
+)
