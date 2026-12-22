@@ -1,7 +1,6 @@
 #include "GPlatform/Audio/AudioQualityDiagnostics.hpp"
 #include <algorithm>
 #include <cmath>
-#include <bit>
 #include <algorithm>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -45,7 +44,7 @@ AudioStutterBudget BudgetFor(AudioPlatformClass platform) noexcept {
 }
 
 std::uint16_t PercentileUpperBound(
-    const std::array<std::atomic<std::uint64_t>, 64>& histogram,
+    const std::array<std::atomic<std::uint64_t>, 1002>& histogram,
     std::uint64_t count, std::uint32_t percentile) noexcept {
     if (count == 0) return 0;
     const std::uint64_t rank = (count * percentile + 999u) / 1000u;
@@ -53,8 +52,7 @@ std::uint16_t PercentileUpperBound(
     for (std::size_t i = 0; i < histogram.size(); ++i) {
         cumulative += histogram[i].load(std::memory_order_relaxed);
         if (cumulative >= rank) {
-            const std::uint64_t upper = i == 0 ? 1ull : (1ull << i);
-            return static_cast<std::uint16_t>((std::min)(upper, 65535ull));
+            return static_cast<std::uint16_t>(i);
         }
     }
     return 65535;
@@ -66,8 +64,7 @@ void AudioQualityDiagnostics::RecordCallbackTiming(
     if (deadlineNanoseconds == 0) return;
     const std::uint64_t utilization = elapsedNanoseconds > UINT64_MAX / 1000u
         ? 65535u : (elapsedNanoseconds * 1000u) / deadlineNanoseconds;
-    const std::size_t bucket = utilization == 0 ? 0 :
-        (std::min<std::size_t>)(std::bit_width(utilization), 63u);
+    const std::size_t bucket = static_cast<std::size_t>((std::min)(utilization, 1001ull));
     m_utilizationHistogram[bucket].fetch_add(1, std::memory_order_relaxed);
     m_timedCallbacks.fetch_add(1, std::memory_order_relaxed);
     if (elapsedNanoseconds > deadlineNanoseconds)
