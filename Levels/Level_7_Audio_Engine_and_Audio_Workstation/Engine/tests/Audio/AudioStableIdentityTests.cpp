@@ -76,9 +76,9 @@ int main() {
     assert(AllocateMonotonicAudioIdentity(boundary) == 0);
 
     const auto wavePath = CreateSilentWaveFile();
-    const std::string utf8Path = wavePath.u8string().empty()
-        ? std::string{}
-        : std::string(wavePath.string());
+    const auto encodedPath = wavePath.u8string();
+    const std::string utf8Path(
+        reinterpret_cast<const char*>(encodedPath.data()), encodedPath.size());
 
     GpAudioEngineConfig config{};
     gp_audio_engine_config_init(&config);
@@ -114,8 +114,9 @@ int main() {
     assert(otherEngineId != 0);
     assert(otherEngineId != oldId);
     assert(otherEngineId != replacementId);
-    assert(gp_audio_voice_pause(secondEngine, oldId) == 0);
-    assert(gp_audio_voice_pause(secondEngine, otherEngineId) == 1);
+    GpAudioPlaybackState otherEngineState = GP_AUDIO_INVALIDATED;
+    assert(gp_audio_voice_get_state(secondEngine, oldId, &otherEngineState) == 0);
+    assert(gp_audio_voice_get_state(secondEngine, otherEngineId, &otherEngineState) == 1);
 
     assert(gp_audio_voice_release(firstEngine, replacementId) == 1);
     assert(gp_audio_voice_release(secondEngine, otherEngineId) == 1);
