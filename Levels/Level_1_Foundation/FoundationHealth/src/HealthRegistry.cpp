@@ -7,7 +7,7 @@
 namespace GPlatform::FoundationHealth {
 namespace {
 HealthState Combine(HealthState current, HealthState next, bool critical) {
-    if (next == HealthState::Unknown) return current == HealthState::Unhealthy ? current : HealthState::Unknown;
+    if (next == HealthState::Unknown) return critical ? HealthState::Unhealthy : (current == HealthState::Unhealthy ? current : HealthState::Unknown);
     if (next == HealthState::Unhealthy) return HealthState::Unhealthy;
     if (next == HealthState::Degraded && current != HealthState::Unhealthy) return HealthState::Degraded;
     if (current == HealthState::Unknown) return HealthState::Unknown;
