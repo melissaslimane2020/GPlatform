@@ -4725,10 +4725,16 @@ bool AudioVoice::RecoverDecoder() noexcept {
     const auto owner = m_state->owner.lock();
     if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
-    if (!owner->initialized || m_state->sourcePath.empty()) return false;
+    const AudioPlaybackState previousState = m_state->playbackState;
+    // Released and completed handles are terminal. In particular, do not let a
+    // stale AudioVoice copy recreate native decoder resources after Release().
+    // Failed-but-registered voices remain eligible for explicit decoder recovery.
+    if (!owner->initialized || !m_state->lifecycleRegistered ||
+        m_state->sourcePath.empty() ||
+        previousState == AudioPlaybackState::Finished ||
+        previousState == AudioPlaybackState::Invalidated) return false;
 
     ma_uint64 resumeFrame = 0;
-    const AudioPlaybackState previousState = m_state->playbackState;
     if (previousState == AudioPlaybackState::Paused) {
         resumeFrame = m_state->pausedFrame;
     } else if (m_state->initialized.load(std::memory_order_acquire) &&
