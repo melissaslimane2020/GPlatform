@@ -29,7 +29,7 @@ public:
     [[nodiscard]] bool IsReady() const noexcept;
     [[nodiscard]] bool IsSuspended() const noexcept { return m_suspended; }
     [[nodiscard]] bool IsDeviceLost() const noexcept { return m_deviceLost; }
-    [[nodiscard]] HRESULT DeviceFailureReason() const noexcept { return m_deviceFailureReason; }
+    [[nodiscard]] HRESULT DeviceFailureReason() const noexcept { return m_failure; }
     [[nodiscard]] std::uint32_t CurrentBackBufferIndex() const noexcept { return m_currentIndex; }
     [[nodiscard]] std::uint32_t Width() const noexcept { return m_width; }
     [[nodiscard]] std::uint32_t Height() const noexcept { return m_height; }
