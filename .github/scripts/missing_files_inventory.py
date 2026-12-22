@@ -5,6 +5,7 @@ from pathlib import Path
 from collections import defaultdict
 ROOT=Path(__file__).resolve().parents[2]
 SKIP={".git",".vs",".idea","build","out","dist","node_modules","__pycache__"}
+META={"DOC","Docs","doc","docs","Tests","tests","Test","test","include","src","Public","public","cmake","CMake","benchmarks"}
 def run():
     files=set(); dirs=set(); errors=[]
     for base,names,fnames in os.walk(ROOT):
@@ -53,7 +54,7 @@ def run():
     lr=ROOT/"Levels"
     if lr.exists():
         for lev in sorted(x for x in lr.iterdir() if x.is_dir() and re.match(r"^Level_[0-9]+_",x.name)):
-            child=sorted(x for x in lev.iterdir() if x.is_dir())
+            child=sorted(x for x in lev.iterdir() if x.is_dir() and x.name not in META)
             own=[x for x in files if x.startswith(lev.relative_to(ROOT).as_posix()+"/")]
             levels.append((lev.name,len(own),len(child)))
             for d in child:
