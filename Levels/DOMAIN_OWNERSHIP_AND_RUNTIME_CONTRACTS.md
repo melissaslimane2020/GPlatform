@@ -189,6 +189,7 @@ The Level 7 owner overview is:
 - Level 7 does not own project/asset identity, game/session lifecycle, video timeline/synchronization policy, screen capture/muxing, Studio UI/composition or global command permissions/history/scheduling.
 - Level 8 owns project timeline time and audio/video synchronization policy; Level 7 owns the audio sample/device clock and reports clock anchors. Offline rendering uses deterministic project-time conversion, not wall-clock/UI timing.
 - Level 9 owns the complete screen-recording session and final container; Level 7 owns the audio capture stream and its sample/timestamp/device semantics.
+- The current Level 9 `ScreenRecorder.cpp` consumes Level 7 `AudioCaptureStream` and no longer activates native audio capture interfaces. The Windows/WASAPI provider lives under Level 7 Engine. Automatic capture-device reconnection and a real-device end-to-end ScreenRecorder integration test remain outstanding.
 - Level 10 owns presentation and interaction state; Level 7 owns the platform-independent Workstation model. The UI must not maintain a shadow authoritative track/session model.
 - Level 11 owns command authorization, scheduling and durable history; Level 7 validates and applies audio-domain operations. A command is not successful until the Level 7 operation result confirms the required effect.
 - Real-time audio callbacks never perform I/O, wait, call UI code, run command scheduling or execute unbounded work.
