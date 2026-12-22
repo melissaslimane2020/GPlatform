@@ -74,8 +74,7 @@ namespace
     }
 
     std::string MakeClusterKey(const AssetImport::CIRVertex& vertex,
-                               const std::vector<AssetImport::CIRMorphTarget>& morphs,
-                               std::size_t vertexIndex, double cellSize, double meshDiagonal)
+                               double cellSize, double meshDiagonal)
     {
         const double coordinates[] = {vertex.position.x, vertex.position.y, vertex.position.z};
         std::int64_t cell[3]{};
@@ -90,9 +89,7 @@ namespace
         }
 
         std::string key;
-        key.reserve(3 * sizeof(std::int64_t) + sizeof(vertex.uv0) +
-                    sizeof(vertex.joints) + sizeof(vertex.weights) +
-                    morphs.size() * 9 * sizeof(float));
+        key.reserve(3 * sizeof(std::int64_t) + 2 * sizeof(std::int64_t));
         for (const auto coordinate : cell) AppendKey(key, coordinate);
         // Quantize continuous UV variation at the same normalized scale as the
         // spatial cell. Large discontinuities (UV islands) remain separate.
@@ -105,26 +102,6 @@ namespace
                 static_cast<long double>(std::numeric_limits<std::int64_t>::min()) + 2.0L,
                 static_cast<long double>(std::numeric_limits<std::int64_t>::max()) - 2.0L));
             AppendKey(key, uvCellIndex);
-        }
-        for (const auto joint : vertex.joints) AppendKey(key, joint);
-        for (const auto weight : vertex.weights) AppendKey(key, weight);
-        for (const auto& morph : morphs)
-        {
-            if (!morph.positionDeltas.empty())
-            {
-                const auto& v = morph.positionDeltas[vertexIndex];
-                AppendKey(key, v.x); AppendKey(key, v.y); AppendKey(key, v.z);
-            }
-            if (!morph.normalDeltas.empty())
-            {
-                const auto& v = morph.normalDeltas[vertexIndex];
-                AppendKey(key, v.x); AppendKey(key, v.y); AppendKey(key, v.z);
-            }
-            if (!morph.tangentDeltas.empty())
-            {
-                const auto& v = morph.tangentDeltas[vertexIndex];
-                AppendKey(key, v.x); AppendKey(key, v.y); AppendKey(key, v.z);
-            }
         }
         return key;
     }
@@ -308,6 +285,7 @@ namespace
             std::vector<std::array<double, 3>> tangentSums;
             std::vector<std::array<double, 2>> uvSums;
             std::vector<std::size_t> representativeIndices;
+            std::vector<std::unordered_map<std::uint32_t, double>> influenceSums;
             std::vector<std::uint32_t> clusterCounts;
             std::vector<std::vector<std::array<double, 3>>> morphPositionSums(mesh.morphTargets.size());
             std::vector<std::vector<std::array<double, 3>>> morphNormalSums(mesh.morphTargets.size());
@@ -315,7 +293,7 @@ namespace
 
             for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
             {
-                const auto key = MakeClusterKey(mesh.vertices[i], mesh.morphTargets, i, cellSize, diagonal);
+                const auto key = MakeClusterKey(mesh.vertices[i], cellSize, diagonal);
                 const auto found = clusterLookup.find(key);
                 std::uint32_t cluster = 0;
                 if (found == clusterLookup.end())
@@ -327,6 +305,7 @@ namespace
                     tangentSums.push_back({});
                     uvSums.push_back({});
                     representativeIndices.push_back(i);
+                    influenceSums.emplace_back();
                     clusterCounts.push_back(0);
                     for (std::size_t m = 0; m < mesh.morphTargets.size(); ++m)
                     {
@@ -349,6 +328,10 @@ namespace
                 }
                 uvSums[cluster][0] += mesh.vertices[i].uv0[0];
                 uvSums[cluster][1] += mesh.vertices[i].uv0[1];
+                for (std::size_t slot = 0; slot < 4; ++slot)
+                    if (mesh.vertices[i].weights[slot] > 0.0f)
+                        influenceSums[cluster][mesh.vertices[i].joints[slot]] +=
+                            mesh.vertices[i].weights[slot];
                 ++clusterCounts[cluster];
                 for (std::size_t m = 0; m < mesh.morphTargets.size(); ++m)
                 {
@@ -385,8 +368,23 @@ namespace
                 vertex.tangent = Normalize(tangentSums[c], Tangent(representative));
                 vertex.uv0 = {static_cast<float>(uvSums[c][0] / count),
                               static_cast<float>(uvSums[c][1] / count)};
-                vertex.joints = representative.joints;
-                vertex.weights = representative.weights;
+                std::vector<std::pair<std::uint32_t, double>> influences(
+                    influenceSums[c].begin(), influenceSums[c].end());
+                std::sort(influences.begin(), influences.end(),
+                    [](const auto& left, const auto& right)
+                    {
+                        if (left.second != right.second) return left.second > right.second;
+                        return left.first < right.first;
+                    });
+                const std::size_t influenceCount = std::min<std::size_t>(4, influences.size());
+                double totalWeight = 0.0;
+                for (std::size_t slot = 0; slot < influenceCount; ++slot)
+                    totalWeight += influences[slot].second;
+                for (std::size_t slot = 0; slot < influenceCount && totalWeight > 0.0; ++slot)
+                {
+                    vertex.joints[slot] = influences[slot].first;
+                    vertex.weights[slot] = static_cast<float>(influences[slot].second / totalWeight);
+                }
                 candidate.vertices[c] = vertex;
             }
 
