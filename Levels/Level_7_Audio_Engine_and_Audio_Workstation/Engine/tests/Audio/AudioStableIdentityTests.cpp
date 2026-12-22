@@ -9,6 +9,8 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <thread>
+#include <vector>
 #include <system_error>
 
 namespace {
@@ -130,6 +132,37 @@ int main() {
     assert(gp_audio_voice_get_state(secondEngine, otherEngineId, &otherEngineState) == 1);
 
     assert(gp_audio_voice_release(firstEngine, replacementId) == 1);
+    // C ABI engine handles pin their control block for every call. Destroy closes
+    // admission and waits for operations already inside the control plane; racing and
+    // post-destroy calls fail without dereferencing freed engine storage.
+    GpAudioPlaybackEngine* racingEngine = nullptr;
+    assert(gp_audio_engine_create(&config, &racingEngine) == 1);
+    assert(racingEngine != nullptr);
+    GpAudioVoiceId racingVoice = 0;
+    assert(gp_audio_play_file(racingEngine, utf8Path.c_str(), &options, &racingVoice) == 1);
+    std::atomic<bool> keepCalling{true};
+    std::atomic<std::uint32_t> readyCallers{0};
+    std::vector<std::thread> callers;
+    for (int worker = 0; worker < 4; ++worker) {
+        callers.emplace_back([&] {
+            readyCallers.fetch_add(1, std::memory_order_release);
+            while (keepCalling.load(std::memory_order_acquire)) {
+                (void)gp_audio_engine_is_initialized(racingEngine);
+                (void)gp_audio_engine_clock_frames(racingEngine);
+                (void)gp_audio_voice_set_volume(racingEngine, racingVoice, 0.5f);
+                GpAudioPlaybackState state = GP_AUDIO_INVALIDATED;
+                (void)gp_audio_voice_get_state(racingEngine, racingVoice, &state);
+            }
+        });
+    }
+    while (readyCallers.load(std::memory_order_acquire) != 4) {}
+    gp_audio_engine_destroy(racingEngine);
+    assert(gp_audio_engine_is_initialized(racingEngine) == 0);
+    assert(gp_audio_voice_play(racingEngine, racingVoice) == 0);
+    gp_audio_engine_destroy(racingEngine);
+    keepCalling.store(false, std::memory_order_release);
+    for (auto& caller : callers) caller.join();
+
     assert(gp_audio_voice_release(secondEngine, otherEngineId) == 1);
     gp_audio_engine_destroy(firstEngine);
     gp_audio_engine_destroy(secondEngine);

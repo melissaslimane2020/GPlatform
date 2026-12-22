@@ -9,23 +9,36 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
-struct GpAudioPlaybackEngine {
-    GPlatform::AudioEngine engine;
-    std::mutex mutex;
-    std::unordered_map<GpAudioVoiceId, GPlatform::AudioVoice> voices;
-};
+struct GpAudioPlaybackEngine {};
 
 namespace {
 using namespace GPlatform;
 using namespace GPlatform::Audio;
+struct GpAudioPlaybackEngineState {
+    AudioEngine engine;
+    std::mutex mutex;
+    std::unordered_map<GpAudioVoiceId, AudioVoice> voices;
+    bool closed = false;
+};
+std::mutex gAudioEngineRegistryMutex;
+std::unordered_map<GpAudioPlaybackEngine*, std::shared_ptr<GpAudioPlaybackEngineState>> gAudioEngineRegistry;
+// Keep opaque token addresses stable for the process lifetime to prevent pointer ABA.
+std::vector<std::unique_ptr<GpAudioPlaybackEngine>> gAudioEngineTokens;
+std::shared_ptr<GpAudioPlaybackEngineState> AcquireEngine(GpAudioPlaybackEngine* handle) noexcept {
+    if (!handle) return {};
+    std::scoped_lock lock(gAudioEngineRegistryMutex);
+    const auto it = gAudioEngineRegistry.find(handle);
+    return it == gAudioEngineRegistry.end() ? nullptr : it->second;
+}
 template<class F> int32_t Guard(F&& fn) noexcept {
     try { return fn() ? 1 : 0; } catch (...) { return 0; }
 }
-AudioVoice* FindVoice(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) noexcept {
-    if (!engine || id == 0) return nullptr;
-    const auto it = engine->voices.find(id);
-    return it == engine->voices.end() ? nullptr : &it->second;
+AudioVoice* FindVoice(GpAudioPlaybackEngineState& engine, GpAudioVoiceId id) noexcept {
+    if (id == 0) return nullptr;
+    const auto it = engine.voices.find(id);
+    return it == engine.voices.end() ? nullptr : &it->second;
 }
 std::array<float, 3> Vector3(const float* value) {
     return {value[0], value[1], value[2]};
@@ -84,7 +97,7 @@ int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybac
     if (!out_engine) return 0;
     *out_engine = nullptr;
     return Guard([&] {
-        auto instance = std::make_unique<GpAudioPlaybackEngine>();
+        auto state = std::make_shared<GpAudioPlaybackEngineState>();
         AudioEngineConfig native{};
         if (config) {
             if (config->sample_rate) native.sampleRate = config->sample_rate;
@@ -95,44 +108,63 @@ int32_t gp_audio_engine_create(const GpAudioEngineConfig* config, GpAudioPlaybac
             if (config->memory_budget_bytes) native.memoryBudgetBytes = config->memory_budget_bytes;
             native.noDevice = config->no_device != 0;
         }
-        if (!instance->engine.Initialize(native)) return false;
-        *out_engine = instance.release();
+        if (!state->engine.Initialize(native)) return false;
+        auto token = std::make_unique<GpAudioPlaybackEngine>();
+        auto* handle = token.get();
+        {
+            std::scoped_lock lock(gAudioEngineRegistryMutex);
+            gAudioEngineTokens.push_back(std::move(token));
+            const auto [it, inserted] = gAudioEngineRegistry.emplace(handle, state);
+            (void)it;
+            if (!inserted) return false;
+        }
+        *out_engine = handle;
         return true;
     });
 }
-void gp_audio_engine_destroy(GpAudioPlaybackEngine* engine) {
-    if (!engine) return;
-    { std::scoped_lock lock(engine->mutex); engine->voices.clear(); engine->engine.Shutdown(); }
-    delete engine;
+void gp_audio_engine_destroy(GpAudioPlaybackEngine* handle) {
+    if (!handle) return;
+    std::shared_ptr<GpAudioPlaybackEngineState> state;
+    {
+        std::scoped_lock lock(gAudioEngineRegistryMutex);
+        const auto it = gAudioEngineRegistry.find(handle);
+        if (it == gAudioEngineRegistry.end()) return;
+        state = std::move(it->second);
+        gAudioEngineRegistry.erase(it);
+    }
+    std::scoped_lock lock(state->mutex);
+    state->closed = true;
+    state->voices.clear();
+    state->engine.Shutdown();
 }
 int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine) {
-    return Guard([&] { if (!engine) return false; std::scoped_lock lock(engine->mutex); return engine->engine.IsInitialized(); });
+    return Guard([&] { if (!engine) return false; auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; return state->engine.IsInitialized(); });
 }
 uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
     if (!engine) return 0;
-    try { std::scoped_lock lock(engine->mutex); return engine->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
+    try { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; return state->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
 }
 int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* output, uint64_t requested, uint64_t* read) {
     if (!engine || !output || !read || requested == 0 ||
         requested > MaxAudioPcmBufferFrames) return 0;
     return Guard([&] {
-        std::scoped_lock lock(engine->mutex);
-        const auto format = engine->engine.GetOutputFormat();
+        auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
+        const auto format = state->engine.GetOutputFormat();
         std::size_t samples = 0, bytes = 0;
         if (!TryGetAudioPcmBufferSize(format.sampleRate, format.channels,
                 static_cast<std::size_t>(requested), samples, bytes)) return false;
-        return engine->engine.ReadPcmFrames(output, requested, *read);
+        return state->engine.ReadPcmFrames(output, requested, *read);
     });
 }
 int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out) {
     if (!engine || !out) return 0;
-    return Guard([&] { std::scoped_lock lock(engine->mutex); *out = ConvertFormat(engine->engine.GetOutputFormat()); return out->sample_rate != 0; });
+    return Guard([&] { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; *out = ConvertFormat(state->engine.GetOutputFormat()); return out->sample_rate != 0; });
 }
 int32_t gp_audio_engine_get_voice_lifecycle_stats(GpAudioPlaybackEngine* engine, GpAudioVoiceLifecycleStats* out) {
     if (!engine || !out) return 0;
     return Guard([&] {
-        std::scoped_lock lock(engine->mutex);
-        const auto s = engine->engine.GetVoiceLifecycleStats();
+        auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
+        const auto s = state->engine.GetVoiceLifecycleStats();
         *out = {s.voicesCreated,s.voicesReleased,s.activeVoices,s.peakActiveVoices,
             s.readyVoices,s.scheduledVoices,s.playingVoices,s.pausedVoices,
             s.virtualizedVoices,s.stoppedVoices,s.finishedVoices,s.failedVoices};
@@ -141,17 +173,17 @@ int32_t gp_audio_engine_get_voice_lifecycle_stats(GpAudioPlaybackEngine* engine,
 }
 int32_t gp_audio_engine_set_master_volume(GpAudioPlaybackEngine* engine, float volume) {
     if (!engine) return 0;
-    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.SetMasterVolume(volume); });
+    return Guard([&] { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; return state->engine.SetMasterVolume(volume); });
 }
 int32_t gp_audio_engine_set_listener(GpAudioPlaybackEngine* engine, const float p[3], const float d[3], const float u[3], const float v[3]) {
     if (!engine || !p || !d || !u || !v) return 0;
-    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.SetListener(Vector3(p), Vector3(d), Vector3(u), Vector3(v)); });
+    return Guard([&] { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; return state->engine.SetListener(Vector3(p), Vector3(d), Vector3(u), Vector3(v)); });
 }
 int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, const GpAudioPlayOptions* options, GpAudioVoiceId* out) {
     if (!engine || !path || !*path || !out) return 0;
     *out = 0;
     return Guard([&] {
-        std::scoped_lock lock(engine->mutex);
+        auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
         AudioPlaybackOptions native{};
         if (options) {
             native.stream = options->stream != 0; native.looping = options->looping != 0;
@@ -166,7 +198,7 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
             if (options->bus && *options->bus) native.bus = options->bus;
             if (options->schedule_start) native.startAtEngineFrame = options->start_at_engine_frame;
         }
-        AudioVoice voice = engine->engine.PlayFile(path, native);
+        AudioVoice voice = state->engine.PlayFile(path, native);
         if (!voice) return false;
         // Use the same runtime-wide generation token as the native C++ handle.
         // A separate per-engine counter could alias stale IDs after wraparound.
@@ -176,7 +208,7 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
             return false;
         }
         try {
-            const auto [it, inserted] = engine->voices.emplace(id, voice);
+            const auto [it, inserted] = state->voices.emplace(id, voice);
             (void)it;
             if (!inserted) {
                 (void)voice.Release();
@@ -193,95 +225,95 @@ int32_t gp_audio_play_file(GpAudioPlaybackEngine* engine, const char* path, cons
 int32_t gp_audio_voice_release(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) {
     if (!engine) return 0;
     return Guard([&] {
-        std::scoped_lock lock(engine->mutex);
-        auto it = engine->voices.find(id);
-        if (it == engine->voices.end()) return false;
+        auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
+        auto it = state->voices.find(id);
+        if (it == state->voices.end()) return false;
         const bool released = it->second.Release();
-        engine->voices.erase(it);
+        state->voices.erase(it);
         return released;
     });
 }
 #define GP_VOICE_CALL(name, expression) \
 int32_t name(GpAudioPlaybackEngine* engine, GpAudioVoiceId id) { \
-    if (!engine) return 0; return Guard([&] { std::scoped_lock lock(engine->mutex); auto* voice = FindVoice(engine,id); return voice && (expression); }); }
+    if (!engine) return 0; return Guard([&] { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* voice = FindVoice(*state,id); return voice && (expression); }); }
 GP_VOICE_CALL(gp_audio_voice_play, voice->Play())
 GP_VOICE_CALL(gp_audio_voice_pause, voice->Pause())
 GP_VOICE_CALL(gp_audio_voice_stop, voice->Stop())
 #undef GP_VOICE_CALL
 int32_t gp_audio_voice_schedule_start(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ScheduleStartAtEngineFrame(frame); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->ScheduleStartAtEngineFrame(frame); });
 }
 int32_t gp_audio_voice_schedule_stop(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ScheduleStopAtEngineFrame(frame); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->ScheduleStopAtEngineFrame(frame); });
 }
 int32_t gp_audio_voice_seek(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t frame) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SeekToPcmFrame(frame); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SeekToPcmFrame(frame); });
 }
 int32_t gp_audio_voice_get_cursor(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* out) {
-    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetCursorInPcmFrames(*out); });
+    if (!e || !out) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->GetCursorInPcmFrames(*out); });
 }
 int32_t gp_audio_voice_get_length(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* out) {
-    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetLengthInPcmFrames(*out); });
+    if (!e || !out) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->GetLengthInPcmFrames(*out); });
 }
 int32_t gp_audio_voice_get_state(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioPlaybackState* out) {
-    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); if(!v)return false; *out=static_cast<GpAudioPlaybackState>(v->GetPlaybackState()); return true; });
+    if (!e || !out) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); if(!v)return false; *out=static_cast<GpAudioPlaybackState>(v->GetPlaybackState()); return true; });
 }
 int32_t gp_audio_voice_set_volume(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetVolume(value); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetVolume(value); });
 }
 int32_t gp_audio_voice_set_pitch(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPitch(value); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetPitch(value); });
 }
 int32_t gp_audio_voice_set_looping(GpAudioPlaybackEngine* e, GpAudioVoiceId id, int32_t enabled) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetLooping(enabled != 0); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetLooping(enabled != 0); });
 }
 int32_t gp_audio_voice_set_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t begin, uint64_t end) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetLoopRegionInPcmFrames(begin,end); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetLoopRegionInPcmFrames(begin,end); });
 }
 int32_t gp_audio_voice_get_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id, uint64_t* begin, uint64_t* end) {
     if (!e || !begin || !end) return 0;
-    return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->GetLoopRegionInPcmFrames(*begin,*end); });
+    return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->GetLoopRegionInPcmFrames(*begin,*end); });
 }
 int32_t gp_audio_voice_clear_loop_region(GpAudioPlaybackEngine* e, GpAudioVoiceId id) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->ClearLoopRegion(); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->ClearLoopRegion(); });
 }
 int32_t gp_audio_voice_set_doppler(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetDopplerFactor(value); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetDopplerFactor(value); });
 }
 int32_t gp_audio_voice_set_spatial_blend(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetSpatialBlend(value); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetSpatialBlend(value); });
 }
 int32_t gp_audio_voice_set_priority(GpAudioPlaybackEngine* e, GpAudioVoiceId id, float value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPriority(value); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetPriority(value); });
 }
 int32_t gp_audio_voice_set_stealable(GpAudioPlaybackEngine* e, GpAudioVoiceId id, int32_t value) {
-    if (!e) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetStealable(value != 0); });
+    if (!e) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetStealable(value != 0); });
 }
 int32_t gp_audio_voice_set_direction(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
-    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetDirection(Vector3(p)); });
+    if (!e || !p) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetDirection(Vector3(p)); });
 }
 int32_t gp_audio_voice_set_metadata(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const GpAudioMetadata* metadata) {
-    if (!e || !metadata) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetMetadata(ConvertMetadata(*metadata)); });
+    if (!e || !metadata) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetMetadata(ConvertMetadata(*metadata)); });
 }
 int32_t gp_audio_voice_get_metadata(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioMetadata* out) {
-    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); if(!v)return false; ConvertMetadata(v->GetMetadata(),*out); return true; });
+    if (!e || !out) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); if(!v)return false; ConvertMetadata(v->GetMetadata(),*out); return true; });
 }
 int32_t gp_audio_voice_set_position(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
-    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetPosition(Vector3(p)); });
+    if (!e || !p) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetPosition(Vector3(p)); });
 }
 int32_t gp_audio_voice_set_velocity(GpAudioPlaybackEngine* e, GpAudioVoiceId id, const float p[3]) {
-    if (!e || !p) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); return v && v->SetVelocity(Vector3(p)); });
+    if (!e || !p) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); return v && v->SetVelocity(Vector3(p)); });
 }
 int32_t gp_audio_voice_get_source_format(GpAudioPlaybackEngine* e, GpAudioVoiceId id, GpAudioFormat* out) {
-    if (!e || !out) return 0; return Guard([&] { std::scoped_lock lock(e->mutex); auto* v=FindVoice(e,id); AudioFormatInfo f{}; if(!v || !v->GetSourceFormat(f))return false; *out=ConvertFormat(f); return true; });
+    if (!e || !out) return 0; return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; auto* v=FindVoice(*state,id); AudioFormatInfo f{}; if(!v || !v->GetSourceFormat(f))return false; *out=ConvertFormat(f); return true; });
 }
 int32_t gp_audio_voice_get_format_info(GpAudioPlaybackEngine* e, GpAudioVoiceId id,
     GpAudioVoiceFormatInfo* out) {
     if (!e || !out) return 0;
     *out = {};
     return Guard([&] {
-        std::scoped_lock lock(e->mutex);
-        auto* voice = FindVoice(e, id);
+        auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
+        auto* voice = FindVoice(*state, id);
         AudioVoiceFormatSnapshot snapshot{};
         if (!voice || !voice->GetFormatSnapshot(snapshot)) return false;
         out->source_format = ConvertFormat(snapshot.sourceFormat);
@@ -292,8 +324,8 @@ int32_t gp_audio_voice_get_format_info(GpAudioPlaybackEngine* e, GpAudioVoiceId 
 int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* e, GpAudioPlaybackEvent* out, uint32_t capacity, uint32_t* count) {
     if (!e || (!out && capacity) || !count) return 0;
     return Guard([&] {
-        std::scoped_lock lock(e->mutex);
-        const auto events=e->engine.DrainPlaybackEvents(capacity);
+        auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false;
+        const auto events=state->engine.DrainPlaybackEvents(capacity);
         *count=static_cast<uint32_t>(events.size());
         for (std::size_t i=0;i<events.size();++i) {
             auto& dst=out[i]; const auto& src=events[i];
@@ -307,6 +339,6 @@ int32_t gp_audio_engine_drain_events(GpAudioPlaybackEngine* e, GpAudioPlaybackEv
 }
 int32_t gp_audio_engine_get_last_error(GpAudioPlaybackEngine* e, char* buffer, uint32_t capacity) {
     if (!e || !buffer || capacity==0) return 0;
-    return Guard([&] { std::scoped_lock lock(e->mutex); CopyText(buffer,capacity,e->engine.GetLastError()); return true; });
+    return Guard([&] { auto state = AcquireEngine(e); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; CopyText(buffer,capacity,state->engine.GetLastError()); return true; });
 }
 }
