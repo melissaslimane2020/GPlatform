@@ -2016,11 +2016,13 @@ int main()
         assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::QueueFull);
         queued.type = AudioVoiceCommandType::Stop;
         assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::Accepted);
+        assert(fullQueueEngine.SubmitVoiceCommand(queued) == AudioCommandSubmissionResult::QueueFull);
         auto stats = fullQueueEngine.GetVoiceCommandQueueStats();
-        assert(stats.queueFull == 1 && stats.criticalSubmitted == 1);
-        assert(stats.criticalQueueFull == 0 && stats.criticalDepth == 1);
-        assert(stats.approximateDepth == 3 && stats.capacity == 2);
-        assert(fullQueueEngine.ProcessVoiceCommandQueue(3) == 3);
+        assert(stats.queueFull == 2 && stats.criticalSubmitted == 2);
+        assert(stats.criticalQueueFull == 1 && stats.criticalDepth == 2);
+        assert(stats.approximateDepth == 4 && stats.capacity == 2);
+        assert(fullQueueEngine.ProcessVoiceCommandQueue(4) == 4);
         assert(fullQueueVoice.GetPlaybackState() == AudioPlaybackState::Stopped);
         fullQueueEngine.Shutdown();
     }
