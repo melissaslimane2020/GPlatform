@@ -406,4 +406,14 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - No GitHub Actions workflow was run or triggered.
 
 ### Delivery
-- Pending commit and remote-main verification.
+- Commit: `fee4d9d8109532e43ab6ae9462031a9d7cfb04d2` (`Correct PMR resource equality semantics`). Remote `main` history was re-read and confirmed to contain this commit as an ancestor; PmrMemoryResource, MemoryModuleTests, README, FBI, and ledger remain present in the current main tree.
+
+
+## 2026-12-22 — Revalidated Engine and Runtime installed-package dependency closure
+
+- Re-read the current Engine and Runtime package CMake sources on latest main.
+- `EngineConfig.cmake.in` resolves Threads, EngineMemory, GPlatformDiagnostics, and conditionally GPlatformConfiguration before loading `EngineTargets.cmake`. The Engine target uses a build/install interface split for Diagnostics, so the installed interface refers to `GPlatform::Diagnostics` rather than an unexported build-tree target.
+- LoggingDiagnostics generates and installs the standalone `GPlatformDiagnostics` config/export package in nested/root builds as well as standalone use.
+- `GPlatformRuntimeConfig.cmake.in` resolves assimp, EngineMemory, Engine, GPlatformAudio, GPlatformDiagnostics, GPlatformEvents, nlohmann_json, and Threads before loading `GPlatformRuntimeTargets.cmake`. Runtime's install interface uses package-owned Audio/Events/Diagnostics targets; the Events package config resolves OpenSSL Crypto.
+- RuntimeBuild does not duplicate the Diagnostics target in the Runtime export set; the dependency is provided by the Diagnostics package. This avoids duplicate imported target definitions.
+- This was a source-level dependency-graph revalidation; installed-package consumer tests were not executed in this session. No code change was required in this audit pass.
