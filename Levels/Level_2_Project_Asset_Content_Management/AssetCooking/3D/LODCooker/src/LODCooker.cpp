@@ -75,7 +75,7 @@ namespace
 
     std::string MakeClusterKey(const AssetImport::CIRVertex& vertex,
                                const std::vector<AssetImport::CIRMorphTarget>& morphs,
-                               std::size_t vertexIndex, double cellSize)
+                               std::size_t vertexIndex, double cellSize, double meshDiagonal)
     {
         const double coordinates[] = {vertex.position.x, vertex.position.y, vertex.position.z};
         std::int64_t cell[3]{};
@@ -93,7 +93,17 @@ namespace
                     sizeof(vertex.joints) + sizeof(vertex.weights) +
                     morphs.size() * 9 * sizeof(float));
         for (const auto coordinate : cell) AppendKey(key, coordinate);
-        for (const auto uv : vertex.uv0) AppendKey(key, uv);
+        // Quantize continuous UV variation at the same normalized scale as the
+        // spatial cell. Large discontinuities (UV islands) remain separate.
+        const double uvCell = std::max(cellSize / meshDiagonal, 1.0e-6);
+        for (const auto uv : vertex.uv0)
+        {
+            const auto uvCellIndex = static_cast<std::int64_t>(std::floor(
+                std::clamp(static_cast<double>(uv) / uvCell,
+                    static_cast<double>(std::numeric_limits<std::int64_t>::min() + 1),
+                    static_cast<double>(std::numeric_limits<std::int64_t>::max() - 1))));
+            AppendKey(key, uvCellIndex);
+        }
         for (const auto joint : vertex.joints) AppendKey(key, joint);
         for (const auto weight : vertex.weights) AppendKey(key, weight);
         for (const auto& morph : morphs)
@@ -294,6 +304,8 @@ namespace
             std::vector<std::array<double, 3>> positionSums;
             std::vector<std::array<double, 3>> normalSums;
             std::vector<std::array<double, 3>> tangentSums;
+            std::vector<std::array<double, 2>> uvSums;
+            std::vector<std::size_t> representativeIndices;
             std::vector<std::uint32_t> clusterCounts;
             std::vector<std::vector<std::array<double, 3>>> morphPositionSums(mesh.morphTargets.size());
             std::vector<std::vector<std::array<double, 3>>> morphNormalSums(mesh.morphTargets.size());
@@ -301,7 +313,7 @@ namespace
 
             for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
             {
-                const auto key = MakeClusterKey(mesh.vertices[i], mesh.morphTargets, i, cellSize);
+                const auto key = MakeClusterKey(mesh.vertices[i], mesh.morphTargets, i, cellSize, diagonal);
                 const auto found = clusterLookup.find(key);
                 std::uint32_t cluster = 0;
                 if (found == clusterLookup.end())
@@ -311,6 +323,8 @@ namespace
                     positionSums.push_back({});
                     normalSums.push_back({});
                     tangentSums.push_back({});
+                    uvSums.push_back({});
+                    representativeIndices.push_back(i);
                     clusterCounts.push_back(0);
                     for (std::size_t m = 0; m < mesh.morphTargets.size(); ++m)
                     {
@@ -331,6 +345,8 @@ namespace
                     normalSums[cluster][axis] += n[axis];
                     tangentSums[cluster][axis] += t[axis];
                 }
+                uvSums[cluster][0] += mesh.vertices[i].uv0[0];
+                uvSums[cluster][1] += mesh.vertices[i].uv0[1];
                 ++clusterCounts[cluster];
                 for (std::size_t m = 0; m < mesh.morphTargets.size(); ++m)
                 {
@@ -362,12 +378,11 @@ namespace
                 LODVertex vertex;
                 for (std::size_t axis = 0; axis < 3; ++axis)
                     vertex.position[axis] = static_cast<float>(positionSums[c][axis] / count);
-                const auto sourceIndex = static_cast<std::size_t>(
-                    std::find(remap.begin(), remap.end(), static_cast<std::uint32_t>(c)) - remap.begin());
-                const auto& representative = mesh.vertices[sourceIndex];
+                const auto& representative = mesh.vertices[representativeIndices[c]];
                 vertex.normal = Normalize(normalSums[c], Normal(representative));
                 vertex.tangent = Normalize(tangentSums[c], Tangent(representative));
-                vertex.uv0 = representative.uv0;
+                vertex.uv0 = {static_cast<float>(uvSums[c][0] / count),
+                              static_cast<float>(uvSums[c][1] / count)};
                 vertex.joints = representative.joints;
                 vertex.weights = representative.weights;
                 candidate.vertices[c] = vertex;
