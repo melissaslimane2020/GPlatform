@@ -112,6 +112,7 @@ Shutdown must be idempotent. No callback, event dispatcher, worker, or producer 
 The following checks are required for implementation changes affecting these boundaries:
 
 - Verify callback code contains no blocking lock/wait, file/network I/O, dynamic allocation/free, logging, UI calls, script execution, decoder work, or device lifecycle operations.
+- Run `GPlatform.AudioRealtimeCallbackContract` to reject forbidden operations in the four native callback entry points, reject unbounded `while` loops in the transitive DSP/diagnostics helpers, and require explicit command-queue work bounds. This is a source-level regression gate, not a substitute for runtime allocation instrumentation, backend tests, or review of third-party callback behavior.
 - Verify callback/context replacement waits for in-flight readers and that context destruction occurs only after the replacement/clear barrier.
 - Verify recovery monitor stop/join precedes endpoint and engine-state destruction.
 - Verify WASAPI Start/Read/Stop thread-affinity enforcement and failure cleanup.
