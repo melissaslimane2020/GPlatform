@@ -56,8 +56,8 @@ int main() {
     const double passbandGain = Rms(passbandLeft) / Rms(passband);
     assert(passbandGain > 0.97 && passbandGain < 1.03);
 
-    // Anti-alias rejection: 23 kHz is above the 22.05 kHz destination Nyquist and must be strongly reduced.
-    const auto stopband = MakeTone(48000, 48000, 23000.0);
+    // Anti-alias rejection: 23.9 kHz is above the 22.05 kHz destination Nyquist and close to the source Nyquist; it must be strongly reduced.
+    const auto stopband = MakeTone(48000, 48000, 23900.0);
     std::vector<float> stopbandOut(downsample.RequiredDestinationFrames(48000) * 2);
     assert(downsample.Convert(stopband, 48000, stopbandOut, outputFrames));
     std::vector<float> stopbandLeft;
