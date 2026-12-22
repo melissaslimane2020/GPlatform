@@ -1,4 +1,5 @@
 #include <GPlatform/FoundationSecurity/EventBusAccessController.hpp>
+#include <GPlatform/FoundationSecurity/AuditTrail.hpp>
 
 #include <cassert>
 #include <string>
@@ -41,7 +42,8 @@ int main() {
     policy.AddRule({"allow-publish", DecisionEffect::Allow, "service-A", "tenant-A",
                     "event.publish", "workspace/workspace-A/event/asset.imported/channel/assets"});
 
-    EventBusAccessController access(identities, sessions, policy);
+    AuditTrail audit(64);
+    EventBusAccessController access(identities, sessions, policy, &audit);
     EventPrincipal principal;
     principal.subject = "service-A";
     principal.tenantId = "tenant-A";
@@ -60,6 +62,10 @@ int main() {
     request.context.tenantId = "tenant-A";
     request.context.workspaceId = "workspace-A";
     assert(access.Authorize(request, reason));
+    auto audit_records = audit.Snapshot();
+    assert(audit_records.size() == 2);
+    assert(audit_records[0].outcome == AuditOutcome::Authenticated);
+    assert(audit_records[1].outcome == AuditOutcome::Allowed);
 
     // Fault: identity provider unavailable. Authentication must clear any prior
     // authenticated bit and must not allow stale caller state to bypass resolution.
@@ -67,6 +73,9 @@ int main() {
     principal.authenticated = true;
     assert(!access.Authenticate(principal, reason));
     assert(!principal.authenticated);
+    audit_records = audit.Snapshot();
+    assert(audit_records.size() == 3);
+    assert(audit_records.back().outcome == AuditOutcome::AuthenticationFailed);
     assert(reason.find("outage") != std::string::npos);
     request.principal = principal;
     assert(!access.Authorize(request, reason));
