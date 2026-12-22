@@ -83,6 +83,37 @@ if(GPLATFORM_AUDIO_ONLY_BUILD)
     endif()
 
     add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+
+    # Treat audio independence as an enforced build-graph contract, not just a
+    # convention. The standalone profile must configure Level 7 without adding
+    # the renderer, game runtime, or Studio/editor trees as root subdirectories.
+    get_property(_gplatform_audio_only_subdirectories DIRECTORY PROPERTY SUBDIRECTORIES)
+    foreach(_forbidden_directory IN ITEMS
+        "Levels/Level_5_Rendering_and_3D_Engine"
+        "Levels/Level_6_Game_Runtime_and_Execution"
+        "Levels/Level_10_Studio_Interface_and_User_Experience")
+        list(FIND _gplatform_audio_only_subdirectories
+            "${PROJECT_SOURCE_DIR}/${_forbidden_directory}" _forbidden_directory_index)
+        if(NOT _forbidden_directory_index EQUAL -1)
+            message(FATAL_ERROR
+                "GPLATFORM_AUDIO_ONLY_BUILD must not configure ${_forbidden_directory}.")
+        endif()
+    endforeach()
+
+    # Fail configuration if a future Level 7 change introduces a direct
+    # dependency on one of the forbidden product/runtime targets.
+    foreach(_forbidden_target IN ITEMS
+        GPlatformRuntime
+        GPlatformRuntimeExecution
+        GPlatformRuntimeBuild
+        GPlatformRuntimeRenderer
+        GPlatformWindowsEditorHost)
+        if(TARGET ${_forbidden_target})
+            message(FATAL_ERROR
+                "GPLATFORM_AUDIO_ONLY_BUILD unexpectedly created forbidden target '${_forbidden_target}'.")
+        endif()
+    endforeach()
+
     # Level 7 owns the complete relocatable audio install/export package.
     return()
 endif()
