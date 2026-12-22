@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gplatform.dev/schemas/gplatform-lod-artifact.v1.schema.json",
+  "title": "GPlatform LOD Artifact",
+  "description": "Renderer-neutral mesh LOD levels, screen-coverage thresholds, bounds and measured vertex displacement metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "meshName", "materialIndex", "levels"],
+  "properties": {
+    "format": { "const": "GPlatform.LODArtifact" },
+    "schemaVersion": { "const": 1 },
+    "meshName": { "type": "string" },
+    "materialIndex": { "type": "integer", "minimum": 0 },
+    "levels": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/level" }
+    }
+  },
+  "$defs": {
+    "vector3": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "vertex": {
+      "type": "object", "additionalProperties": false,
+      "required": ["position", "normal", "tangent", "uv0", "joints", "weights"],
+      "properties": {
+        "position": { "$ref": "#/$defs/vector3" },
+        "normal": { "$ref": "#/$defs/vector3" },
+        "tangent": { "$ref": "#/$defs/vector3" },
+        "uv0": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+        "joints": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "integer", "minimum": 0 } },
+        "weights": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+      }
+    },
+    "morphTarget": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "initialWeight", "positionDeltas", "normalDeltas", "tangentDeltas"],
+      "properties": {
+        "name": { "type": "string" },
+        "initialWeight": { "type": "number" },
+        "positionDeltas": { "type": "array", "items": { "$ref": "#/$defs/vector3" } },
+        "normalDeltas": { "type": "array", "items": { "$ref": "#/$defs/vector3" } },
+        "tangentDeltas": { "type": "array", "items": { "$ref": "#/$defs/vector3" } }
+      }
+    },
+    "level": {
+      "type": "object", "additionalProperties": false,
+      "required": ["level", "screenCoverageThreshold", "targetTriangleRatio", "actualTriangleRatio", "sourceVertexCount", "sourceTriangleCount", "vertices", "indices", "morphTargets", "bounds", "maxVertexDisplacement", "rmsVertexDisplacement", "clusterCellSize"],
+      "properties": {
+        "level": { "type": "integer", "minimum": 0 },
+        "screenCoverageThreshold": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "targetTriangleRatio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "actualTriangleRatio": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "sourceVertexCount": { "type": "integer", "minimum": 1 },
+        "sourceTriangleCount": { "type": "integer", "minimum": 1 },
+        "vertices": { "type": "array", "minItems": 3, "items": { "$ref": "#/$defs/vertex" } },
+        "indices": { "type": "array", "minItems": 3, "items": { "type": "integer", "minimum": 0 } },
+        "morphTargets": { "type": "array", "items": { "$ref": "#/$defs/morphTarget" } },
+        "bounds": {
+          "type": "object", "additionalProperties": false,
+          "required": ["minimum", "maximum"],
+          "properties": { "minimum": { "$ref": "#/$defs/vector3" }, "maximum": { "$ref": "#/$defs/vector3" } }
+        },
+        "maxVertexDisplacement": { "type": "number", "minimum": 0 },
+        "rmsVertexDisplacement": { "type": "number", "minimum": 0 },
+        "clusterCellSize": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}
