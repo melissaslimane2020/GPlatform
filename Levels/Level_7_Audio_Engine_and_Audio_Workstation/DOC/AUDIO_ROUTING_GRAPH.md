@@ -103,3 +103,56 @@ processing; and cycle rejection.
 `GPlatform.AudioMixing.GraphExchange` covers multi-hop send-cycle rejection,
 sidechain-cycle rejection, pending-slot backpressure, block-boundary adoption,
 retirement, and invalid block handling.
+
+
+## Per-effect processing order, fader placement, mix and latency
+
+`AudioEffectProcessingChain` is the fixed-capacity execution contract for serial
+insert effects. The control thread configures the chain before publishing it to
+the audio callback; the callback treats its configuration and processor state
+ownership as immutable. The rack has eight effect slots and supports up to
+eight bus channels. It does not allocate, lock, or destroy processors while
+processing.
+
+- **Order:** effects execute in stable slot order. `MoveEffect(from, to)`
+  changes that order without rebuilding the processor callback or changing
+  unrelated slot settings.
+- **Fader position:** each effect is assigned to `PreFader` or `PostFader`.
+  All pre-fader inserts run in slot order, the channel fader is applied once,
+  and all post-fader inserts then run in slot order. Nonlinear effects make
+  the distinction observable; the rack does not infer placement from UI order.
+- **Bypass:** `SetBypassed` bypasses processing but retains the slot, its
+  ordering, declared latency and dry-path alignment. It is not implemented by
+  removing or moving the effect.
+- **Dry/wet:** every effect has independent linear `dryGain` and `wetGain`
+  values in [0, 2]. The original bus signal is preserved before channel
+  conversion and mixed with the processed return after conversion. A failed
+  processor frame falls back to the latency-aligned dry path and increments a
+  diagnostic counter.
+- **Channel mapping:** each effect declares its processing channel count and
+  fixed input/output matrices. The input matrix maps bus channels into the
+  effect's channel domain; the output matrix maps the processed channels back
+  to the bus. Identity mapping is the default. Explicit matrices support
+  mono/stereo folds, duplication, and custom multi-channel layouts.
+- **Latency:** each processor declares its fixed integer `latencyFrames`.
+  The rack delays that effect's dry branch by the same number of frames before
+  dry/wet summation, keeping the two branches time-aligned. Total serial rack
+  latency is the sum of declared slot latencies, including bypassed slots so
+  bypass does not shift downstream timing. The declaration must match the
+  processor's actual fixed latency; time-varying or block-varying latency is
+  not supported by this rack.
+- **Real-time boundary:** processors are non-owning function/context pairs.
+  Their code and context must outlive the rack and obey the callback's
+  allocation-free, non-blocking contract. Configure or replace the rack only
+  off the audio thread and publish an immutable prepared instance through the
+  owning graph-exchange mechanism. The rack deliberately does not make
+  concurrent control-thread mutation safe.
+
+The effect rack keeps intermediate floating-point headroom and does not clamp
+each insert. The downstream bus/master output boundary remains responsible for
+final clipping and output metering.
+
+Verification is registered as `GPlatform.AudioDSP.EffectProcessingChain`.
+It covers pre/post-fader nonlinear behavior, per-effect dry/wet, bypass,
+deterministic reordering, stereo-to-mono-to-stereo matrix mapping, declared
+latency alignment, and invalid configurations.
