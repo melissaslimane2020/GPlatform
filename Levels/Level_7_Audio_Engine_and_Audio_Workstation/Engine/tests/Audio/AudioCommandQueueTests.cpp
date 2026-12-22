@@ -37,6 +37,23 @@ void TestCapacityAndWraparound() {
     assert(!queue.IsInitialized());
 }
 
+void TestPopulateRunsOnlyAfterReservation() {
+    GPlatform::Audio::Detail::BoundedMpscQueue<TestCommand, 8> queue;
+    assert(queue.Initialize(2));
+    std::uint32_t nextSequence = 0;
+    auto populate = [&nextSequence](TestCommand& command) noexcept {
+        command.sequence = ++nextSequence;
+    };
+    assert(queue.TryPushWith(populate) == decltype(queue)::PushResult::Accepted);
+    assert(queue.TryPushWith(populate) == decltype(queue)::PushResult::Accepted);
+    assert(queue.TryPushWith(populate) == decltype(queue)::PushResult::Full);
+    assert(nextSequence == 2); // A failed admission must not consume a global sequence.
+    TestCommand command{};
+    assert(queue.TryPop(command) && command.sequence == 1);
+    assert(queue.TryPop(command) && command.sequence == 2);
+    queue.Reset();
+}
+
 void TestConcurrentMpscPublication() {
     constexpr std::uint32_t ProducerCount = 4;
     constexpr std::uint32_t CommandsPerProducer = 5000;
@@ -100,6 +117,7 @@ void TestConcurrentMpscPublication() {
 
 int main() {
     TestCapacityAndWraparound();
+    TestPopulateRunsOnlyAfterReservation();
     TestConcurrentMpscPublication();
     return 0;
 }
