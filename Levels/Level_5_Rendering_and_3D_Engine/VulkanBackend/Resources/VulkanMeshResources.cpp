@@ -297,8 +297,6 @@ void VulkanMeshResources::Destroy(std::uint64_t handle) noexcept {
     std::lock_guard<std::mutex> lock(m_mutex);
     const auto found = m_meshes.find(handle);
     if (found == m_meshes.end()) return;
-    // The caller may have recorded this mesh in earlier submissions. Retire only
-    // after the device has completed those submissions, before freeing its memory.
     {
         std::lock_guard<std::mutex> queueLock(m_queueMutex);
         if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
@@ -306,6 +304,83 @@ void VulkanMeshResources::Destroy(std::uint64_t handle) noexcept {
     DestroyBuffer(found->second.vertex);
     DestroyBuffer(found->second.index);
     m_meshes.erase(found);
+}
+
+bool VulkanMeshResources::CreateInstanceBuffer(const void* data, std::size_t byteCount,
+                                                std::uint64_t* handle, const char** error) noexcept {
+    if (handle) *handle = 0;
+    if (error) *error = kInvalidMesh;
+    if (!m_ready || !handle) {
+        if (error) *error = kNoDevice;
+        return false;
+    }
+    if (!data || byteCount == 0 || byteCount > kMaximumMeshUploadBytes ||
+        byteCount > std::numeric_limits<VkDeviceSize>::max()) return false;
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    BufferAllocation allocation;
+    if (!CreateBuffer(static_cast<VkDeviceSize>(byteCount), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, allocation)) {
+        if (error) *error = kAllocationFailed;
+        return false;
+    }
+
+    void* mapped = nullptr;
+    if (vkMapMemory(m_device, allocation.memory, 0, allocation.allocationSize, 0, &mapped) != VK_SUCCESS) {
+        DestroyBuffer(allocation);
+        if (error) *error = kAllocationFailed;
+        return false;
+    }
+    std::memcpy(mapped, data, byteCount);
+    if ((allocation.memoryProperties & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0) {
+        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        range.memory = allocation.memory;
+        range.offset = 0;
+        range.size = VK_WHOLE_SIZE;
+        const VkResult flushed = vkFlushMappedMemoryRanges(m_device, 1, &range);
+        vkUnmapMemory(m_device, allocation.memory);
+        if (flushed != VK_SUCCESS) {
+            DestroyBuffer(allocation);
+            if (error) *error = kAllocationFailed;
+            return false;
+        }
+    } else {
+        vkUnmapMemory(m_device, allocation.memory);
+    }
+
+    if (m_nextHandle == 0) {
+        DestroyBuffer(allocation);
+        if (error) *error = kAllocationFailed;
+        return false;
+    }
+    const std::uint64_t id = m_nextHandle++;
+    try {
+        if (!m_instanceBuffers.emplace(id, std::move(allocation)).second) {
+            DestroyBuffer(allocation);
+            if (error) *error = kAllocationFailed;
+            return false;
+        }
+    } catch (...) {
+        DestroyBuffer(allocation);
+        if (error) *error = kAllocationFailed;
+        return false;
+    }
+    *handle = id;
+    if (error) *error = "";
+    return true;
+}
+
+void VulkanMeshResources::DestroyInstanceBuffer(std::uint64_t handle) noexcept {
+    if (handle == 0) return;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto found = m_instanceBuffers.find(handle);
+    if (found == m_instanceBuffers.end()) return;
+    {
+        std::lock_guard<std::mutex> queueLock(m_queueMutex);
+        if (vkDeviceWaitIdle(m_device) != VK_SUCCESS) return;
+    }
+    DestroyBuffer(found->second);
+    m_instanceBuffers.erase(found);
 }
 
 bool VulkanMeshResources::RecordDraw(VkCommandBuffer commandBuffer, std::uint64_t handle,
@@ -323,6 +398,32 @@ bool VulkanMeshResources::RecordDraw(VkCommandBuffer commandBuffer, std::uint64_
     return true;
 }
 
+bool VulkanMeshResources::RecordInstancedDraw(VkCommandBuffer commandBuffer,
+    std::uint64_t meshHandle, std::uint64_t instanceBufferHandle,
+    std::uint32_t firstIndex, std::uint32_t indexCount,
+    std::uint32_t firstInstance, std::uint32_t instanceCount,
+    const char** error) noexcept {
+    if (error) *error = "Unknown mesh/instance buffer or invalid Vulkan draw range.";
+    if (!m_ready || commandBuffer == VK_NULL_HANDLE || instanceCount == 0 || indexCount == 0)
+        return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const auto mesh = m_meshes.find(meshHandle);
+    const auto instances = m_instanceBuffers.find(instanceBufferHandle);
+    if (mesh == m_meshes.end() || instances == m_instanceBuffers.end() ||
+        firstIndex > mesh->second.indexCount ||
+        indexCount > mesh->second.indexCount - firstIndex ||
+        firstInstance > std::numeric_limits<std::uint32_t>::max() - instanceCount)
+        return false;
+
+    const VkBuffer buffers[]{mesh->second.vertex.buffer, instances->second.buffer};
+    const VkDeviceSize offsets[]{0, 0};
+    vkCmdBindVertexBuffers(commandBuffer, 0, 2, buffers, offsets);
+    vkCmdBindIndexBuffer(commandBuffer, mesh->second.index.buffer, 0, mesh->second.indexType);
+    vkCmdDrawIndexed(commandBuffer, indexCount, instanceCount, firstIndex, 0, firstInstance);
+    if (error) *error = "";
+    return true;
+}
+
 void VulkanMeshResources::Shutdown() noexcept {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_device != VK_NULL_HANDLE) vkDeviceWaitIdle(m_device);
@@ -331,6 +432,9 @@ void VulkanMeshResources::Shutdown() noexcept {
         DestroyBuffer(item.second.index);
     }
     m_meshes.clear();
+    for (auto& item : m_instanceBuffers)
+        DestroyBuffer(item.second);
+    m_instanceBuffers.clear();
     if (m_device != VK_NULL_HANDLE && m_uploadFence != VK_NULL_HANDLE)
         vkDestroyFence(m_device, m_uploadFence, nullptr);
     if (m_device != VK_NULL_HANDLE && m_commandPool != VK_NULL_HANDLE)
