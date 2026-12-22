@@ -101,7 +101,7 @@ HealthReport HealthRegistry::Evaluate(std::stop_token cancellation) const {
  {std::lock_guard lock(mutex_);snapshot=checks_;report.registryRevision=revision_;}
  report.evaluatedAt=std::chrono::system_clock::now();report.state=snapshot.empty()?HealthState::Unknown:HealthState::Healthy;
  for(const auto& check:snapshot) {
-  if(cancellation.stop_requested()){report.cancelled=true;break;}
+  if(cancellation.stop_requested()){report.cancelled=true;report.state=HealthState::Unknown;break;}
   auto item=Execute(check,cancellation);
   switch(item.state){case HealthState::Healthy:++report.healthy;break;case HealthState::Degraded:++report.degraded;break;case HealthState::Unhealthy:++report.unhealthy;break;case HealthState::Unknown:++report.unknown;break;}
   report.state=Combine(report.state,item.state,check.critical);report.cancelled=report.cancelled||item.cancelled;
