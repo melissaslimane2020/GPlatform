@@ -689,7 +689,7 @@ GPU-independent spatial broad phase. Its public contract is
   region-oriented streaming grid.
 - `Upsert`, `Remove`, `Query`, and `QueryCell` maintain deterministic
   cell membership. Per-entry and per-query cell limits reject pathological
-  bounds rather than allocating unbounded cell lists.
+  bounds rather than allocating unbounded cell lists; oversized valid queries fall back to exact linear filtering, and invalid queries fail open to all entries to prevent visibility false negatives.
 - `WorldStreamingSystem` publishes a region into the index only after its
   payload has been committed successfully to the live ECS world. A region is
   removed from the index only after persistence succeeds and its entities are
