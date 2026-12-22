@@ -53,6 +53,7 @@ namespace
 
     // These helpers are defined below their first call sites.
     void StopPreviewInternal() noexcept;
+    void SetStatus(const std::wstring& value);
     std::string SelectedBusName();
 
     struct AudioAssetRow
