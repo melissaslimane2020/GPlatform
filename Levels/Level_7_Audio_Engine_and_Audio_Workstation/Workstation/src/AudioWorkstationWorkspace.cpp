@@ -89,6 +89,7 @@ bool Decode(const std::string& bytes, AudioWorkstationWorkspace& workspace, std:
     std::string token;
     unsigned version{};
     AudioWorkstationWorkspace candidate;
+    candidate.session = workspace.session; // Track/clip/source data is loaded by the canonical session store.
     if (!(in >> token >> version) || token != "GPAUDIOWORKSPACE" || version != 1 ||
         !(in >> token) || token != "IDENTITY" ||
         !(in >> std::quoted(candidate.session.projectId) >> std::quoted(candidate.session.sessionId))) {
