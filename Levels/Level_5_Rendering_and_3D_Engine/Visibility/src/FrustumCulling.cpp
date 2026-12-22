@@ -112,7 +112,8 @@ namespace GPlatform::Renderer
                     ? bounds.maximum[2] : bounds.minimum[2];
                 const float distance = plane.x * x + plane.y * y +
                     plane.z * z + plane.d;
-                if (!IsFinite(distance)) return true; // Arithmetic overflow must fail open.\n                if (distance < 0.0f) return false;
+                if (!IsFinite(distance)) return true; // Arithmetic overflow must fail open.
+                if (distance < 0.0f) return false;
             }
             return true;
         }
