@@ -201,6 +201,8 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ShaderPipeline)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Materials)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Lighting)
+# RenderQuality owns deterministic quality metrics and visual-regression validation.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RenderQuality)
 # Backend-neutral extraction is configured before any graphics-specific renderer.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/LOD)
