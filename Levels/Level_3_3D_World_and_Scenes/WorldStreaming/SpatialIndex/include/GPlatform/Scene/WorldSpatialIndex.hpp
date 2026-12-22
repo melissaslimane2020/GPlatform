@@ -74,8 +74,8 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool Upsert(std::uint64_t id, WorldRegionKey region,
             const WorldSpatialBounds& bounds, std::string* error = nullptr);
-        [[nodiscard]] bool Remove(std::uint64_t id) noexcept;
-        void Clear() noexcept;
+        [[nodiscard]] bool Remove(std::uint64_t id);
+        void Clear();
 
         // Returns exact AABB intersections after cell-based broad-phase lookup.
         [[nodiscard]] std::vector<WorldSpatialEntry> Query(
@@ -83,7 +83,7 @@ namespace GPlatform::Scene
         [[nodiscard]] std::vector<WorldSpatialEntry> QueryCell(WorldSpatialCell cell) const;
 
         [[nodiscard]] bool ToCell(double x, double z, WorldSpatialCell& cell) const noexcept;
-        [[nodiscard]] WorldSpatialIndexStats Stats() const noexcept;
+        [[nodiscard]] WorldSpatialIndexStats Stats() const;
         [[nodiscard]] bool Validate(std::string* error = nullptr) const;
         [[nodiscard]] const WorldSpatialIndexConfig& Config() const noexcept { return m_config; }
 
