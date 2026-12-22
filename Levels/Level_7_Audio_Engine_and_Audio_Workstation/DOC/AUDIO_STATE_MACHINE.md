@@ -129,7 +129,8 @@ stateDiagram-v2
     CallbackAttached --> Running: Start succeeds
     Running --> Stopped: Stop
     Stopped --> Running: Start with callback still attached
-    Stopped --> Configured: callback detached or replaced
+    Stopped --> Configured: callback detached
+    Stopped --> CallbackAttached: callback replaced while stopped
     Configured --> Open: reconfigure while stopped
     Open --> Closed: Close
     Configured --> Closed: Close
@@ -140,8 +141,8 @@ stateDiagram-v2
     Closed --> Open: reopen replacement endpoint
     Closed --> Closed: Open failure, explicit error
     Open --> Open: Configure failure, explicit error
-    Configured --> Configured: callback failure, explicit error
-    CallbackAttached --> Configured: Start failure, explicit error
+    Configured --> Configured: callback attachment failure, explicit error
+    CallbackAttached --> CallbackAttached: Start failure, explicit error
     Closed --> [*]
 ```
 
