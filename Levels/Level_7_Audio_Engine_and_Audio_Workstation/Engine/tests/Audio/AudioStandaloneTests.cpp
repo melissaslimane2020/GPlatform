@@ -85,8 +85,14 @@ int main()
         std::uint64_t mapped = 0;
         assert(mapping.MapSourceToTarget(96000, mapped) && mapped == 88200);
         assert(mapping.MapTargetToSource(88200, mapped) && mapped == 96000);
-        AudioClockPosition timeline{AudioClockDomain::WorkstationTimeline, 48000, 48000, true};
-        assert(timeline.Seconds() == 1.0 && !ConvertAudioFrameDelta(1, 0, 48000, mapped));
+        AudioClockPosition timeline{AudioClockDomain::WorkstationTimeline, 96000, 48000, true};
+        AudioClockPosition engineMix{};
+        assert(mapping.MapSourceToTarget(timeline, engineMix));
+        assert(engineMix.domain == AudioClockDomain::EngineMix && engineMix.framePosition == 88200);
+        AudioClockPosition wrongDomain{AudioClockDomain::AudioSource, 96000, 48000, true};
+        assert(!mapping.MapSourceToTarget(wrongDomain, engineMix));
+        assert((AudioClockPosition{AudioClockDomain::WorkstationTimeline, 48000, 48000, true}.Seconds() == 1.0));
+        assert(!ConvertAudioFrameDelta(1, 0, 48000, mapped));
     }
 
     // Waveform data is measured from actual interleaved PCM and kept per channel.
