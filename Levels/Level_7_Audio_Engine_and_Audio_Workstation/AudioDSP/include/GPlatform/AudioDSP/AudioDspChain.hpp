@@ -302,6 +302,16 @@ private:
         std::uint64_t modulationFrame = 0;
         float panLeftGain = 1.0f, panRightGain = 1.0f, bitCrusherLevels = 128.0f;
     };
+public:
+    // Each allocated effect owns a complete fixed-capacity state slot. This
+    // includes its reverb delay lines, limiter look-ahead and peak-history rings.
+    [[nodiscard]] static constexpr std::size_t EffectSlotMemoryBytes() noexcept {
+        return sizeof(Slot);
+    }
+    [[nodiscard]] static constexpr std::size_t ReverbStateMemoryBytes() noexcept {
+        return MaxChannels * ReverbBufferFrames * sizeof(float);
+    }
+private:
     static bool Finite(float x) noexcept { return std::isfinite(x); }
     bool Valid(const EffectConfig& c) const noexcept {
         if (!Finite(c.frequencyHz) || !Finite(c.gainDb) || !Finite(c.q) ||
