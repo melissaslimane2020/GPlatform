@@ -411,7 +411,8 @@ bool AudioWorkstationSessionStore::Save(const std::filesystem::path& root,
         SetError(error, "Could not publish the new session file: " + ec.message());
         return false;
     }
-    // Retain the previous valid snapshot so Load can recover after later corruption.\n    return true;
+    // Retain the previous valid snapshot so Load can recover after later corruption.
+    return true;
 }
 
 bool AudioWorkstationSessionStore::Load(const std::filesystem::path& root,
