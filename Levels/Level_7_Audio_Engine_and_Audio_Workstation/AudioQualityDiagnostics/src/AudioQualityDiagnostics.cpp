@@ -1,8 +1,114 @@
 #include "GPlatform/Audio/AudioQualityDiagnostics.hpp"
 #include <algorithm>
 #include <cmath>
+#include <bit>
+#include <algorithm>
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
 
 namespace GPlatform::Audio {
+
+
+AudioPlatformClass CurrentAudioPlatformClass() noexcept {
+#if defined(_WIN32)
+    return AudioPlatformClass::WindowsDesktop;
+#elif defined(__ANDROID__)
+    return AudioPlatformClass::Android;
+#elif defined(__APPLE__)
+    #if TARGET_OS_IPHONE
+        return AudioPlatformClass::IOS;
+    #else
+        return AudioPlatformClass::AppleDesktop;
+    #endif
+#elif defined(__EMSCRIPTEN__)
+    return AudioPlatformClass::Web;
+#elif defined(__linux__)
+    return AudioPlatformClass::LinuxDesktop;
+#else
+    return AudioPlatformClass::Unknown;
+#endif
+}
+
+namespace {
+AudioStutterBudget BudgetFor(AudioPlatformClass platform) noexcept {
+    switch (platform) {
+    case AudioPlatformClass::WindowsDesktop:
+    case AudioPlatformClass::AppleDesktop:
+    case AudioPlatformClass::LinuxDesktop: return {500, 750, 900, 0, 0, 0};
+    case AudioPlatformClass::Android:
+    case AudioPlatformClass::IOS: return {400, 600, 800, 0, 0, 0};
+    case AudioPlatformClass::Web:
+    case AudioPlatformClass::Unknown: return {350, 550, 750, 0, 0, 0};
+    }
+    return {350, 550, 750, 0, 0, 0};
+}
+
+std::uint16_t PercentileUpperBound(
+    const std::array<std::atomic<std::uint64_t>, 64>& histogram,
+    std::uint64_t count, std::uint32_t percentile) noexcept {
+    if (count == 0) return 0;
+    const std::uint64_t rank = (count * percentile + 999u) / 1000u;
+    std::uint64_t cumulative = 0;
+    for (std::size_t i = 0; i < histogram.size(); ++i) {
+        cumulative += histogram[i].load(std::memory_order_relaxed);
+        if (cumulative >= rank) {
+            const std::uint64_t upper = i == 0 ? 1ull : (1ull << i);
+            return static_cast<std::uint16_t>((std::min)(upper, 65535ull));
+        }
+    }
+    return 65535;
+}
+} // namespace
+
+void AudioQualityDiagnostics::RecordCallbackTiming(
+    std::uint64_t elapsedNanoseconds, std::uint64_t deadlineNanoseconds) noexcept {
+    if (deadlineNanoseconds == 0) return;
+    const std::uint64_t utilization = elapsedNanoseconds > UINT64_MAX / 1000u
+        ? 65535u : (elapsedNanoseconds * 1000u) / deadlineNanoseconds;
+    const std::size_t bucket = utilization == 0 ? 0 :
+        (std::min<std::size_t>)(std::bit_width(utilization), 63u);
+    m_utilizationHistogram[bucket].fetch_add(1, std::memory_order_relaxed);
+    m_timedCallbacks.fetch_add(1, std::memory_order_relaxed);
+    if (elapsedNanoseconds > deadlineNanoseconds)
+        m_deadlineMisses.fetch_add(1, std::memory_order_relaxed);
+}
+
+void AudioQualityDiagnostics::RecordUnderrun(std::uint64_t missingFrames) noexcept {
+    m_underrunEvents.fetch_add(1, std::memory_order_relaxed);
+    m_underrunFrames.fetch_add(missingFrames, std::memory_order_relaxed);
+}
+
+void AudioQualityDiagnostics::RecordOverrun(std::uint64_t droppedFrames) noexcept {
+    m_overrunEvents.fetch_add(1, std::memory_order_relaxed);
+    m_overrunFrames.fetch_add(droppedFrames, std::memory_order_relaxed);
+}
+
+AudioStutterStats AudioQualityDiagnostics::GetStutterStats() const noexcept {
+    AudioStutterStats stats{};
+    stats.platform = CurrentAudioPlatformClass();
+    stats.callbacks = m_timedCallbacks.load(std::memory_order_relaxed);
+    stats.deadlineMisses = m_deadlineMisses.load(std::memory_order_relaxed);
+    stats.underrunEvents = m_underrunEvents.load(std::memory_order_relaxed);
+    stats.underrunFrames = m_underrunFrames.load(std::memory_order_relaxed);
+    stats.overrunEvents = m_overrunEvents.load(std::memory_order_relaxed);
+    stats.overrunFrames = m_overrunFrames.load(std::memory_order_relaxed);
+    stats.budget = BudgetFor(stats.platform);
+    stats.deadlineMissRatePermille = stats.callbacks == 0 ? 0 :
+        static_cast<std::uint32_t>((stats.deadlineMisses * 1000u) / stats.callbacks);
+    stats.p50UtilizationPermille = PercentileUpperBound(m_utilizationHistogram, stats.callbacks, 500);
+    stats.p95UtilizationPermille = PercentileUpperBound(m_utilizationHistogram, stats.callbacks, 950);
+    stats.p99UtilizationPermille = PercentileUpperBound(m_utilizationHistogram, stats.callbacks, 990);
+    stats.p999UtilizationPermille = PercentileUpperBound(m_utilizationHistogram, stats.callbacks, 999);
+    stats.withinBudget = stats.callbacks != 0 &&
+        stats.p95UtilizationPermille <= stats.budget.p95UtilizationPermille &&
+        stats.p99UtilizationPermille <= stats.budget.p99UtilizationPermille &&
+        stats.p999UtilizationPermille <= stats.budget.p999UtilizationPermille &&
+        stats.deadlineMissRatePermille <= stats.budget.maximumDeadlineMissPermille &&
+        stats.underrunEvents <= stats.budget.maximumUnderrunEvents &&
+        stats.overrunEvents <= stats.budget.maximumOverrunEvents;
+    return stats;
+}
 
 void AudioQualityDiagnostics::UpdateMaximum(std::atomic<float>& target, float value) noexcept {
     float current = target.load(std::memory_order_relaxed);
