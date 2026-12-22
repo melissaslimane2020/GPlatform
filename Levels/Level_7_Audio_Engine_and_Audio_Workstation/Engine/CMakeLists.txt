@@ -169,6 +169,20 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.AudioStandalone COMMAND GPlatformAudioStandaloneTests)
 
+    add_executable(GPlatformAudioStableIdentityTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioStableIdentityTests.cpp"
+    )
+    target_link_libraries(GPlatformAudioStableIdentityTests PRIVATE
+        GPlatformAudio
+        GPlatformAudioScripting
+    )
+    if(MSVC)
+        target_compile_options(GPlatformAudioStableIdentityTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioStableIdentityTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioStableIdentity COMMAND GPlatformAudioStableIdentityTests)
+
     add_executable(GPlatformAudioCaptureContractTests
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioCaptureContractTests.cpp"
     )
