@@ -81,6 +81,10 @@ int main() {
     assert(loaded.TrimClipEnd("dialogue-region-right", 150000));
     assert(loaded.session.clips[1].sourceStartFrame == 28800);
     assert(loaded.session.clips[1].durationFrames == 25200);
+    loaded.layers[0].locked = true;
+    assert(!loaded.MoveClip("dialogue-region-right", 160000));
+    assert(!loaded.SetAutomationPoint("dialogue-gain", 30000, 0.25f));
+    loaded.layers[0].locked = false;
 
     auto invalid = loaded;
     invalid.layers[1].trackIds.push_back("dialogue");
