@@ -118,6 +118,42 @@ int main() {
     assert(recovered.consecutiveFailures == 0);
     successfulMonitor.Stop();
 
+    // Shutdown must join an in-flight recovery callback before its captured
+    // state can be destroyed. Hold recovery deliberately, race Stop from another
+    // thread, and prove Stop cannot return until the callback has quiesced.
+    AudioDeviceRecoveryMonitor inFlightMonitor;
+    auto inFlightPolicy = policy;
+    inFlightPolicy.initialRetryDelay = 1ms;
+    inFlightPolicy.maximumRetryDelay = 1ms;
+    inFlightPolicy.healthyProbeInterval = 1s;
+    std::atomic<bool> recoveryEntered{false};
+    std::atomic<bool> allowRecoveryExit{false};
+    std::atomic<bool> recoveryCompleted{false};
+    std::atomic<bool> stopReturned{false};
+    assert(inFlightMonitor.Start(
+        [] { return AudioDeviceProbeResult::Stopped; },
+        [&] {
+            recoveryEntered.store(true, std::memory_order_release);
+            while (!allowRecoveryExit.load(std::memory_order_acquire))
+                std::this_thread::yield();
+            recoveryCompleted.store(true, std::memory_order_release);
+            return std::string{};
+        }, inFlightPolicy));
+    assert(WaitUntil([&] { return recoveryEntered.load(std::memory_order_acquire); }));
+    std::thread concurrentStop([&] {
+        inFlightMonitor.Stop();
+        stopReturned.store(true, std::memory_order_release);
+    });
+    std::this_thread::sleep_for(5ms);
+    assert(!stopReturned.load(std::memory_order_acquire));
+    allowRecoveryExit.store(true, std::memory_order_release);
+    concurrentStop.join();
+    assert(recoveryCompleted.load(std::memory_order_acquire));
+    assert(stopReturned.load(std::memory_order_acquire));
+    const auto stoppedInFlight = inFlightMonitor.GetStats();
+    assert(!stoppedInFlight.monitoring);
+    assert(stoppedInFlight.state == AudioDeviceRecoveryState::Cancelled);
+
     AudioInterruptionController interruptions;
     assert(!interruptions.IsInterrupted());
     unsigned transitions = 0;
