@@ -559,6 +559,8 @@ struct AudioEngineState {
     std::atomic<std::uint64_t> commandCancelledOnShutdown{0};
     std::atomic<std::uint64_t> commandMaxOccupancy{0};
     unsigned int maxCommandsPerCallback = 32;
+    unsigned int maxCallbackFrames = 1024;
+    unsigned int maxEffectsPerBus = 8;
     unsigned int maxBusSlots = 64;
     unsigned int maxVoices = 256;
     AudioVoiceStealingStats voiceStealingStats{};
@@ -715,15 +717,21 @@ static void AudioEngineOutputDataCallback(ma_device* device, void* output,
             (state != nullptr ? state->outputChannels : 2u) * sizeof(float));
         return;
     }
+    // Never feed an oversized native block into the mixer graph. The remainder is silent.
+    const ma_uint32 boundedFrames = (std::min)(frameCount, state->maxCallbackFrames);
     ma_uint64 framesRead = 0;
     const ma_result result = ma_engine_read_pcm_frames(
-        &state->engine, output, frameCount, &framesRead);
-    if (result != MA_SUCCESS || framesRead < frameCount) {
-        auto* samples = static_cast<float*>(output);
-        const std::size_t offset = static_cast<std::size_t>(framesRead) * state->outputChannels;
-        const std::size_t total = static_cast<std::size_t>(frameCount) * state->outputChannels;
-        if (offset < total) std::fill(samples + offset, samples + total, 0.0f);
+        &state->engine, output, boundedFrames, &framesRead);
+    const std::size_t renderedSamples = static_cast<std::size_t>(framesRead) * state->outputChannels;
+    const std::size_t boundedSamples = static_cast<std::size_t>(boundedFrames) * state->outputChannels;
+    const std::size_t totalSamples = static_cast<std::size_t>(frameCount) * state->outputChannels;
+    auto* samples = static_cast<float*>(output);
+    if (result != MA_SUCCESS || framesRead < boundedFrames) {
+        if (renderedSamples < boundedSamples)
+            std::memset(samples + renderedSamples, 0, (boundedSamples - renderedSamples) * sizeof(float));
     }
+    if (boundedSamples < totalSamples)
+        std::memset(samples + boundedSamples, 0, (totalSamples - boundedSamples) * sizeof(float));
     state->deviceOutputFrames.fetch_add(frameCount, std::memory_order_relaxed);
     state->deviceOutputCallbacks.fetch_add(1, std::memory_order_relaxed);
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
@@ -779,6 +787,7 @@ static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     deviceConfig.playback.format = ma_format_f32;
     deviceConfig.playback.channels = state.outputChannels;
     deviceConfig.sampleRate = state.outputSampleRate;
+    deviceConfig.periodSizeInFrames = state.maxCallbackFrames;
     deviceConfig.dataCallback = AudioEngineOutputDataCallback;
     deviceConfig.notificationCallback = AudioEngineOutputNotificationCallback;
     deviceConfig.pUserData = &state;
@@ -1098,6 +1107,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
         config.commandQueueCapacity > 1024 ||
         (config.commandQueueCapacity & (config.commandQueueCapacity - 1)) != 0 ||
         config.maxCommandsPerCallback == 0 || config.maxCommandsPerCallback > 256 ||
+        config.maxCallbackFrames < 64 || config.maxCallbackFrames > 8192 ||
+        config.maxEffectsPerBus > AudioDspChain::MaxEffects ||
         config.maxVoices == 0 || config.maxVoices > 4096 || config.maxListeners == 0 || config.maxListeners > 4 || config.maxPooledVoices == 0 || config.maxPooledVoices > 4096 ||
         config.maxQueuedVoiceRequests == 0 || config.maxQueuedVoiceRequests > 65536 ||
         config.timelineBufferFrames == 0 || config.timelineBufferFrames > 1048576 ||
@@ -1140,6 +1151,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->voiceCommandDeferredBatches.store(0, std::memory_order_relaxed);
     m_state->voiceCommandMaxOccupancy.store(0, std::memory_order_relaxed);
     m_state->maxCommandsPerCallback = config.maxCommandsPerCallback;
+    m_state->maxCallbackFrames = config.maxCallbackFrames;
+    m_state->maxEffectsPerBus = config.maxEffectsPerBus;
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.mixFrames.store(0, std::memory_order_relaxed);
@@ -2589,7 +2602,9 @@ bool AudioEngine::AddBusDspEffect(const std::string& name, const AudioDspChain::
     std::scoped_lock lock(m_state->mutex);
     const auto it = m_state->buses.find(name);
     if (!m_state->initialized || it == m_state->buses.end()) return false;
-    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) { return chain.AddEffect(config, index); }); }
+    try { return Detail::ReplaceBusDspChain(*it->second, [&](AudioDspChain& chain) {
+        return chain.EffectCount() < m_state->maxEffectsPerBus && chain.AddEffect(config, index);
+    }); }
     catch (...) { return false; }
 }
 bool AudioEngine::SetBusDspEffect(const std::string& name, std::size_t index, const AudioDspChain::EffectConfig& config) {
