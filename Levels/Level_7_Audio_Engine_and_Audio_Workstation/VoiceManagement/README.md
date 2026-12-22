@@ -771,8 +771,8 @@ Voice Stealing آلية لإفساح موارد عندما يتجاوز الطل
 - **DSP effect capacity:** حجم Slot الفعلي لكل مؤثر وفق `sizeof(Slot)`. يتضمن Slot مخازن التأخير والصدى/reverb وذاكرة limiter وسجل القمم. تحجز الميزانية سلسلتين لكل ناقل لأن استبدال السلسلة يحتفظ بالسلسلة القديمة أثناء crossfade.
 - **Streaming decoder buffers:** حجز مستقل قابل للضبط لكل مثيل decoder متدفق، ويُحتسب مرتين لكل Voice لأن المحرك ينشئ native sound مكانياً وآخر غير مكاني.
 - **Decoded decoder buffers:** حجز مستقل قابل للضبط لكل مثيل decoder مفكوك بالكامل، ويُحتسب مرتين للسبب نفسه، مع عداد بايتات منفصل لكل نمط.
-- **Voice runtime state:** حجم حالة Voice الفعلية (`sizeof(AudioVoiceState)`) لكل قبول، بما فيها كائنات الصوتين spatial/non-spatial والحالة التشغيلية المضمنة.
-- **Spatial state:** جزء مصنف من حالة Voice للصوت المكاني، ولا يضاف مرتين إلى الإجمالي.
+- **Voice runtime state:** حجز مسبق لسعة `maxPooledVoices * sizeof(AudioVoiceState)` مع سعة فهرس `shared_ptr` الفعلية؛ وأي حالة صوت تُنشأ خارج المسبح الممتلئ تُحمّل ديناميكياً طوال عمرها. هذا يمنع تحرير الصوت من جعل كائن pooled ما زال محتفظاً به يبدو كأنه ذاكرة محررة.
+- **Spatial state:** الحالة المكانية المضمنة في كائنات المسبح مصنفة كجزء من سعة المسبح، والحالة المكانية لكائن overflow جزء من حجزه الديناميكي، دون احتساب مزدوج.
 
 تظل حجوزات decoder قابلة للضبط لأن تخصيصات miniaudio الداخلية ليست مكشوفة كقياس دقيق من واجهته العامة. لكنها لم تعد تمثل كامل الميزانية: تضاف إليها أحجام مخازن GPlatform الداخلية وسعة DSP القصوى وحالة الصوت المكانية. ويعرض `AudioMemoryBudgetStats` كل فئة على حدة، مع الحفاظ على invariant:
 
@@ -785,7 +785,7 @@ Voice Stealing آلية لإفساح موارد عندما يتجاوز الطل
 
 The configured bounded voice pool is part of the fixed engine commitment: admission reserves both `maxPooledVoices * sizeof(AudioVoiceState)` and its shared-pointer index capacity. Spatial state embedded in pooled voice objects is reported as a subset of that capacity. A voice state allocated outside a full pool is charged dynamically for its active lifetime. This prevents releasing a voice from making retained pool memory appear free.
 
-The engine also reserves the bounded weak-reference voice registry up to `maxVoices`, and reports its actual vector capacity after reservation. Both pool and registry backing allocations are released at shutdown rather than silently retained outside the budget.
+The engine also reserves the weak-reference voice registry for `maxVoices + 1` entries to cover the transient replacement interval, and reports its actual vector capacity after reservation. Both pool and registry backing allocations are released at shutdown rather than silently retained outside the budget.
 
 - **Spatial acoustic scene data:** geometry is charged using the actual vector capacity; acoustic zones include vector capacity plus their retained name and bus-name storage. Replacing geometry/zones checks the remaining budget before ownership is transferred, and shutdown releases both backing vectors.
 
