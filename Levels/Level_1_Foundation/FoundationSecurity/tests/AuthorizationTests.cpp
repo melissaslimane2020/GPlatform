@@ -2,6 +2,7 @@
 #include <GPlatform/FoundationSecurity/AuditTrail.hpp>
 
 #include <cassert>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -84,4 +85,31 @@ int main() {
     rejected.category = "authentication";
     rejected.action = "login";
     assert(!disabled_audit.Append(std::move(rejected)));
+
+    // Policy replacement and evaluation may proceed concurrently without exposing
+    // partially-mutated rule storage to readers.
+    principal.authenticated = true;
+    std::atomic<bool> policy_readers_ok{true};
+    std::vector<std::thread> readers;
+    for (int worker = 0; worker < 3; ++worker) {
+        readers.emplace_back([&] {
+            for (int item = 0; item < 200; ++item) {
+                const auto observed = policy.Evaluate(principal, request, sessions);
+                if (observed.reason == DecisionReason::InvalidRequest ||
+                    observed.reason == DecisionReason::StaleSession)
+                    policy_readers_ok.store(false);
+            }
+        });
+    }
+    std::thread writer([&] {
+        for (int item = 0; item < 200; ++item) {
+            policy.AddRule({"concurrent-rule",
+                (item % 2 == 0) ? DecisionEffect::Allow : DecisionEffect::Deny,
+                "alice", "tenant-1", "asset.read", "project/42/assets/"});
+        }
+    });
+    for (auto& reader : readers) reader.join();
+    writer.join();
+    assert(policy_readers_ok.load());
+    assert(policy.Revision() >= 3);
 }
