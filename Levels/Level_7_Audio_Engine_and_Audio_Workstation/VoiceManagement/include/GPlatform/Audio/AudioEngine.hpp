@@ -430,7 +430,10 @@ struct AudioPlaybackOptions {
     std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
     std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
     float minDistance = 1.0f; float maxDistance = 100.0f;
-    float dopplerFactor = 1.0f; float priority = 1.0f; float spatialBlend = -1.0f;
+    float dopplerFactor = 1.0f;
+    // Normalized [0, 1], higher is more important; stealing requires a strict increase.
+    float priority = 1.0f;
+    float spatialBlend = -1.0f;
     // Optional absolute engine-clock frame. When set, PlayFile creates a real
     // scheduled voice and does not emit samples before this frame.
     std::optional<std::uint64_t> startAtEngineFrame;
