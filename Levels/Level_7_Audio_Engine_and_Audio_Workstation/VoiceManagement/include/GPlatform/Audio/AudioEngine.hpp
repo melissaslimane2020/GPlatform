@@ -98,6 +98,8 @@ struct AudioEngineConfig {
     // Total engine-managed memory budget. Admission includes timeline PCM,
     // DSP effect-state capacity, spatial/runtime voice state and decoder buffers.
     std::uint64_t memoryBudgetBytes = 512ull * 1024ull * 1024ull;
+    // Reservation per native decoder instance. Each logical voice owns both
+    // spatial and non-spatial ma_sound instances, so admission charges 2x.
     std::uint64_t streamVoiceReservationBytes = 512ull * 1024ull;
     std::uint64_t decodedVoiceReservationBytes = 1024ull * 1024ull;
 };
