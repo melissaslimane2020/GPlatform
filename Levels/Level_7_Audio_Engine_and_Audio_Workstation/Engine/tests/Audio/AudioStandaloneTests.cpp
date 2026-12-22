@@ -743,6 +743,13 @@ int main()
         lifecycleConfig.maxVoices = 4;
         lifecycleConfig.timelineBufferFrames = 256;
         assert(lifecycleEngine.Initialize(lifecycleConfig));
+        // Offline engines accept host permission transitions without attempting native I/O.
+        assert(lifecycleEngine.SetDeviceAccessGranted(false));
+        assert(lifecycleEngine.SetDeviceAccessGranted(true));
+        assert(lifecycleEngine.SetInterruptionActive(AudioInterruptionReason::ApplicationFocusLost, true));
+        assert(lifecycleEngine.SetInterruptionActive(AudioInterruptionReason::SystemSuspended, true));
+        assert(lifecycleEngine.SetInterruptionActive(AudioInterruptionReason::ApplicationFocusLost, false));
+        assert(lifecycleEngine.SetInterruptionActive(AudioInterruptionReason::SystemSuspended, false));
         AudioVoice lifecycleVoice = lifecycleEngine.PlayFile(wavePath);
         assert(lifecycleVoice);
         auto lifecycle = lifecycleEngine.GetVoiceLifecycleStats();
