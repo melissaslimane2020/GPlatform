@@ -47,7 +47,7 @@ Level 7 CMake resolves the header only from `VCPKG_INSTALLED_DIR/VCPKG_TARGET_TR
 
 ## 3. License and distribution notice
 
-The upstream license file offers two alternatives: **Unlicense (public-domain dedication)** or **MIT No Attribution (MIT-0)**. The vcpkg port declares `Unlicense OR MIT-0`. GPlatform retains the complete upstream `LICENSE` text at [ThirdPartyNotices/miniaudio-LICENSE.txt](../../ThirdPartyNotices/miniaudio-LICENSE.txt).
+The upstream license file offers two alternatives: **Unlicense (public-domain dedication)** or **MIT No Attribution (MIT-0)**. The vcpkg port declares `Unlicense OR MIT-0`. GPlatform retains the complete upstream `LICENSE` text at [ThirdPartyNotices/miniaudio-LICENSE.txt](../../../ThirdPartyNotices/miniaudio-LICENSE.txt).
 
 Distribution requirements:
 

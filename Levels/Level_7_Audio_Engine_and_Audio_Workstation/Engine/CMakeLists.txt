@@ -31,10 +31,10 @@ endif()
 # modified, or mismatched vcpkg installed trees.
 file(STRINGS "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}/miniaudio.h"
     _gplatform_miniaudio_version_definitions
-    REGEX "^#define MA_VERSION_(MAJOR|MINOR|REVISION)[ \\t]+[0-9]+$")
+    REGEX "^#define MA_VERSION_(MAJOR|MINOR|REVISION)[ ]+[0-9]+$")
 foreach(_component IN ITEMS MAJOR MINOR REVISION)
     string(REGEX MATCH
-        "#define MA_VERSION_${_component}[ \\t]+([0-9]+)"
+        "#define MA_VERSION_${_component}[ ]+([0-9]+)"
         _gplatform_miniaudio_version_match
         "${_gplatform_miniaudio_version_definitions}")
     if(NOT _gplatform_miniaudio_version_match)
