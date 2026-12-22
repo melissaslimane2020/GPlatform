@@ -21,6 +21,8 @@ struct AudioWorkstationTrack {
 struct AudioWorkstationClip {
     std::string id;
     std::string trackId;
+    std::string sourceAssetId; // Opaque Level 2 AssetRegistry identity; Level 7 does not redefine it.
+    std::string sourceFingerprint; // Optional source-content fingerprint for relink/change detection.
     std::string sourceUri; // Project-relative URI, never an absolute machine path.
     std::uint64_t timelineStartFrame = 0;
     std::uint64_t sourceStartFrame = 0;
@@ -54,11 +56,11 @@ struct AudioWorkstationSession {
 // file and replacement/rollback; Load validates the complete payload before publishing it.
 class AudioWorkstationSessionStore final {
 public:
-    [[nodiscard]] static std::filesystem::path SessionPath(const std::filesystem::path& projectRoot);
+    [[nodiscard]] static std::filesystem::path SessionPath(const std::filesystem::path& projectRoot, const std::string& sessionId);
     [[nodiscard]] static bool Save(const std::filesystem::path& projectRoot,
         const AudioWorkstationSession& session, std::string* error = nullptr);
     [[nodiscard]] static bool Load(const std::filesystem::path& projectRoot,
-        const std::string& expectedProjectId, AudioWorkstationSession& outSession,
+        const std::string& expectedProjectId, const std::string& sessionId, AudioWorkstationSession& outSession,
         std::string* error = nullptr);
 };
 
