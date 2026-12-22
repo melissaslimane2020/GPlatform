@@ -36,13 +36,16 @@ range overflow are rejected before a backend can record GPU work.
 
 ## Backend integration boundary
 
-The batch is deliberately graphics-API neutral. A backend uploads
-`instanceBuffer` once for the frame (or uses its frame-ring allocation),
-binds the instance stream/storage range, resolves each group's pipeline/mesh/
-material bindings, and records one indexed-instanced draw per group. D3D11,
-D3D12, GLES 3 and Vulkan expose the necessary low-level mechanisms, but their
-existing scene submission paths are separate owners and must consume this
-contract explicitly; this module never calls an API or fabricates a GPU handle.
+The CPU batch is deliberately graphics-API neutral. The D3D11 adapter in
+`GPlatformD3D11Instancing` creates and updates a dynamic per-instance vertex
+buffer, invokes the caller's per-group state binder, binds the matrix stream at
+input slot 1, and issues `DrawIndexedInstanced`. The caller's D3D11 input layout
+must declare the four matrix float4 attributes as per-instance data with step
+rate 1. The Vulkan mesh-resource owner exposes matching instance-buffer
+allocation/upload and `vkCmdDrawIndexed` recording with first-instance and
+index-range arguments. GLES 3 and D3D12 still require their renderer submission
+paths to be wired to this shared contract; no backend support is claimed for
+them by the CPU builder alone.
 
 ## Verification
 
