@@ -130,7 +130,7 @@ struct AudioTimelineSourceNode
     static constexpr std::uint32_t CallbackReadersClosed = std::uint32_t{1} << 31;
     static constexpr std::uint32_t CallbackReaderCountMask = ~CallbackReadersClosed;
     std::atomic<std::uint32_t> callbackAccess{0};
-    std::atomic<std::uint64_t> mixFrames{0};
+    AudioFrameClock mixClock{};
     std::vector<float> ringBuffer;
     std::uint64_t ringCapacityFrames = 0;
     std::uint32_t ringChannels = 0;
@@ -202,11 +202,17 @@ static void AudioTimelineSourceProcess(ma_node* node, const float**, ma_uint32* 
         return;
     }
     const auto callbackStart = std::chrono::steady_clock::now();
-    const std::uint64_t firstMixFrame = source->mixFrames.fetch_add(frames, std::memory_order_relaxed);
+    std::uint64_t firstMixFrame = 0;
+    const bool mixClockAvailable = source->mixClock.TryAdvance(frames, firstMixFrame);
     const auto callback = source->callback.load(std::memory_order_acquire);
     void* context = callback != nullptr ? source->context.load(std::memory_order_acquire) : nullptr;
     if (callback != nullptr && context != nullptr) {
-        callback(context, output[0], frames, channels, source->sampleRate, firstMixFrame);
+        // Never invoke a timestamped producer with a wrapped or ambiguous frame.
+        // The stream remains structurally valid and emits silence after exhaustion.
+        if (mixClockAvailable)
+            callback(context, output[0], frames, channels, source->sampleRate, firstMixFrame);
+        else
+            std::memset(output[0], 0, static_cast<std::size_t>(frames) * channels * sizeof(float));
     } else if (source->ringCapacityFrames != 0 && source->ringChannels == channels) {
         if (source->clearRequested.exchange(false, std::memory_order_acq_rel)) {
             const std::uint64_t latestWrite = source->ringWriteFrame.load(std::memory_order_acquire);
@@ -1254,7 +1260,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->timelineSourceNode.callback.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.context.store(nullptr, std::memory_order_relaxed);
     m_state->timelineSourceNode.callbackAccess.store(0, std::memory_order_relaxed);
-    m_state->timelineSourceNode.mixFrames.store(0, std::memory_order_relaxed);
+    m_state->timelineSourceNode.mixClock.Reset();
     auto& timelineBuffer = m_state->timelineSourceNode;
     timelineBuffer.ringBuffer.clear();
     timelineBuffer.ringCapacityFrames = config.timelineBufferFrames;
@@ -1698,7 +1704,12 @@ bool AudioEngine::ClearTimelinePcmBuffer() noexcept
 }
 std::uint64_t AudioEngine::GetTimelineMixFramePosition() const noexcept
 {
-    return m_state ? m_state->timelineSourceNode.mixFrames.load(std::memory_order_acquire) : 0;
+    return m_state ? m_state->timelineSourceNode.mixClock.GetPositionOrExhausted() : 0;
+}
+bool AudioEngine::TryGetTimelineMixFramePosition(std::uint64_t& framePosition) const noexcept
+{
+    framePosition = 0;
+    return m_state && m_state->timelineSourceNode.mixClock.TryGetPosition(framePosition);
 }
 std::uint64_t AudioEngine::GetTimelineDeviceFramePosition() const noexcept
 {
