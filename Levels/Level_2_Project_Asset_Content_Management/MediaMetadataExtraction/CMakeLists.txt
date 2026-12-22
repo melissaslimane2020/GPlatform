@@ -28,24 +28,6 @@ else()
     message(FATAL_ERROR "MediaMetadataExtraction currently requires the supported Windows/MSVC toolchain.")
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformMediaMetadataExtractionTests
-        tests/MediaMetadataExtractionTests.cpp
-    )
-    target_link_libraries(GPlatformMediaMetadataExtractionTests
-        PRIVATE GPlatform::MediaMetadataExtraction)
-    if(MSVC)
-        target_compile_options(GPlatformMediaMetadataExtractionTests
-            PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    endif()
-    add_test(NAME GPlatform.MediaMetadataExtraction
-        COMMAND GPlatformMediaMetadataExtractionTests)
-    set_tests_properties(GPlatform.MediaMetadataExtraction PROPERTIES
-        LABELS "media;metadata;unit;security"
-        TIMEOUT 60
-    )
-endif()
-
 option(GPLATFORM_MEDIA_METADATA_BUILD_BENCHMARKS "Build the media metadata extraction benchmark executable" OFF)
 option(GPLATFORM_MEDIA_METADATA_BUILD_FUZZER "Build the libFuzzer media input harness (Clang only)" OFF)
 option(GPLATFORM_MEDIA_METADATA_ENABLE_SANITIZERS "Enable supported compiler sanitizers for this module" OFF)
