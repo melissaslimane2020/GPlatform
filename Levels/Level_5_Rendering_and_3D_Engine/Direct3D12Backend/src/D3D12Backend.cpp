@@ -98,7 +98,7 @@ bool D3D12Backend::CreateDescriptorHeap(const D3D12DescriptorHeapDesc& d, Backen
 bool D3D12Backend::GetDescriptor(BackendResourceHandle h, std::uint32_t index, D3D12Descriptor* out) const noexcept {
     if (!IsReady() || !CheckRenderThread() || !out || h.generation != m_generation) return false;
     const auto it = m_descriptorHeaps.find(h.id);
-    if (it == m_descriptorHeaps.end() || index >= it->second.count) return false;
+    if (it == m_descriptorHeaps.end() || it->second.retired || index >= it->second.count) return false;
     const auto& heap = it->second;
     D3D12Descriptor value{};
     value.index = index;
@@ -201,7 +201,12 @@ bool D3D12Backend::RetireResource(BackendResourceHandle h) noexcept {
         else { it->second.retireFenceValue = retireValue; it->second.retired = true; }
         return true;
     }
-    if (m_descriptorHeaps.erase(h.id) != 0) return true;
+    if (auto it = m_descriptorHeaps.find(h.id); it != m_descriptorHeaps.end()) {
+        if (it->second.retired) return false;
+        if (retireValue == 0 || m_fence->GetCompletedValue() >= retireValue) m_descriptorHeaps.erase(it);
+        else { it->second.retireFenceValue = retireValue; it->second.retired = true; }
+        return true;
+    }
     return false;
 }
 bool D3D12Backend::Submit() noexcept {
@@ -248,6 +253,10 @@ void D3D12Backend::CollectRetired() noexcept {
         if (it->second.retired && it->second.retireFenceValue <= completed) it = m_textures.erase(it);
         else ++it;
     }
+    for (auto it = m_descriptorHeaps.begin(); it != m_descriptorHeaps.end();) {
+        if (it->second.retired && it->second.retireFenceValue <= completed) it = m_descriptorHeaps.erase(it);
+        else ++it;
+    }
 }
 void D3D12Backend::ReleaseBuffer(BufferRecord& b) noexcept {
     if (b.resource && b.mapped) b.resource->Unmap(0, nullptr);
@@ -281,6 +290,6 @@ ID3D12Resource* D3D12Backend::GetTexture(BackendResourceHandle h) const noexcept
 ID3D12DescriptorHeap* D3D12Backend::GetNativeDescriptorHeap(BackendResourceHandle h) const noexcept {
     if (!IsReady() || !CheckRenderThread() || h.generation != m_generation) return nullptr;
     const auto it = m_descriptorHeaps.find(h.id);
-    return it == m_descriptorHeaps.end() ? nullptr : it->second.heap.Get();
+    return it == m_descriptorHeaps.end() || it->second.retired ? nullptr : it->second.heap.Get();
 }
 }
