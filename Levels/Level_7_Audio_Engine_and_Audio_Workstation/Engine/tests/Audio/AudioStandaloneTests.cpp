@@ -2897,11 +2897,9 @@ int main()
         AudioEngine spatialBudgetEngine;
         AudioEngineConfig spatialBudgetConfig{};
         spatialBudgetConfig.noDevice = true;
-        spatialBudgetConfig.maxBuses = 1;
-        spatialBudgetConfig.maxEffectsPerBus = 0;
-        spatialBudgetConfig.maxPooledVoices = 1;
         spatialBudgetConfig.maxBuses = 2;
         spatialBudgetConfig.maxEffectsPerBus = 2;
+        spatialBudgetConfig.maxPooledVoices = 1;
         spatialBudgetConfig.timelineBufferFrames = 256;
         spatialBudgetConfig.memoryBudgetBytes = 8ull * 1024ull * 1024ull;
         spatialBudgetConfig.decodedVoiceReservationBytes = 1024;
