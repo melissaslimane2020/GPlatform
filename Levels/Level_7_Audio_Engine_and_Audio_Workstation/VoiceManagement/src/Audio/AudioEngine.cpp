@@ -1261,6 +1261,7 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     m_state->acceptingTimelinePcmWrites.store(false, std::memory_order_relaxed);
     m_state->activeTimelinePcmWriters.store(0, std::memory_order_relaxed);
     m_state->timelinePcmWriterActive.clear(std::memory_order_relaxed);
+    timelineBuffer.stutterDiagnostics.ResetStutterStats();
     timelineBuffer.underflowEvents.store(0, std::memory_order_relaxed);
     timelineBuffer.underflowFrames.store(0, std::memory_order_relaxed);
     timelineBuffer.overflowEvents.store(0, std::memory_order_relaxed);
