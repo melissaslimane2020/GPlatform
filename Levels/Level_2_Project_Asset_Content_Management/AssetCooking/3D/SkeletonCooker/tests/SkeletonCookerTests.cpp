@@ -45,6 +45,11 @@ int main() {
     assert(!SkeletonCooker::Validate(invalid,&error));
     invalid=*cooked; invalid.schemaVersion=99;
     assert(!SkeletonCooker::Validate(invalid,&error));
+    invalid=*cooked; invalid.vertexInfluences[0].weights[1]=0.5f;
+    assert(!SkeletonCooker::Validate(invalid,&error));
+    auto cyclicSource=source;
+    cyclicSource.nodes[0].parent=2;
+    assert(!SkeletonCooker::Cook(cyclicSource,0,&error));
     assert(!SkeletonCooker::Cook(source,7,&error));
     source.meshes[0].bones[0].name="MissingNode";
     assert(!SkeletonCooker::Cook(source,0,&error));
