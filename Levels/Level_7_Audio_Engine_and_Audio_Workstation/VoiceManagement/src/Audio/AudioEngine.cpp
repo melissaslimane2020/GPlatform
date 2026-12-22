@@ -3435,17 +3435,45 @@ AudioVoiceVirtualizationStats AudioEngine::UpdateVoiceVirtualization() noexcept 
         if (!voice->isVirtualized && voice->playbackState == AudioPlaybackState::Playing &&
             shouldVirtualize) {
             ma_uint64 cursor = 0;
-            if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &cursor) == MA_SUCCESS &&
-                ma_sound_stop(&voice->sound) == MA_SUCCESS &&
-                ma_sound_stop(&voice->nonSpatialSound) == MA_SUCCESS) {
-                ma_sound_reset_stop_time_and_fade(&voice->sound);
-                ma_sound_reset_stop_time_and_fade(&voice->nonSpatialSound);
-                voice->pausedFrame = cursor;
-                (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Virtualized);
-                voice->isVirtualized = true;
-                PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Virtualized);
-                if (activeVoiceCount > 0) --activeVoiceCount;
-                ++stats.virtualized;
+            if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &cursor) == MA_SUCCESS) {
+                const ma_result primaryStop = ma_sound_stop(&voice->sound);
+                const ma_result secondaryStop = primaryStop == MA_SUCCESS
+                    ? ma_sound_stop(&voice->nonSpatialSound) : MA_ERROR;
+                if (primaryStop == MA_SUCCESS && secondaryStop == MA_SUCCESS) {
+                    ma_sound_reset_stop_time_and_fade(&voice->sound);
+                    ma_sound_reset_stop_time_and_fade(&voice->nonSpatialSound);
+                    voice->pausedFrame = cursor;
+                    (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Virtualized);
+                    voice->isVirtualized = true;
+                    PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Virtualized);
+                    if (activeVoiceCount > 0) --activeVoiceCount;
+                    ++stats.virtualized;
+                } else {
+                    // Keep the logical voice active if the two native playback paths
+                    // could not be suspended as one operation. Roll back whichever
+                    // path was stopped so spatial and non-spatial playback stay paired.
+                    const ma_uint64 rollbackFrame = ma_engine_get_time_in_pcm_frames(&m_state->engine);
+                    bool rollbackSucceeded = true;
+                    if (primaryStop == MA_SUCCESS) {
+                        rollbackSucceeded = ma_sound_seek_to_pcm_frame(&voice->sound, cursor) == MA_SUCCESS;
+                        ma_sound_set_start_time_in_pcm_frames(&voice->sound, rollbackFrame);
+                        rollbackSucceeded = ma_sound_start(&voice->sound) == MA_SUCCESS && rollbackSucceeded;
+                    }
+                    if (secondaryStop == MA_SUCCESS) {
+                        const bool seekSucceeded =
+                            ma_sound_seek_to_pcm_frame(&voice->nonSpatialSound, cursor) == MA_SUCCESS;
+                        ma_sound_set_start_time_in_pcm_frames(&voice->nonSpatialSound, rollbackFrame);
+                        rollbackSucceeded = ma_sound_start(&voice->nonSpatialSound) == MA_SUCCESS &&
+                            seekSucceeded && rollbackSucceeded;
+                    }
+                    if (!rollbackSucceeded) {
+                        (void)TransitionVoiceStateLocked(*m_state, *voice, AudioPlaybackState::Failed);
+                        voice->lastError = {AudioPlaybackErrorCode::RuntimePlaybackFailure, 0,
+                            "Virtualization could not suspend or roll back both native playback paths.",
+                            voice->sourcePath};
+                        PublishPlaybackEventLocked(*m_state, *voice, AudioPlaybackEventType::Failed);
+                    }
+                }
             }
         } else if (voice->isVirtualized && shouldReactivate) {
             if (activeVoiceCount >= m_state->maxVoices) {
@@ -5167,7 +5195,10 @@ bool AudioVoice::SeekToPcmFrame(std::uint64_t frame) noexcept {
         m_state->playbackState == AudioPlaybackState::Invalidated) return false;
     ma_uint64 length = 0;
     if (ma_sound_get_length_in_pcm_frames(&m_state->sound, &length) == MA_SUCCESS && frame > length) return false;
-    if (m_state->playbackState == AudioPlaybackState::Paused) {
+    if (m_state->playbackState == AudioPlaybackState::Paused ||
+        m_state->playbackState == AudioPlaybackState::Virtualized) {
+        // A virtual voice has no advancing native cursor. Its authoritative source
+        // position is the retained frame, which reactivation will seek on both paths.
         m_state->pausedFrame = frame;
         return true;
     }
@@ -5187,7 +5218,11 @@ bool AudioVoice::GetCursorInPcmFrames(std::uint64_t& frame) const noexcept {
     const auto owner = m_state->owner.lock(); if (!owner) return false;
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
-    if (m_state->playbackState == AudioPlaybackState::Paused) { frame = m_state->pausedFrame; return true; }
+    if (m_state->playbackState == AudioPlaybackState::Paused ||
+        m_state->playbackState == AudioPlaybackState::Virtualized) {
+        frame = m_state->pausedFrame;
+        return true;
+    }
     ma_uint64 cursor = 0;
     if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &cursor) != MA_SUCCESS) return false;
     frame = cursor;
@@ -5200,7 +5235,9 @@ bool AudioVoice::GetSourceClockSnapshot(AudioSourceClockSnapshot& snapshot) cons
     std::scoped_lock lock(owner->mutex);
     if (!owner->initialized || !m_state->initialized.load(std::memory_order_acquire)) return false;
     ma_uint64 sourceFrame = 0;
-    if (m_state->playbackState == AudioPlaybackState::Paused) sourceFrame = m_state->pausedFrame;
+    if (m_state->playbackState == AudioPlaybackState::Paused ||
+        m_state->playbackState == AudioPlaybackState::Virtualized)
+        sourceFrame = m_state->pausedFrame;
     else if (ma_sound_get_cursor_in_pcm_frames(&m_state->sound, &sourceFrame) != MA_SUCCESS) return false;
     ma_format sourceFormat = ma_format_unknown; ma_uint32 sourceChannels = 0, sourceSampleRate = 0;
     if (ma_sound_get_data_format(&m_state->sound, &sourceFormat, &sourceChannels, &sourceSampleRate, nullptr, 0) != MA_SUCCESS || sourceSampleRate == 0) return false;
