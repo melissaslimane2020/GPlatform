@@ -200,7 +200,11 @@ struct AudioVoiceStealingStats {
     float lastSelectedDistance = 0.0f;
 };
 
+// Independent admission-control identities. A voice may participate in any subset;
+// all matching rules are enforced together. Empty identity strings opt out of a scope.
 enum class AudioConcurrencyScope : std::uint8_t { Source, Category, Group };
+// Policy changes affect subsequent admissions only; existing voices are never
+// retroactively stopped or reclassified by SetConcurrencyRule/RemoveConcurrencyRule.
 enum class AudioConcurrencyPolicy : std::uint8_t { RejectNew, ReplaceOldest, ReplaceLowestPriority };
 struct AudioConcurrencyRule {
     AudioConcurrencyScope scope = AudioConcurrencyScope::Group;
@@ -695,7 +699,10 @@ public:
     [[nodiscard]] AudioVoiceSpatialManagerStats UpdateVoiceSpatialStates();
     [[nodiscard]] AudioVoiceSpatialManagerStats GetVoiceSpatialManagerStats() const noexcept;
     [[nodiscard]] std::vector<AudioVoiceSpatialState> GetVoiceSpatialStates() const;
+    // Atomically installs/replaces the complete (scope,key) admission rule. Active
+    // voices remain untouched; the new rule governs subsequent PlayFile admissions.
     [[nodiscard]] bool SetConcurrencyRule(const AudioConcurrencyRule& rule);
+    // Removes only the admission constraint; active voices retain their identities and state.
     [[nodiscard]] bool RemoveConcurrencyRule(AudioConcurrencyScope scope, const std::string& key);
     [[nodiscard]] AudioConcurrencyStats GetConcurrencyStats() const noexcept;
     // Named groups are live control domains independent of buses and concurrency limits.
