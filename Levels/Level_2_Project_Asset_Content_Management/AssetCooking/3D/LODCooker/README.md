@@ -16,7 +16,7 @@ The displacement fields are measured vertex-clustering errors. They are not pres
 
 ## Generation and safety
 
-Level 0 is an exact copy of the source mesh. Lower levels use deterministic spatial vertex clustering. UV seams, skinning influences, and morph-target deltas are part of the cluster key, so vertices with discontinuous deformation or UV data are not merged. Normals and tangents are averaged and normalized. Degenerate and duplicate triangles are removed. The cooker rejects malformed indices, non-finite attributes, invalid morph channel lengths, invalid weights, invalid options, and any requested tier for which the source cannot produce a genuine reduction.
+Level 0 is an exact copy of the source mesh. Lower levels use deterministic spatial vertex clustering. Spatial and normalized UV cells define deterministic clusters. Large UV-island discontinuities remain separated by UV-cell boundaries; UVs, normals and tangents are averaged within a cluster. Skinning influences are accumulated by joint, reduced to the four strongest contributions and re-normalized. Morph-target deltas are averaged per channel, preserving channel identity and vertex alignment. Degenerate and duplicate triangles are removed. The cooker rejects malformed indices, non-finite attributes, invalid morph channel lengths, invalid weights, invalid options, and any requested tier for which the source cannot produce a genuine reduction.
 
 Screen-coverage thresholds must be strictly descending. Target triangle ratios must be strictly descending and within (0, 1). The actual ratio is recorded because topology and preserved attribute seams can prevent an exact target from being reached.
 
