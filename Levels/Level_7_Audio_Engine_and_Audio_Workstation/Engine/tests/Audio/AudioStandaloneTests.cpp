@@ -89,6 +89,9 @@ int main()
         AudioClockPosition engineMix{};
         assert(mapping.MapSourceToTarget(timeline, engineMix));
         assert(engineMix.domain == AudioClockDomain::EngineMix && engineMix.framePosition == 88200);
+        AudioClockPosition roundTrip{};
+        assert(mapping.MapTargetToSource(engineMix, roundTrip));
+        assert(roundTrip.domain == AudioClockDomain::WorkstationTimeline && roundTrip.framePosition == 96000);
         AudioClockPosition wrongDomain{AudioClockDomain::AudioSource, 96000, 48000, true};
         assert(!mapping.MapSourceToTarget(wrongDomain, engineMix));
         assert((AudioClockPosition{AudioClockDomain::WorkstationTimeline, 48000, 48000, true}.Seconds() == 1.0));
