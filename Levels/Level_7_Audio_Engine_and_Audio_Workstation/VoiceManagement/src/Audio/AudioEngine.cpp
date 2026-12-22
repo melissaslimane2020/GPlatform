@@ -1,4 +1,5 @@
 #include "GPlatform/Audio/AudioHeapInstrumentation.hpp"
+#include "GPlatform/Audio/AudioVoicePriorityPolicy.hpp"
 #include "GPlatform/AudioDSP/AudioPcmFormat.hpp"
 #include "GPlatform/Audio/AudioCommandQueue.hpp"
 #include "GPlatform/Audio/Detail/AudioIdentity.hpp"
@@ -1184,6 +1185,30 @@ namespace {
 bool IsFiniteVector(const std::array<float, 3>& v) noexcept {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
+float CalculateVoiceBusPathGain(const Detail::AudioEngineState& engine,
+    const Detail::AudioVoiceState& voice) noexcept {
+    float gain = 1.0f;
+    bool anySolo = false;
+    for (const auto& entry : engine.buses) {
+        if (entry.second && entry.second->solo) { anySolo = true; break; }
+    }
+    bool underSolo = false;
+    std::string currentName = voice.busName;
+    for (std::size_t depth = 0; depth < engine.buses.size() && !currentName.empty(); ++depth) {
+        const auto it = engine.buses.find(currentName);
+        if (it == engine.buses.end() || !it->second || !it->second->initialized) return 0.0f;
+        const auto& bus = *it->second;
+        if (bus.muted) return 0.0f;
+        if (bus.solo) underSolo = true;
+        if (!std::isfinite(bus.baseVolume) || bus.baseVolume < 0.0f) return 0.0f;
+        gain *= bus.baseVolume;
+        if (!std::isfinite(gain)) return 4.0f;
+        if (bus.parentName.empty() || bus.parentName == currentName) break;
+        currentName = bus.parentName;
+    }
+    if (anySolo && !underSolo) return 0.0f;
+    return std::clamp(gain, 0.0f, 4.0f);
+}
 void ApplySpatialBlendGains(Detail::AudioVoiceState& voice) noexcept {
     constexpr float halfPi = 1.57079632679489661923f;
     const float groupGain = voice.groupMuted ? 0.0f : voice.groupGain;
@@ -1860,6 +1885,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
         return {};
     }
     std::shared_ptr<Detail::AudioVoiceState> lowestPriorityVoice;
+    Detail::AudioVoiceStealCandidate lowestVictimRank{};
     float lowestVictimAudibility = 1.0f;
     float lowestVictimDistance = 0.0f;
     bool selectedByAudibility = false;
@@ -1896,7 +1922,7 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             // Paused and future-scheduled voices are reservations, not victims.
             ++m_state->voiceStealingStats.pausedOrScheduledVoicesSkipped;
         }
-        else if (existing->playbackState == AudioPlaybackState::Playing)
+        else
         {
             auto& stealing = m_state->voiceStealingStats;
             ++stealing.candidateEvaluations;
@@ -1913,22 +1939,33 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
             }
             const float spatialGain = 1.0f - existing->spatialBlend +
                 existing->spatialBlend * distanceGain;
-            const float estimatedAudibility = std::clamp(
-                existing->volume * existing->acousticOcclusionGain * spatialGain, 0.0f, 4.0f);
+            const float envelopeGain = existing->envelopeState.active
+                ? existing->envelopeState.gain : 1.0f;
+            const float busPathGain = CalculateVoiceBusPathGain(*m_state, *existing);
+            const float estimatedAudibility = Detail::CalculateVoiceAudibility(
+                existing->volume, existing->groupGain, envelopeGain,
+                existing->acousticOcclusionGain, spatialGain, busPathGain,
+                existing->groupMuted);
             ++stealing.eligibleVictims;
+            const Detail::AudioVoiceStealCandidate candidateRank{
+                existing->priority, estimatedAudibility,
+                existing->startEngineFrame, existing->identity};
             const bool lowerPriority = !lowestPriorityVoice ||
-                existing->priority < lowestPriorityVoice->priority;
+                Detail::IsBetterVoiceStealVictim(candidateRank, lowestVictimRank);
             const bool samePriorityQuieter = lowestPriorityVoice &&
-                existing->priority == lowestPriorityVoice->priority &&
-                estimatedAudibility < lowestVictimAudibility;
-            const bool samePriorityOlder = lowestPriorityVoice &&
-                existing->priority == lowestPriorityVoice->priority &&
-                estimatedAudibility == lowestVictimAudibility &&
-                existing->startEngineFrame < lowestPriorityVoice->startEngineFrame;
-            if (lowerPriority || samePriorityQuieter || samePriorityOlder) {
-                selectedByAudibility = !lowerPriority && samePriorityQuieter;
-                selectedByAge = !lowerPriority && !samePriorityQuieter && samePriorityOlder;
+                candidateRank.priority == lowestVictimRank.priority &&
+                candidateRank.audibility < lowestVictimRank.audibility;
+            const bool deterministicTieBreak = lowestPriorityVoice &&
+                candidateRank.priority == lowestVictimRank.priority &&
+                candidateRank.audibility == lowestVictimRank.audibility &&
+                (candidateRank.startEngineFrame < lowestVictimRank.startEngineFrame ||
+                    (candidateRank.startEngineFrame == lowestVictimRank.startEngineFrame &&
+                        candidateRank.voiceIdentity < lowestVictimRank.voiceIdentity));
+            if (lowerPriority) {
+                selectedByAudibility = samePriorityQuieter;
+                selectedByAge = deterministicTieBreak;
                 lowestPriorityVoice = existing;
+                lowestVictimRank = candidateRank;
                 lowestVictimAudibility = estimatedAudibility;
                 lowestVictimDistance = distance;
             }
@@ -1994,7 +2031,8 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     {
         ++m_state->voiceStealingStats.stealAttempts;
         // A future start cannot evict a live voice before its scheduled frame.
-        if (options.startAtEngineFrame || !lowestPriorityVoice || options.priority <= lowestPriorityVoice->priority)
+        if (options.startAtEngineFrame || !lowestPriorityVoice ||
+            !Detail::CanStealForIncomingPriority(options.priority, lowestPriorityVoice->priority))
         {
             ++m_state->voiceStealingStats.rejectedAtCapacity;
             ++m_state->voiceStealingStats.noEligibleVictimRejections;
