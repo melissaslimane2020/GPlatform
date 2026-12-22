@@ -29,4 +29,16 @@ template <typename AtomicUInt64>
     return 0;
 }
 
+// Non-atomic form for counters protected by the owning engine mutex.
+// The caller must serialize access to this overload.
+[[nodiscard]] inline std::uint64_t AllocateMonotonicAudioIdentity(
+    std::uint64_t& nextIdentity) noexcept {
+    if (nextIdentity == 0) return 0;
+    const std::uint64_t allocated = nextIdentity;
+    nextIdentity = allocated == (std::numeric_limits<std::uint64_t>::max)()
+        ? 0
+        : allocated + 1;
+    return allocated;
+}
+
 } // namespace GPlatform::Audio::Detail
