@@ -2031,12 +2031,18 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     ma_result result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(), flags,
         &busIt->second->group, nullptr, &voice->sound);
     if (result != MA_SUCCESS) { m_state->lastError = std::string("Decoder rejected source file: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::SourceFileRejected, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
+    voice->initialized.store(true, std::memory_order_release);
+    ++m_state->resourceOwnershipStats.nativeSoundsAcquired;
+    ++m_state->resourceOwnershipStats.activeNativeSounds;
+    m_state->resourceOwnershipStats.peakActiveNativeSounds =
+        (std::max)(m_state->resourceOwnershipStats.peakActiveNativeSounds,
+            m_state->resourceOwnershipStats.activeNativeSounds);
     ma_format nativeSourceFormat = ma_format_unknown;
     ma_uint32 nativeSourceChannels = 0;
     ma_uint32 nativeSourceSampleRate = 0;
     if (ma_sound_get_data_format(&voice->sound, &nativeSourceFormat,
             &nativeSourceChannels, &nativeSourceSampleRate, nullptr, 0) != MA_SUCCESS) {
-        ma_sound_uninit(&voice->sound);
+        voice->DestroyLocked();
         m_state->lastError = "The decoder did not expose the original source PCM format.";
         m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed,
             MA_ERROR, m_state->lastError, utf8Path};
@@ -2053,19 +2059,13 @@ AudioVoice AudioEngine::PlayFile(const std::filesystem::path& path, const AudioP
     }
     voice->sourceFormat = {mappedSourceFormat, nativeSourceSampleRate, nativeSourceChannels};
     if (!voice->sourceFormat.IsValid()) {
-        ma_sound_uninit(&voice->sound);
+        voice->DestroyLocked();
         voice->sourceFormat = {};
         m_state->lastError = "The decoder returned an unsupported or invalid original source PCM format.";
         m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed,
             MA_INVALID_DATA, m_state->lastError, utf8Path};
         return {};
     }
-    voice->initialized.store(true, std::memory_order_release);
-    ++m_state->resourceOwnershipStats.nativeSoundsAcquired;
-    ++m_state->resourceOwnershipStats.activeNativeSounds;
-    m_state->resourceOwnershipStats.peakActiveNativeSounds =
-        (std::max)(m_state->resourceOwnershipStats.peakActiveNativeSounds,
-            m_state->resourceOwnershipStats.activeNativeSounds);
     result = ma_sound_init_from_file(&m_state->engine, utf8Path.c_str(),
         flags | MA_SOUND_FLAG_NO_SPATIALIZATION, &busIt->second->group, nullptr, &voice->nonSpatialSound);
     if (result != MA_SUCCESS) { voice->DestroyLocked(); m_state->lastError = std::string("Non-spatial decoder initialization failed: ") + ma_result_description(result); m_state->lastErrorInfo = {AudioPlaybackErrorCode::DecoderInitializationFailed, static_cast<std::int32_t>(result), m_state->lastError, utf8Path}; return {}; }
