@@ -31,6 +31,7 @@ set(_allowed_root_files
     ".gplatform-agent/03_ARCHITECTURE_AND_ENGINEERING_STANDARDS.md"
     ".gplatform-agent/04_EXECUTION_LEDGER.md"
     ".gplatform-agent/05_REPOSITORY_INTELLIGENCE.md"
+    ".gplatform-agent/06_BUILD_DEPENDENCY_TEST_MATRIX.md"
     "ARCHITECTURE_BASELINE_2026-12-21.md"
     "CMakeLists.txt"
     "FBI.MD"

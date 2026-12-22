@@ -27,7 +27,10 @@ target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
     GPlatformLevel1CoreEngineRuntime)
 
 # A single export set makes the full transitive link interface resolvable by a
-# downstream project. The targets remain owned and implemented by their modules.
+# downstream project. Level 1's platform lifecycle host is exported as
+# GPlatform::Level1CoreEngineRuntime; the distinct Level 6 engine-subsystem
+# runtime retains GPlatform::CoreEngineRuntime. The targets remain owned and
+# implemented by their modules.
 install(TARGETS
     GPlatformLevel1FoundationSDK
     GPlatformFoundationContracts

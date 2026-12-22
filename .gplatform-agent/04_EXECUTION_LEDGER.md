@@ -89,3 +89,34 @@ For each task append:
 - CTest: NOT RUN.
 - Windows/MSVC, Android NDK, hardware and package-consumer validation: NOT RUN.
 - Phase 1 remains PARTIAL until target/source/test dependency mapping is complete and the P0 alias collision is resolved.
+
+
+## Phase 1 continuation — build/dependency/test matrix and CoreEngineRuntime target separation
+
+### Snapshot
+- Repository: \`melissaslimane2020/GPlatform\`
+- Branch: \`main\`
+- Baseline inspected before this change: \`4755d60d797331c02be18f796be63ca51d8fa6e7\`
+- Recursive tree: 2,676 entries; not truncated.
+- Build/test matrix: \`.gplatform-agent/06_BUILD_DEPENDENCY_TEST_MATRIX.md\`.
+
+### Static build and test inventory
+- 173 \`CMakeLists.txt\` files.
+- 44 test-specific \`CMakeLists.txt\` files.
+- 329 C++ test-source paths under \`tests/\` or \`Tests/\`; this is a path count, not a count of unique or executed tests.
+- Root \`CMakeLists.txt\` contains 93 \`add_subdirectory\` calls and separates Android native, Audio-only, and Windows desktop build paths.
+- The five test CMake files not directly referenced by the root are nested under their owning system CMake files: Configuration, EventBus, LoggingDiagnostics, AssetCooking, and AndroidGameRuntime. Their parent references were inspected.
+- Per-level file/CMake/test-source counts and documented dependency direction are recorded in the matrix.
+
+### CoreEngineRuntime collision correction
+- Level 1 platform/application lifecycle host now publishes build-tree alias \`GPlatform::Level1CoreEngineRuntime\` and export name \`Level1CoreEngineRuntime\`.
+- Level 6 engine-subsystem runtime retains canonical alias/export name \`GPlatform::CoreEngineRuntime\` / \`CoreEngineRuntime\`.
+- Updated Level 1 aggregate linkage, Level 1 lifecycle test linkage, Level 1 module and level documentation, and FoundationSDK export-boundary comments.
+- The separate nested alias \`GPlatform::Level1::CoreEngineRuntime\` remains as a build-tree alias; it is not the package export name.
+- A minimal CMake 3.31.6 configure+install fixture with both targets and the shared export set succeeded and emitted distinct imported names \`GPlatform::Level1CoreEngineRuntime\` and \`GPlatform::CoreEngineRuntime\`.
+
+### Verification limits
+- The complete GPlatform Windows desktop configure/build was NOT RUN; the root intentionally rejects non-Windows hosts, and no supported Windows/MSVC environment is available in this execution.
+- GPlatform CTest and install-consumer tests were NOT RUN.
+- The isolated CMake fixture verifies alias and export-name semantics only; it does not prove GPlatform's complete build graph or runtime behavior.
+- No GitHub Actions workflow was triggered.

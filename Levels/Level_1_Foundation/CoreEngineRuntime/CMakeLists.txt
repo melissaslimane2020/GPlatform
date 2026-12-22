@@ -1,7 +1,7 @@
 add_library(GPlatformLevel1CoreEngineRuntime src/Engine.cpp)
-add_library(GPlatform::CoreEngineRuntime ALIAS GPlatformLevel1CoreEngineRuntime)
+add_library(GPlatform::Level1CoreEngineRuntime ALIAS GPlatformLevel1CoreEngineRuntime)
 add_library(GPlatform::Level1::CoreEngineRuntime ALIAS GPlatformLevel1CoreEngineRuntime)
-set_target_properties(GPlatformLevel1CoreEngineRuntime PROPERTIES EXPORT_NAME CoreEngineRuntime)
+set_target_properties(GPlatformLevel1CoreEngineRuntime PROPERTIES EXPORT_NAME Level1CoreEngineRuntime)
 target_compile_features(GPlatformLevel1CoreEngineRuntime PUBLIC cxx_std_20)
 target_include_directories(GPlatformLevel1CoreEngineRuntime PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -17,7 +17,7 @@ endif()
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformCoreEngineRuntimeTests tests/RuntimeLifecycleTests.cpp)
-    target_link_libraries(GPlatformCoreEngineRuntimeTests PRIVATE GPlatform::CoreEngineRuntime)
+    target_link_libraries(GPlatformCoreEngineRuntimeTests PRIVATE GPlatform::Level1CoreEngineRuntime)
     target_compile_features(GPlatformCoreEngineRuntimeTests PRIVATE cxx_std_20)
     if(MSVC)
         target_compile_options(GPlatformCoreEngineRuntimeTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)

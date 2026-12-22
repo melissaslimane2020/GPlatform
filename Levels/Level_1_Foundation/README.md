@@ -475,6 +475,6 @@ Level 1 includes CoreEngineRuntime as the platform/application lifecycle host. I
 
 This module is intentionally not the Level 6 game/simulation runtime. Frame scheduling, deterministic simulation, worlds, rendering and gameplay remain Level 6 responsibilities. Level 6 consumes Foundation services; Level 1 must never depend on Level 6.
 
-Public target: GPlatform::CoreEngineRuntime. Public header: GPlatform/CoreEngineRuntime/Engine.hpp. The runtime owns service registration and application lifecycle transitions while delegating dependency resolution, rollback and service-level lifecycle state to the existing LifecycleOrchestrator.
+Public target: GPlatform::Level1CoreEngineRuntime. Public header: GPlatform/CoreEngineRuntime/Engine.hpp. The runtime owns service registration and application lifecycle transitions while delegating dependency resolution, rollback and service-level lifecycle state to the existing LifecycleOrchestrator.
 
 The module is part of the Level 1 aggregate and FoundationSDK consumer graph. Its lifecycle and failure integration tests are registered as GPlatform.CoreEngineRuntime.Lifecycle.

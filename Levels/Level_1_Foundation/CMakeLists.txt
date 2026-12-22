@@ -36,7 +36,7 @@ target_link_libraries(GPlatformLevel1Foundation INTERFACE
     GPlatformLevel1DependencyGraph
     GPlatformLevel1FoundationSecurity
     GPlatform::FoundationHealth
-    GPlatform::CoreEngineRuntime
+    GPlatform::Level1CoreEngineRuntime
 )
 
 # One supported entry point for downstream tools, editors, players and plugins.
