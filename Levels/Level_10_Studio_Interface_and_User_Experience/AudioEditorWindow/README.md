@@ -716,3 +716,20 @@ AudioEditorWindow هي مساحة العمل المرئية التي تتيح ل
 ## Level 7 Workstation ownership boundary
 
 AudioEditorWindow owns presentation, interaction and transient UI state. The platform-independent Workstation session/workspace model and audio-domain edit semantics are owned by Level 7. The window must consume Level 7 public APIs and snapshots; it must not keep a shadow authoritative track/session model or access private Workstation storage. See [Level 7 cross-level integration contracts](../../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
+
+---
+
+## عقد الاستهلاك التنفيذي لـ AudioWorkstation
+
+تستهلك هذه النافذة نظام Workstation المملوك لـ Level 7 عبر المكتبة المترجمة GPlatformAudioWorkstation، وليس عبر نسخة محلية من نموذج الجلسة.
+
+- يظل AudioEditorWindow مستهلك Level 10 الفعلي: CMake يربطه مع GPlatformAudioWorkstation، وملف التنفيذ يضم AudioWorkstationWorkspace.hpp ويستدعي AudioWorkstationWorkspaceStore.
+- عند فتح النافذة، يؤخذ ProjectId من AssetRegistrySnapshot::registryNamespace في Level 2. لا يجوز اشتقاق هوية المشروع من اسم المجلد أو إنشاء GUID بديل.
+- يتم تحميل الجلسة/مساحة العمل للمشروع الحالي أو إنشاء حالة أولية عند عدم وجود ملفات حفظ. وجود ملفات تالفة أو غير متوافقة يؤدي إلى فشل التحميل، ولا يُستبدل تلقائياً بجلسة فارغة.
+- عند تحديد أصل WAV صالح، ينشئ المستهلك Track وClip غير هدّامين بمعرّفات مستقرة مشتقة من Asset GUID. يحتفظ Clip بمعرّف الأصل ومرجع نسبي داخل المشروع، ولا ينسخ ملف المصدر ولا يعدله.
+- يحفظ المستهلك اختيار Track/Clip وحالة مساحة العمل بواسطة AudioWorkstationWorkspaceStore. عند الإغلاق، يجب نجاح الحفظ قبل إكمال الإغلاق؛ فشل الحفظ يبقي النافذة وحالة العمل متاحتين للمستخدم.
+- عمليات الجلسة ومساحة العمل والحفظ تتم على خيط التحكم/الواجهة. لا يجوز نقلها إلى Audio Callback أو جعل واجهة المستخدم مالكة لبيانات الصوت أو التخزين.
+
+### نطاق التكامل المثبت
+
+التكامل الحالي يثبت تحميل نموذج Workstation وربط أصل WAV بمسار ومقطع وحفظ التحديد وحالة مساحة العمل. لا يدعي اكتمال Timeline مرئي متعدد المسارات أو التسجيل أو MIDI أو كل أدوات DAW. تبقى هذه الوظائف متطلبات مستقلة، ويجب ربط كل وظيفة لاحقاً بعقد Level 7 منفذ ومختبر بدلاً من إظهار عنصر واجهة غير موصول.
