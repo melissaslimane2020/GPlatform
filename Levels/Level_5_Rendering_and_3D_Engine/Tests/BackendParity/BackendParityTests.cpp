@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -31,24 +32,59 @@ double SrgbToLinear(double value) {
     value = std::clamp(value, 0.0, 1.0);
     return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
 }
+bool ReadToken(std::istream& in, std::string& token) {
+    token.clear();
+    char ch{};
+    while (in.get(ch)) {
+        if (std::isspace(static_cast<unsigned char>(ch))) continue;
+        if (ch == '#') {
+            std::string ignored;
+            std::getline(in, ignored);
+            continue;
+        }
+        token.push_back(ch);
+        break;
+    }
+    while (in.get(ch)) {
+        if (std::isspace(static_cast<unsigned char>(ch))) break;
+        if (ch == '#') {
+            std::string ignored;
+            std::getline(in, ignored);
+            break;
+        }
+        token.push_back(ch);
+    }
+    return !token.empty();
+}
 bool ReadP3(const std::filesystem::path& path, Image& image) {
     std::ifstream in(path);
     if (!in) return false;
-    std::string magic;
+    std::string token;
+    if (!ReadToken(in, token) || token != "P3" ||
+        !ReadToken(in, token)) return false;
+    try { image.width = static_cast<std::size_t>(std::stoul(token)); }
+    catch (...) { return false; }
+    if (!ReadToken(in, token)) return false;
+    try { image.height = static_cast<std::size_t>(std::stoul(token)); }
+    catch (...) { return false; }
+    if (!ReadToken(in, token)) return false;
     int maxValue{};
-    if (!(in >> magic >> image.width >> image.height >> maxValue) ||
-        magic != "P3" || image.width == 0 || image.height == 0 ||
-        image.width > 4096 || image.height > 4096 || maxValue != 255) return false;
+    try { maxValue = std::stoi(token); } catch (...) { return false; }
+    if (image.width == 0 || image.height == 0 || image.width > 4096 ||
+        image.height > 4096 || maxValue != 255) return false;
     image.pixels.clear();
     image.pixels.reserve(image.width * image.height);
     for (std::size_t i = 0; i < image.width * image.height; ++i) {
-        int r{}, g{}, b{};
-        if (!(in >> r >> g >> b) || r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255)
-            return false;
-        image.pixels.push_back({SrgbToLinear(r / 255.0), SrgbToLinear(g / 255.0), SrgbToLinear(b / 255.0)});
+        int channels[3]{};
+        for (int& channel : channels) {
+            if (!ReadToken(in, token)) return false;
+            try { channel = std::stoi(token); } catch (...) { return false; }
+            if (channel < 0 || channel > 255) return false;
+        }
+        image.pixels.push_back({SrgbToLinear(channels[0] / 255.0),
+            SrgbToLinear(channels[1] / 255.0), SrgbToLinear(channels[2] / 255.0)});
     }
-    std::string extra;
-    return !(in >> extra);
+    return !ReadToken(in, token);
 }
 struct Report { bool passed{}; double maxError{}; double meanError{}; std::size_t overLimit{}; };
 Report Compare(const Image& reference, const Image& candidate, Tolerance tolerance) {
