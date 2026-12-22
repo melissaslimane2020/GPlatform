@@ -132,9 +132,28 @@ namespace GPlatform::Scene
         ++m_stats.queries;
         std::vector<WorldSpatialEntry> result;
         std::vector<WorldSpatialCell> cells;
-        if (!BuildCells(bounds, cells, m_config.maxCellsPerQuery) || cells.size() > m_config.maxCellsPerQuery)
+        if (!bounds.IsValid())
         {
+            // Invalid visibility bounds cannot safely exclude anything.
             ++m_stats.rejectedQueries;
+            result.reserve(m_entries.size());
+            for (const auto& [id, entry] : m_entries)
+            {
+                (void)id;
+                result.push_back(entry);
+            }
+            return result;
+        }
+        if (!BuildCells(bounds, cells, m_config.maxCellsPerQuery))
+        {
+            // Huge/out-of-range queries use an exact linear fallback instead of
+            // returning an empty candidate set and accidentally hiding the world.
+            ++m_stats.rejectedQueries;
+            for (const auto& [id, entry] : m_entries)
+            {
+                (void)id;
+                if (entry.bounds.Intersects(bounds)) result.push_back(entry);
+            }
             return result;
         }
         std::set<std::uint64_t> candidates;
