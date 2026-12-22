@@ -7,9 +7,11 @@ find_path(GPLATFORM_MINIAUDIO_INCLUDE_DIR NAMES miniaudio.h REQUIRED)
 set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
     "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include")
 
+# The static engine target owns the native C++ API only. The C ABI is deliberately
+# emitted by GPlatformAudioScripting, preventing the same exported C symbols from
+# being present in both the static engine archive and the scripting shared library.
 add_library(GPlatformAudio STATIC
     "${GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE}"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioPlaybackC.cpp"
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioCapture.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
@@ -125,6 +127,21 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     add_test(NAME GPlatform.AudioCaptureContract COMMAND GPlatformAudioCaptureContractTests)
     set_tests_properties(GPlatform.AudioCaptureContract PROPERTIES
         LABELS "audio;capture;contract;unit")
+
+    # Link against the shared scripting target to prove that the C ABI symbols
+    # are provided by the shared library, not duplicated in GPlatformAudio STATIC.
+    add_executable(GPlatformAudioCAbiLinkTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioPlaybackCAbiLinkTests.cpp"
+    )
+    target_link_libraries(GPlatformAudioCAbiLinkTests PRIVATE GPlatformAudioScripting)
+    if(MSVC)
+        target_compile_options(GPlatformAudioCAbiLinkTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioCAbiLinkTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioCAbiLink COMMAND GPlatformAudioCAbiLinkTests)
+    set_tests_properties(GPlatform.AudioCAbiLink PROPERTIES
+        LABELS "audio;c-abi;link;contract")
     # The same executable is intended to run under each supported platform
     # toolchain (Desktop and Android) as the shared playback conformance suite.
     set_tests_properties(GPlatform.AudioStandalone PROPERTIES
