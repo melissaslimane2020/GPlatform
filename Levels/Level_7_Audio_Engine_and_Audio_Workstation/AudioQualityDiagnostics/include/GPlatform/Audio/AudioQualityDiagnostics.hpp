@@ -55,7 +55,7 @@ private:
     std::atomic<float> m_maximumAdjacentDelta{0.0f};
     std::atomic<float> m_peakLevel{0.0f};
     std::atomic<float> m_rmsLevel{0.0f};
-    std::array<std::atomic<std::uint64_t>, 64> m_utilizationHistogram{};
+    std::array<std::atomic<std::uint64_t>, 1002> m_utilizationHistogram{};
     std::atomic<std::uint64_t> m_timedCallbacks{0}, m_deadlineMisses{0};
     std::atomic<std::uint64_t> m_underrunEvents{0}, m_underrunFrames{0}, m_overrunEvents{0}, m_overrunFrames{0};
     std::array<float, MaxTrackedChannels> m_previousFrame{};
