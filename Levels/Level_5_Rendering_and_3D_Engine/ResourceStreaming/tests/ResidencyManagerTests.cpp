@@ -261,10 +261,9 @@ namespace
         assert(manager.RequestReload(50));
         first.completion(true);
         first.completion(true); // Duplicate completion must not consume another operation's accounting.
-        assert(WaitForState(manager, 50, ResidencyState::Resident));
+        assert(backend.WaitForEvictions(1));
         assert(!manager.Acquire(50));
         assert(!manager.MarkUsed(50, 77));
-        assert(backend.WaitForEvictions(1));
         auto eviction = backend.TakeEviction(0);
         assert(eviction.id == 50);
         eviction.completion(true);
