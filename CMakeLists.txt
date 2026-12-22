@@ -218,6 +218,11 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SystemScheduler)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStreaming)
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldStateSynchronization)
 
+# Level 10 owns scene-edit history and viewport authoring tools. These are production modules;
+# their test executables remain gated by GPLATFORM_BUILD_TESTS inside each module.
+add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/SceneChangeHistory)
+add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/ViewportTools)
+
 # Level 10 owns the Windows editor host and its executable composition.
 add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/WindowsEditorHost)
 
@@ -248,7 +253,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     # Modules whose public targets are consumed by the local test suites.
     add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneWorldTransition)
-    add_subdirectory(Levels/Level_10_Studio_Interface_and_User_Experience/SceneChangeHistory)
     add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution)
 
     add_subdirectory("Levels/Level_1_Foundation/DependencyGraph/CMakeTests")
