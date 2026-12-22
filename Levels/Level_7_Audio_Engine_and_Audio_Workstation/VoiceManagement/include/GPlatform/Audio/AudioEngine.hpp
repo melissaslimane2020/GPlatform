@@ -1,4 +1,5 @@
 #pragma once
+#include "GPlatform/Audio/AudioClock.hpp"
 #include "GPlatform/Audio/AudioDeviceRecovery.hpp"
 #include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
@@ -144,7 +145,7 @@ struct AudioPcmBufferStats {
 };
 
 using AudioPcmCallback = void(*)(void* context, float* output, std::uint32_t frames,
-    std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t deviceFrameStart) noexcept;
+    std::uint32_t channels, std::uint32_t sampleRate, std::uint64_t engineMixFrameStart) noexcept;
 
 struct AudioBusCommandHandle {
     AudioBusId id = 0;
@@ -347,7 +348,9 @@ struct AudioPlaybackEvent {
     AudioPlaybackState playbackState = AudioPlaybackState::Ready;
     std::string sourcePath;
     std::uint64_t engineFrame = 0;
+    std::uint32_t engineSampleRate = 0;
     std::uint64_t sourceFrame = 0;
+    std::uint32_t sourceSampleRate = 0;
     AudioPlaybackError error{};
     AudioPlaybackMetadata metadata{};
 };
@@ -527,6 +530,7 @@ public:
     [[nodiscard]] bool ScheduleStopAtEngineFrame(std::uint64_t engineFrame) noexcept;
     [[nodiscard]] bool SeekToPcmFrame(std::uint64_t frame) noexcept;
     [[nodiscard]] bool GetCursorInPcmFrames(std::uint64_t& frame) const noexcept;
+    [[nodiscard]] bool GetSourceClockSnapshot(AudioSourceClockSnapshot& snapshot) const noexcept;
     [[nodiscard]] bool GetLengthInPcmFrames(std::uint64_t& frames) const noexcept;
     [[nodiscard]] bool SetVolume(float volume) noexcept;
     [[nodiscard]] float GetVolume() const noexcept;
@@ -602,6 +606,7 @@ public:
     [[nodiscard]] bool OwnsVoice(const AudioVoice& voice) const noexcept;
     [[nodiscard]] AudioVoiceOwnershipStats GetVoiceOwnershipStats() const noexcept;
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
+    [[nodiscard]] AudioEngineClockSnapshot GetClockSnapshot() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
     // Resolves only a currently live voice. Released, stale, and foreign IDs return an empty handle.
     [[nodiscard]] AudioVoice FindVoiceById(std::uint64_t voiceId) const noexcept;
@@ -696,6 +701,8 @@ public:
         std::uint64_t& framesWritten) noexcept;
     [[nodiscard]] AudioPcmBufferStats GetTimelinePcmBufferStats() const noexcept;
     [[nodiscard]] bool ClearTimelinePcmBuffer() noexcept;
+    [[nodiscard]] std::uint64_t GetTimelineMixFramePosition() const noexcept;
+    [[deprecated("Use GetTimelineMixFramePosition; this is not a device clock")]]
     [[nodiscard]] std::uint64_t GetTimelineDeviceFramePosition() const noexcept;
     [[nodiscard]] float GetBusVolume(const std::string& name) const noexcept;
     [[nodiscard]] bool AddDuckingRule(const AudioDuckingConfig& config, std::uint32_t& ruleId);
