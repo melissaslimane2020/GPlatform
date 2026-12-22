@@ -1,5 +1,6 @@
 add_library(GPlatformSceneRendering STATIC
     src/RenderItemExtractor.cpp
+    ../Submission/RenderQueueBuilder.cpp
 )
 
 add_library(GPlatform::SceneRendering ALIAS GPlatformSceneRendering)
@@ -11,7 +12,7 @@ target_include_directories(GPlatformSceneRendering
 
 # RenderSnapshot is owned and published by Level 3. Linking its runtime target
 # supplies that canonical public include root without copying the interface.
-# No graphics backend is linked here: extraction is CPU-only and backend-neutral.
+# No graphics backend is linked here: extraction and queue building are CPU-only.
 target_link_libraries(GPlatformSceneRendering
     PUBLIC GPlatformRuntime
 )
@@ -43,6 +44,23 @@ if(GPLATFORM_BUILD_TESTS)
     )
     set_tests_properties(GPlatform.SceneRendering PROPERTIES
         LABELS "scene;render;render-items;backend-neutral"
+        TIMEOUT 60
+    )
+
+    add_executable(GPlatformRenderQueueBuilderTests
+        tests/RenderQueueBuilderTests.cpp
+    )
+    target_link_libraries(GPlatformRenderQueueBuilderTests PRIVATE
+        GPlatformSceneRendering
+    )
+    target_compile_options(GPlatformRenderQueueBuilderTests PRIVATE
+        /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.RenderQueueBuilder
+        COMMAND GPlatformRenderQueueBuilderTests
+    )
+    set_tests_properties(GPlatform.RenderQueueBuilder PROPERTIES
+        LABELS "render;render-queue;sorting;transparency"
         TIMEOUT 60
     )
 endif()
