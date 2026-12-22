@@ -70,8 +70,10 @@ void TestConcurrentMpscPublication() {
     for (std::uint32_t producer = 0; producer < ProducerCount; ++producer) {
         producers[producer] = std::thread([&, producer] {
             for (std::uint32_t sequence = 1; sequence <= CommandsPerProducer; ++sequence) {
+                if (failed.load(std::memory_order_acquire)) return;
                 const TestCommand command{producer, sequence};
                 for (;;) {
+                    if (failed.load(std::memory_order_acquire)) return;
                     const auto result = queue.TryPush(command);
                     if (result == decltype(queue)::PushResult::Accepted) break;
                     if (result != decltype(queue)::PushResult::Full &&
