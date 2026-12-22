@@ -239,7 +239,7 @@ namespace GPlatform::Scene
         {
             std::vector<WorldRegionKey> result;
             for (const auto& entry : m_spatialIndex.Query(bounds))
-                if (IsResident(entry.region)) result.push_back(entry.region);
+                result.push_back(entry.region);
             return result;
         }
 
