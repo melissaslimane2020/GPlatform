@@ -31,6 +31,7 @@ int main() {
     assert(graph.Compile(&compiled, &error));
     assert(error.empty());
     assert(compiled.passes.size() == 3);
+    assert(compiled.passes[0].barriersBefore.size() == 2); // Undefined -> first-use states.
     assert(compiled.passes[1].pass == lighting);
     assert(!compiled.passes[1].barriersBefore.empty());
     assert(graph.Execute(compiled));
