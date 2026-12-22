@@ -1,6 +1,7 @@
 #pragma once
 
 #include <GPlatform/FoundationSecurity/Authorization.hpp>
+#include <GPlatform/FoundationSecurity/AuditTrail.hpp>
 #include <GPlatform/Events/EventSecurity.hpp>
 
 #include <string>
@@ -24,8 +25,9 @@ class EventBusAccessController final : public Events::EventAccessController {
 public:
     EventBusAccessController(const EventIdentityResolver& identities,
                              const SessionRegistry& sessions,
-                             const AuthorizationPolicy& policy) noexcept
-        : identities_(identities), sessions_(sessions), policy_(policy) {}
+                             const AuthorizationPolicy& policy,
+                             AuditTrail* audit = nullptr) noexcept
+        : identities_(identities), sessions_(sessions), policy_(policy), audit_(audit) {}
 
     bool Authenticate(Events::EventPrincipal& principal,
                       std::string& reason) const override {
@@ -33,23 +35,33 @@ public:
         SecurityPrincipal resolved;
         if (!identities_.Resolve(principal, resolved, reason)) {
             if (reason.empty()) reason = "identity resolution failed";
+            Record("authentication", principal.subject, principal.tenantId, "event.authenticate",
+                   {}, AuditOutcome::AuthenticationFailed, reason);
             return false;
         }
         if (!resolved.authenticated) {
             reason = "identity provider did not authenticate the subject";
+            Record("authentication", principal.subject, principal.tenantId, "event.authenticate",
+                   {}, AuditOutcome::AuthenticationFailed, reason);
             return false;
         }
         if (resolved.subject.empty() || resolved.tenant.empty() ||
             resolved.subject != principal.subject || resolved.tenant != principal.tenantId) {
             reason = "resolved identity does not match the EventBus principal";
+            Record("authentication", principal.subject, principal.tenantId, "event.authenticate",
+                   {}, AuditOutcome::AuthenticationFailed, reason);
             return false;
         }
         if (!sessions_.IsCurrent(resolved.session_id, resolved.session_generation)) {
             reason = "security session is inactive or stale";
+            Record("authentication", resolved.subject, resolved.tenant, "event.authenticate",
+                   {}, AuditOutcome::AuthenticationFailed, reason);
             return false;
         }
         principal.authenticated = true;
         reason.clear();
+        Record("authentication", resolved.subject, resolved.tenant, "event.authenticate",
+               {}, AuditOutcome::Authenticated, {});
         return true;
     }
 
@@ -57,6 +69,8 @@ public:
                    std::string& reason) const override {
         if (!request.principal.authenticated) {
             reason = "EventBus principal has not passed authentication";
+            Record("authorization", request.principal.subject, request.principal.tenantId,
+                   "event.authorize", request.eventType, AuditOutcome::Denied, reason);
             return false;
         }
 
@@ -105,10 +119,28 @@ public:
             return false;
         }
         reason.clear();
+        Record("authorization", resolved.subject, resolved.tenant, std::string(action),
+               resource, AuditOutcome::Allowed, decision.policy_id);
         return true;
     }
 
 private:
+    void Record(std::string category, std::string subject, std::string tenant,
+                std::string action, std::string resource, AuditOutcome outcome,
+                std::string reason) const {
+        if (audit_ == nullptr) return;
+        AuditRecord record;
+        record.category = std::move(category);
+        record.subject = std::move(subject);
+        record.tenant = std::move(tenant);
+        record.action = std::move(action);
+        record.resource = std::move(resource);
+        record.outcome = outcome;
+        record.reason = std::move(reason);
+        (void)audit_->Append(std::move(record));
+    }
+
+
     static std::string_view ActionFor(Events::EventOperation operation) noexcept {
         using Events::EventOperation;
         switch (operation) {
@@ -125,6 +157,7 @@ private:
     const EventIdentityResolver& identities_;
     const SessionRegistry& sessions_;
     const AuthorizationPolicy& policy_;
+    AuditTrail* audit_{nullptr};
 };
 
 } // namespace GPlatform::FoundationSecurity
