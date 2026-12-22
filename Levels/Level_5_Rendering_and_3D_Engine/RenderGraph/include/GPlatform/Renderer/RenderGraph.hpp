@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <queue>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,22 +122,19 @@ public:
             for (const auto& outgoing : edges)
                 for (const auto next : outgoing) ++indegree[next];
 
-            std::vector<std::uint32_t> ready;
+            std::priority_queue<std::uint32_t, std::vector<std::uint32_t>,
+                                 std::greater<>> ready;
             for (std::uint32_t pass = 0; pass < count; ++pass)
-                if (indegree[pass] == 0) ready.push_back(pass);
+                if (indegree[pass] == 0) ready.push(pass);
 
             order.clear();
             order.reserve(count);
             while (!ready.empty()) {
-                const auto current = ready.front();
-                ready.erase(ready.begin());
+                const auto current = ready.top();
+                ready.pop();
                 order.push_back(current);
-                for (const auto next : edges[current]) {
-                    if (--indegree[next] == 0) {
-                        const auto position = std::lower_bound(ready.begin(), ready.end(), next);
-                        ready.insert(position, next);
-                    }
-                }
+                for (const auto next : edges[current])
+                    if (--indegree[next] == 0) ready.push(next);
             }
             return order.size() == count;
         };
