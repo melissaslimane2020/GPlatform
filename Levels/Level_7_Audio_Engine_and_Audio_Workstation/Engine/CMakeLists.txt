@@ -10,6 +10,7 @@ set(GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR
 add_library(GPlatformAudio STATIC
     "${GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE}"
     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioPlaybackC.cpp"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/src/Audio/AudioCapture.cpp"
 )
 add_library(GPlatform::Audio ALIAS GPlatformAudio)
 set_target_properties(GPlatformAudio PROPERTIES EXPORT_NAME Audio POSITION_INDEPENDENT_CODE ON)
@@ -58,7 +59,7 @@ if(WIN32)
 endif()
 
 if(WIN32)
-    target_link_libraries(GPlatformAudio PUBLIC winmm)
+    target_link_libraries(GPlatformAudio PUBLIC winmm ole32 propsys uuid)
 elseif(ANDROID)
     find_library(GPLATFORM_OPENSL_LIBRARY OpenSLES REQUIRED)
     target_link_libraries(GPlatformAudio PUBLIC ${GPLATFORM_OPENSL_LIBRARY} android log)
@@ -112,6 +113,19 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
         target_compile_options(GPlatformAudioStandaloneTests PRIVATE -UNDEBUG)
     endif()
     add_test(NAME GPlatform.AudioStandalone COMMAND GPlatformAudioStandaloneTests)
+
+    add_executable(GPlatformAudioCaptureContractTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Audio/AudioCaptureContractTests.cpp"
+    )
+    target_link_libraries(GPlatformAudioCaptureContractTests PRIVATE GPlatformAudio)
+    if(MSVC)
+        target_compile_options(GPlatformAudioCaptureContractTests PRIVATE /W4 /permissive- /UNDEBUG)
+    else()
+        target_compile_options(GPlatformAudioCaptureContractTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.AudioCaptureContract COMMAND GPlatformAudioCaptureContractTests)
+    set_tests_properties(GPlatform.AudioCaptureContract PROPERTIES
+        LABELS "audio;capture;contract;unit")
     # The same executable is intended to run under each supported platform
     # toolchain (Desktop and Android) as the shared playback conformance suite.
     set_tests_properties(GPlatform.AudioStandalone PROPERTIES
