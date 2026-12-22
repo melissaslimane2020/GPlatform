@@ -42,3 +42,24 @@ CPU structs must never be uploaded by assuming their layout matches GPU records.
 CMake target: GPlatformLighting (alias GPlatform::Lighting). The owning tests
 cover validation, normalization, attenuation/cone packing, disabled filtering,
 all capacity boundaries, clearing, and empty snapshots.
+
+## Clustered local-light assignment
+
+The forward baseline exposes 4 directional, 256 point, and 64 spot light slots.
+Directional lights remain global; the clustered path spatially assigns the 320
+local point/spot slots. The caller transforms each local light position into view
+space and supplies its range. The CPU builder conservatively projects each light
+sphere into screen tiles and logarithmic depth slices; lights crossing the near
+plane are assigned across the viewport to avoid perspective-division misses.
+
+Each cluster stores a bounded list (configurable, default 64). Overflow is never
+silent: `overflowCount` reports every omitted assignment for that cluster and
+`OverflowedClusterCount()` summarizes affected clusters. The renderer must
+treat overflow as a quality/correctness signal and apply its explicit fallback
+policy rather than assuming the bounded list is complete. This backend-neutral
+builder performs no graphics API calls; GPU upload and synchronization remain
+owned by the rendering backend.
+
+`ClusteredLighting.cpp` is part of `GPlatformLighting`. Owning regression
+coverage checks point/spot tagging, depth and screen assignment, off-screen and
+behind-camera rejection, deterministic capacity overflow, and invalid inputs.
