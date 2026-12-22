@@ -7,6 +7,7 @@
 #include <limits>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
 
 namespace GPlatform::Audio {
 namespace {
@@ -17,6 +18,18 @@ constexpr std::size_t MaxLanes = 100000;
 constexpr std::size_t MaxPointsPerLane = 100000;
 
 void Error(std::string* out, std::string value) { if (out) *out = std::move(value); }
+
+bool TrackIsLocked(const AudioWorkstationWorkspace& workspace, const std::string& trackId) {
+    return std::any_of(workspace.layers.begin(), workspace.layers.end(), [&](const auto& layer) {
+        return layer.locked && std::find(layer.trackIds.begin(), layer.trackIds.end(), trackId) != layer.trackIds.end();
+    });
+}
+
+std::string ClipTrack(const AudioWorkstationWorkspace& workspace, const std::string& clipId) {
+    const auto clip = std::find_if(workspace.session.clips.begin(), workspace.session.clips.end(),
+        [&](const auto& item) { return item.id == clipId; });
+    return clip == workspace.session.clips.end() ? std::string{} : clip->trackId;
+}
 
 bool Id(const std::string& value) {
     return !value.empty() && value.size() <= 128 &&
@@ -315,7 +328,7 @@ bool AudioWorkstationWorkspace::AssignTrackToLayer(const std::string& trackId, c
         [&](const auto& track) { return track.id == trackId; })) return false;
     auto layer = std::find_if(layers.begin(), layers.end(),
         [&](const auto& item) { return item.id == layerId; });
-    if (layer == layers.end() || layer->locked) return false;
+    if (layer == layers.end() || layer->locked || TrackIsLocked(*this, trackId)) return false;
     for (auto& item : layers) std::erase(item.trackIds, trackId);
     layer->trackIds.push_back(trackId);
     ++session.revision;
@@ -369,17 +382,21 @@ bool AudioWorkstationWorkspace::RemoveAutomationLane(const std::string& laneId) 
 }
 
 bool AudioWorkstationWorkspace::MoveClip(const std::string& id, std::uint64_t frame) {
-    return session.MoveClip(id, frame);
+    const auto trackId = ClipTrack(*this, id);
+    return !trackId.empty() && !TrackIsLocked(*this, trackId) && session.MoveClip(id, frame);
 }
 bool AudioWorkstationWorkspace::TrimClipStart(const std::string& id, std::uint64_t frame) {
-    return session.TrimClipStart(id, frame);
+    const auto trackId = ClipTrack(*this, id);
+    return !trackId.empty() && !TrackIsLocked(*this, trackId) && session.TrimClipStart(id, frame);
 }
 bool AudioWorkstationWorkspace::TrimClipEnd(const std::string& id, std::uint64_t frame) {
-    return session.TrimClipEnd(id, frame);
+    const auto trackId = ClipTrack(*this, id);
+    return !trackId.empty() && !TrackIsLocked(*this, trackId) && session.TrimClipEnd(id, frame);
 }
 bool AudioWorkstationWorkspace::SplitClip(const std::string& id, std::uint64_t frame,
     std::string rightId, std::string* error) {
-    return session.SplitClip(id, frame, std::move(rightId), error);
+    const auto trackId = ClipTrack(*this, id);
+    return !trackId.empty() && !TrackIsLocked(*this, trackId) && session.SplitClip(id, frame, std::move(rightId), error);
 }
 
 std::filesystem::path AudioWorkstationWorkspaceStore::WorkspacePath(
