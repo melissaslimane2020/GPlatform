@@ -42,10 +42,16 @@ int main() {
     policy.healthyProbeInterval = 10ms;
     policy.backoffMultiplier = 2;
 
+    const auto callerThread = std::this_thread::get_id();
+    std::atomic<bool> callbackRanOnCaller{false};
     std::atomic<unsigned> probes{0};
     std::atomic<unsigned> recoveries{0};
     assert(monitor.Start(
-        [&] { ++probes; return AudioDeviceProbeResult::Stopped; },
+        [&] {
+            if (std::this_thread::get_id() == callerThread) callbackRanOnCaller.store(true);
+            ++probes;
+            return AudioDeviceProbeResult::Stopped;
+        },
         [&] { ++recoveries; return std::string{"device open failed"}; },
         policy));
 
@@ -55,6 +61,7 @@ int main() {
             stats.recoveryAttempts == 1 && stats.retryPending;
     }));
     auto stats = monitor.GetStats();
+    assert(!callbackRanOnCaller.load()); // Probe is never dispatched synchronously by Start.
     assert(stats.pendingRetryDelay == 40ms);
     assert(stats.lastProbeResult == AudioDeviceProbeResult::Stopped);
     assert(stats.lastError == "device open failed");
