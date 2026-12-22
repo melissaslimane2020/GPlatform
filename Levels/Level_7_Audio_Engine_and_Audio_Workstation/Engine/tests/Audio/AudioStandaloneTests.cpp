@@ -2829,6 +2829,8 @@ int main()
         assert(budget.currentVoiceReservations == 1);
         assert(budget.streamVoiceReservations == 1);
         assert(budget.decoderReservationBytes == 1024);
+        assert(budget.streamingBufferReservationBytes == 1024);
+        assert(budget.decodedBufferReservationBytes == 0);
         assert(budget.voiceStateReservationBytes > 0);
         assert(budget.spatialStateReservationBytes == 0);
         assert(budget.reservedVoiceBytes ==
@@ -2844,6 +2846,8 @@ int main()
         assert(budget.currentVoiceReservations == 0);
         assert(budget.reservedVoiceBytes == 0);
         assert(budget.decoderReservationBytes == 0);
+        assert(budget.streamingBufferReservationBytes == 0);
+        assert(budget.decodedBufferReservationBytes == 0);
         assert(budget.voiceStateReservationBytes == 0);
         assert(budget.spatialStateReservationBytes == 0);
         assert(budget.committedBytes == budget.engineOwnedBytes);
@@ -2898,6 +2902,8 @@ int main()
         assert(spatialBudget.spatialStateReservationBytes == sizeof(AudioVoiceSpatialState));
         assert(spatialBudget.voiceStateReservationBytes >= spatialBudget.spatialStateReservationBytes);
         assert(spatialBudget.decoderReservationBytes == 1024);
+        assert(spatialBudget.decodedBufferReservationBytes == 1024);
+        assert(spatialBudget.streamingBufferReservationBytes == 0);
         assert(spatialBudget.committedBytes == spatialBudget.engineOwnedBytes +
             spatialBudget.reservedVoiceBytes);
         spatialVoice = {};
