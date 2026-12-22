@@ -30,17 +30,14 @@ jobs:
         with:
           python-version: "3.12"
           cache: false
-      - name: Validate scanner syntax
+      - name: Validate and exercise scanner, then inventory repository
         shell: bash
         run: |
           set +e
           python -m py_compile .github/scripts/missing_files_inventory.py
           echo "Python syntax validation exit code: $?"
-          exit 0
-      - name: Run resilient repository inventory
-        shell: bash
-        run: |
-          set +e
+          python .github/scripts/missing_files_inventory.py --self-test
+          echo "Scanner self-test exit code: $?"
           python .github/scripts/missing_files_inventory.py
           echo "Inventory exit code: $?"
           exit 0
