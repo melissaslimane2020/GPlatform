@@ -19,6 +19,7 @@ struct GpAudioPlaybackEngine {
 
 namespace {
 using namespace GPlatform;
+using namespace GPlatform::Audio;
 template<class F> int32_t Guard(F&& fn) noexcept {
     try { return fn() ? 1 : 0; } catch (...) { return 0; }
 }
@@ -113,8 +114,16 @@ uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
     try { std::scoped_lock lock(engine->mutex); return engine->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
 }
 int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* output, uint64_t requested, uint64_t* read) {
-    if (!engine || !output || !read || requested == 0) return 0;
-    return Guard([&] { std::scoped_lock lock(engine->mutex); return engine->engine.ReadPcmFrames(output, requested, *read); });
+    if (!engine || !output || !read || requested == 0 ||
+        requested > MaxAudioPcmBufferFrames) return 0;
+    return Guard([&] {
+        std::scoped_lock lock(engine->mutex);
+        const auto format = engine->engine.GetOutputFormat();
+        std::size_t samples = 0, bytes = 0;
+        if (!TryGetAudioPcmBufferSize(format.sampleRate, format.channels,
+                static_cast<std::size_t>(requested), samples, bytes)) return false;
+        return engine->engine.ReadPcmFrames(output, requested, *read);
+    });
 }
 int32_t gp_audio_engine_get_mix_format(GpAudioPlaybackEngine* engine, GpAudioFormat* out) {
     if (!engine || !out) return 0;
