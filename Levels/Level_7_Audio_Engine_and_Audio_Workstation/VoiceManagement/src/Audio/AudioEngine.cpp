@@ -148,6 +148,10 @@ struct AudioTimelineSourceNode
 static_assert(std::atomic<AudioPcmCallback>::is_always_lock_free);
 static_assert(std::atomic<void*>::is_always_lock_free);
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+// The frame clock is advanced on the real-time render path. Reject targets
+// where 64-bit atomic operations could fall back to an internal blocking lock.
+static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
+    "The real-time audio frame clock requires lock-free 64-bit atomics.");
 
 // Callback admission and reader ownership are one atomic state. A plain reader
 // counter is insufficient: a control thread can observe zero just before a new
