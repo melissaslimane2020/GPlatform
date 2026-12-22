@@ -1,16 +1,36 @@
 # FoundationHealth
 
-FoundationHealth provides a thread-safe registry for non-destructive operational probes and immutable evaluation snapshots.
+FoundationHealth is the Level 1 operational health registry. It snapshots registrations, executes probes outside the registry lock, enforces per-probe deadlines, propagates cooperative cancellation and creates immutable per-check and aggregate reports.
 
-## Contract
+## Probe contract
 
-- Registration validates stable non-empty IDs, component names and callable probes.
-- Duplicate IDs are rejected; successful registration/removal increments a monotonic registry revision.
-- Evaluation copies the registry under lock and invokes probes after releasing the lock, allowing callbacks to mutate registration safely.
-- Standard and non-standard exceptions are converted into unhealthy results.
-- Critical checks reporting Unknown fail closed to Unhealthy; an empty registry reports Unknown rather than a misleading Healthy state.
-- Reports preserve per-check state, criticality, elapsed duration, message, aggregate counts, evaluation timestamp and registry revision.
+Each probe has a stable ID, owning component, criticality and positive timeout (default 2 seconds). Existing zero-argument callbacks remain source-compatible for short bounded checks. Long-running probes should use the cancellation-aware callback:
 
-## Limits
+    HealthCheck probe;
+    probe.id = "storage.primary";
+    probe.component = "Storage";
+    probe.critical = true;
+    probe.timeout = std::chrono::milliseconds{750};
+    probe.runCancellable = [](std::stop_token stop) {
+        if (stop.stop_requested())
+            return HealthCheckResult{HealthState::Unknown, "cancelled"};
+        // Pass stop to cancellable I/O and inspect it during long loops.
+        return HealthCheckResult{HealthState::Healthy, "reachable"};
+    };
+    registry.Register(std::move(probe));
 
-Probe execution is synchronous and currently has no enforced deadline or cancellation. Callbacks must therefore be bounded and non-blocking. This registry does not claim to monitor OS resources, remote dependencies, process liveness or distributed fleet health automatically; production components must register real probes for those capabilities. Diagnostics HealthMonitor remains available as the lower-level diagnostics API; this module supplies a richer Level 1 health contract rather than replacing logging, metrics or tracing.
+## Deadline and cancellation semantics
+
+- Each probe executes outside the evaluator thread and receives an independent deadline.
+- At deadline, evaluation returns a timed-out result and requests cooperative stop.
+- Evaluate(stopToken) cancels the active probe and prevents subsequent probes from starting.
+- Reports expose timedOut, cancelled, duration, per-check state/message, criticality, aggregate counts, timestamp and registry revision.
+- A timeout is Unhealthy for critical probes and Degraded for non-critical probes. Caller cancellation is Unknown; critical Unknown remains fail-closed.
+- At most 32 probe workers run concurrently process-wide. Saturation produces a capacity failure instead of unbounded thread creation.
+- Portable C++ cannot safely force-terminate arbitrary callbacks. A callback ignoring its stop token may continue after the evaluator returns; its worker state is independently owned and it remains counted against the cap until exit. Production probes must therefore be cancellation-aware, bounded, and must not capture references to short-lived objects.
+
+## Registry consistency and operational scope
+
+Registration/removal are serialized. Evaluation copies a stable registry snapshot and releases the lock before invoking callbacks, so probes may safely register or unregister checks. The report revision identifies the evaluated snapshot.
+
+The registry is an execution and aggregation mechanism, not an automatic OS or fleet monitor. Platform adapters and services must register real probes for process liveness, resource pressure, storage, network peers, dependency readiness and subsystem state. Diagnostics, metrics and tracing remain separate facilities.
