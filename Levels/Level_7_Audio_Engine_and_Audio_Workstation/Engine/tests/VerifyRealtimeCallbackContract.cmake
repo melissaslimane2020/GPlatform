@@ -145,4 +145,24 @@ if(_shutdown_gate_position LESS 0 OR _shutdown_device_position LESS 0 OR
     message(FATAL_ERROR "Engine shutdown does not close callback admission, stop/join the device, then uninitialize the graph node.")
 endif()
 
-${marker}
+extract_block("${_engine}" "bool AudioEngine::Initialize" "void AudioEngine::Shutdown" _engine_initialize_lifetime)
+if(NOT "${_engine_initialize_lifetime}" MATCHES "lifecycleMutex" OR
+        NOT "${_engine_initialize_lifetime}" MATCHES "m_state->mutex")
+    message(FATAL_ERROR "Audio initialization is not serialized against concurrent shutdown/reinitialization.")
+endif()
+string(FIND "${_engine_initialize_lifetime}" "m_state->lifecycleMutex" _initialize_lifecycle_lock)
+string(FIND "${_engine_initialize_lifetime}" "m_state->mutex" _initialize_control_lock)
+if(NOT _initialize_lifecycle_lock LESS _initialize_control_lock)
+    message(FATAL_ERROR "Audio initialization must acquire the lifecycle mutex before the control mutex.")
+endif()
+string(FIND "${_engine_shutdown_lifetime}" "lifecycleMutex" _shutdown_lifecycle_lock)
+string(FIND "${_engine_shutdown_lifetime}" "deviceRecoveryMonitor.Stop" _shutdown_monitor_stop)
+string(FIND "${_engine_shutdown_lifetime}" "std::scoped_lock lock(mutex)" _shutdown_control_lock)
+if(_shutdown_lifecycle_lock LESS 0 OR _shutdown_monitor_stop LESS 0 OR
+        _shutdown_control_lock LESS 0 OR
+        NOT _shutdown_lifecycle_lock LESS _shutdown_monitor_stop OR
+        NOT _shutdown_monitor_stop LESS _shutdown_control_lock)
+    message(FATAL_ERROR "Shutdown must serialize lifecycle transitions and stop/join recovery before taking the worker's control mutex.")
+endif()
+
+message(STATUS "Audio real-time callback and bounded handoff contract verified.")
