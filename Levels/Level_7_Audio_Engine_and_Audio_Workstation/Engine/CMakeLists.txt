@@ -201,6 +201,8 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     )
     target_include_directories(GPlatformAudioCommandQueueTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    find_package(Threads REQUIRED)
+    target_link_libraries(GPlatformAudioCommandQueueTests PRIVATE Threads::Threads)
     target_compile_features(GPlatformAudioCommandQueueTests PRIVATE cxx_std_20)
     if(MSVC)
         target_compile_options(GPlatformAudioCommandQueueTests PRIVATE /W4 /permissive- /UNDEBUG)
