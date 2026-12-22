@@ -155,7 +155,7 @@ int main() {
             }
         });
     }
-    while (readyCallers.load(std::memory_order_acquire) != 4) {}
+    while (readyCallers.load(std::memory_order_acquire) != 4) std::this_thread::yield();
     gp_audio_engine_destroy(racingEngine);
     assert(gp_audio_engine_is_initialized(racingEngine) == 0);
     assert(gp_audio_voice_play(racingEngine, racingVoice) == 0);

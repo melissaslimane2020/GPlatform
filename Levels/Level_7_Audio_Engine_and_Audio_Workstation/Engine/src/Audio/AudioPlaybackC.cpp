@@ -142,7 +142,7 @@ int32_t gp_audio_engine_is_initialized(GpAudioPlaybackEngine* engine) {
 }
 uint64_t gp_audio_engine_clock_frames(GpAudioPlaybackEngine* engine) {
     if (!engine) return 0;
-    try { auto state = AcquireEngine(engine); if (!state) return false; std::scoped_lock lock(state->mutex); if (state->closed) return false; return state->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
+    try { auto state = AcquireEngine(engine); if (!state) return 0; std::scoped_lock lock(state->mutex); if (state->closed) return 0; return state->engine.GetTimeInPcmFrames(); } catch (...) { return 0; }
 }
 int32_t gp_audio_engine_read_pcm(GpAudioPlaybackEngine* engine, float* output, uint64_t requested, uint64_t* read) {
     if (!engine || !output || !read || requested == 0 ||

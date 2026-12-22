@@ -19,6 +19,7 @@ and the stable C ABI in Engine/include/GPlatform/Audio/AudioPlaybackC.h.
 ## C++ concurrency contract
 
 - Independent copies of one AudioVoice may call query, mutation, and Release concurrently. The owning engine-state mutex serializes native control-plane operations.
+- Do not concurrently assign, move, or destroy the same AudioVoice object while another thread invokes a method on that object. Copy the handle by value before handing it to another thread.
 - A Release is terminal for that generation. It invalidates the shared voice state; all copies observe the invalidated state and cannot recreate native resources.
 - A stale voice copy pins its AudioVoiceState, preventing the pool from reusing that state object. Reuse is permitted only after the last external copy is gone, and reuse still receives a new generation token.
 - AudioEngine member operations may race with Shutdown while the AudioEngine wrapper object itself remains alive. The lifecycle mutex serializes initialization/shutdown; the state mutex serializes engine and voice control-plane operations.
