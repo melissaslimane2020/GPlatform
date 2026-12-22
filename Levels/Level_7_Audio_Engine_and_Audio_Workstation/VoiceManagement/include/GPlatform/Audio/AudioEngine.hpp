@@ -114,6 +114,8 @@ struct AudioMemoryBudgetStats {
     std::uint64_t reverbStateCapacityBytes = 0;
     std::uint64_t reservedVoiceBytes = 0;
     std::uint64_t decoderReservationBytes = 0;
+    std::uint64_t streamingBufferReservationBytes = 0;
+    std::uint64_t decodedBufferReservationBytes = 0;
     std::uint64_t voiceStateReservationBytes = 0;
     // Subset of voiceStateReservationBytes for spatial voices.
     std::uint64_t spatialStateReservationBytes = 0;
