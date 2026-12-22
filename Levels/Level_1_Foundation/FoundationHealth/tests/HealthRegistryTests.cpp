@@ -19,6 +19,18 @@ int main(){
  assert(registry.Register({"self-remove","Lifecycle",false,[&registry]{registry.Unregister("self-remove");return HealthCheckResult{HealthState::Healthy,{}};}}));
  report=registry.Evaluate();assert(report.checks.size()==4);assert(!registry.Unregister("self-remove"));
  assert(registry.Unregister("throws"));assert(registry.Unregister("network"));assert(registry.Unregister("storage"));assert(registry.Evaluate().state==HealthState::Unknown);
+ // The built-in storage probe performs real filesystem existence and capacity checks.
+ const auto storagePath=std::filesystem::temp_directory_path()/
+  ("gplatform-health-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ std::error_code fsError;std::filesystem::create_directories(storagePath,fsError);assert(!fsError);
+ HealthRegistry storageMonitor;
+ assert(storageMonitor.Register(MakeFilesystemHealthCheck("storage.temp","Storage",storagePath,0,500ms)));
+ report=storageMonitor.Evaluate();assert(report.state==HealthState::Healthy&&report.healthy==1);
+ assert(storageMonitor.Unregister("storage.temp"));
+ assert(storageMonitor.Register(MakeFilesystemHealthCheck("storage.missing","Storage",storagePath/"missing",0,500ms)));
+ report=storageMonitor.Evaluate();assert(report.state==HealthState::Unhealthy&&report.unhealthy==1);
+ std::filesystem::remove_all(storagePath,fsError);assert(!fsError);
+
  HealthRegistry deadlines;std::atomic_bool timeoutObserved{false};
  HealthCheck slow;slow.id="cooperative-timeout";slow.component="SlowService";slow.critical=true;slow.timeout=25ms;
  slow.runCancellable=[&timeoutObserved](std::stop_token token){while(!token.stop_requested())std::this_thread::sleep_for(1ms);timeoutObserved.store(true,std::memory_order_release);return HealthCheckResult{HealthState::Healthy,"stopped"};};
