@@ -240,7 +240,8 @@ bool WriteAtomic(const std::filesystem::path& destination, const std::string& by
         Error(error, "Could not publish workspace: " + ec.message());
         return false;
     }
-    // Keep the last committed snapshot as a recovery point until the next save.\n    return true;
+    // Keep the last committed snapshot as a recovery point until the next save.
+    return true;
 }
 
 bool ReadWorkspace(const std::filesystem::path& path, AudioWorkstationWorkspace& candidate,
