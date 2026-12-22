@@ -44,8 +44,15 @@ struct AudioDeviceProcessBuffer {
     std::uint32_t channels = 0;
 };
 
+// Invoked on the native real-time process thread. Implementations must be
+// allocation-free, lock-free, non-blocking, I/O-free, log-free, and bounded.
+// The noexcept type prevents exception propagation across the backend ABI;
+// throwing from an implementation still terminates the process.
 using AudioDeviceProcessCallback =
     void (*)(const AudioDeviceProcessBuffer& buffer, void* userData) noexcept;
+
+// Invoked by the backend notification path. It is a signal-only callback:
+// publish an atomic event/request and return; never perform device lifecycle work.
 
 enum class AudioDeviceEventType : std::uint8_t {
     Started,
