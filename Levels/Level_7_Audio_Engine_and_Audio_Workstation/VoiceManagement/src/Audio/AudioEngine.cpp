@@ -1215,9 +1215,29 @@ float CalculateVoiceBusPathGain(const Detail::AudioEngineState& engine,
 }
 float EstimateVoiceAudibility(const Detail::AudioEngineState& engine,
     const Detail::AudioVoiceState& voice) noexcept {
-    const float dx = voice.position[0] - engine.listenerPosition[0];
-    const float dy = voice.position[1] - engine.listenerPosition[1];
-    const float dz = voice.position[2] - engine.listenerPosition[2];
+    const std::array<float, 3>* listenerPosition = &engine.listenerPosition;
+    if (voice.pinnedListenerIndex != AudioClosestListenerIndex &&
+        voice.pinnedListenerIndex < engine.listenerCount) {
+        listenerPosition = &engine.listeners[voice.pinnedListenerIndex].position;
+    } else {
+        float nearestDistanceSquared = (std::numeric_limits<float>::max)();
+        const std::size_t listenerCount = (std::min)(
+            static_cast<std::size_t>(engine.listenerCount), engine.listeners.size());
+        for (std::size_t index = 0; index < listenerCount; ++index) {
+            const auto& candidate = engine.listeners[index].position;
+            const float dx = voice.position[0] - candidate[0];
+            const float dy = voice.position[1] - candidate[1];
+            const float dz = voice.position[2] - candidate[2];
+            const float distanceSquared = dx * dx + dy * dy + dz * dz;
+            if (distanceSquared < nearestDistanceSquared) {
+                nearestDistanceSquared = distanceSquared;
+                listenerPosition = &candidate;
+            }
+        }
+    }
+    const float dx = voice.position[0] - (*listenerPosition)[0];
+    const float dy = voice.position[1] - (*listenerPosition)[1];
+    const float dz = voice.position[2] - (*listenerPosition)[2];
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     float distanceGain = 1.0f;
     if (voice.spatialBlend > 0.0f) {
@@ -1226,8 +1246,9 @@ float EstimateVoiceAudibility(const Detail::AudioEngineState& engine,
             distance >= voice.maxDistance ? 0.0f :
             1.0f - (distance - voice.minDistance) / range;
     }
-    const float spatialGain = 1.0f - voice.spatialBlend +
-        voice.spatialBlend * distanceGain;
+    constexpr float halfPi = 1.57079632679489661923f;
+    const float spatialGain = std::cos(voice.spatialBlend * halfPi) +
+        std::sin(voice.spatialBlend * halfPi) * distanceGain;
     const float envelopeGain = voice.envelopeState.active
         ? voice.envelopeState.gain : 1.0f;
     return Detail::CalculateVoiceAudibility(voice.volume, voice.groupGain,
