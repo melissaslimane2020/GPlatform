@@ -69,6 +69,30 @@ int main() {
     AudioWorkstationSession loadedAlternate;
     assert(AudioWorkstationSessionStore::Load(root, "project-42", "audio-session-sfx", loadedAlternate, &error));
     assert(loadedAlternate.sessionId == "audio-session-sfx" && loadedAlternate.tracks.size() == 1);
+    AudioWorkstationSession mixedRate;
+    mixedRate.projectId = "project-42"; mixedRate.sessionId = "audio-session-mixed-rate"; mixedRate.sampleRate = 48000;
+    assert(mixedRate.AddTrack({"mixed-track", "Mixed Rate"}));
+    AudioWorkstationClip mixedClip;
+    mixedClip.id = "mixed-clip"; mixedClip.trackId = "mixed-track"; mixedClip.sourceAssetId = "asset-44k1";
+    mixedClip.sourceUri = "Assets/Audio/original.wav"; mixedClip.sourceSampleRate = 44100; mixedClip.durationFrames = 96000;
+    assert(mixedRate.AddClip(mixedClip));
+    assert(mixedRate.SplitClip("mixed-clip", 48000, "mixed-clip-right"));
+    assert(mixedRate.clips[1].sourceStartFrame == 44100);
+    assert(mixedRate.TrimClipStart("mixed-clip-right", 48001));
+    assert(mixedRate.clips[1].sourceStartFrame == 44100 && mixedRate.clips[1].sourceFrameRemainder == 44100);
+    assert(mixedRate.TrimClipStart("mixed-clip-right", 48002));
+    assert(mixedRate.clips[1].sourceStartFrame == 44101 && mixedRate.clips[1].sourceFrameRemainder == 40200);
+    assert(mixedRate.TrimClipStart("mixed-clip-right", 95999));
+    assert(mixedRate.clips[1].sourceStartFrame == 88199 && mixedRate.clips[1].sourceFrameRemainder == 3900);
+    const auto timelineClock = mixedRate.GetTimelineClockPosition(96000);
+    assert(timelineClock.available && timelineClock.domain == AudioClockDomain::WorkstationTimeline);
+    assert(timelineClock.sampleRate == 48000 && timelineClock.Seconds() == 2.0);
+    assert(AudioWorkstationSessionStore::Save(root, mixedRate, &error));
+    AudioWorkstationSession mixedRateLoaded;
+    assert(AudioWorkstationSessionStore::Load(root, "project-42", "audio-session-mixed-rate", mixedRateLoaded, &error));
+    assert(mixedRateLoaded.clips.size() == 2 && mixedRateLoaded.clips[1].sourceSampleRate == 44100);
+    assert(mixedRateLoaded.clips[1].sourceStartFrame == 88199 && mixedRateLoaded.clips[1].sourceFrameRemainder == 3900);
+
     assert(AudioWorkstationSessionStore::SessionPath(root, "audio-session-main") !=
         AudioWorkstationSessionStore::SessionPath(root, "audio-session-sfx"));
 
