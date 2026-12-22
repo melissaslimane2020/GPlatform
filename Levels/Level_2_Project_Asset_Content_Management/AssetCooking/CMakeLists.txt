@@ -11,9 +11,10 @@ add_library(GPlatformAssetCookingObjects OBJECT
     src/ProjectExportService.cpp
 )
 
-# 3D material and skeleton artifacts are cooked by Level 2-owned modules.
+# 3D material, skeleton and LOD artifacts are cooked by Level 2-owned modules.
 add_subdirectory(3D/MaterialCooker)
 add_subdirectory(3D/SkeletonCooker)
+add_subdirectory(3D/LODCooker)
 gplatform_configure_runtime_object(GPlatformAssetCookingObjects)
 target_include_directories(GPlatformAssetCookingObjects PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_sources(GPlatformRuntime PRIVATE $<TARGET_OBJECTS:GPlatformAssetCookingObjects>)
