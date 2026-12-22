@@ -617,9 +617,11 @@ The current backend implementation exposes concrete Direct3D 12 operations throu
 - `CreateShaderResourceView`, `CreateUnorderedAccessView`,
   `CreateRenderTargetView`, and `CreateDepthStencilView` write typed views into
   validated heap slots. `CreateSampler` writes sampler descriptors into sampler heaps.
-- `TransitionResource` records an explicit transition barrier on a caller-owned
-  graphics command list. The caller remains responsible for submitting that list
-  and supplying truthful before/after states.
+- `TransitionResource` records an explicit texture transition barrier on a caller-owned
+  graphics command list. Existing `CreateBuffer` allocations use upload heaps and
+  remain in `GENERIC_READ`, so the method deliberately rejects buffer transitions.
+  The caller remains responsible for submitting the list and supplying truthful
+  before/after texture states.
 - `CreateGraphicsPipeline` and `CreateComputePipeline` create native PSOs from
   validated-by-D3D12 native pipeline descriptions. PSO lifetime is owned by the
   returned WRL `ComPtr`.
