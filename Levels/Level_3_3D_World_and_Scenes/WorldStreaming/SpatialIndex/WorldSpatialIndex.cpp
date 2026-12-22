@@ -46,13 +46,17 @@ namespace GPlatform::Scene
     }
 
     bool WorldSpatialIndex::BuildCells(const WorldSpatialBounds& bounds,
-        std::vector<WorldSpatialCell>& cells, std::size_t maxCells) const noexcept
+        std::vector<WorldSpatialCell>& cells, std::size_t maxCells) const
     {
         cells.clear();
         if (!bounds.IsValid()) return false;
         WorldSpatialCell minimum, maximum;
+        const double expandedMaxX = std::nextafter(bounds.maximum[0],
+            (std::numeric_limits<double>::infinity)());
+        const double expandedMaxZ = std::nextafter(bounds.maximum[2],
+            (std::numeric_limits<double>::infinity)());
         if (!ToCell(bounds.minimum[0], bounds.minimum[2], minimum) ||
-            !ToCell(bounds.maximum[0], bounds.maximum[2], maximum)) return false;
+            !ToCell(expandedMaxX, expandedMaxZ, maximum)) return false;
         const auto width = static_cast<std::uint64_t>(
             static_cast<std::int64_t>(maximum.x) - minimum.x + 1);
         const auto depth = static_cast<std::uint64_t>(
