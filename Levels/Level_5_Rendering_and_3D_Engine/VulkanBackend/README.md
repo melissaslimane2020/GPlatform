@@ -951,6 +951,6 @@ The Android Vulkan backend now owns a concrete indexed-mesh resource path in
   Backend shutdown retires all remaining mesh resources before destroying the
   Vulkan device.
 
-The public C++ mesh API is available only when the Android backend is initialized
-with Vulkan. The OpenGL ES fallback intentionally reports that Vulkan mesh
+The public C++ and C ABI mesh entry points are available only when the Android backend is initialized
+with Vulkan. The C ABI exposes matching create, record-draw, and destroy functions. The OpenGL ES fallback intentionally reports that Vulkan mesh
 creation/drawing is unavailable rather than manufacturing a non-Vulkan handle.
