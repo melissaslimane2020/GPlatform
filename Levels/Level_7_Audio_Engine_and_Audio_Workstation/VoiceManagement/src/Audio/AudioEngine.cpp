@@ -441,9 +441,10 @@ struct AudioBusState {
     std::size_t acousticReverbIndex = 0;
     std::size_t acousticDampingIndex = 0;
     AudioAcousticEnvironment acousticEnvironment{};
-    // Retired chains are reclaimed only by control-thread maintenance. The
-    // fixed capacity turns prolonged readers into explicit backpressure.
-    static constexpr std::size_t RetiredChainCapacity = 8;
+    // At most one retired chain may remain while callback readers are active.
+    // This bounds replacement peak memory to the current and one retiring chain;
+    // another publication waits for control-thread reclamation.
+    static constexpr std::size_t RetiredChainCapacity = 1;
     std::array<std::unique_ptr<AudioDspChain>, RetiredChainCapacity> retiredChains{};
     std::size_t retiredChainCount = 0;
     float* scratchBuffer = nullptr;
