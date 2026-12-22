@@ -192,6 +192,9 @@ add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldRuntimeManagement)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLevel1TracingProfiling)
 # Level 3 publishes immutable render snapshots before Level 5 consumes them.
 add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneRuntimeSynchronization)
+# Shader reflection contracts and the PBR material runtime are configured before renderer consumers.
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ShaderPipeline)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Materials)
 # Backend-neutral extraction is configured before any graphics-specific renderer.
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/SceneRendering)
 # Level 5 runtime rendering consumes the runtime and D3D11 core established above.
