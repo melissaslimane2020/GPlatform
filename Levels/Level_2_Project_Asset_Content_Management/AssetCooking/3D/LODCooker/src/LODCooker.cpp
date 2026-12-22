@@ -472,7 +472,7 @@ namespace
         if (best.indices.empty() || best.indices.size() / 3 >= sourceTriangles ||
             best.indices.size() / 3 > targetTriangles)
         {
-            SetError(error, "LODCooker could not reach the requested triangle reduction without merging protected UV, skinning or morph seams.");
+            SetError(error, "LODCooker could not reach the requested triangle reduction within the configured spatial/UV clustering budget.");
             return false;
         }
         output = std::move(best);
@@ -514,8 +514,9 @@ namespace
             }
             previousThreshold = level.screenCoverageThreshold;
             previousTargetRatio = level.targetTriangleRatio;
-            if (level.level == 0 && (level.targetTriangleRatio != 1.0f ||
-                level.actualTriangleRatio != 1.0f || level.maxVertexDisplacement != 0.0f ||
+            if (level.level == 0 && (level.screenCoverageThreshold != 1.0f ||
+                level.targetTriangleRatio != 1.0f || level.actualTriangleRatio != 1.0f ||
+                level.maxVertexDisplacement != 0.0f ||
                 level.rmsVertexDisplacement != 0.0f || level.clusterCellSize != 0.0f))
             {
                 SetError(error, "LOD level zero must be the unchanged source mesh.");
