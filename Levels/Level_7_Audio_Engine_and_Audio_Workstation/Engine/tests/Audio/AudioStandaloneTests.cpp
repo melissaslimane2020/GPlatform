@@ -2821,9 +2821,10 @@ int main()
         assert(budget.dspEffectCapacityBytes == 0);
         assert(budget.dspBusStateBytes > 0);
         assert(budget.voicePoolCapacityBytes > 0);
+        assert(budget.voiceRegistryCapacityBytes > 0);
         assert(budget.engineOwnedBytes == budget.timelineBufferBytes +
             budget.dspScratchBytes + budget.dspBusStateBytes +
-            budget.voicePoolCapacityBytes);
+            budget.voicePoolCapacityBytes + budget.voiceRegistryCapacityBytes);
         assert(budget.committedBytes == budget.engineOwnedBytes);
         AudioPlaybackOptions budgetPlayback{};
         budgetPlayback.stream = true;
@@ -2880,10 +2881,12 @@ int main()
         assert(dspBudget.reverbStateCapacityBytes ==
             4u * AudioDspChain::ReverbStateMemoryBytes());
         assert(dspBudget.voicePoolCapacityBytes > 0);
+        assert(dspBudget.voiceRegistryCapacityBytes > 0);
         assert(dspBudget.spatialStateCapacityBytes > 0);
         assert(dspBudget.engineOwnedBytes == dspBudget.timelineBufferBytes +
             dspBudget.dspScratchBytes + dspBudget.dspBusStateBytes +
-            dspBudget.dspEffectCapacityBytes + dspBudget.voicePoolCapacityBytes);
+            dspBudget.dspEffectCapacityBytes + dspBudget.voicePoolCapacityBytes +
+            dspBudget.voiceRegistryCapacityBytes);
         assert(dspBudget.committedBytes == dspBudget.engineOwnedBytes);
         dspBudgetEngine.Shutdown();
     }
