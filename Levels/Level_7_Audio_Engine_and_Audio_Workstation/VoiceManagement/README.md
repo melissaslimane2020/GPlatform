@@ -784,3 +784,5 @@ Voice Stealing آلية لإفساح موارد عندما يتجاوز الطل
 ### Voice pool memory ownership
 
 The configured bounded voice pool is part of the fixed engine commitment: admission reserves both `maxPooledVoices * sizeof(AudioVoiceState)` and its shared-pointer index capacity. Spatial state embedded in pooled voice objects is reported as a subset of that capacity. A voice state allocated outside a full pool is charged dynamically for its active lifetime. This prevents releasing a voice from making retained pool memory appear free.
+
+The engine also reserves the bounded weak-reference voice registry up to `maxVoices`, and reports its actual vector capacity after reservation. Both pool and registry backing allocations are released at shutdown rather than silently retained outside the budget.
