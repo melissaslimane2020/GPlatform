@@ -15,9 +15,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   inventory:
-    name: Scan complete repository for missing files
+    name: Discover missing files and architecture gaps
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout latest main
         uses: actions/checkout@v4
@@ -30,12 +30,19 @@ jobs:
         with:
           python-version: "3.12"
           cache: false
-      - name: Run resilient inventory
+      - name: Validate scanner syntax
+        shell: bash
+        run: |
+          set +e
+          python -m py_compile .github/scripts/missing_files_inventory.py
+          echo "Python syntax validation exit code: $?"
+          exit 0
+      - name: Run resilient repository inventory
         shell: bash
         run: |
           set +e
           python .github/scripts/missing_files_inventory.py
-          echo "Scanner exit code: $?"
+          echo "Inventory exit code: $?"
           exit 0
       - name: Select report artifacts
         if: always()
@@ -66,9 +73,10 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## GPlatform missing-files inventory"
+            echo "## GPlatform missing-files and architecture inventory"
             echo "- Ref scanned: main"
-            echo "- Scope: missing file references only"
+            echo "- Explicit missing references and inferred architecture candidates are reported separately"
             echo "- Build/tests: not run"
+            echo "- Repository changes: none"
             echo "- Download artifact: GPlatform-Missing-Files-Report-${{ github.run_number }}"
           } >> "$GITHUB_STEP_SUMMARY"
