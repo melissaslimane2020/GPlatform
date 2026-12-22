@@ -6,7 +6,7 @@ FoundationComposition is the application-facing composition boundary for Level 1
 
 ## Responsibilities
 
-- Retain registered service instances through the composition lifetime.
+- Retain service instances registered through `RegisterService<T>` through the composition lifetime. Raw `Register(SubsystemDescriptor)` callers remain responsible for capturing/owning their callback dependencies.
 - Register service IDs, versions, platform constraints and required/optional dependency edges.
 - Adapt typed service callbacks to the existing subsystem lifecycle contract.
 - Delegate dependency resolution, ordered initialization/start, reverse stop/shutdown, rollback, snapshots and observer notifications to LifecycleOrchestrator.

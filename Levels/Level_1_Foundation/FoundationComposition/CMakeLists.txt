@@ -6,7 +6,7 @@ target_include_directories(GPlatformLevel1FoundationComposition PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(GPlatformLevel1FoundationComposition PUBLIC
-    GPlatform::Subsystems GPlatform::FoundationContracts)
+    GPlatform::Subsystems)
 if(MSVC)
     target_compile_options(GPlatformLevel1FoundationComposition PRIVATE /W4 /permissive- /Zc:__cplusplus)
 else()

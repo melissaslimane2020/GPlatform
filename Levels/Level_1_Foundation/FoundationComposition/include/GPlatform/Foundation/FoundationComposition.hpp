@@ -19,6 +19,7 @@ public:
     FoundationComposition& operator=(FoundationComposition&&) = delete;
     ~FoundationComposition() noexcept;
 
+    // Raw descriptors must own/capture any service state used by their callbacks.
     [[nodiscard]] Subsystems::Result<void> Register(Subsystems::SubsystemDescriptor descriptor);
 
     template<class Service>

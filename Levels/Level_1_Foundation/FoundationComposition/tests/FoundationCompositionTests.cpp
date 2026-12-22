@@ -76,6 +76,17 @@ void shutdownAggregatesFailures() {
     assert(r.Error().recovery_failures[0].find("shutdown failed")!=std::string::npos);
     assert(c.State({"faulty"})==Subsystems::LifecycleState::Failed);
 }
+void destructorPerformsBestEffortShutdown() {
+    std::vector<std::string> events;
+    {
+        Foundation::FoundationComposition c;
+        auto service=std::make_shared<Probe>(Probe{"scoped",&events});
+        assert(c.RegisterService({"scoped"},service,bind(service)));
+        assert(c.Initialize());
+    }
+    const std::vector<std::string> expected{"init:scoped","shutdown:scoped"};
+    assert(events==expected);
+}
 void rejectsInvalidAndDuplicateServices() {
     std::vector<std::string> events; Foundation::FoundationComposition c;
     auto p=std::make_shared<Probe>(Probe{"same",&events});
@@ -89,4 +100,4 @@ void rejectsInvalidAndDuplicateServices() {
     assert(!null&&null.Error().code==Subsystems::ErrorCode::InvalidArgument);
 }
 }
-int main(){dependencyOrderAndOwnership();rollbackPreservesCleanupErrors();shutdownAggregatesFailures();rejectsInvalidAndDuplicateServices();}
+int main(){dependencyOrderAndOwnership();rollbackPreservesCleanupErrors();shutdownAggregatesFailures();destructorPerformsBestEffortShutdown();rejectsInvalidAndDuplicateServices();}
