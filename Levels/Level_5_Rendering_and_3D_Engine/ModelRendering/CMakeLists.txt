@@ -64,4 +64,26 @@ if(GPLATFORM_BUILD_TESTS)
         LABELS "renderer;d3d11;assets;scene;materials;textures;concurrency;gpu-lifetime"
         TIMEOUT 90
     )
+
+    # Cross-level integration: import a glTF, cook/extract the project, resolve
+    # the extracted asset, then upload and submit it through the Level 5 renderer.
+    add_executable(GPlatformThreeDAssetPipelineIntegrationTests
+        "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetCooking/tests/ThreeDAssetPipelineIntegrationTests.cpp"
+    )
+    target_include_directories(GPlatformThreeDAssetPipelineIntegrationTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_link_libraries(GPlatformThreeDAssetPipelineIntegrationTests PRIVATE
+        GPlatformModelRendering GPlatformD3D11RenderCore user32
+    )
+    target_compile_options(GPlatformThreeDAssetPipelineIntegrationTests PRIVATE
+        /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.ThreeDAssetPipelineIntegration
+        COMMAND GPlatformThreeDAssetPipelineIntegrationTests
+    )
+    set_tests_properties(GPlatform.ThreeDAssetPipelineIntegration PROPERTIES
+        LABELS "asset-import;gltf;asset-cooking;asset-resolution;level-2;level-5;d3d11;integration"
+        TIMEOUT 120
+    )
 endif()
