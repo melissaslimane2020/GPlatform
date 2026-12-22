@@ -2,8 +2,8 @@ include(GNUInstallDirs)
 add_library(GPlatformAudioMixing INTERFACE)
 add_library(GPlatform::AudioMixing ALIAS GPlatformAudioMixing)
 target_include_directories(GPlatformAudioMixing INTERFACE
- $<BUILD_INTERFACE:\${CMAKE_CURRENT_SOURCE_DIR}/include>
- $<INSTALL_INTERFACE:\${CMAKE_INSTALL_INCLUDEDIR}>)
+ $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+ $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_compile_features(GPlatformAudioMixing INTERFACE cxx_std_20)
 target_link_libraries(GPlatformAudioMixing INTERFACE GPlatform::AudioDSP)
 if(GPLATFORM_AUDIO_BUILD_TESTS)
@@ -17,4 +17,4 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
  add_test(NAME GPlatform.AudioMixing COMMAND GPlatformAudioMixingTests)
  set_tests_properties(GPlatform.AudioMixing PROPERTIES LABELS "audio;mixing;routing;mastering;export;unit")
 endif()
-install(DIRECTORY "\${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/" DESTINATION "\${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
