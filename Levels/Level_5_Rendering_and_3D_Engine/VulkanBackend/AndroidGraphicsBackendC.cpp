@@ -40,6 +40,22 @@ int32_t gplatform_android_renderer_create_vulkan_shader_module(GpAndroidRenderer
 void gplatform_android_renderer_destroy_vulkan_shader_module(GpAndroidRendererHandle handle, uint64_t module_handle) {
     if (auto* backend = static_cast<AndroidGraphicsBackend*>(handle)) backend->DestroyVulkanShaderModule(module_handle);
 }
+int32_t gplatform_android_renderer_create_vulkan_mesh(GpAndroidRendererHandle handle,
+    const void* vertices, uint32_t vertex_bytes, uint32_t vertex_count, uint32_t vertex_stride,
+    const void* indices, uint32_t index_bytes, uint32_t index_count, uint32_t index_element_size,
+    uint64_t* mesh_handle) {
+    auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
+    return backend && backend->CreateVulkanMesh(vertices, vertex_bytes, vertex_count, vertex_stride,
+        indices, index_bytes, index_count, index_element_size, mesh_handle) ? 1 : 0;
+}
+int32_t gplatform_android_renderer_record_vulkan_mesh_draw(GpAndroidRendererHandle handle,
+    void* command_buffer, uint64_t mesh_handle, uint32_t instance_count) {
+    auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
+    return backend && backend->RecordVulkanMeshDraw(command_buffer, mesh_handle, instance_count) ? 1 : 0;
+}
+void gplatform_android_renderer_destroy_vulkan_mesh(GpAndroidRendererHandle handle, uint64_t mesh_handle) {
+    if (auto* backend = static_cast<AndroidGraphicsBackend*>(handle)) backend->DestroyVulkanMesh(mesh_handle);
+}
 int32_t gplatform_android_renderer_present_clear(GpAndroidRendererHandle handle, float r, float g, float b, float a) {
     auto* backend = static_cast<AndroidGraphicsBackend*>(handle);
     return backend && backend->PresentClear(r, g, b, a) ? 1 : 0;
