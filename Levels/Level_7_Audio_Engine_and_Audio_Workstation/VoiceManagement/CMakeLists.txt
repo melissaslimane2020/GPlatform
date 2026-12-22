@@ -17,4 +17,5 @@ install(FILES
     "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioFrameQuantization.hpp"
     "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioClockDriftCompensator.hpp"
     "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioEngine.hpp"
+    "${CMAKE_CURRENT_LIST_DIR}/include/GPlatform/Audio/AudioVoicePriorityPolicy.hpp"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
