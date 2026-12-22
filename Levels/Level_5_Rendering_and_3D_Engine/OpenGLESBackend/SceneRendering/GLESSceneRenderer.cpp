@@ -82,7 +82,6 @@ struct GLESSceneRenderer::Impl final
     struct MaterialGpu {
         std::array<float,4> color{1,1,1,1};
         std::string textureGuid;
-        GLuint embeddedTexture=0;
         bool transparent=false;
     };
     mutable std::mutex mutex;
@@ -190,7 +189,7 @@ struct GLESSceneRenderer::Impl final
     void ReleaseGpu() noexcept {
         for(auto& x:meshes) DeleteMesh(x.second); meshes.clear();
         for(auto& x:textures) DeleteTexture(x.second); textures.clear();
-        for(auto& x:materials) DeleteTexture(x.second.embeddedTexture); materials.clear();
+        materials.clear();
         if(vao) glDeleteVertexArrays(1,&vao); vao=0;
         if(program) glDeleteProgram(program); program=0; initialized=false;
     }
@@ -200,7 +199,8 @@ GLESSceneRenderer::GLESSceneRenderer() noexcept : m_impl(new(std::nothrow) Impl)
 GLESSceneRenderer::~GLESSceneRenderer() { Shutdown(); }
 
 bool GLESSceneRenderer::Initialize() noexcept {
-    if(!m_impl||glGetString(GL_VERSION)==nullptr) return false;
+    if(!m_impl) return false;
+    if(glGetString(GL_VERSION)==nullptr) { m_impl->Fail("A current OpenGL ES 3 context is required."); return false; }
     std::lock_guard lock(m_impl->mutex);
     if(m_impl->initialized) return true;
     GLuint vs=Compile(GL_VERTEX_SHADER,kVs),fs=Compile(GL_FRAGMENT_SHADER,kFs);
@@ -333,6 +333,7 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
         opaque.reserve(batch.items.size());transparent.reserve(batch.items.size());
         for(std::size_t i=0;i<batch.items.size();++i) {
             const auto& item=batch.items[i];
+            if(!Finite(item.worldMatrix)) { m_impl->Fail("Render item contains a non-finite world matrix."); return false; }
             if(item.meshAssetGuid.empty()||!m_impl->meshes.contains(item.meshAssetGuid))continue;
             auto mat=m_impl->materials.find(item.materialAssetGuid);
             bool blend=mat!=m_impl->materials.end()&&mat->second.transparent;
@@ -374,7 +375,7 @@ bool GLESSceneRenderer::RenderBatch(const RenderItemBatch& batch,
         glUniformMatrix4fv(m_impl->modelLoc,1,GL_FALSE,world);
         glUniformMatrix4fv(m_impl->mvpLoc,1,GL_FALSE,mvp);
         glUniform4fv(m_impl->colorLoc,1,material.color.data());
-        GLuint tex=material.embeddedTexture;
+        GLuint tex=0;
         if(!tex&&!material.textureGuid.empty()){auto ti=m_impl->textures.find(material.textureGuid);if(ti!=m_impl->textures.end())tex=ti->second;}
         glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);glUniform1i(m_impl->hasTextureLoc,tex?1:0);
         const auto& mesh=mi->second;

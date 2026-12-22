@@ -61,14 +61,17 @@ namespace GPlatform::Renderer
         {
             if(!asset||id.empty()) return false;
             try {
+                const std::string embeddedGuid=id+".__embedded_diffuse";
                 std::string textureGuid=asset->diffuseTextureAssetId;
                 if(asset->embeddedDiffuseTexture) {
-                    textureGuid=id+".__embedded_diffuse";
+                    textureGuid=embeddedGuid;
                     if(!SetTextureAsset(textureGuid,asset->embeddedDiffuseTexture)) return false;
                 }
-                return SetMaterialData(id,
+                const bool updated=SetMaterialData(id,
                     {asset->diffuseColor[0],asset->diffuseColor[1],asset->diffuseColor[2],asset->opacity},
                     std::move(textureGuid));
+                if(updated&&!asset->embeddedDiffuseTexture) RemoveTextureAsset(embeddedGuid);
+                return updated;
             } catch(...) { return false; }
         }
 
