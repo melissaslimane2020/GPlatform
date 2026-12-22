@@ -109,7 +109,7 @@ int main() {
     assert(gp_audio_voice_set_volume(firstEngine, oldId, 0.0f) == 0);
     assert(gp_audio_voice_set_volume(firstEngine, replacementId, 0.5f) == 1);
 
-    // IDs are process-wide, not local counters that restart for each engine.
+    // IDs are runtime-wide, not local counters that restart for each C ABI engine.
     GpAudioVoiceId otherEngineId = 0;
     assert(gp_audio_play_file(secondEngine, utf8Path.c_str(), &options, &otherEngineId) == 1);
     assert(otherEngineId != 0);
