@@ -52,6 +52,11 @@ if(GPLATFORM_ANDROID_NATIVE_BUILD)
         message(FATAL_ERROR
             "GPLATFORM_ANDROID_NATIVE_BUILD requires the official Android NDK CMake toolchain.")
     endif()
+    # Android returns before the desktop test setup below. Enable CTest at the
+    # repository root so EGL-backed renderer tests are discoverable by ctest.
+    if(GPLATFORM_BUILD_TESTS)
+        enable_testing()
+    endif()
     add_subdirectory(
         Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/BuildSystem/CMake/GPlatformAndroidNative)
     return()
