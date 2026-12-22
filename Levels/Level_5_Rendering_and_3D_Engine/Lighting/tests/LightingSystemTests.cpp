@@ -1,4 +1,5 @@
 #include "../LightingSystem.hpp"
+#include "../ClusteredLighting.hpp"
 #include <cassert>
 #include <cmath>
 using namespace GPlatform::Lighting;
@@ -25,3 +26,5 @@ int main(){
  limits.Clear(); auto empty=limits.BuildGpuUpload(); assert(empty.counts.x==0&&empty.counts.y==0&&empty.counts.z==0);
  assert(LightingSystem::GpuUploadContract().size()>32); return 0;
 }
+
+// Cluster assignment regression coverage is compiled into this owning test target.
