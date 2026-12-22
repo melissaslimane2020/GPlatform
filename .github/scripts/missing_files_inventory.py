@@ -3,7 +3,7 @@
 import os,re,sys,datetime,subprocess
 from pathlib import Path
 from collections import defaultdict
-R=Path(__file__).resolve().parents[1]
+R=Path(__file__).resolve().parents[2]
 SKIP={".git",".vs",".idea","build","out","dist","node_modules","__pycache__","third_party","ThirdParty"}
 EXT={".c",".cc",".cpp",".cxx",".h",".hh",".hpp",".hxx",".ixx",".cppm",".cmake",".txt",".json",".yml",".yaml"}
 CM=re.compile(r"(?is)\b(add_subdirectory|include|configure_file|target_sources|add_library|add_executable)\s*\((.*?)\)")
