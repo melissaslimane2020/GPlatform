@@ -743,10 +743,24 @@ static void AudioEngineOutputNotificationCallback(
 
 // The mixer graph is intentionally independent of the native endpoint. Rebuilding
 // this endpoint preserves live ma_sound objects, buses, DSP nodes and engine time.
+static void SetOutputRecoveryError(AudioEngineState& state, ma_result result,
+    const char* operation) noexcept {
+    try {
+        const std::string message = std::string(operation) + ": " + ma_result_description(result);
+        state.lastError = message;
+        state.lastErrorInfo = {AudioPlaybackErrorCode::RecoveryFailed,
+            static_cast<std::int32_t>(result), message, {}};
+    } catch (...) {
+        state.lastErrorInfo.code = AudioPlaybackErrorCode::RecoveryFailed;
+        state.lastErrorInfo.nativeResult = static_cast<std::int32_t>(result);
+    }
+}
+
 static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     if (!state.outputContextInitialized) {
         const ma_result contextResult = ma_context_init(nullptr, 0, nullptr, &state.outputContext);
         if (contextResult != MA_SUCCESS) {
+            SetOutputRecoveryError(state, contextResult, "Audio output context initialization failed");
             if (contextResult == MA_ACCESS_DENIED)
                 state.deviceAccessGranted.store(false, std::memory_order_release);
             return contextResult;
@@ -763,10 +777,13 @@ static ma_result CreateOutputDevice(AudioEngineState& state) noexcept {
     const ma_result result = ma_device_init(
         &state.outputContext, &deviceConfig, &state.outputDevice);
     if (result != MA_SUCCESS) {
+        SetOutputRecoveryError(state, result, "Audio output device initialization failed");
         if (result == MA_ACCESS_DENIED)
             state.deviceAccessGranted.store(false, std::memory_order_release);
         return result;
     }
+    state.lastError.clear();
+    state.lastErrorInfo = {};
     state.outputDeviceInitialized = true;
     state.engine.pDevice = &state.outputDevice;
     state.engine.ownsDevice = MA_FALSE;
@@ -795,12 +812,15 @@ static ma_result RecreateOutputDevice(AudioEngineState& state) noexcept {
     if (createResult != MA_SUCCESS) return createResult;
     const ma_result startResult = ma_device_start(&state.outputDevice);
     if (startResult != MA_SUCCESS) {
+        SetOutputRecoveryError(state, startResult, "Audio output device start failed");
         if (startResult == MA_ACCESS_DENIED)
             state.deviceAccessGranted.store(false, std::memory_order_release);
         DestroyOutputDevice(state);
         return startResult;
     }
     state.deviceRestartRequested.store(false, std::memory_order_release);
+    state.lastError.clear();
+    state.lastErrorInfo = {};
     return MA_SUCCESS;
 }
 
@@ -1177,7 +1197,8 @@ bool AudioEngine::Initialize(const AudioEngineConfig& config) {
     nativeConfig.listenerCount = config.maxListeners;
     const ma_result result = ma_engine_init(&nativeConfig, &m_state->engine);
     if (result != MA_SUCCESS) { (void)m_state->audioScratchPool.Reset(); m_state->commandQueue.Reset(); m_state->voiceCommandQueue.Reset(); m_state->lastError = ma_result_description(result); return false; }
-    m_state->lastError.clear(); m_state->initialized = true; m_state->noDevice = config.noDevice;
+    m_state->lastError.clear(); m_state->lastErrorInfo = {};
+    m_state->initialized = true; m_state->noDevice = config.noDevice;
     m_state->outputSampleRate = config.sampleRate;
     m_state->outputChannels = config.channels;
     m_state->deviceAccessGranted.store(true, std::memory_order_release);
