@@ -18,6 +18,6 @@ The ScreenRecorder must not include or activate `IAudioClient`, `IAudioCaptureCl
 
 - ScreenRecorder configuration tests remain owned by Level 9.
 - Audio capture API contract tests are owned by Level 7 under `Engine/tests/Audio`.
-- A real-device ScreenRecorder↔AudioCapture integration test belongs under `tests/Integration` and must exercise both owner targets. That hardware-dependent test is not yet present; the ownership contract does not claim it has passed.
+- `tests/Integration/ScreenRecorderAudioCaptureIntegrationTests.cpp` is registered as `GPlatform.ScreenRecorderAudioCaptureIntegration`; it links both owner targets, exercises real device capture plus MP4 finalization/validation, and is opt-in via `GPLATFORM_RUN_HARDWARE_AUDIO_INTEGRATION_TESTS=1`. It has not been executed as part of this change.
 
 See [Level 7 cross-level integration contracts](../Level_7_Audio_Engine_and_Audio_Workstation/INTEGRATION_CONTRACTS.md).
