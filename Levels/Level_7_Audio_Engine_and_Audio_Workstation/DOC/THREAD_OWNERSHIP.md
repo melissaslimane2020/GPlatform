@@ -10,11 +10,24 @@ This document assigns ownership of execution contexts and cross-thread handoffs.
 
 1. The creator/owning subsystem controls a thread's start, stop, join, task admission, and thread-affine resources. A consumer may submit work or receive immutable results, but may not stop or destroy another subsystem's worker.
 2. Every object crossing a thread boundary has an explicit lifetime rule. A pointer/context passed to a callback remains valid until callback detachment has completed and all in-flight readers have quiesced.
-3. The audio device process callback is the highest-priority real-time boundary. It must not wait for another thread, acquire a contended mutex, allocate/free unbounded memory, perform file/network I/O, access UI, run scripts, discover devices, decode/load assets, or perform device lifecycle/recovery work.
+3. The audio device process callback and every node/client callback reachable from it are strict real-time boundaries. They must not allocate or free dynamic memory (including implicit STL allocation), access files or networks, acquire locks, wait/yield/sleep, log text, throw exceptions, execute scripts/UI work, discover devices, decode/load assets, perform device lifecycle/recovery work, or contain unbounded loops/retry paths. Any loop must have a bound derived from the current frame count or a fixed queue/work budget.
 4. Control-plane and background work uses bounded queues or explicit asynchronous operations. Queue capacity, overflow/rejection behavior, cancellation, ordering, and observability are part of the contract.
 5. A thread name is diagnostic metadata, not proof of ownership, priority, affinity, or scheduling guarantees.
 6. Shutdown is ordered: stop accepting work, stop producers, detach callbacks, wait for in-flight readers/callbacks to quiesce on a non-real-time thread, stop/join owned workers, then release the state they can access.
 7. No cross-level integration may assume that UI, frame, script, decoder, and audio-device callbacks share a thread.
+
+### 1.1 Hard real-time callback restrictions
+
+The restrictions above are prohibitions, not performance recommendations:
+
+- Dynamic allocation/deallocation is forbidden, even when an allocator is expected to be fast or memory is likely cached. All graph nodes, DSP chains, scratch storage, command slots, and PCM ring storage must be prepared before the device starts.
+- File access, asset/decoder operations, text formatting, logging, tracing APIs, thread naming, mutexes, condition variables, sleeps, yields, and synchronous cross-thread calls are forbidden on the callback path.
+- Callback entry points and the public timeline PCM callback type are `noexcept`. This prevents exception propagation across the native audio ABI; it does not make throwing from a callback safe. A callback implementation must not throw, because an exception escaping a `noexcept` function terminates the process.
+- Callback loops must be statically bounded by the supplied frame count, a configured maximum, or a fixed number of queue attempts. Retry-until-success CAS loops are forbidden. Optional high-water diagnostics use a single best-effort atomic update and may under-report under contention; audio correctness must never depend on those counters.
+- The callback may only process prebuilt DSP state, copy/zero preallocated PCM buffers, consume bounded trivially-copyable commands, and update lock-free atomics. Any operation whose implementation may allocate, block, or perform I/O must be moved to a control/background context.
+- Native thread naming and profiler/tracing instrumentation must happen outside the process callback. A callback must not perform platform service calls merely to annotate its execution thread.
+
+The miniaudio output callback pulls the already initialized graph. Therefore these rules apply transitively to every miniaudio node process function, DSP effect, and installed `AudioPcmCallback`, not just to the top-level device callback. A safe top-level wrapper does not make an unsafe downstream callback acceptable.
 
 ## 2. Thread ownership matrix
 
