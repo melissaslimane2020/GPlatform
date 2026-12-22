@@ -32,7 +32,7 @@ provided by `EventBusAccessController`.
     workspace/tenant context before evaluating policy.
   - Optionally writes successful authentication, failed authentication, successful
     authorization, and unauthenticated authorization attempts to `AuditTrail`.
-  - Omitting the audit pointer preserves source compatibility but disables auditing.
+  - Omitting the audit pointer preserves source compatibility but disables auditing. A supplied audit trail is a non-owning dependency and must outlive the controller.
 
 ## Security boundaries and limitations
 
