@@ -217,7 +217,7 @@ namespace
             newClip.trackId = trackId;
             newClip.sourceAssetId = row.guid;
             newClip.sourceUri = row.relativePath.generic_string();
-            newClip.durationFrames = static_cast<std::uint64_t>(std::llround(frameCount));
+            newClip.durationFrames = static_cast<std::uint64_t>(frameCount + 0.5L);
             if (!workspace.session.AddClip(std::move(newClip))) return false;
         }
 
