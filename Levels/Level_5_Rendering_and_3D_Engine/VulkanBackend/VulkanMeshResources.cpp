@@ -251,6 +251,20 @@ bool VulkanMeshResources::Create(const void* vertices, std::size_t vertexBytes,
         vertexBytes > kMaximumMeshUploadBytes || indexBytes > kMaximumMeshUploadBytes ||
         vertexBytes > std::numeric_limits<VkDeviceSize>::max() - indexBytes) return false;
 
+    // Reject out-of-range indices before any GPU allocation or command recording.
+    const auto* indexData = static_cast<const std::byte*>(indices);
+    for (std::uint32_t i = 0; i < indexCount; ++i) {
+        std::uint32_t index = 0;
+        if (indexElementSize == 2) {
+            std::uint16_t value = 0;
+            std::memcpy(&value, indexData + static_cast<std::size_t>(i) * 2u, sizeof(value));
+            index = value;
+        } else {
+            std::memcpy(&index, indexData + static_cast<std::size_t>(i) * 4u, sizeof(index));
+        }
+        if (index >= vertexCount) return false;
+    }
+
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_nextHandle == 0 || m_nextHandle == std::numeric_limits<std::uint64_t>::max()) {
         if (error) *error = "Vulkan mesh handle space is exhausted.";
