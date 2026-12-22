@@ -212,6 +212,7 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RenderGraph)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/ModelRendering)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Viewport3D)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
+add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Tests/BackendParity)
 # Compile the real domain adapters only after Runtime and PlayerHost targets exist.
 add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
 # Runtime-bound adapters are opt-in: linking them back into Foundation would create a Runtime -> Foundation -> Adapter -> Runtime cycle.
