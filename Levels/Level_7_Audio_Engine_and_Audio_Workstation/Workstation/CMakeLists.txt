@@ -36,5 +36,10 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioWorkstationWorkspace PROPERTIES LABELS "audio;workstation;workspace;unit")
 endif()
 
+# AudioPreviewController.hpp is a Level 10/runtime integration adapter, not part
+# of the standalone Level 7 package: it depends on Level 6's internal
+# GPlatform/Runtime/Internal/GameRuntime.hpp contract. Keep it source-visible to
+# the editor build but do not publish that internal dependency to installed users.
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio"
+    PATTERN "AudioPreviewController.hpp" EXCLUDE)

@@ -78,21 +78,12 @@ endif()
 # Audio is deliberately buildable without the Windows editor, renderer, or runtime.
 # This mode is suitable for independent desktop/mobile toolchain builds.
 if(GPLATFORM_AUDIO_ONLY_BUILD)
-    if(GPLATFORM_BUILD_TESTS)
-    enable_testing()
-endif()
+    if(GPLATFORM_BUILD_TESTS OR GPLATFORM_AUDIO_BUILD_TESTS)
+        enable_testing()
+    endif()
 
-add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
-    install(TARGETS GPlatformAudio ARCHIVE DESTINATION lib)
-    install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
-        DESTINATION include/GPlatform/Audio)
-    install(FILES
-        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/Engine/Memory/IAllocator.hpp"
-        DESTINATION include/Engine/Memory)
-    install(FILES
-        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/GPlatform/Audio/FixedMemoryPool.hpp"
-        DESTINATION include/GPlatform/Audio)
+    add_subdirectory(Levels/Level_7_Audio_Engine_and_Audio_Workstation)
+    # Level 7 owns the complete relocatable audio install/export package.
     return()
 endif()
 

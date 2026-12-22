@@ -5,8 +5,8 @@ add_library(GPlatformAudioQualityDiagnostics STATIC
 )
 add_library(GPlatform::AudioQualityDiagnostics ALIAS GPlatformAudioQualityDiagnostics)
 target_include_directories(GPlatformAudioQualityDiagnostics PUBLIC
-    $<BUILD_INTERFACE:\${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:\${CMAKE_INSTALL_INCLUDEDIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(GPlatformAudioQualityDiagnostics PUBLIC cxx_std_20)
 set_target_properties(GPlatformAudioQualityDiagnostics PROPERTIES
@@ -27,6 +27,6 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     set_tests_properties(GPlatform.AudioQualityDiagnostics PROPERTIES LABELS "audio;diagnostics;quality")
 endif()
 
-install(DIRECTORY "\${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/"
-    DESTINATION "\${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio"
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/Audio/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio"
 )

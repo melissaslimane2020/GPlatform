@@ -24,14 +24,13 @@ add_library(GPlatformAudioScripting SHARED
 )
 target_link_libraries(GPlatformAudioScripting PRIVATE GPlatformAudio)
 target_include_directories(GPlatformAudioScripting PUBLIC
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include>
-    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include>
-    $<BUILD_INTERFACE:${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_compile_features(GPlatformAudioScripting PUBLIC cxx_std_20)
 set_target_properties(GPlatformAudioScripting PROPERTIES
     OUTPUT_NAME GPlatformAudioScripting
+    EXPORT_NAME AudioScripting
     WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 
@@ -45,7 +44,15 @@ target_include_directories(GPlatformAudio
     PRIVATE "${GPLATFORM_MINIAUDIO_INCLUDE_DIR}"
 )
 target_compile_features(GPlatformAudio PUBLIC cxx_std_20)
-target_link_libraries(GPlatformAudio PUBLIC GPlatformAudioDSP GPlatform::AudioDeviceRecovery GPlatform::AudioQualityDiagnostics)
+# AudioEngine.hpp includes all four public module contracts below. Keep those
+# dependencies PUBLIC so build-tree and installed consumers receive their include
+# directories and link requirements transitively from GPlatform::Audio.
+target_link_libraries(GPlatformAudio PUBLIC
+    GPlatform::AudioDSP
+    GPlatform::AudioAutomation
+    GPlatform::AudioDeviceRecovery
+    GPlatform::AudioQualityDiagnostics
+)
 
 # The Profile export enables sampled audio callback trace sections; ordinary
 # builds keep the Android audio callback free of Profiler instrumentation.
@@ -153,11 +160,9 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
         LABELS "audio;cross-platform;conformance")
 endif()
 
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/include/GPlatform/Audio/"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
-install(FILES "${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}/GPlatform/Audio/FixedMemoryPool.hpp"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
-install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Audio")
-install(FILES "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include/Engine/Memory/IAllocator.hpp"
-    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Engine/Memory")
+# Install the complete public header trees for Engine and its Foundation memory
+# dependency. This preserves every transitive include used by the public API.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(DIRECTORY "${GPLATFORM_MEMORY_RESOURCES_INCLUDE_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")

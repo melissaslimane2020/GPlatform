@@ -1,6 +1,6 @@
 #pragma once
 #include "GPlatform/Audio/AudioDeviceRecovery.hpp"
-#include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/AudioAutomation.hpp"
 #include "GPlatform/Audio/AudioQualityDiagnostics.hpp"
 #include <cstddef>
