@@ -16,7 +16,8 @@ namespace GPlatform::ShaderPipeline
         Float2,
         Float3,
         Float4,
-        UInt
+        UInt,
+        UInt4
     };
 
     struct MaterialParameter
