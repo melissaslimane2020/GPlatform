@@ -17,6 +17,8 @@ namespace GPlatform::Scene
     {
         bool succeeded = true;
         std::wstring instructions;
+        // Contains every branch body for syntax preflight; never execute this stream.
+        std::wstring validationInstructions;
         std::vector<SceneCommandDiagnostic> diagnostics;
         std::size_t skippedLines = 0;
     };
@@ -272,6 +274,7 @@ namespace GPlatform::Scene
                         stack.push_back({parent,parent && condition,parent && condition,false,line});
                     }
                     result.instructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"elseif"))
                 {
@@ -290,6 +293,7 @@ namespace GPlatform::Scene
                         f.branchTaken=f.branchTaken || f.active;
                     }
                     result.instructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"else"))
                 {
@@ -297,6 +301,7 @@ namespace GPlatform::Scene
                     else if (stack.empty() || stack.back().sawElse) fail(L"ELSE without a matching IF or duplicate ELSE.");
                     else { auto& f=stack.back(); f.sawElse=true; f.active=f.parentActive && !f.branchTaken; f.branchTaken=true; }
                     result.instructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"endif"))
                 {
@@ -304,12 +309,16 @@ namespace GPlatform::Scene
                     else if (stack.empty()) fail(L"ENDIF without a matching IF.");
                     else stack.pop_back();
                     result.instructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
                 }
                 else
                 {
+                    result.validationInstructions += raw;
                     if (active) result.instructions+=raw;
                     else ++result.skippedLines;
                     result.instructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
+                    result.validationInstructions.push_back(L'\n');
                 }
                 if (end==std::wstring::npos) break;
                 start=end+1; ++line;
