@@ -539,8 +539,11 @@ namespace GPlatform::Scene
         if (!dependencyGraph.BuildExecutionOrder(executionOrder, &dependencyError))
         {
             report.rejectedCommands = parsed.commands.size();
-            report.diagnostics.push_back({1, 1, L"Command dependency graph is invalid; execution was blocked."});
-            report.summary = L"Command batch rejected: dependency cycle; no scene changes were applied.";
+            const std::wstring dependencyDiagnostic(dependencyError.begin(), dependencyError.end());
+            report.diagnostics.push_back({parsed.commands.empty() ? 1 : parsed.commands.front().line,
+                parsed.commands.empty() ? 1 : parsed.commands.front().column,
+                L"Command dependency planning failed: " + dependencyDiagnostic});
+            report.summary = L"Command batch rejected: dependency planning failed; no scene changes were applied.";
             PersistCommandHistory(instructions, report);
             return report;
         }
