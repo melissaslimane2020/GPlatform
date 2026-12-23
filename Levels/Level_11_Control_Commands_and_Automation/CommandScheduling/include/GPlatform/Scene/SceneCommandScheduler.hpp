@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/CommandPermissionSystem.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -9,6 +10,7 @@
 #include <memory>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -103,6 +105,37 @@ namespace GPlatform::Scene
             return ScheduleAt(dueTime,
                 [&scene, instructions = std::move(instructions), selectedEntity]() {
                     return SceneCommandProcessor::Apply(instructions, scene, selectedEntity);
+                }, repeatInterval);
+        }
+
+        // The provider is called at dispatch time, not schedule-creation time.
+        // It must resolve the current authenticated principal and current grants
+        // from the application's trusted session/authorization service.
+        using PermissionContextProvider =
+            std::function<std::optional<CommandPermissionContext>()>;
+
+        [[nodiscard]] ScheduledCommandId ScheduleAuthorizedSceneCommandAt(
+            TimePoint dueTime, std::wstring instructions, Scene& scene,
+            EntityId selectedEntity, PermissionContextProvider permissionProvider,
+            Duration repeatInterval = Duration::zero())
+        {
+            if (!permissionProvider)
+                throw std::invalid_argument("An authorized scheduled command requires a permission-context provider.");
+
+            return ScheduleAt(dueTime,
+                [&scene, instructions = std::move(instructions), selectedEntity,
+                    permissionProvider = std::move(permissionProvider)]() mutable {
+                    const auto permission = permissionProvider();
+                    if (!permission)
+                    {
+                        SceneCommandReport report;
+                        report.rejectedCommands = 1;
+                        report.summary =
+                            L"Scheduled command denied: current authenticated permission context is unavailable.";
+                        return report;
+                    }
+                    return SceneCommandProcessor::ApplyAuthorized(
+                        instructions, scene, selectedEntity, *permission);
                 }, repeatInterval);
         }
 
