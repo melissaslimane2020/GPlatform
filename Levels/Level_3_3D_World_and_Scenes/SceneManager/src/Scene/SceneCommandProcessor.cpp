@@ -542,7 +542,7 @@ namespace GPlatform::Scene
 
         if (parsed.Succeeded() && parsed.commands.empty() && conditional.skippedLines > 0)
         {
-            report.summary = L"Conditional command batch completed: all command branches were skipped.";
+            report.summary = L"No conditional branch was selected; no commands were executed.";
             PersistCommandHistory(instructions, report);
             return report;
         }
