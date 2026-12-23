@@ -92,6 +92,7 @@ namespace GPlatform::Scene
             std::size_t maxEdges = 500000;
             std::size_t maxIdentifierBytes = 1024;
             std::size_t maxDescriptionBytes = 16384;
+            std::size_t maxResourceAccessesPerNode = 4096;
         };
 
         CommandDependencyGraph() = default;
@@ -103,6 +104,13 @@ namespace GPlatform::Scene
                 return Fail(diagnostic, "CDG_NODE_ID_INVALID", "Node identifier is empty or exceeds the configured limit.");
             if (descriptor.commandType.empty())
                 return Fail(diagnostic, "CDG_COMMAND_TYPE_MISSING", "A node must declare its typed command kind.");
+            if (descriptor.commandType.size() > m_limits.maxIdentifierBytes ||
+                descriptor.definitionRef.size() > m_limits.maxIdentifierBytes ||
+                descriptor.definitionVersion.size() > m_limits.maxIdentifierBytes ||
+                descriptor.targetId.size() > m_limits.maxIdentifierBytes)
+                return Fail(diagnostic, "CDG_NODE_METADATA_TOO_LARGE", "Typed node metadata exceeds the configured identifier limit.");
+            if (descriptor.resources.size() > m_limits.maxResourceAccessesPerNode)
+                return Fail(diagnostic, "CDG_RESOURCE_ACCESS_LIMIT_EXCEEDED", "A node declares too many resource accesses.");
             if (descriptor.description.size() > m_limits.maxDescriptionBytes)
                 return Fail(diagnostic, "CDG_DESCRIPTION_TOO_LARGE", "Node description exceeds the configured limit.");
             if (m_nodes.size() >= m_limits.maxNodes)
@@ -141,6 +149,8 @@ namespace GPlatform::Scene
                 return Fail(diagnostic, "CDG_DEPENDENCY_KIND_UNKNOWN", "The dependency kind is not supported.");
             if (edge.kind == DependencyKind::Conditional && edge.condition.empty())
                 return Fail(diagnostic, "CDG_CONDITION_MISSING", "A conditional dependency must carry a typed condition reference.");
+            if (edge.condition.size() > m_limits.maxIdentifierBytes)
+                return Fail(diagnostic, "CDG_CONDITION_TOO_LARGE", "The condition reference exceeds the configured identifier limit.");
             for (const auto& existing : m_edges)
             {
                 if (existing.prerequisite == edge.prerequisite && existing.dependent == edge.dependent)
@@ -193,8 +203,17 @@ namespace GPlatform::Scene
                     conflictingPrerequisites.begin(), conflictingPrerequisites.end());
                 std::sort(orderedPrerequisites.begin(), orderedPrerequisites.end());
                 for (const auto prerequisite : orderedPrerequisites)
+                {
+                    const auto remaining = m_limits.maxEdges - (std::min)(m_edges.size(), m_limits.maxEdges);
+                    if (inferred.size() >= remaining)
+                    {
+                        if (diagnostics) diagnostics->push_back(MakeDiagnostic(
+                            "CDG_EDGE_LIMIT_EXCEEDED", "Resource inference would exceed the configured edge limit."));
+                        return false;
+                    }
                     inferred.push_back(Edge{m_nodes[prerequisite].id, m_nodes[i].id,
                         DependencyKind::ReadWrite, {}, true});
+                }
 
                 for (const auto& access : m_nodes[i].resources)
                     priorUsers[access.resourceId].push_back({i, access.mode});
