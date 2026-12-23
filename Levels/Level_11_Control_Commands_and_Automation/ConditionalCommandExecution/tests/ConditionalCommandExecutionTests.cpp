@@ -49,7 +49,8 @@ int main()
             L"unknown-command\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
-        assert(report.rejectedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
         assert(scene.world.FindEntity(entity)->name == "NoBranch");
     }
 
@@ -164,6 +165,24 @@ int main()
         assert(report.rejectedCommands > 0);
         assert(!report.diagnostics.empty());
         assert(scene.world.FindEntity(entity)->name == "NumericCondition");
+    }
+
+
+    {
+        // An invalid command in an unselected branch still rejects the whole program.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("InvalidUnselectedCommand");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF entity.exists\\n"
+            L"rename name=ValidSelectedBranch\\n"
+            L"ELSE\\n"
+            L"unknown-command\\n"
+            L"ENDIF", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "InvalidUnselectedCommand");
     }
 
     return 0;
