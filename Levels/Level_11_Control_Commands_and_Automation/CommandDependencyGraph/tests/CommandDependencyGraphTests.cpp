@@ -101,7 +101,7 @@ int main()
         assert(graph.AddNode(Descriptor{.id="reader", .commandType="Read",
             .resources={{"asset:42", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.AddNode(Descriptor{.id="reader-2", .commandType="Read",
-            .resources={{"asset:42", Access::Read}}}));
+            .resources={{"asset:42", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.InferResourceDependencies());
         assert(graph.EdgeCount() == 2);
         CommandDependencyGraph::Plan plan;
@@ -116,7 +116,7 @@ int main()
         assert(graph.AddNode(Descriptor{.id="read-a", .commandType="Read",
             .resources={{"asset:shared", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.AddNode(Descriptor{.id="read-b", .commandType="Read",
-            .resources={{"asset:shared", Access::Read}}}));
+            .resources={{"asset:shared", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         CommandDependencyGraph::Plan plan;
         assert(graph.BuildPlan(plan));
         assert(plan.independentWaves.size() == 1);
