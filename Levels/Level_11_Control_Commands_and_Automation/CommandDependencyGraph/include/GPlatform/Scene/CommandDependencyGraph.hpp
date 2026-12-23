@@ -161,7 +161,11 @@ namespace GPlatform::Scene
 
             m_edges.push_back(std::move(edge));
             m_outgoing[from->second].push_back(to->second);
+            std::sort(m_outgoing[from->second].begin(), m_outgoing[from->second].end(),
+                [this](auto a, auto b) { return m_nodes[a].id < m_nodes[b].id; });
             m_incoming[to->second].push_back(from->second);
+            std::sort(m_incoming[to->second].begin(), m_incoming[to->second].end(),
+                [this](auto a, auto b) { return m_nodes[a].id < m_nodes[b].id; });
             ++m_version;
             ClearDiagnostic(diagnostic);
             return true;
