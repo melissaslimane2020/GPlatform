@@ -162,6 +162,26 @@ int main()
         assert(snapshot.lastError.find(L"denied") != std::wstring::npos);
     }
 
+    // A currently authorized principal is allowed through the normal command processor.
+    {
+        SceneCommandScheduler scheduler;
+        Scene scene;
+        const auto id = scheduler.ScheduleAuthorizedSceneCommandAt(
+            origin, L"create entity name=CurrentlyAuthorized", scene, 0,
+            []() -> std::optional<CommandPermissionContext> {
+                CommandPermissionContext context;
+                context.subjectId = "session.builder";
+                context.role = CommandRole::Builder;
+                return context;
+            });
+        assert(scheduler.Pump(origin) == 1);
+        assert(scene.world.EntityCount() == 1);
+        assert(scene.world.GetEntities().front().name == "CurrentlyAuthorized");
+        ScheduledCommandSnapshot snapshot;
+        assert(scheduler.Get(id, snapshot));
+        assert(snapshot.state == ScheduledCommandState::Completed);
+    }
+
     // An unavailable current identity fails closed and is never treated as execution.
     {
         SceneCommandScheduler scheduler;
