@@ -1452,10 +1452,6 @@ int main()
         concurrentFinalName == "Concurrent revision B",
         "Concurrent saves left a torn or partially serialized Timeline revision.");
 
-    std::filesystem::remove_all(root, error);
-    return 0;
-}
-
 
     // A committed file disappearing outside the transaction is a version conflict:
     // Undo must refuse to overwrite or recreate data when the post-image no longer
@@ -1583,3 +1579,7 @@ int main()
         Require(bytes == "interrupted-uncommitted-write",
             "Failed recovery modified the target despite a missing pre-image.");
     }
+
+    std::filesystem::remove_all(root, error);
+    return 0;
+}
