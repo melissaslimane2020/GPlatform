@@ -169,5 +169,26 @@ int main()
         assert(!graph.AddDependency({"valid", "valid-2",
             CommandDependencyGraph::DependencyKind::Conditional}, &diagnostic));
     }
+
+    // Empty graphs are valid and produce a current, empty executable plan.
+    {
+        CommandDependencyGraph graph;
+        CommandDependencyGraph::Plan plan;
+        assert(graph.BuildPlan(plan));
+        assert(plan.executable);
+        assert(plan.orderedNodeIds.empty());
+        assert(graph.IsPlanCurrent(plan));
+    }
+    // Configured graph limits fail closed before accepting additional nodes.
+    {
+        CommandDependencyGraph::Limits limits;
+        limits.maxNodes = 1;
+        CommandDependencyGraph graph(limits);
+        assert(graph.AddNode({.id="one", .commandType="One"}));
+        CommandDependencyGraph::Diagnostic diagnostic;
+        assert(!graph.AddNode({.id="two", .commandType="Two"}, &diagnostic));
+        assert(diagnostic.code == "CDG_NODE_LIMIT_EXCEEDED");
+        assert(graph.NodeCount() == 1);
+    }
     return 0;
 }
