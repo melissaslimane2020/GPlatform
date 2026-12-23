@@ -97,9 +97,9 @@ int main()
         using Access = CommandDependencyGraph::AccessMode;
         using Descriptor = CommandDependencyGraph::NodeDescriptor;
         assert(graph.AddNode(Descriptor{.id="writer", .commandType="Write",
-            .resources={{"asset:42", Access::Write}}}));
+            .resources={{"asset:42", Access::Write}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.AddNode(Descriptor{.id="reader", .commandType="Read",
-            .resources={{"asset:42", Access::Read}}}));
+            .resources={{"asset:42", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.AddNode(Descriptor{.id="reader-2", .commandType="Read",
             .resources={{"asset:42", Access::Read}}}));
         assert(graph.InferResourceDependencies());
@@ -114,7 +114,7 @@ int main()
         using Access = CommandDependencyGraph::AccessMode;
         using Descriptor = CommandDependencyGraph::NodeDescriptor;
         assert(graph.AddNode(Descriptor{.id="read-a", .commandType="Read",
-            .resources={{"asset:shared", Access::Read}}}));
+            .resources={{"asset:shared", Access::Read}}, .effectsKnown=true, .parallelSafe=true}));
         assert(graph.AddNode(Descriptor{.id="read-b", .commandType="Read",
             .resources={{"asset:shared", Access::Read}}}));
         CommandDependencyGraph::Plan plan;
@@ -189,6 +189,18 @@ int main()
         assert(!graph.AddNode({.id="two", .commandType="Two"}, &diagnostic));
         assert(diagnostic.code == "CDG_NODE_LIMIT_EXCEEDED");
         assert(graph.NodeCount() == 1);
+    }
+
+    // Missing effect declarations never become a false parallel-safety claim.
+    {
+        CommandDependencyGraph graph;
+        assert(graph.AddNode({.id="unknown-a", .commandType="Unknown"}));
+        assert(graph.AddNode({.id="unknown-b", .commandType="Unknown"}));
+        CommandDependencyGraph::Plan plan;
+        assert(graph.BuildPlan(plan));
+        assert(plan.independentWaves.size() == 2);
+        assert(plan.independentWaves[0].size() == 1);
+        assert(plan.independentWaves[1].size() == 1);
     }
     return 0;
 }
