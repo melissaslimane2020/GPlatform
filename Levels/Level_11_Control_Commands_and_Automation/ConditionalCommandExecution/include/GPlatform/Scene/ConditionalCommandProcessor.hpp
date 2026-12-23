@@ -39,6 +39,7 @@ namespace GPlatform::Scene
             Expression(std::wstring_view input, const Scene& scene, EntityId selected)
                 : m_scene(scene), m_selected(selected)
             {
+                if (input.size() > 4096) { m_valid = false; return; }
                 for (std::size_t i = 0; i < input.size();)
                 {
                     if (std::iswspace(input[i])) { ++i; continue; }
@@ -218,6 +219,15 @@ namespace GPlatform::Scene
             const std::wstring& source, const Scene& scene, EntityId selected)
         {
             ConditionalCommandResult result;
+            // Bound untrusted source before allocating per-line strings or expression tokens.
+            constexpr std::size_t MaxSourceCharacters = 1024 * 1024;
+            constexpr std::size_t MaxConditionalDepth = 32;
+            if (source.size() > MaxSourceCharacters)
+            {
+                result.succeeded = false;
+                result.diagnostics.push_back({1, 1, L"Conditional source exceeds the 1 MiB limit."});
+                return result;
+            }
             std::vector<Frame> stack;
             std::size_t start=0, line=1;
             while (start <= source.size())
@@ -232,49 +242,67 @@ namespace GPlatform::Scene
                 std::transform(lower.begin(),lower.end(),lower.begin(),[](wchar_t c){return static_cast<wchar_t>(std::towlower(c));});
                 const bool active=stack.empty() || stack.back().active;
                 auto fail=[&](const std::wstring& message){ result.succeeded=false; result.diagnostics.push_back({line,first==std::wstring::npos?1:first+1,message}); };
-                if (lower.rfind(L"if ",0)==0)
+                const auto isKeyword = [&](std::wstring_view keyword)
                 {
-                    if (stack.size()>=32) fail(L"Conditional nesting exceeds 32 levels.");
+                    return lower == keyword || (lower.size() > keyword.size() &&
+                        lower.compare(0, keyword.size(), keyword) == 0 &&
+                        std::iswspace(lower[keyword.size()]));
+                };
+                const auto conditionText = [&](std::size_t keywordLength)
+                {
+                    std::size_t begin = (std::min)(keywordLength, trimmed.size());
+                    while (begin < trimmed.size() && std::iswspace(trimmed[begin])) ++begin;
+                    return trimmed.substr(begin);
+                };
+                if (isKeyword(L"if"))
+                {
+                    if (stack.size()>=MaxConditionalDepth) fail(L"Conditional nesting exceeds the maximum depth of 32.");
                     else
                     {
+                        const auto expressionText = conditionText(2);
                         const bool parent=active;
                         bool condition=false;
-                        if (parent)
+                        if (expressionText.empty()) fail(L"IF requires a non-empty condition expression.");
+                        else if (parent)
                         {
-                            Expression expression(trimmed.substr(3),scene,selected);
+                            Expression expression(expressionText,scene,selected);
                             if (!expression.Evaluate(condition)) fail(L"Invalid condition or unknown condition variable.");
                         }
                         stack.push_back({parent,parent && condition,parent && condition,false,line});
                     }
-                    result.instructions.push_back(L'\n');
+                    result.instructions.push_back(L'\\n');
                 }
-                else if (lower.rfind(L"elseif ",0)==0)
+                else if (isKeyword(L"elseif"))
                 {
                     if (stack.empty() || stack.back().sawElse) fail(L"ELSEIF without a matching IF or after ELSE.");
                     else
                     {
                         auto& f=stack.back(); bool condition=false;
-                        if (f.parentActive && !f.branchTaken)
+                        const auto expressionText = conditionText(6);
+                        if (expressionText.empty()) fail(L"ELSEIF requires a non-empty condition expression.");
+                        else if (f.parentActive && !f.branchTaken)
                         {
-                            Expression expression(trimmed.substr(7),scene,selected);
+                            Expression expression(expressionText,scene,selected);
                             if (!expression.Evaluate(condition)) fail(L"Invalid ELSEIF condition or unknown condition variable.");
                         }
                         f.active=f.parentActive && !f.branchTaken && condition;
                         f.branchTaken=f.branchTaken || f.active;
                     }
-                    result.instructions.push_back(L'\n');
+                    result.instructions.push_back(L'\\n');
                 }
-                else if (lower==L"else")
+                else if (isKeyword(L"else"))
                 {
-                    if (stack.empty() || stack.back().sawElse) fail(L"ELSE without a matching IF or duplicate ELSE.");
+                    if (trimmed.size() != 4) fail(L"ELSE does not accept a condition or trailing tokens.");
+                    else if (stack.empty() || stack.back().sawElse) fail(L"ELSE without a matching IF or duplicate ELSE.");
                     else { auto& f=stack.back(); f.sawElse=true; f.active=f.parentActive && !f.branchTaken; f.branchTaken=true; }
-                    result.instructions.push_back(L'\n');
+                    result.instructions.push_back(L'\\n');
                 }
-                else if (lower==L"endif")
+                else if (isKeyword(L"endif"))
                 {
-                    if (stack.empty()) fail(L"ENDIF without a matching IF.");
+                    if (trimmed.size() != 5) fail(L"ENDIF does not accept trailing tokens.");
+                    else if (stack.empty()) fail(L"ENDIF without a matching IF.");
                     else stack.pop_back();
-                    result.instructions.push_back(L'\n');
+                    result.instructions.push_back(L'\\n');
                 }
                 else
                 {
