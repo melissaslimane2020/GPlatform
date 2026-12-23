@@ -333,7 +333,7 @@ namespace GPlatform::Scene
             return true;
         }
 
-        [[nodiscard]] bool IsPlanCurrent(const Plan& plan) const noexcept
+        [[nodiscard]] bool IsPlanCurrent(const Plan& plan) const
         {
             return plan.executable && plan.graphVersion == m_version &&
                 plan.fingerprint == ComputeFingerprint();
@@ -616,7 +616,7 @@ namespace GPlatform::Scene
             return cycle;
         }
 
-        [[nodiscard]] std::uint64_t ComputeFingerprint() const noexcept
+        [[nodiscard]] std::uint64_t ComputeFingerprint() const
         {
             std::uint64_t hash = 14695981039346656037ull;
             const auto append = [&hash](std::string_view value)
