@@ -26,7 +26,7 @@ namespace GPlatform::Scene
     enum class EntityTargetSource
     {
         None,
-        StableId,
+        WorldEntityId,
         SafeHandle,
         ExactName,
         CurrentSelection
@@ -84,7 +84,7 @@ namespace GPlatform::Scene
             const int selectors = static_cast<int>(query.id.has_value())
                 + static_cast<int>(!query.exactName.empty())
                 + static_cast<int>(hasHandleFields)
-                + static_cast<int>(query.useSelection);
+                + static_cast<int>(query.useSelection || hasSelectionFields);
 
             if (query.expectedWorldId
                 && (*query.expectedWorldId == 0 || *query.expectedWorldId != world.GetWorldId()))
@@ -119,7 +119,7 @@ namespace GPlatform::Scene
             const World& world, EntityId id)
         {
             if (id == 0)
-                return Failure(EntityTargetStatus::InvalidRequest, world, EntityTargetSource::StableId);
+                return Failure(EntityTargetStatus::InvalidRequest, world, EntityTargetSource::WorldEntityId);
             const Entity* entity = world.FindEntity(id);
             if (!entity)
                 return Failure(EntityTargetStatus::NotFound, world, EntityTargetSource::StableId);
