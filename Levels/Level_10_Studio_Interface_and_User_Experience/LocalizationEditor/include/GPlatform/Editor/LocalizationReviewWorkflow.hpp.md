@@ -2,20 +2,20 @@
 
 > **Document type:** Normative public-header specification  
 > **Owning system:** Level 10 — Studio Interface and User Experience / LocalizationEditor  
-> **Public header:** \`include/GPlatform/Editor/LocalizationReviewWorkflow.hpp\`  
-> **Namespace:** \`GPlatform::Editor\`  
-> **Build target:** \`GPlatform::LocalizationEditor\`  
+> **Public header:** `include/GPlatform/Editor/LocalizationReviewWorkflow.hpp`  
+> **Namespace:** `GPlatform::Editor`  
+> **Build target:** `GPlatform::LocalizationEditor`  
 > **Language baseline:** C++20  
-> **Runtime contract consumed:** Level 6 — \`GPlatform::LocalizationRuntime\`  
+> **Runtime contract consumed:** Level 6 — `GPlatform::LocalizationRuntime`  
 > **Status:** Required target contract; not an implementation-completion claim
 
-This document defines what \`LocalizationReviewWorkflow.hpp\` and the workflow it exposes must guarantee when implemented to production quality. It is intentionally normative: it describes the required design, invariants, observable behavior, integration boundaries, failure semantics, and verification evidence. It does not treat the current header or its current tests as proof that these capabilities exist.
+This document defines what `LocalizationReviewWorkflow.hpp` and the workflow it exposes must guarantee when implemented to production quality. It is intentionally normative: it describes the required design, invariants, observable behavior, integration boundaries, failure semantics, and verification evidence. It does not treat the current header or its current tests as proof that these capabilities exist.
 
 ---
 
 ## 1. Purpose and system boundary
 
-\`LocalizationReviewWorkflow\` is the Level 10 orchestration contract for reviewing proposed localization changes before they become eligible for publication. It coordinates proposal identity and revisions, validation, reviewer decisions, audit history, persistence, optional machine-translation suggestions, and the hand-off to the catalog publication owner.
+`LocalizationReviewWorkflow` is the Level 10 orchestration contract for reviewing proposed localization changes before they become eligible for publication. It coordinates proposal identity and revisions, validation, reviewer decisions, audit history, persistence, optional machine-translation suggestions, and the hand-off to the catalog publication owner.
 
 It is a human-governed editorial workflow, not a translation engine, runtime catalog loader, general-purpose identity provider, provider SDK, UI widget, or project-wide source-control implementation.
 
@@ -50,7 +50,7 @@ The system boundary is mandatory:
 
 Dependency direction:
 
-\`\`\`text
+```text
 Studio host / Localization UI
           |
           v
@@ -68,7 +68,7 @@ LocalizationRuntime (Level 6)
           |
           v
 Game / packaged runtime
-\`\`\`
+```
 
 Rules:
 
@@ -159,7 +159,7 @@ It must identify:
 - expected prior revision or concurrency token;
 - resulting workflow revision.
 
-The system must never invent reviewer identity, use a display name as an authorization credential, or accept a caller-supplied boolean such as \`isAdmin\` as proof of authority.
+The system must never invent reviewer identity, use a display name as an authorization credential, or accept a caller-supplied boolean such as `isAdmin` as proof of authority.
 
 ## 4. Lifecycle and state machine
 
@@ -308,11 +308,11 @@ Provider metadata may be retained for provenance and audit, but secrets, access 
 Level 10 must validate the exact catalog contract consumed by Level 6. It must not create a parallel catalog schema that the runtime cannot load.
 
 The currently inspected runtime accepts a JSON object containing:
-- a string \`locale\`;
-- optional \`direction\` with \`ltr\` or \`rtl\`;
-- an \`entries\` object;
+- a string `locale`;
+- optional `direction` with `ltr` or `rtl`;
+- an `entries` object;
 - string entries or plural-form objects;
-- an \`other\` form for each plural entry.
+- an `other` form for each plural entry.
 
 The current runtime also provides locale fallback, named interpolation, a limited plural-category implementation, and text-direction reporting. Its README explicitly identifies additional CLDR plural rules as future work. The editor's validation contract must therefore be versioned and must not claim full CLDR or complete BCP 47 coverage unless the runtime is upgraded and verified accordingly.
 
@@ -323,7 +323,7 @@ Required validation areas:
 3. Canonical supported source and target locales.
 4. Source/target locale distinction.
 5. Correct catalog root, locale, direction, and entry shapes.
-6. Correct plural-form types and mandatory \`other\` form.
+6. Correct plural-form types and mandatory `other` form.
 7. Interpolation placeholder compatibility between source and target.
 8. Missing/extra placeholder diagnostics, with policy for locale-specific grammatical reordering.
 9. Empty target values and whitespace-only values according to project policy.
@@ -469,7 +469,7 @@ Requirements:
 - use strong types for IDs, revisions, locale identifiers, actor identities, and error categories where they prevent invalid combinations;
 - use structured result/error types for operations with multiple failure modes;
 - document ownership, nullability, lifetime, cancellation, thread safety, and exception guarantees;
-- use \`[[nodiscard]]\` on results whose omission can lose a failure or decision outcome;
+- use `[[nodiscard]]` on results whose omission can lose a failure or decision outcome;
 - avoid exposing mutable internal containers;
 - avoid returning borrowed references whose validity depends on internal mutation;
 - define exception policy consistently with repository conventions;
@@ -477,7 +477,7 @@ Requirements:
 - preserve source compatibility where promised and document deliberate API/ABI breaks;
 - keep implementation details out of the public header if a compiled implementation is warranted.
 
-The current module is built as an INTERFACE target and the current workflow is implemented inline in the public header. That is appropriate only while the complete behavior remains genuinely header-only. Durable repositories, asynchronous orchestration, audit transactions, and non-trivial implementation code should move into owned \`src/\` files and a compiled target when introduced; the CMake target type, installation rules, and export dependencies must then be updated deliberately.
+The current module is built as an INTERFACE target and the current workflow is implemented inline in the public header. That is appropriate only while the complete behavior remains genuinely header-only. Durable repositories, asynchronous orchestration, audit transactions, and non-trivial implementation code should move into owned `src/` files and a compiled target when introduced; the CMake target type, installation rules, and export dependencies must then be updated deliberately.
 
 ## 14. Integration with Studio UI and application composition
 
@@ -505,12 +505,12 @@ All user-visible state changes must be based on confirmed workflow results or du
 
 The current module declares:
 
-- \`GPlatformLocalizationEditor\` as an INTERFACE library;
-- \`GPlatform::LocalizationEditor\` as its alias;
+- `GPlatformLocalizationEditor` as an INTERFACE library;
+- `GPlatform::LocalizationEditor` as its alias;
 - C++20 as its public compile feature;
-- the module \`include/\` directory as its build/install include root;
-- a dependency on \`GPlatformLocalizationRuntime\` for build-tree use and \`GPlatform::LocalizationRuntime\` for installed use;
-- the \`GPlatformRuntimeTargets\` export set.
+- the module `include/` directory as its build/install include root;
+- a dependency on `GPlatformLocalizationRuntime` for build-tree use and `GPlatform::LocalizationRuntime` for installed use;
+- the `GPlatformRuntimeTargets` export set.
 
 These are the intended public target identities and must remain consistent with root build integration and package export policy.
 
@@ -518,11 +518,11 @@ Requirements:
 
 1. The editor target must depend on the runtime target only in the editor-to-runtime direction.
 2. Public header dependencies must be expressed as target usage requirements.
-3. The installed export must resolve \`GPlatform::LocalizationRuntime\` before consumers use LocalizationEditor.
+3. The installed export must resolve `GPlatform::LocalizationRuntime` before consumers use LocalizationEditor.
 4. All public headers must be installed; private sources and tests must not be installed accidentally.
 5. Installed target metadata must contain no source-tree or build-tree paths.
 6. A clean downstream consumer must be able to include the workflow header and link the imported editor/runtime targets using only the install prefix and documented package dependencies.
-7. Test executables must exist only when \`GPLATFORM_BUILD_TESTS\` is enabled.
+7. Test executables must exist only when `GPLATFORM_BUILD_TESTS` is enabled.
 8. Test-only dependencies must not leak through the production interface.
 9. The root build must add the runtime owner before the editor consumer.
 10. Any transition from INTERFACE to STATIC/OBJECT or another target type must update export/install rules and verify package consumption.
@@ -551,7 +551,7 @@ A test source file existing is not proof that it is registered, compiled, execut
 - deterministic validation diagnostics;
 - UTF-8 and malformed Unicode;
 - placeholder compatibility;
-- plural \`other\` enforcement;
+- plural `other` enforcement;
 - provider error mapping and output validation;
 - secret redaction;
 - publication eligibility and stale candidate rejection.
@@ -634,9 +634,9 @@ At minimum, the build must provide distinct coverage for:
 - stress/benchmark (opt-in);
 - install/export/downstream package consumption.
 
-The current \`LocalizationReviewWorkflowTests.cpp\` is a single executable with a small assertion-based happy-path test. It checks machine suggestion, pending listing, approval, rejection, and one invalid proposal. It does not currently prove persistence, reviewer identity/authorization, revision conflict behavior, runtime publication, concurrency, recovery, security, or package consumption.
+The current `LocalizationReviewWorkflowTests.cpp` is a single executable with a small assertion-based happy-path test. It checks machine suggestion, pending listing, approval, rejection, and one invalid proposal. It does not currently prove persistence, reviewer identity/authorization, revision conflict behavior, runtime publication, concurrency, recovery, security, or package consumption.
 
-The current CMake registers \`GPlatform.LocalizationReview\` when \`GPLATFORM_BUILD_TESTS\` is enabled. Keep test registration stable and unique. Add separate suites as real implementations and adapters are introduced; do not create empty test files or pretend a named suite has run.
+The current CMake registers `GPlatform.LocalizationReview` when `GPLATFORM_BUILD_TESTS` is enabled. Keep test registration stable and unique. Add separate suites as real implementations and adapters are introduced; do not create empty test files or pretend a named suite has run.
 
 ## 18. Acceptance criteria
 
@@ -688,12 +688,12 @@ A missing gate must be reported as incomplete or blocked. A planned API, test na
 
 ## 19. Repository-specific observations at the inspected baseline
 
-The following are source-inspection observations from \`main\` at baseline commit \`a334964fb90933baf947b86e606133876ab21b38\` (2026-12-23). They are included to make the specification traceable, not to define the desired ceiling.
+The following are source-inspection observations from `main` at baseline commit `a334964fb90933baf947b86e606133876ab21b38` (2026-12-23). They are included to make the specification traceable, not to define the desired ceiling.
 
 | Inspected area | Observed source contract |
 |---|---|
-| Workflow header | In-memory \`std::map\`, three review states, proposal fields, synchronous provider call, key/locale-based approve/reject, filtered copies |
-| Editor CMake | INTERFACE target, C++20, runtime dependency, header installation, one test executable gated by \`GPLATFORM_BUILD_TESTS\` |
+| Workflow header | In-memory `std::map`, three review states, proposal fields, synchronous provider call, key/locale-based approve/reject, filtered copies |
+| Editor CMake | INTERFACE target, C++20, runtime dependency, header installation, one test executable gated by `GPLATFORM_BUILD_TESTS` |
 | Editor tests | One assertion-based happy-path executable using a fake provider |
 | Runtime header/source | JSON catalog loading, locale normalization, ltr/rtl, string/plural entries, fallback, interpolation, limited plural rules |
 | Runtime tests | English/Arabic sample catalogs, fallback/interpolation/plural checks, invalid locale/direction cases |
