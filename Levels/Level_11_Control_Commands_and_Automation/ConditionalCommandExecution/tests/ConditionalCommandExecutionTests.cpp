@@ -105,10 +105,10 @@ int main()
         const EntityId entity = scene.world.CreateEntity("MalformedElse");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists\\n"
-            L"rename name=Selected\\n"
-            L"ELSE unexpected\\n"
-            L"rename name=MustNotRun\\n"
+            L"IF entity.exists\n"
+            L"rename name=Selected\n"
+            L"ELSE unexpected\n"
+            L"rename name=MustNotRun\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands > 0);
@@ -122,10 +122,10 @@ int main()
         const EntityId entity = scene.world.CreateEntity("EmptyNestedIf");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF false\\n"
-            L"IF\\n"
-            L"rename name=MustNotRun\\n"
-            L"ENDIF\\n"
+            L"IF false\n"
+            L"IF\n"
+            L"rename name=MustNotRun\n"
+            L"ENDIF\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands > 0);
@@ -139,8 +139,8 @@ int main()
         const EntityId entity = scene.world.CreateEntity("MalformedEndif");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists\\n"
-            L"rename name=MustNotRun\\n"
+            L"IF entity.exists\n"
+            L"rename name=MustNotRun\n"
             L"ENDIF trailing", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands > 0);
@@ -155,10 +155,10 @@ int main()
         const EntityId entity = scene.world.CreateEntity("NumericCondition");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF 1\\n"
-            L"rename name=MustNotRun\\n"
-            L"ELSE\\n"
-            L"rename name=MustNotRunEither\\n"
+            L"IF 1\n"
+            L"rename name=MustNotRun\n"
+            L"ELSE\n"
+            L"rename name=MustNotRunEither\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands > 0);
