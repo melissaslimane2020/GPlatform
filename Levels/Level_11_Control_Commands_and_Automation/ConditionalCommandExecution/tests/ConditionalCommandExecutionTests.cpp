@@ -174,15 +174,33 @@ int main()
         const EntityId entity = scene.world.CreateEntity("InvalidUnselectedCommand");
         scene.world.AddComponent<TransformComponent>(entity);
         const auto report = SceneCommandProcessor::Apply(
-            L"IF entity.exists\\n"
-            L"rename name=ValidSelectedBranch\\n"
-            L"ELSE\\n"
-            L"unknown-command\\n"
+            L"IF entity.exists\n"
+            L"rename name=ValidSelectedBranch\n"
+            L"ELSE\n"
+            L"unknown-command\n"
             L"ENDIF", scene, entity);
         assert(report.appliedCommands == 0);
         assert(report.rejectedCommands > 0);
         assert(!report.diagnostics.empty());
         assert(scene.world.FindEntity(entity)->name == "InvalidUnselectedCommand");
+    }
+
+
+    {
+        // Even an ELSEIF that cannot be reached must pass static reference/type validation.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("InvalidUnselectedCondition");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF entity.exists\n"
+            L"rename name=MustNotCommit\n"
+            L"ELSEIF scene.entity_count\n"
+            L"rename name=WrongBranch\n"
+            L"ENDIF", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "InvalidUnselectedCondition");
     }
 
     return 0;
