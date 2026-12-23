@@ -7,8 +7,21 @@ add_subdirectory(../EditorUI)
 add_subdirectory(../ApplicationComposition)
 add_subdirectory(../AudioEditorWindow)
 
-add_executable(GPlatform WIN32
+# Keep the process entry point independently linkable so its COM/host hand-off
+# contract can be exercised by the owning module's integration tests.
+add_library(GPlatformWindowsEditorHostEntryPoint STATIC
     src/WinMain.cpp
+)
+add_library(GPlatform::WindowsEditorHostEntryPoint ALIAS GPlatformWindowsEditorHostEntryPoint)
+target_include_directories(GPlatformWindowsEditorHostEntryPoint PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_compile_definitions(GPlatformWindowsEditorHostEntryPoint PRIVATE
+    UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
+)
+target_link_libraries(GPlatformWindowsEditorHostEntryPoint PUBLIC ole32 user32)
+
+add_executable(GPlatform WIN32
     "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
     "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/editor/LogViewerWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/WindowsEditorHost.cpp"
@@ -27,6 +40,7 @@ target_include_directories(GPlatform PRIVATE
 )
 target_compile_definitions(GPlatform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX GPLATFORM_VERSION=L"${PROJECT_VERSION}")
 target_link_libraries(GPlatform PRIVATE
+    GPlatformWindowsEditorHostEntryPoint
     GPlatformRuntime GPlatformEditorApplicationComposition GPlatformEditorUI
     GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder
     GPlatformViewport3D GPlatform::ViewportTools GPlatformD3D11RenderCore GPlatformModelRendering
@@ -34,11 +48,17 @@ target_link_libraries(GPlatform PRIVATE
     windowscodecs mfplat mfreadwrite mfuuid uuid propsys
 )
 if(MSVC)
-    set_property(TARGET GPlatform PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
-    target_compile_options(GPlatform PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
-    if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
-        target_compile_options(GPlatform PRIVATE /WX)
-    endif()
+    foreach(target IN ITEMS GPlatform GPlatformWindowsEditorHostEntryPoint)
+        set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
+        target_compile_options(${target} PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
+        if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)
+            target_compile_options(${target} PRIVATE /WX)
+        endif()
+    endforeach()
 else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
+endif()
+
+if(GPLATFORM_BUILD_TESTS)
+    add_subdirectory(tests/Integration)
 endif()
