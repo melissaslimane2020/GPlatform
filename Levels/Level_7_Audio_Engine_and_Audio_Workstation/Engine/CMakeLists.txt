@@ -270,6 +270,12 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     # toolchain (Desktop and Android) as the shared playback conformance suite.
     set_tests_properties(GPlatform.AudioStandalone PROPERTIES
         LABELS "audio;cross-platform;conformance")
+
+    # VoiceManagement owns deterministic policy, frame-clock and frame-quantization
+    # unit tests. Configure them only after the production GPlatformAudio target exists.
+    add_subdirectory(
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/tests/Unit"
+        "${CMAKE_CURRENT_BINARY_DIR}/VoiceManagementUnitTests")
 endif()
 
 # Install the complete public header trees for Engine and its Foundation memory
