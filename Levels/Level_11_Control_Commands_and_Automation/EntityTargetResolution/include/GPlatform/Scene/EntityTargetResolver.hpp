@@ -182,7 +182,6 @@ namespace GPlatform::Scene
                 return result;
             }
 
-            const EntityId id = result.candidates.front();
             const EntityHandle handle = result.candidateHandles.front();
             if (!world.IsAlive(handle))
                 return Failure(EntityTargetStatus::StaleHandle, world,
