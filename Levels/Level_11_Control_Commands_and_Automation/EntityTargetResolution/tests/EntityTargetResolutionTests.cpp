@@ -135,6 +135,17 @@ int main()
         assert(result.status == EntityTargetStatus::StaleHandle);
     }
     {
+        World crowded;
+        for (std::size_t i = 0; i <= EntityTargetResolver::MaxCandidates; ++i)
+            crowded.CreateEntity("Repeated");
+        EntityTargetQuery query;
+        query.exactName = "Repeated";
+        const auto result = EntityTargetResolver::Resolve(crowded, query);
+        assert(result.status == EntityTargetStatus::ResourceLimitExceeded);
+        assert(result.entity == 0 && !result.handle);
+        assert(result.candidates.empty() && result.candidateHandles.empty());
+    }
+    {
         Scene scene;
         const EntityId named = scene.world.CreateEntity("Target Soldier");
         scene.world.AddComponent<TransformComponent>(named);
