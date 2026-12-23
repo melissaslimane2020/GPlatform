@@ -715,6 +715,7 @@ namespace GPlatform::Scene
             {
                 append(node->id); append(node->commandType); append(node->definitionRef);
                 append(node->definitionVersion); append(node->targetId);
+                append(std::to_string(node->sourceOrder));
                 append(node->effectsKnown ? "1" : "0");
                 append(node->parallelSafe ? "1" : "0");
                 for (const auto& resource : node->resources)
