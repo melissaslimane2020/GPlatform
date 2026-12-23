@@ -166,6 +166,20 @@ int main()
     }
     {
         Scene scene;
+        const EntityId target = scene.world.CreateEntity("Scoped Target");
+        scene.world.AddComponent<TransformComponent>(target);
+        EntityTargetQuery query;
+        query.id = target;
+        query.expectedWorldId = scene.world.GetWorldId() + 1;
+        const auto report = SceneCommandProcessor::Apply(L"move x=77", scene, query);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands == 1);
+        assert(!scene.dirty);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(target);
+        assert(transform && transform->position[0] == 0.0f);
+    }
+    {
+        Scene scene;
         scene.world.CreateEntity("Duplicate");
         scene.world.CreateEntity("Duplicate");
         EntityTargetQuery query;
