@@ -90,7 +90,7 @@ namespace GPlatform::Scene
             static bool AsBoolean(const Value& v, bool& out)
             {
                 if (v.kind == Value::Kind::Boolean) { out = v.boolean; return true; }
-                if (v.kind == Value::Kind::Number) { out = v.number != 0.0; return true; }
+                // Numeric truthiness is deliberately forbidden: conditions must be Boolean.
                 return false;
             }
             bool ParseOr(Value& out)
@@ -192,6 +192,7 @@ namespace GPlatform::Scene
                     const float* values=component==L"position"?t->position:
                         component==L"rotation"?t->rotation:component==L"scale"?t->scale:nullptr;
                     if (!values) return false;
+                    if (!std::isfinite(values[index])) return false;
                     out.kind=Value::Kind::Number; out.number=values[index]; return true;
                 }
                 return false;
