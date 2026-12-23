@@ -5,6 +5,12 @@ include(CMakePackageConfigHelpers)
 add_library(GPlatformRuntime STATIC)
 add_library(GPlatform::Runtime ALIAS GPlatformRuntime)
 
+# System 100 owns the single scoped entity-target resolver contract. Configure it
+# only after Runtime exists so its public target and tests can link the real product.
+add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution
+    ${CMAKE_CURRENT_BINARY_DIR}/EntityTargetResolution)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformEntityTargetResolution)
+
 # Shared compile contract for owner-local runtime implementation targets.
 function(gplatform_configure_runtime_object target)
     target_compile_features(${target} PRIVATE cxx_std_20)
