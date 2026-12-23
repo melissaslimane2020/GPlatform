@@ -179,6 +179,11 @@ add_subdirectory(Levels/Level_1_Foundation/EventBus)
 add_subdirectory(Levels/Level_1_Foundation/MemoryResources)
 add_subdirectory(Levels/Level_1_Foundation)
 
+# Entity target resolution is a production contract over the canonical ECS World.
+# Register it independently of the test switch so runtime consumers share one resolver.
+add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformEntityTargetResolution)
+
 # Level 6 is the sole owner of EngineRuntime. Build its standalone support package
 # before CoreEngineRuntime, then expose the canonical engine lifecycle target.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/StandaloneEngine)
@@ -292,7 +297,6 @@ if(GPLATFORM_BUILD_TESTS)
 
     # Modules whose public targets are consumed by the local test suites.
     add_subdirectory(Levels/Level_3_3D_World_and_Scenes/SceneWorldTransition)
-    add_subdirectory(Levels/Level_11_Control_Commands_and_Automation/EntityTargetResolution)
 
     add_subdirectory("Levels/Level_1_Foundation/DependencyGraph/CMakeTests")
     add_subdirectory("Levels/Level_1_Foundation/JobSystem/CMakeTests")
