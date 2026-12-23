@@ -1,288 +1,298 @@
-# Level 11 — Control, Commands & Automation
+# المستوى 11 — التحكم والأوامر والأتمتة
 
-> **Normative architecture specification**
+> **المواصفة المعمارية المعيارية للمستوى**
 >
-> This document defines the intended responsibilities, guarantees, contracts, and production acceptance criteria of Level 11. It describes what this level is required to become; it is not an inventory of the repository's current implementation and must not be read as evidence that every capability described here is already implemented.
+> تحدد هذه الوثيقة المسؤوليات والضمانات والعقود ومعايير القبول الإنتاجي التي يجب أن يحققها المستوى الحادي عشر في GPlatform. وهي تصف الحالة المعمارية المستهدفة التي ينبغي الوصول إليها، وليست جرداً للتنفيذ الحالي، ولا دليلاً على أن جميع القدرات المذكورة قد نُفذت بالفعل.
 
-## 1. Mission and architectural position
+## 1. رسالة المستوى وموقعه المعماري
 
-Level 11 is GPlatform's **intent-to-action control plane**. It converts authorized user, editor, runtime, tool, and automation intent into deterministic, validated, observable, and recoverable operations over lower-level systems.
+المستوى الحادي عشر هو **طبقة التحكم التي تحوّل النية إلى فعل** في GPlatform. تتمثل مهمته في تحويل طلبات المستخدم والمحرر وبيئة التشغيل والأدوات وأنظمة الأتمتة، بعد التحقق من صحتها وصلاحياتها، إلى عمليات محددة وقابلة للتنبؤ والمراقبة والتعافي، تنفذها الأنظمة الواقعة في المستويات الأدنى.
 
-It owns the control semantics around an operation—not the domain data or low-level mechanisms being operated on. It decides:
+يمتلك هذا المستوى منطق التحكم المحيط بالعملية، ولا يمتلك البيانات المتخصصة للمجالات أو الآليات منخفضة المستوى التي تنفذها. وهو المسؤول عن تحديد:
 
-- what operation is requested and how it is represented;
-- which targets the request refers to;
-- whether the caller is trusted and permitted to perform it;
-- which preconditions, dependencies, and execution constraints apply;
-- when and in what order work may execute;
-- how a multi-step operation commits or fails;
-- how outcomes are recorded, explained, audited, and, where supported, undone;
-- how scheduled and event-driven automation is bounded, supervised, and recovered.
+- العملية المطلوبة وكيفية تمثيلها بعقد أمر واضح.
+- الأهداف والموارد التي يشير إليها الطلب.
+- هوية الجهة الطالبة ومدى موثوقيتها وصلاحيتها.
+- الشروط المسبقة والاعتماديات والقيود التي تحكم التنفيذ.
+- توقيت التنفيذ وترتيبه وسياسة توزيعه.
+- كيفية اعتماد العملية متعددة الخطوات أو إيقافها أو التراجع عنها أو تعويض آثارها.
+- كيفية تسجيل النتائج وشرحها وتدقيقها واستعادتها عند الحاجة.
+- كيفية تشغيل الأتمتة المجدولة أو المعتمدة على الأحداث ضمن حدود آمنة.
 
-Level 11 sits above the systems it controls. It must use their public contracts and must not reimplement their responsibilities.
+يجب أن يوفر المستوى طريقة موحدة ومحكومة لتنفيذ الأوامر، بدلاً من السماح لكل نظام أو واجهة ببناء مسار تنفيذ مستقل يتجاوز الضوابط المشتركة.
 
-## 2. Core architectural principles
+## 2. المبادئ المعمارية الأساسية
 
-1. **Explicit intent:** every executable operation has a typed command contract, a schema/version, an origin, a target scope, and defined semantics.
-2. **Fail closed:** malformed, ambiguous, stale, unauthorized, out-of-scope, or unverifiable requests do not execute.
-3. **Resolve before mutation:** target resolution and validation are distinct from execution. Resolution never silently chooses among ambiguous candidates.
-4. **Determinism:** equivalent inputs against the same declared state produce the same plan and ordering, unless a command explicitly declares nondeterministic behavior.
-5. **Transactional integrity:** operations that promise atomicity either commit their defined effects or restore the pre-operation state; partial effects must be explicit when true atomicity is impossible.
-6. **Least privilege:** authorization is derived from trusted identity and policy services, not caller-constructed claims.
-7. **Idempotency and bounded retries:** retries must not duplicate effects; retry policies must be explicit, bounded, and observable.
-8. **Durable accountability:** accepted, rejected, executed, failed, cancelled, retried, compensated, and recovered operations have traceable lifecycle records.
-9. **Cancellation and deadlines:** long-running work has defined cancellation points, deadlines, and shutdown behavior.
-10. **Composable contracts:** modules communicate through stable interfaces and typed outcomes, not hidden global state or direct knowledge of unrelated implementations.
-11. **No hidden execution:** previews, validation, planning, and dry-runs must not mutate the project or runtime.
-12. **Resource governance:** command count, graph size, recursion, payload size, execution time, concurrency, and retained history are bounded by policy.
+1. **النية الصريحة:** لكل عملية قابلة للتنفيذ عقد أمر محدد النوع، ومخطط بيانات وإصدار، ومصدر طلب، ونطاق أهداف، ودلالات موثقة.
+2. **الرفض الآمن افتراضياً:** لا ينفذ الطلب إذا كان مشوهاً أو ملتبساً أو قديماً أو غير مصرح به أو خارج النطاق أو متعذر التحقق منه.
+3. **حل الهدف قبل التعديل:** تحديد الهدف والتحقق منه مرحلتان منفصلتان عن التنفيذ. ولا يجوز اختيار هدف اعتباطي عند وجود غموض.
+4. **الحتمية:** تؤدي المدخلات المتكافئة، في ظل الحالة المعلنة نفسها، إلى خطة وترتيب تنفيذ متكافئين، ما لم يصرّح عقد الأمر بخلاف ذلك.
+5. **سلامة المعاملات:** العملية التي تعد بالذرية إما أن تعتمد آثارها المحددة أو تعيد الحالة السابقة. وإذا تعذرت الذرية الحقيقية، فيجب إعلان الآثار الجزئية بوضوح.
+6. **أقل قدر من الصلاحيات:** تستمد الصلاحيات من خدمات الهوية والسياسات الموثوقة، ولا تُقبل ادعاءات الصلاحيات التي ينشئها مستدعي الأمر بنفسه.
+7. **مفاتيح منع التكرار وإعادة المحاولة المحدودة:** يجب ألا تؤدي المحاولة المتكررة إلى تكرار الآثار، وأن تكون سياسة المحاولات محددة ومحدودة وقابلة للمراقبة.
+8. **المساءلة الدائمة:** تسجل دورة حياة العملية، بما فيها القبول والرفض والتنفيذ والفشل والإلغاء وإعادة المحاولة والتعويض والتعافي، وفق ضمانات التخزين المعلنة.
+9. **الإلغاء والمهل الزمنية:** تخضع العمليات الطويلة لنقاط إلغاء محددة ومهل زمنية وسلوك واضح عند إيقاف النظام.
+10. **العقود القابلة للتركيب:** تتواصل الوحدات عبر واجهات صريحة ومستقرة ونتائج ذات أنواع محددة، لا عبر حالة عامة مخفية أو اعتماد مباشر على تفاصيل وحدات غير مرتبطة.
+11. **عدم التنفيذ الخفي:** لا يجوز للمعاينة أو التحقق أو التخطيط أو التشغيل التجريبي أن يغير المشروع أو بيئة التشغيل.
+12. **حوكمة الموارد:** يجب وضع حدود لعدد الأوامر وحجم الرسوم البيانية وحمولة البيانات وعمق الاستدعاء ومدة التنفيذ والتوازي والاحتفاظ بالسجلات.
 
-## 3. Scope and ownership boundaries
+## 3. نطاق المسؤوليات وحدود الملكية
 
-### Level 11 owns
+### ما يجب أن يمتلكه المستوى 11
 
-- command definitions, envelopes, schemas, validation, and version compatibility;
-- command routing and execution orchestration;
-- target interpretation and resolution;
-- dependency planning and ordering;
-- authorization decisions at command boundaries;
-- conditional execution and precondition evaluation;
-- scheduling, queues, dispatch, cancellation, and retry coordination;
-- transaction coordination, compensation, and recovery policy;
-- command history, audit records, and execution diagnostics;
-- automation plans, triggers, policies, and lifecycle supervision.
+- تعريف الأوامر ومخططاتها وإصداراتها والتحقق منها وتوافقها.
+- توجيه الأوامر وتنسيق دورة تنفيذها.
+- تفسير محددات الأهداف وحلها والتحقق منها.
+- تخطيط الاعتماديات وترتيب العمليات.
+- تنسيق قرارات التفويض والتحقق من الصلاحيات عند حدود التنفيذ.
+- تقييم الشروط المسبقة والتنفيذ الشرطي.
+- الجدولة والطوابير والتوزيع والإلغاء وإدارة إعادة المحاولة.
+- تنسيق المعاملات والتعويض وسياسات التعافي.
+- سجل الأوامر وسجلات التدقيق وتشخيصات التنفيذ.
+- تعريفات الأتمتة ومحفزاتها وسياساتها والإشراف على دورة حياتها.
 
-### Level 11 does not own
+### ما لا يجب أن يمتلكه المستوى 11
 
-- scene, entity, asset, project, rendering, audio, video, or runtime domain storage;
-- the authoritative identity/session provider or the policy source of truth;
-- the underlying job executor, event transport, persistence engine, or resource allocator;
-- UI widgets, editor presentation, or user interaction state;
-- domain-specific mutation logic that belongs to the controlled subsystem.
+- تخزين بيانات المشاهد أو الكيانات أو الأصول أو المشاريع أو الرسوم أو الصوت أو الفيديو أو حالة بيئة التشغيل.
+- مصدر الحقيقة الخاص بالهوية والجلسات أو مصدر السياسات الأمنية.
+- محرك تنفيذ المهام الأساسي أو ناقل الأحداث أو محرك التخزين أو مخصصات الموارد منخفضة المستوى.
+- عناصر الواجهة الرسومية أو حالة تفاعل المستخدم.
+- منطق التعديل المتخصص بالمجال الذي يجب أن يبقى ضمن النظام المالك لذلك المجال.
 
-Those capabilities are consumed through lower-level APIs. Level 11 must not create parallel sources of truth for them.
+يستهلك المستوى هذه القدرات عبر واجهات عامة موثقة. ويُمنع إنشاء مصادر حقيقة موازية لها داخله.
 
-## 4. Logical architecture
+## 4. المعمارية المنطقية ودورة حياة الأمر
 
-A production command follows this conceptual pipeline:
+يمر الأمر الإنتاجي، منطقياً، بالمراحل التالية:
 
-`Intent → Envelope → Schema Validation → Identity & Authorization → Target Resolution
-→ Preconditions → Dependency Plan → Execution Policy → Dispatch
-→ Transaction / Effects → Outcome Verification → History & Audit`
+`النية ← غلاف الأمر ← التحقق من المخطط ← الهوية والتفويض ← حل الهدف
+← الشروط المسبقة ← خطة الاعتماديات ← سياسة التنفيذ ← التوزيع
+← المعاملة والآثار ← التحقق من النتيجة ← السجل والتدقيق`
 
-Each stage returns a typed result. A rejected stage prevents later stages from running. The pipeline carries a correlation ID, command ID, idempotency key where applicable, origin, actor context, target scope, deadline, cancellation token, and trace context.
+تعيد كل مرحلة نتيجة ذات نوع واضح. ويؤدي رفض أي مرحلة إلى منع المراحل اللاحقة من التنفيذ.
 
-The pipeline is not required to be one monolithic class. It should be implemented as cohesive services with explicit interfaces and a single orchestrator responsible for lifecycle transitions.
+يجب أن تحمل دورة الحياة، بحسب طبيعة العملية، معرف ارتباط، ومعرف أمر، ومفتاح منع تكرار، ومصدر الطلب، وسياق الجهة المنفذة، ونطاق الهدف، والمهلة الزمنية، ورمز الإلغاء، وسياق التتبع.
 
-## 5. Required capability domains
+لا يلزم أن تكون الدورة كلها صنفاً برمجياً واحداً؛ بل ينبغي تنفيذها بواسطة خدمات متماسكة ذات واجهات صريحة، مع منسق مسؤول عن انتقالات دورة الحياة وضمان عدم تجاوز مراحلها الإلزامية.
 
-### 5.1 Command model and registry
+## 5. مجالات القدرات المطلوبة
 
-The command model defines the stable language of operations.
+### 5.1 نموذج الأوامر وسجل تعريفها
 
-A command contract must specify:
+يحدد نموذج الأوامر اللغة المستقرة التي تعبّر بها الأنظمة عن العمليات.
 
-- globally unique, namespaced command type and schema version;
-- typed, validated input and output;
-- declared target requirements and scope;
-- required permissions and risk classification;
-- preconditions and dependency declarations;
-- execution mode: read-only, reversible, transactional, or irreversible;
-- idempotency behavior and retry safety;
-- timeout, cancellation, and resource limits;
-- side-effect declaration and affected domain resources;
-- compatibility and migration rules.
+يجب أن يعرّف عقد كل أمر ما يلي:
 
-The registry must reject duplicate or incompatible registrations, expose discoverable metadata, and provide deterministic lookup. Unknown command types and unsupported schema versions must fail explicitly. Dynamic registration must be permission-controlled and safe during concurrent reads.
+- نوعاً فريداً ذا نطاق تسمية واضح، وإصداراً لمخطط البيانات.
+- مدخلات ومخرجات محددة الأنواع وقابلة للتحقق.
+- متطلبات الأهداف والنطاق الذي يعمل الأمر ضمنه.
+- الصلاحيات المطلوبة وتصنيف مستوى المخاطر.
+- الشروط المسبقة والاعتماديات المعلنة.
+- نمط التنفيذ: قراءة فقط، أو قابل للعكس، أو معاملاتي، أو غير قابل للعكس.
+- سلوك منع التكرار ومدى أمان إعادة المحاولة.
+- المهلة الزمنية والإلغاء وحدود الموارد.
+- الآثار الجانبية والموارد المتأثرة في الأنظمة المالكة لها.
+- قواعد التوافق والترحيل بين إصدارات المخطط.
 
-### 5.2 Command envelope, validation, and routing
+يجب أن يرفض سجل الأوامر التعريفات المكررة أو المتعارضة، وأن يوفر بحثاً حتمياً عن الأوامر وبيانات وصفية قابلة للاكتشاف. كما يجب أن يؤدي النوع المجهول أو الإصدار غير المدعوم إلى نتيجة فشل صريحة. ويجب ضبط التسجيل الديناميكي للصلاحيات وتأمينه أثناء القراءة المتزامنة.
 
-Every request is carried in a validated envelope. The envelope separates caller-supplied intent from trusted execution context. Trusted actor identity, permissions, and provenance are injected by platform services; they cannot be elevated by fields supplied in a serialized request.
+### 5.2 غلاف الأمر والتحقق والتوجيه
 
-Validation covers structural schema, semantic constraints, payload limits, version compatibility, target scope, and policy. Routing is explicit, deterministic, and inspectable. No route may bypass authorization, target checks, audit, or required transaction policy.
+يحمل كل طلب داخل غلاف موحد تم التحقق منه. ويفصل هذا الغلاف بين نية المستدعي والسياق الموثوق للتنفيذ. يجب أن تحقن خدمات المنصة الموثوقة هوية المنفذ وصلاحياته ومصدر الطلب؛ ولا يجوز ترقية الصلاحيات اعتماداً على حقول يرسلها الطلب المتسلسل.
 
-### 5.3 Entity and resource target resolution
+يشمل التحقق سلامة بنية البيانات وفق المخطط، والقيود الدلالية، وحدود الحمولة، وتوافق الإصدارات، ونطاق الهدف، والسياسات. ويجب أن يكون التوجيه صريحاً وحتمياً وقابلاً للفحص. ولا يجوز لأي مسار توجيه تجاوز التفويض أو التحقق من الهدف أو التدقيق أو سياسة المعاملة المطلوبة.
 
-Target resolution converts human- or tool-oriented selectors into verified domain references.
+### 5.3 تحديد الكيانات والموارد المستهدفة
 
-It must support the target forms appropriate to each domain, such as stable IDs, generation-aware handles, scoped names, explicit selections, and structured selectors. A resolver must:
+تحوّل هذه القدرة محددات الأهداف، سواء كانت بشرية أو صادرة عن الأدوات، إلى مراجع موثقة للموارد داخل المجال المعني.
 
-- require an explicit or safely inherited scope;
-- validate world/project/session ownership and handle generation;
-- distinguish not-found, invalid, stale, inaccessible, ambiguous, and resource-limit outcomes;
-- return all bounded ambiguity candidates with stable ordering;
-- never choose an arbitrary candidate;
-- apply access-control filtering before exposing candidate details;
-- define name normalization and locale behavior;
-- bind results to a revision/snapshot when the domain supports it;
-- require execution-boundary revalidation to prevent time-of-check/time-of-use errors.
+يجب أن تدعم أشكال التحديد المناسبة لكل مجال، مثل المعرفات المستقرة، والمقابض المرتبطة بالجيل، والأسماء المقيدة بنطاق، والتحديدات الصريحة، والمحددات البنيوية.
 
-Resolution is read-only. It must not create, modify, select, delete, or otherwise mutate targets.
+ويجب على محلّل الأهداف أن:
 
-### 5.4 Dependency graph and execution planning
+- يشترط نطاقاً صريحاً أو نطاقاً موروثاً بطريقة آمنة ومحددة.
+- يتحقق من ملكية المشروع أو العالم أو الجلسة، ومن صلاحية جيل المقبض.
+- يميز بين عدم العثور على الهدف، والمرجع غير الصحيح، والمرجع القديم، والهدف غير المسموح بالوصول إليه، والنتيجة الملتبسة، وتجاوز حدود الموارد.
+- يعيد قائمة مرشحين محدودة ومرتبة ترتيباً مستقراً عند وجود غموض.
+- يمتنع عن اختيار مرشح اعتباطي.
+- يطبق تصفية الوصول قبل كشف تفاصيل المرشحين.
+- يحدد قواعد تطبيع الأسماء واللغة المحلية.
+- يربط النتائج بإصدار أو لقطة للحالة متى كان المجال يدعم ذلك.
+- يعيد التحقق عند حد التنفيذ لمنع تغير الهدف بين وقت التحقق ووقت التعديل.
 
-Commands may declare prerequisites, ordering constraints, conflicts, and resource dependencies. The planner builds a validated directed graph and produces a deterministic execution plan.
+عملية حل الهدف للقراءة فقط؛ فلا تنشئ الهدف ولا تعدله ولا تحدده في الواجهة ولا تحذفه ولا تغير حالة العالم.
 
-The planner must detect cycles, missing dependencies, duplicate nodes, contradictory constraints, invalid references, and resource-limit violations. It must distinguish hard dependencies from optional ordering hints, preserve declared semantics, and provide an explainable plan. Independent nodes may execute concurrently only when their read/write sets and declared constraints prove that doing so is safe.
+### 5.4 رسم الاعتماديات وتخطيط التنفيذ
 
-A plan is immutable once accepted for dispatch, or must be versioned and revalidated if replanning is permitted.
+يمكن للأوامر إعلان متطلبات سابقة وقيود ترتيب وتعارضات واعتماديات على الموارد. يبني المخطط رسماً بيانياً موجهاً تم التحقق منه، ثم ينتج خطة تنفيذ حتمية.
 
-### 5.5 Authorization and policy enforcement
+يجب اكتشاف الدورات والاعتماديات المفقودة والعقد المكررة والقيود المتناقضة والمراجع غير الصالحة وتجاوز حدود الموارد. كما يجب التمييز بين الاعتماديات الإلزامية وتلميحات الترتيب الاختيارية، والحفاظ على دلالات الأمر، وتقديم تفسير واضح للخطة.
 
-Authorization is a mandatory server-side/platform-side gate at every execution boundary.
+لا يجوز تنفيذ العقد المستقلة بالتوازي إلا إذا أثبتت مجموعات القراءة والكتابة والقيود المعلنة أن ذلك آمن. وبعد اعتماد الخطة يجب أن تصبح غير قابلة للتغيير، أو أن تخضع لإصدار جديد وإعادة تحقق إذا كان التخطيط مجدداً مسموحاً.
 
-The decision must be based on trusted authenticated identity, current session state, roles/attributes, resource scope, command risk, and policy. It must support allow/deny decisions with reason codes, policy version, and auditable provenance. Unknown identities, invalid roles, missing policy, expired sessions, malformed claims, and policy-service failures must fail closed.
+### 5.5 التفويض وفرض السياسات
 
-Authorization is rechecked when delayed or scheduled commands execute; permission granted at enqueue time is not a permanent capability. Sensitive operations may require stronger controls such as explicit confirmation, approval, or separation of duties. Audit output must not leak secrets or protected resource details.
+التفويض بوابة إلزامية على مستوى المنصة عند كل حد من حدود التنفيذ.
 
-### 5.6 Conditional execution and preconditions
+يجب أن يستند القرار إلى هوية موثقة، وحالة الجلسة الحالية، والأدوار أو السمات، ونطاق المورد، ومخاطر الأمر، والسياسة المعتمدة. وينبغي أن يتضمن القرار السماح أو الرفض، ورمز السبب، وإصدار السياسة، ومصدر القرار القابل للتدقيق.
 
-Conditions are typed, bounded, side-effect-free predicates over declared inputs and observable state. The condition system must define evaluation semantics, missing-value behavior, operator compatibility, short-circuit rules, and versioning.
+يجب أن تفشل العملية مغلقة عند وجود هوية مجهولة أو دور غير صالح أو سياسة مفقودة أو جلسة منتهية أو ادعاءات مشوهة أو تعذر خدمة السياسات. كما يجب إعادة فحص التفويض عند تنفيذ الأوامر المؤجلة أو المجدولة؛ فالصلاحية التي كانت موجودة وقت الإضافة إلى الطابور لا تمنح حقاً دائماً بالتنفيذ.
 
-Preconditions are evaluated against a declared state/revision. If the relevant state changes before mutation, the command must revalidate or abort. Conditions must not execute arbitrary untrusted code, access undeclared resources, or mutate the world.
+قد تتطلب العمليات الحساسة ضوابط أقوى، مثل تأكيد صريح أو موافقة إضافية أو فصل الواجبات. ويجب ألا تكشف سجلات التدقيق الأسرار أو تفاصيل الموارد المحمية.
 
-### 5.7 Scheduling, queues, and dispatch
+### 5.6 التنفيذ الشرطي والشروط المسبقة
 
-Scheduling governs when accepted commands become eligible to run. It must support immediate and time-based execution, priorities with starvation controls, concurrency limits, ordering constraints, deadlines, cancellation, and graceful shutdown.
+الشروط عبارة عن تعبيرات منطقية محددة الأنواع، ومحدودة الموارد، وخالية من الآثار الجانبية، وتُقيّم على مدخلات وحالة معلنة. ويجب توثيق دلالات التقييم، والتعامل مع القيم المفقودة، وتوافق المعاملات، وقواعد الاختصار، وإصدارات الشروط.
 
-Queued work must have explicit lifecycle states and durable recovery semantics where persistence is promised. Dispatch must revalidate authorization, target validity, preconditions, and idempotency. Retry policies require bounded attempts, backoff with jitter where appropriate, retry classification, and a terminal outcome. A retry must reuse the logical idempotency identity and must not silently create a new operation.
+تُقيّم الشروط المسبقة وفق حالة أو إصدار معلن. وإذا تغيرت الحالة ذات الصلة قبل التعديل، فيجب إعادة التحقق أو إيقاف الأمر. ولا يجوز للشروط تنفيذ شيفرة غير موثوقة اعتباطية أو الوصول إلى موارد غير معلنة أو تعديل العالم.
 
-### 5.8 Transactional command execution
+### 5.7 الجدولة والطوابير وتوزيع التنفيذ
 
-The transaction coordinator defines the consistency boundary for multi-step commands.
+تحدد الجدولة متى يصبح الأمر المقبول مؤهلاً للتنفيذ. ويجب أن تدعم التنفيذ الفوري والمجدول زمنياً، والأولويات مع منع تجويع المهام، وحدود التوازي، وقيود الترتيب، والمواعيد النهائية، والإلغاء، والإيقاف المنظم.
 
-It must support prepare/validate, ordered effect application, commit, rollback, and compensation where domain APIs permit. It must record the transaction state and each completed effect so crash recovery can determine whether to resume, roll back, or compensate safely.
+يجب أن تكون لحالات العمل الموجود في الطابور دورة حياة صريحة، وأن تكون له دلالات تعافٍ دائمة عندما يُعلن أن التخزين دائم. وعند التوزيع، يعاد التحقق من التفويض وصلاحية الهدف والشروط المسبقة ومنع التكرار.
 
-Atomicity must never be claimed across systems that do not share a real transaction boundary. For those workflows, use explicit saga/compensation semantics, idempotent steps, durable progress, and a clear partial-completion result. Irreversible actions require explicit classification and policy.
+تحتاج سياسات إعادة المحاولة إلى حد أقصى للمحاولات، وتأخير متزايد مع عشوائية مناسبة عند الحاجة، وتصنيف للأخطاء القابلة وغير القابلة لإعادة المحاولة، ونتيجة نهائية واضحة. ويجب أن تستخدم المحاولة الجديدة هوية منع التكرار المنطقية نفسها، وألا تنشئ عملية جديدة خفية.
 
-### 5.9 Command history, audit, and replay
+### 5.8 تنفيذ الأوامر المعاملاتي
 
-History is an operational record, not the source of truth for domain state. Records should include command identity and version, actor/provenance, origin, target scope, timestamps, correlation/trace IDs, plan summary, policy decision reference, lifecycle transitions, result classification, and safe diagnostics.
+يحدد منسق المعاملات حدود الاتساق للأوامر متعددة الخطوات.
 
-History must support bounded retention, pagination, filtering, integrity checks, schema evolution, and privacy-aware redaction. Sensitive payloads and credentials must never be copied into logs by default.
+يجب أن يدعم، بحسب قدرات واجهات المجال، مراحل التحضير والتحقق، وتطبيق الآثار بترتيب معلوم، والاعتماد، والتراجع، والتعويض. كما يجب تسجيل حالة المعاملة وكل أثر اكتمل، حتى يتمكن التعافي بعد الانهيار من تحديد ما إذا كان ينبغي الاستكمال أو التراجع أو التعويض بأمان.
 
-Replay is not blind re-execution. It must distinguish diagnostic reconstruction, deterministic simulation, and actual re-execution. Actual replay requires authorization, compatibility checks, target revalidation, and idempotency/duplicate-effect protection. Undo is supported only where a command declares a valid inverse or compensation contract.
+لا يجوز ادعاء الذرية بين أنظمة لا تشترك فعلياً في حد معاملات واحد. في هذه الحالات يجب استخدام نمط سير عمل تعويضي صريح، وخطوات قابلة لمنع التكرار، وتقدم دائم، ونتيجة توضح أي آثار جزئية. ويجب تصنيف العمليات غير القابلة للعكس صراحة وإخضاعها للسياسة المناسبة.
 
-### 5.10 Automation orchestration
+### 5.9 سجل الأوامر والتدقيق وإعادة التشغيل
 
-Automation composes commands into governed workflows triggered manually, by schedules, or by trusted platform events.
+السجل التشغيلي ليس مصدر الحقيقة لحالة المجال؛ بل هو سجل يوضح ما جرى أثناء تنفيذ الأوامر.
 
-An automation definition must be versioned and validated, with explicit inputs, trigger conditions, permissions, dependencies, concurrency policy, retry policy, timeout, cancellation, and failure behavior. It must support dry-run/preview, bounded fan-out, loop and recursion limits, back-pressure, pause/resume, and safe disablement.
+ينبغي أن تتضمن السجلات هوية الأمر وإصداره، والجهة المنفذة ومصدر الطلب، ونطاق الهدف، والطوابع الزمنية، ومعرفات الارتباط والتتبع، وملخص الخطة، ومرجع قرار السياسة، وانتقالات دورة الحياة، وتصنيف النتيجة، والتشخيصات الآمنة.
 
-Automation must execute through the same command pipeline as interactive operations. It must not create a privileged bypass. Trigger deduplication and idempotency must prevent event storms or repeated delivery from duplicating effects.
+يجب أن يدعم السجل سياسة احتفاظ محدودة، وتقسيماً إلى صفحات، وترشيحاً، والتحقق من السلامة، وتطور المخططات، وإخفاء البيانات بما يحترم الخصوصية. ولا يجوز نسخ كلمات المرور أو الأسرار أو الحمولات الحساسة إلى السجلات افتراضياً.
 
-## 6. Cross-level integration contracts
+إعادة التشغيل ليست إعادة تنفيذ عمياء. يجب التمييز بين إعادة بناء تشخيصية، ومحاكاة حتمية، وإعادة تنفيذ فعلية. وتتطلب إعادة التنفيذ الفعلية تفويضاً جديداً، والتحقق من التوافق، وإعادة التحقق من الأهداف، والحماية من تكرار الآثار. ولا يدعم التراجع إلا إذا عرّف الأمر عملية عكسية أو عقد تعويض صالحاً.
 
-Level 11 is the highest control layer and consumes capabilities from lower levels through public, versioned interfaces.
+### 5.10 تنسيق الأتمتة
 
-- **Level 1 — Foundation:** jobs and task execution, event delivery, memory/resource governance, configuration, logging, tracing, dependency services, and runtime lifecycle.
-- **Level 2 — Project / Asset / Content:** project and asset commands, resource identity, import/export workflows, dependency-aware content operations, and persistence boundaries.
-- **Level 3 — 3D World / Scenes:** world-scoped targets, entity/component operations, scene lifecycle, snapshots, and scene transaction boundaries.
-- **Levels 4–9 — Creation and media systems:** domain commands for authoring, rendering, runtime, audio, video, and recording, each retaining ownership of its own domain semantics.
-- **Level 10 — Studio UI/UX:** presents command discovery, previews, confirmations, progress, cancellation, history, and diagnostics. UI state is not authorization and must not be treated as trusted execution context.
+تجمع الأتمتة الأوامر في مسارات عمل محكومة، ويمكن تشغيلها يدوياً أو وفق جدول أو استجابة لأحداث موثوقة من المنصة.
 
-All cross-level calls must use documented contracts, propagate cancellation and tracing, define error translation, and preserve ownership. Circular dependencies between Level 11 and lower levels are prohibited.
+يجب أن يكون تعريف الأتمتة ذا إصدار وقابلاً للتحقق، وأن يحدد المدخلات ومحفزات التشغيل وشروطها والصلاحيات والاعتماديات وسياسة التوازي وإعادة المحاولة والمهلة والإلغاء وسلوك الفشل.
 
-## 7. Security and trust model
+كما يجب أن يدعم المعاينة والتشغيل التجريبي، وحدود التفرع، وحدود الحلقات والاستدعاء المتكرر، والتحكم في ضغط التدفق، والإيقاف المؤقت والاستئناف والتعطيل الآمن.
 
-The control plane is a security boundary. It must enforce:
+يجب أن تنفذ الأتمتة عبر مسار الأوامر نفسه المستخدم في الطلبات التفاعلية، وألا تنشئ مساراً يتجاوز الأمن أو التفويض. كما يجب أن تمنع إزالة التكرار للمحفزات ومفاتيح منع التكرار تكرار الآثار الناتج عن تكرار تسليم الحدث أو اندفاع الأحداث.
 
-- authenticated actor identity and trusted origin;
-- authorization on enqueue and again at execution;
-- scope isolation across projects, worlds, sessions, and tenants where applicable;
-- least-privilege service identities for automation;
-- input/schema validation and bounded parsing;
-- protection against command injection, confused-deputy behavior, replay attacks, and duplicate delivery;
-- secret and personal-data redaction in history, traces, and error messages;
-- integrity protection for durable command and audit records;
-- rate limits, quotas, and denial-of-service resistance;
-- explicit policy for dangerous, destructive, irreversible, or externally visible actions.
+## 6. عقود التكامل مع المستويات الأخرى
 
-No serialized command, UI control, plugin payload, script, or automation definition is trusted merely because it originated inside the application.
+المستوى 11 هو طبقة التحكم العليا، ويستهلك قدرات المستويات الأدنى عبر واجهات عامة ذات إصدارات موثقة.
 
-## 8. Reliability, concurrency, and lifecycle
+- **المستوى 1 — الأساسيات:** تنفيذ المهام والوظائف، وتسليم الأحداث، وإدارة الذاكرة والموارد، والإعدادات، والتسجيل، والتتبع، والاعتماديات، ودورة حياة بيئة التشغيل.
+- **المستوى 2 — المشاريع والأصول وإدارة المحتوى:** أوامر المشاريع والأصول، وهوية الموارد، ومسارات استيراد وتصدير المحتوى، وعمليات المحتوى المعتمدة على الاعتماديات، وحدود التخزين.
+- **المستوى 3 — العالم ثلاثي الأبعاد والمشاهد:** الأهداف المقيدة بالعالم، وعمليات الكيانات والمكونات، ودورة حياة المشاهد، واللقطات، وحدود معاملات المشاهد.
+- **المستويات 4 إلى 9 — الإنشاء والوسائط:** أوامر المجال الخاصة بالتأليف والتصيير وبيئة التشغيل والصوت والفيديو والتسجيل، مع احتفاظ كل نظام بدلالات مجاله ومسؤولياته.
+- **المستوى 10 — واجهة الاستوديو وتجربة المستخدم:** عرض اكتشاف الأوامر ومعاينتها وتأكيدها ومتابعة تقدمها وإلغائها واستعراض سجلها وتشخيصاتها. ولا تمثل حالة الواجهة دليلاً على الصلاحيات ولا يجوز اعتبارها سياق تنفيذ موثوقاً.
 
-The system must define behavior for process shutdown, restart, storage failure, executor failure, dependency loss, event duplication, delayed acknowledgements, cancellation races, and partial external effects.
+يجب أن تستخدم جميع الاستدعاءات العابرة للمستويات عقوداً موثقة، وأن تنقل معلومات الإلغاء والتتبع، وأن تحدد كيفية ترجمة الأخطاء، وأن تحافظ على ملكية كل مجال لمسؤولياته. ويُمنع وجود اعتماد دائري بين المستوى 11 والمستويات الأدنى.
 
-Concurrency safety requires documented ownership and synchronization for registries, queues, histories, schedulers, and transaction state. Callbacks must not run while internal locks are held unless the contract explicitly guarantees safe reentrancy. Lock ordering and deadlock prevention must be documented.
+## 7. نموذج الأمن والثقة
 
-Durable workflows require atomic record updates, schema migration, corruption detection, recovery checkpoints, and failure-injection coverage. Resource exhaustion must produce bounded, typed failures rather than unbounded memory growth or silent truncation.
+طبقة التحكم حد أمني أساسي في المنصة، ويجب أن تفرض ما يلي:
 
-## 9. Observability and diagnostics
+- هوية موثقة للجهة المنفذة ومصدر موثوق للطلب.
+- التفويض عند قبول الأمر وإعادة التحقق منه وقت التنفيذ.
+- عزل النطاق بين المشاريع والعوالم والجلسات والمستأجرين عند انطباق ذلك.
+- هويات خدمات ذات أقل صلاحيات للأتمتة.
+- التحقق من المدخلات والمخططات وحدود تحليل البيانات.
+- الحماية من حقن الأوامر، وسوء استخدام صلاحيات الوسيط، وهجمات إعادة التشغيل، وتسليم العمليات المكررة.
+- إخفاء الأسرار والبيانات الشخصية في السجل والتتبع ورسائل الخطأ.
+- حماية سلامة سجلات الأوامر والتدقيق الدائمة.
+- حدود للمعدل والحصص ومقاومة استنزاف الموارد وهجمات حجب الخدمة.
+- سياسة صريحة للعمليات الخطرة أو التدميرية أو غير القابلة للعكس أو ذات الأثر الخارجي.
 
-Every command lifecycle must be traceable from acceptance to terminal outcome. Structured telemetry should expose:
+لا يصبح أي أمر متسلسل أو عنصر واجهة أو حمولة إضافة أو برنامج نصي أو تعريف أتمتة موثوقاً لمجرد أنه صدر من داخل التطبيق.
 
-- accepted/rejected counts and reason categories;
-- queue depth, wait time, execution duration, and concurrency;
-- authorization denials and policy version;
-- target-resolution outcomes;
-- dependency-plan size and failure reasons;
-- retries, timeouts, cancellations, rollbacks, and compensations;
-- recovery decisions and unresolved operations.
+## 8. الاعتمادية والتزامن ودورة الحياة
 
-Metrics must avoid high-cardinality sensitive labels. Logs must be structured and redacted. Diagnostics should explain what happened and why without disclosing protected data. Correlation IDs must propagate across jobs, events, and lower-level calls.
+يجب تحديد السلوك المتوقع عند إيقاف العملية وإعادة تشغيلها، وفشل التخزين أو منفذ المهام أو أحد الاعتماديات، وتكرار الأحداث، وتأخر الإقرارات، وسباقات الإلغاء، والآثار الخارجية الجزئية.
 
-## 10. Testing and verification requirements
+تتطلب سلامة التزامن توثيق ملكية البيانات وآليات المزامنة الخاصة بالسجلات والطوابير والمجدولات وحالة المعاملات. ويجب ألا تنفذ الاستدعاءات الراجعة أثناء الاحتفاظ بالأقفال الداخلية، إلا إذا كان العقد يضمن صراحة أمان إعادة الدخول. كما يجب توثيق ترتيب الأقفال ومنع حالات الجمود.
 
-Tests must prove behavior at the public contracts and at real integration boundaries. A test file's existence is not evidence of correctness.
+تحتاج مسارات العمل الدائمة إلى تحديثات سجلات ذرية، وترحيل للمخططات، واكتشاف التلف، ونقاط تحقق للتعافي، واختبارات لحقن الأعطال. ويجب أن يؤدي استنزاف الموارد إلى أخطاء محددة ومحدودة، لا إلى نمو غير محدود للذاكرة أو اقتطاع صامت للبيانات.
 
-Required suites include:
+## 9. الرصد والتشخيص
 
-| Suite | Required proof |
+يجب أن تكون دورة حياة كل أمر قابلة للتتبع من لحظة القبول حتى النتيجة النهائية. وينبغي أن تعرض القياسات التشغيلية، على الأقل:
+
+- أعداد الأوامر المقبولة والمرفوضة وتصنيفات أسباب الرفض.
+- عمق الطوابير وزمن الانتظار ومدة التنفيذ ومستوى التوازي.
+- حالات رفض التفويض وإصدار السياسة المستخدم.
+- نتائج حل الأهداف.
+- حجم خطط الاعتماديات وأسباب فشلها.
+- المحاولات المتكررة والمهل والإلغاءات وعمليات التراجع والتعويض.
+- قرارات التعافي والعمليات التي لم تُحسم بعد.
+
+يجب تجنب استخدام تسميات عالية التعددية أو حساسة في القياسات. وينبغي أن تكون السجلات منظمة ومنقحة من البيانات الحساسة. كما يجب أن تشرح التشخيصات ما حدث ولماذا دون كشف بيانات محمية. وينبغي نقل معرفات الارتباط عبر المهام والأحداث واستدعاءات الأنظمة الأدنى.
+
+## 10. متطلبات الاختبار والتحقق
+
+يجب أن تثبت الاختبارات السلوك عبر العقود العامة وحدود التكامل الحقيقية. وجود ملف اختبار لا يثبت صحة النظام.
+
+| مجموعة الاختبارات | ما يجب إثباته |
 |---|---|
-| Unit | schemas, registries, validation, selectors, policies, conditions, graph algorithms, state transitions |
-| Integration | real command pipeline through target resolution, authorization, planning, dispatch, and domain adapters |
-| Concurrency | simultaneous submissions, registry access, queue operations, cancellation races, lock safety |
-| Stress / Load | bounded resource use, throughput, queue pressure, large graphs, history retention |
-| Failure Recovery | crash points, restart, interrupted transactions, retry state, duplicate delivery, compensation |
-| Security | forged context, privilege escalation, cross-scope access, stale identity, malformed payloads, replay |
-| Determinism | stable plans, ordering, serialization, and replay under equivalent declared state |
-| Compatibility | persisted command versions, migrations, old records, unsupported schema behavior |
+| اختبارات الوحدة | المخططات والسجلات والتحقق والمحددات والسياسات والشروط وانتقالات الحالة وخوارزميات الرسوم البيانية |
+| اختبارات التكامل | مرور أمر حقيقي عبر المسار الكامل: حل الهدف والتفويض والتخطيط والتوزيع ومحولات المجال |
+| اختبارات التزامن | الطلبات المتزامنة، والوصول إلى السجلات، وعمليات الطوابير، وسباقات الإلغاء، وسلامة الأقفال |
+| اختبارات الضغط والحمل | حدود الموارد، ومعدل الإنجاز، وضغط الطوابير، والرسوم الكبيرة، والاحتفاظ بالسجل |
+| اختبارات الفشل والتعافي | نقاط الانهيار وإعادة التشغيل والمعاملات المقطوعة وحالة المحاولات والتسليم المكرر والتعويض |
+| اختبارات الأمن | السياق المزور، ورفع الصلاحيات، والوصول خارج النطاق، والهوية القديمة، والحمولات المشوهة، وإعادة التشغيل |
+| اختبارات الحتمية | استقرار الخطط والترتيب والتسلسل وإعادة التشغيل في ظل حالة معلنة متكافئة |
+| اختبارات التوافق | إصدارات الأوامر المخزنة والترحيل والسجلات القديمة والتعامل مع المخططات غير المدعومة |
 
-Tests must assert both positive and negative behavior, including that rejected commands produce no forbidden side effects. Integration tests must use actual adapters and real implementations, not success-shaped mocks that bypass the behavior under test. Failure tests should inject faults at defined lifecycle boundaries.
+يجب أن تثبت الاختبارات السلوك الصحيح والسلوك الرافض معاً، بما في ذلك عدم حدوث آثار جانبية ممنوعة عند رفض الأمر. ويجب أن تستخدم اختبارات التكامل المحولات والتنفيذات الحقيقية، لا محاكاة تعيد نجاحاً شكلياً وتتجاوز السلوك المراد اختباره. وينبغي حقن الأعطال عند حدود معلومة من دورة الحياة.
 
-## 11. Build, packaging, and developer experience
+## 11. البناء والتغليف وتجربة المطور
 
-The level must expose clear CMake targets and public include contracts. Each independently maintained module must declare its dependencies, compile features, test targets, and installation/export behavior. The top-level build must compose modules without duplicate target ownership or hidden source-path assumptions.
+يجب أن يوفر المستوى أهداف CMake واضحة وعقود تضمين عامة. وعلى كل وحدة مستقلة الصيانة أن تعلن اعتمادياتها وخصائص الترجمة وأهداف اختبارها وقواعد تثبيتها وتصديرها. كما يجب أن يركب البناء الرئيسي الوحدات دون تكرار ملكية الأهداف أو الاعتماد على مسارات مصادر مخفية.
 
-Public headers must be self-contained and installable. Consumers must be able to use supported exported targets without depending on private source directories. Optional capabilities must be explicitly gated and must not silently weaken security or correctness when disabled.
+يجب أن تكون الترويسات العامة مكتفية ذاتياً وقابلة للتثبيت. وينبغي أن يتمكن المستهلكون من استخدام الأهداف المصدرة والمدعومة دون الاعتماد على مجلدات المصدر الداخلية. ويجب الإعلان صراحة عن القدرات الاختيارية، وألا يؤدي تعطيلها بصمت إلى إضعاف الأمن أو الصحة المنطقية.
 
-Documentation must include architecture, lifecycle/state diagrams, API contracts, concurrency rules, persistence/recovery semantics, security assumptions, examples, and test instructions.
+ينبغي أن تتضمن الوثائق المعمارية مخططات البنية ودورة الحياة، وعقود الواجهات، وقواعد التزامن، ودلالات التخزين والتعافي، وافتراضات الأمن، وأمثلة الاستخدام، وتعليمات الاختبار.
 
-## 12. Production acceptance criteria
+## 12. معايير القبول الإنتاجي للمستوى
 
-Level 11 is production-ready only when all of the following are demonstrated:
+لا يُعد المستوى 11 جاهزاً للإنتاج إلا بعد إثبات جميع الشروط التالية:
 
-1. Every executable command passes through one governed lifecycle with no bypass path.
-2. Trusted identity and current authorization are enforced at execution time.
-3. Target resolution is scoped, ambiguity-safe, access-aware, and revalidated before mutation.
-4. Dependency plans are deterministic, validated, bounded, and explainable.
-5. Conditions and previews are side-effect-free.
-6. Scheduling provides bounded concurrency, cancellation, deadlines, and defined shutdown behavior.
-7. Retries are bounded and idempotent; durable work survives the documented failure model.
-8. Transactions provide truthful atomicity or explicit saga/compensation semantics.
-9. History and audit are durable where promised, privacy-aware, and sufficient to explain outcomes.
-10. Automation uses the same security and execution pipeline as interactive commands.
-11. Cross-level integrations use stable public contracts and preserve domain ownership.
-12. Unit, integration, concurrency, stress, failure-recovery, security, determinism, and compatibility evidence exists and is reproducible.
-13. Build/install/export behavior is verified for supported configurations.
-14. No capability is declared complete solely because a class, header, test file, README, or CMake target exists.
+1. مرور كل أمر قابل للتنفيذ عبر دورة حياة محكومة واحدة، دون وجود مسار تجاوز.
+2. فرض الهوية الموثوقة والتفويض الحالي عند التنفيذ.
+3. حل الأهداف ضمن نطاق محدد، مع معالجة الغموض والتحكم في الوصول وإعادة التحقق قبل التعديل.
+4. إنتاج خطط اعتماديات حتمية ومتحقق منها ومحدودة الموارد وقابلة للتفسير.
+5. خلو الشروط والمعاينات من الآثار الجانبية.
+6. توفير الجدولة لتوازٍ محدود وإلغاء ومواعيد نهائية وسلوك إيقاف محدد.
+7. كون إعادة المحاولة محدودة وآمنة من التكرار، مع بقاء الأعمال الدائمة بعد الأعطال التي تعلن المنصة قدرتها على التعافي منها.
+8. توفير المعاملات لذرية حقيقية أو دلالات صريحة للتعويض وسير العمل الجزئي.
+9. ديمومة السجل والتدقيق حيثما وُعد بذلك، مع احترام الخصوصية وكفاية المعلومات لتفسير النتائج.
+10. استخدام الأتمتة مسار الأمن والتنفيذ نفسه المستخدم للأوامر التفاعلية.
+11. اعتماد التكامل بين المستويات على عقود عامة مستقرة مع الحفاظ على ملكية كل مجال.
+12. وجود أدلة قابلة لإعادة الإنتاج لاختبارات الوحدة والتكامل والتزامن والضغط والفشل والتعافي والأمن والحتمية والتوافق.
+13. التحقق من البناء والتثبيت والتصدير في إعدادات البناء المدعومة.
+14. عدم إعلان أي قدرة مكتملة لمجرد وجود صنف أو ترويسة أو ملف اختبار أو README أو هدف CMake.
 
-## 13. Definition of done for every module
+## 13. تعريف اكتمال كل وحدة
 
-A module is complete only when it has:
+لا تُعد أي وحدة مكتملة إلا عند توفر جميع العناصر التالية:
 
-- a precise responsibility and explicit non-goals;
-- a stable public API and documented invariants;
-- a real implementation connected to its intended consumers;
-- validated error and lifecycle semantics;
-- bounded resource and concurrency behavior;
-- security and ownership rules;
-- CMake integration, installation/export rules where applicable;
-- meaningful tests across the failure modes relevant to its contract;
-- operational diagnostics and maintained documentation.
+- مسؤولية دقيقة وحدود واضحة لما لا يدخل ضمن نطاقها.
+- واجهة عامة مستقرة وثوابت سلوكية موثقة.
+- تنفيذ حقيقي متصل بالمستهلكين المقصودين.
+- دلالات صحيحة للأخطاء ودورة الحياة.
+- سلوك محدود الموارد والتزامن.
+- قواعد واضحة للأمن وملكية البيانات.
+- تكامل CMake وقواعد التثبيت والتصدير عند الاقتضاء.
+- اختبارات ذات معنى تغطي حالات الفشل المرتبطة بعقد الوحدة.
+- تشخيصات تشغيلية ووثائق محدثة.
 
-## 14. Architectural outcome
+## 14. النتيجة المعمارية المستهدفة
 
-When complete, Level 11 provides one coherent, secure, deterministic, and recoverable way to control GPlatform. Users and higher-level tools express intent; Level 11 validates that intent, proves that it is authorized and well-scoped, plans its effects, executes it under explicit guarantees, and records what actually happened.
+عند اكتماله، يوفر المستوى 11 طريقة واحدة متماسكة وآمنة وحتمية وقابلة للتعافي للتحكم في GPlatform. تعبّر الواجهات والمستخدمون والأدوات عن النية؛ ثم يتحقق المستوى من معناها وصلاحيتها ونطاقها، ويخطط آثارها، وينفذها وفق ضمانات معلنة، ويسجل ما حدث فعلياً.
 
-**The governing rule is simple: no command executes merely because it can be called. It executes only when its meaning, authority, target, preconditions, dependencies, and execution guarantees have all been established.**
+**القاعدة الحاكمة: لا يُنفذ أي أمر لمجرد أن استدعاءه ممكن؛ بل لا ينفذ إلا بعد إثبات معناه، وصلاحية منفذه، وصحة هدفه، وشروطه المسبقة، واعتمادياته، وضمانات تنفيذه.**
