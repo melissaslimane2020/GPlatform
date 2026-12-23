@@ -51,8 +51,8 @@ namespace GPlatform::Scene
             std::string description;
             std::vector<ResourceAccess> resources;
             std::size_t sourceOrder = 0;
-            bool effectsKnown = true;
-            bool parallelSafe = true;
+            bool effectsKnown = false;
+            bool parallelSafe = false;
         };
 
         struct Edge
