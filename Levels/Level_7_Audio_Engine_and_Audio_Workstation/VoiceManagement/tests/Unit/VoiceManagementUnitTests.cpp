@@ -1,5 +1,3 @@
-#pragma once
-
 // VoiceManagement-owned unit coverage for deterministic voice policy and
 // frame-clock contracts. These tests intentionally avoid opening an audio device.
 #include "GPlatform/Audio/AudioClock.hpp"
