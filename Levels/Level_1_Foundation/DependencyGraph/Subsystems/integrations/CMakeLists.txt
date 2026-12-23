@@ -38,4 +38,7 @@ if(GPLATFORM_BUILD_TESTS)
  endif()
  add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
  set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
+ add_subdirectory(
+     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/tests/Integration"
+     "${CMAKE_CURRENT_BINARY_DIR}/AudioSubsystemAdapterIntegrationTests")
 endif()
