@@ -123,5 +123,32 @@ int main()
         assert(!decision.allowed);
     }
 
+    {
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("KnownRoleOnly");
+        auto invalidRole = CommandPermissionContext{};
+        invalidRole.subjectId = "user.invalid-role";
+        invalidRole.role = static_cast<CommandRole>(0xff);
+        invalidRole.granted = CommandPermission::All;
+        invalidRole.allowedEntityIds = {entity};
+        const auto parsed = SceneCommandParser::Parse(L"rename name=MustRemain");
+        const auto decision = CommandPermissionEvaluator::Authorize(
+            parsed.commands, invalidRole, entity);
+        assert(!decision.allowed);
+        assert(decision.commandIndex == 0);
+        assert(scene.world.FindEntity(entity)->name == "KnownRoleOnly");
+    }
+
+    {
+        CommandPermissionContext unknownBits;
+        unknownBits.subjectId = "user.unknown-permission";
+        unknownBits.role = CommandRole::Viewer;
+        unknownBits.granted = static_cast<CommandPermission>(1u << 31);
+        const auto parsed = SceneCommandParser::Parse(L"rename name=MustRemain");
+        const auto decision = CommandPermissionEvaluator::Authorize(
+            parsed.commands, unknownBits, EntityId{1});
+        assert(!decision.allowed);
+    }
+
     return 0;
 }
