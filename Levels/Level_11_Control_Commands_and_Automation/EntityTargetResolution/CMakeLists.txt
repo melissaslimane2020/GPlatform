@@ -5,9 +5,16 @@
 add_library(GPlatformEntityTargetResolution INTERFACE)
 add_library(GPlatform::EntityTargetResolution ALIAS GPlatformEntityTargetResolution)
 target_include_directories(GPlatformEntityTargetResolution INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
+
+# Export the public resolver contract with Runtime so installed consumers do not
+# accidentally fall back to a private copy of target matching logic.
+install(TARGETS GPlatformEntityTargetResolution EXPORT GPlatformRuntimeTargets)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 
 if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformEntityTargetResolutionTests
