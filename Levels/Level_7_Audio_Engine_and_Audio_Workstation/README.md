@@ -1,156 +1,890 @@
-# Level 7 — Audio Engine and Audio Workstation
+# المستوى السابع — محرك الصوت ومحطة العمل الصوتية
+## المواصفة المعمارية المرجعية للمنظومة الصوتية الإنتاجية المستهدفة
 
-## Purpose and ownership boundary
+> **صفة هذه الوثيقة:** تحدد هذه الوثيقة ما يجب أن تكون عليه منظومة الصوت في GPlatform عند اكتمالها كمنتج احترافي متكامل. إنها مرجع معماري ووظيفي ومعيار قبول طويل الأمد، وليست تقريراً عن النواقص الحالية أو وصفاً لحالة التنفيذ. ورود قدرة هنا لا يعني أنها منفذة أو مختبرة أو مؤهلة على منصة بعينها؛ إثبات ذلك يتطلب الشيفرة والاختبارات والأدلة الفعلية.
 
-Level 7 is the single owner of GPlatform's audio domain. It owns audio execution, signal processing, mixing, voices, audio-specific automation, device recovery, audio quality diagnostics, and the platform-independent workstation session model.
+---
 
-The seven core audio systems are listed below. `Workstation/` is the additional System 90 project/session model, and `Integrations/` contains boundary adapters and product-level integration requirements; neither is counted as a core runtime audio system. These distinctions keep the seven-system inventory explicit without hiding real Level 7 modules.
+## 1. الهوية والرؤية
 
-A consumer level may submit requests, retain documented opaque handles or immutable snapshots, and consume results through published contracts. It must not create a competing audio engine, mixer, voice allocator, device manager, audio session authority, or audio resource registry.
+Level 7 هو المالك الوحيد لمجال الصوت في GPlatform. يجب أن يقدم منظومة متكاملة تجمع بين محرك صوت آني منخفض الكمون، ومعالجة رقمية احترافية للإشارات، وإدارة الأصوات، والمزج والتوجيه، والأتمتة الصوتية، والتعامل مع الأجهزة والتعافي منها، وتشخيص الجودة، وخدمات الصوت التي تستهلكها الألعاب والفيديو والتسجيل، ونموذج جلسات محطة عمل صوتية احترافية.
 
-## Seven core systems
+لا ينبغي اختزال هذا المستوى في تشغيل ملفات صوتية أو Mixer بسيط أو واجهة تسجيل. النتيجة النهائية المستهدفة هي منصة صوتية موثوقة تخدم ثلاثة أنماط متكاملة:
 
-| Core system | Canonical owner | Goal and responsibility | Build target / pattern | Direct dependencies |
-|---|---|---|---|---|
-| Audio engine and I/O | `Engine/` | Own engine initialization, playback/capture execution, stream/device interaction, timestamped capture packets, and the public audio service. | `GPlatformAudio` static library; C++20; platform backend selected by CMake; optional `GPlatformAudioScripting` shared C ABI and Android `GPlatformAndroidAudio`. | miniaudio headers; Foundation `MemoryResources`; `AudioDSP`; `AudioDeviceRecovery`; `AudioQualityDiagnostics`; native platform libraries. |
-| Audio DSP | `AudioDSP/` | Own reusable signal-processing primitives and DSP chain behavior. | `GPlatformAudioDSP` interface target; C++20; header-oriented module. | C++20 standard library; no engine or UI dependency. |
-| Audio mixing | `AudioMixing/` | Own mixer graph, buses, routing, sidechain, metering, gain flow, and mix/export operations. | `GPlatformAudioMixing` interface target; C++20; header-oriented module. | `GPlatform::AudioDSP`. |
-| Voice management | `VoiceManagement/` | Own voice/source allocation, concurrency limits, scheduling, stealing/virtualization policy, and voice lifecycle. | Source is compiled into `GPlatformAudio` from the VoiceManagement-owned translation unit; public engine header remains in this system's `include/` tree. | Audio engine private implementation context; Foundation audio memory contracts. |
+1. **Audio Runtime Engine:** تشغيل صوت الألعاب والتطبيقات والتجارب التفاعلية في الزمن الحقيقي، مع إدارة الأجهزة والأصوات والمزج والمؤثرات والمزامنة.
+2. **Audio Workstation (DAW):** بيئة إنتاج صوتي غير هدّامة تشمل التسجيل والتحرير والتأليف والمزج والمعالجة والإتقان والتصدير.
+3. **Audio Production and Integration Services:** خدمات صوتية موحدة تتيح للمستويات الأخرى استهلاك الصوت والتقاطه ومعالجته ومزامنته دون امتلاك محرك صوت أو Mixer أو مدير أجهزة موازٍ.
 
-| Audio automation | `AudioAutomation/` | Own audio parameter automation semantics and safe delivery to audio controls. | `GPlatformAudioAutomation` interface target; C++20; header-oriented module. | C++20 standard library; no global command scheduler ownership. |
-| Audio device recovery | `AudioDeviceRecovery/` | Own device-change/loss state, recovery decisions, retry/reconfiguration state, and structured recovery outcomes. | `GPlatformAudioDeviceRecovery` static library; C++20. | C++20 standard library; called by the engine through its public target. |
-| Audio quality diagnostics | `AudioQualityDiagnostics/` | Own audio-specific quality measurements and diagnostic reporting without putting heavyweight work on the real-time callback. | `GPlatformAudioQualityDiagnostics` static library; C++20. | C++20 standard library; engine consumes its public target. |
+**النتيجة النهائية:** يستطيع المطور تشغيل صوت اللعبة، ويستطيع مهندس الصوت إنشاء جلسة إنتاج متعددة المسارات وتسجيلها وتحريرها ومزجها وتصديرها، ويستطيع محرر الفيديو أو نظام تسجيل الشاشة طلب الخدمات الصوتية ومزامنتها، وكل ذلك باستخدام مجال صوت واحد وملكية واحدة وعقود مستقرة.
 
-The canonical public engine header is repository-relative at `Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/include/GPlatform/Audio/AudioEngine.hpp`; include it as `#include <GPlatform/Audio/AudioEngine.hpp>` through the VoiceManagement-owned public include root. No parallel root-level `include/` copy is part of the public API.
+## 2. موقع Level 7 في معمارية GPlatform
 
-The implementation translation unit is owned by **VoiceManagement (System 65)** at the exact repository-relative path `Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/src/Audio/AudioEngine.cpp`. Its CMake source reference is deliberately published by `VoiceManagement/CMakeLists.txt` through the `GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE` variable using CMake's `PARENT_SCOPE` mechanism; its value is `${CMAKE_CURRENT_LIST_DIR}/src/Audio/AudioEngine.cpp`. The Level 7 `Engine/CMakeLists.txt` consumes `${GPLATFORM_AUDIO_VOICE_MANAGEMENT_SOURCE}` in the `GPlatformAudio` static-library source list. This variable is a build-integration reference, not a transfer of source ownership: VoiceManagement remains the sole owner of the translation unit, while `GPlatformAudio` is the library target that compiles it. Do not add a duplicate source entry or create a second engine implementation.
+يعمل المستوى السابع فوق خدمات الأساس والمشروع والمحتوى، ويقدم خدماته للمستويات التي تحتاج إلى الصوت:
 
-### Supporting Level 7 modules
+- **Level 1 — Foundation:** يوفر الذاكرة والمهام والتزامن والإعدادات والسجلات والتتبع. يستخدم Level 7 هذه الخدمات وفق عقودها، ولا ينشئ بديلاً عاماً لها.
+- **Level 2 — Project, Asset and Content Management:** يملك هوية المشروع والأصول الدائمة والفهرسة والاعتماديات والاستيراد والطبخ. يملك Level 7 تفسير الأصول الصوتية وقت التشغيل ومعالجتها وتشغيلها ومخابئها العابرة.
+- **Level 6 — Game Runtime and Execution:** يملك دورة حياة المحرك والجلسة والإطار والمحاكاة والإدخال. يملك Level 7 دورة حياة محرك الصوت والتدفقات والساعة الصوتية والأصوات والمزج.
+- **Level 8 — Video Editing:** يملك الخط الزمني للفيديو والمقاطع والتركيب والمزامنة على مستوى مشروع الفيديو. يملك Level 7 معالجة الصوت والساعة الصوتية والتصيير الصوتي.
+- **Level 9 — Screen Recording:** يملك التقاط الشاشة وترميز الفيديو وتنسيق التسجيل والتحقق من الحاوية النهائية. يملك Level 7 التقاط الصوت وتدفقات PCM والطوابع الزمنية وحالة أجهزة الصوت.
+- **Level 10 — Studio Interface and UX:** يملك النوافذ والودجات والتفاعل والحالة المرئية وتركيب التطبيق. يملك Level 7 خدمات الصوت ونموذج جلسة Audio Workstation، لا Widgets أو إدارة النوافذ.
+- **Level 11 — Commands and Automation:** يملك الأوامر العابرة للمستويات والصلاحيات والتاريخ الدائم والجدولة العامة. يملك Level 7 دلالات أتمتة معاملات الصوت وتطبيقها بأمان.
 
-- **`Workstation/` (System 90):** owns the project-bound, platform-independent, non-destructive workstation session and workspace model, including serialization of workstation-specific session/workspace state under the project audio namespace. It consumes the canonical project identity and asset references from Level 2; it does not own project identity, the canonical asset registry, Studio widgets, or application composition.
-- **`Integrations/`:** contains audio-side adapters and the broader integration/product requirements. Adapters translate public contracts; they do not take ownership of the integrated domain.
-- **`DOC/`:** contains qualification and operational specifications. Documentation does not certify a backend, codec, plug-in format, or device as supported.
+قاعدة الملكية: المستهلك يملك سير عمله وبياناته الدائمة، وLevel 7 يملك سلوك الصوت وحالته التشغيلية. لا تنتقل الملكية بسبب التكامل أو استدعاء خدمة من مستوى آخر.
 
-## Ownership across levels
+## 3. النطاق والحدود الصارمة للملكية
 
-| Level | That level owns | Level 7 owns/provides |
+يمتلك Level 7 حصرياً:
+
+- دورة حياة Audio Engine وخط تشغيل الصوت.
+- عقود أجهزة الصوت والتدفقات الصوتية والالتقاط والتشغيل.
+- ساعة الصوت ومجالاتها وتحويلاتها وتعويض انجرافها.
+- PCM والصيغ الداخلية والتحويل والتحقق من المخازن.
+- DSP graphs والمؤثرات وخوارزميات المعالجة.
+- إدارة Voice/Source والتعدد الصوتي والأولوية والاستبدال.
+- Mixer graph والقنوات والحافلات والإرساليات والتوجيه والقياس.
+- Audio Automation ودلالات تسجيل وتشغيل الأتمتة.
+- اكتشاف فقد الأجهزة والتبديل والتعافي من الانقطاع.
+- قياسات الجودة الصوتية وتشخيصها.
+- نموذج جلسة ومساحة عمل Audio Workstation المستقل عن UI.
+- عقود التكامل الصوتي مع بقية المستويات.
+
+ولا يمتلك Level 7:
+- هوية المشروع أو سجل الأصول الدائم أو نظام استيراد الأصول العام.
+- دورة حياة اللعبة أو جلسة Runtime أو حلقة الإطار.
+- خط زمني للفيديو أو محرك تركيب الفيديو أو ترميز الشاشة.
+- واجهة Creator Studio أو واجهة Audio Mixer المرئية أو Widget Registry.
+- نظام الأوامر العامة أو سجل الأوامر أو الصلاحيات العابرة للمستويات.
+- إدارة النوافذ أو رسائل نظام التشغيل العامة.
+
+يجب ألا ينشئ أي مستوى آخر Audio Engine أو Mixer أو Voice Allocator أو Device Manager أو Audio Clock أو Audio Session Authority أو Audio Resource Registry منافساً. يجوز للمستويات الأخرى الاحتفاظ بمراجع معتمة أو لقطات ثابتة أو معرفات طلبات، ولا يجوز لها امتلاك الحالة الداخلية للصوت.
+
+## 4. خريطة الأنظمة والملكية
+
+تتضمن شجرة Level 7 سبعة أنظمة صوتية أساسية، إضافة إلى نموذج محطة العمل وطبقة التكاملات والوثائق المرجعية.
+
+| النظام | المسؤولية النهائية | الحد الفاصل |
 |---|---|---|
-| Level 1 — Foundation | Generic memory, threading, diagnostics and platform primitives. | Audio-specific behavior built on approved Foundation contracts. |
-| Level 2 — Project, assets and content | Project identity/persistence, canonical asset references, registry, import, metadata, dependency extraction, cooking and durable derived-asset records. | Runtime audio resource use, decoding/playback behavior, audio validation and transient runtime caches for content resolved by Level 2. |
-| Level 6 — Game runtime | Engine-wide lifecycle, game/session lifecycle, frame execution, input and subsystem orchestration. | Audio service lifecycle internals, audio clock/stream state, mixing, voices, DSP and device recovery. |
-| Level 8 — Video editing | Video timeline/clips, composition, synchronization policy and video/offline rendering orchestration. | Audio samples, audio rendering/mixing, audio clock anchors and offline audio rendering service. |
-| Level 9 — Screen recording | Screen capture, frame timing, recording orchestration, video encoding/muxing and final container validation. | Audio capture stream, PCM format/timestamps, audio device status and recovery. |
-| Level 10 — Studio | Windows, widgets, interaction/presentation state and application composition. | Workstation session/workspace model and audio services through public APIs. |
-| Level 11 — Commands and automation | Cross-level permissions, dependency graph, durable command history, transactional execution and scheduling. | Typed audio operations, audio-specific automation semantics and safe parameter application. |
+| \`Engine/\` | محرك الصوت وواجهته العامة والتنفيذ الآني والتشغيل والالتقاط والتعامل مع التدفقات والأجهزة | لا يملك دورة حياة التطبيق أو واجهة DAW |
+| \`AudioDSP/\` | صيغ PCM والتحويلات وعقد المعالجة والمؤثرات وسلاسل DSP وتبادل الرسوم البيانية | لا يملك الأجهزة أو واجهة المستخدم أو المشروع |
+| \`AudioMixing/\` | الرسم البياني للمزج والقنوات والحافلات والتوجيه والإرساليات وSidechain والقياسات والتصيير الصوتي | لا يملك سجل الأصول أو خط الفيديو |
+| \`VoiceManagement/\` | تخصيص الأصوات ومصادر التشغيل والحدود والتوقيت والأولوية والاستبدال ودورة حياة Voice | لا يملك جلسة اللعبة أو المشهد |
+| \`AudioAutomation/\` | مسارات الأتمتة الزمنية ونقاطها واستيفاؤها وتسجيلها وتطبيقها على معاملات الصوت | لا يملك المجدول العام أو DSP نفسه |
+| \`AudioDeviceRecovery/\` | حالة الأجهزة والتدفقات والتغيير والفقد وإعادة التهيئة والتعافي | لا ينفذ إعادة فتح الجهاز داخل callback |
+| \`AudioQualityDiagnostics/\` | قياسات جودة الإشارة والتوقيت والكمون والانقطاعات والتقارير | لا ينفذ تحليلاً ثقيلاً في المسار الآني |
+| \`Workstation/\` | نموذج جلسة ومساحة عمل Audio Workstation غير هدّام ومستقل عن الواجهة | لا يملك Widgets أو تركيب التطبيق أو سجل الأصول |
+| \`Integrations/\` | محولات وعقود الربط مع الأنظمة الأخرى والمنتجات | لا تنشئ مصدراً ثانياً للحقيقة |
+| \`DOC/\` | مواصفات الساعة والتزامن والأجهزة والخصوصية والتأهيل والتشغيل | الوثائق لا تثبت التنفيذ أو التأهيل |
 
-The consumer owns its workflow and persistent data model; Level 7 owns audio behavior and runtime audio state. The normative call direction, timebase, lifetime, threading, failure, and verification rules are in [INTEGRATION_CONTRACTS.md](INTEGRATION_CONTRACTS.md).
+تظل ملكية واجهة AudioEngine العامة ومصدر تنفيذها وفق العقد المنشور في وثائق VoiceManagement وCMake الخاص بالمستوى. لا تنشأ نسخة ثانية من واجهة المحرك أو مصدر تنفيذه لتسهيل تكامل مستهلك.
 
-## Dependency and real-time rules
+## 5. المبادئ الهندسية الحاكمة
 
-- The Level 7 root `CMakeLists.txt` is the only build entry point for these systems. It adds the system directories in dependency order; do not configure a child system as an independent repository project.
-- The principal dependency path is `AudioMixing -> AudioDSP`; `Engine -> AudioDSP + AudioDeviceRecovery + AudioQualityDiagnostics + Foundation MemoryResources`. Voice management is compiled as part of the engine implementation, not as a second engine library.
-- `Workstation` is a separate static library and does not make the audio engine depend on Studio UI or project-storage internals.
-- Consumers link exported targets (`GPlatform::Audio`, `GPlatform::AudioDSP`, `GPlatform::AudioMixing`, `GPlatform::AudioDeviceRecovery`, `GPlatform::AudioQualityDiagnostics`, `GPlatform::AudioWorkstation`, and the applicable automation target) and use owner-published include roots. They must not include private source paths or copy public headers.
-- Level 7 must not depend on consumer-level implementations. Cross-level target dependencies must remain acyclic.
-- Real-time callbacks must not perform file/network I/O, UI work, device discovery, command scheduling, blocking waits, unbounded allocation, or graph compilation. Control changes and expensive preparation use bounded non-blocking handoffs; queue-full and failure behavior must be observable.
-- Voice-command overflow policy is explicit: normal updates are rejected with `QueueFull`/`QueueContended`; `Stop` uses a separately bounded reserved lane and is merged by a publication-safe sequence with normal commands. Reserved-lane saturation is also rejected and counted. Mute/group-mute operations are synchronous control-plane calls, while shutdown closes admission and reports pending command cancellation. See `INTEGRATION_CONTRACTS.md` for the normative policy and diagnostics.
-- Durable project identity remains a Level 2 concern. Runtime handles are scoped to their engine/context and must not be persisted as asset identifiers.
+1. **Real-Time First:** يجب أن تبقى معالجة الصوت ضمن مهلة كل كتلة صوتية، مستقلة عن بطء الواجهة أو التخزين أو الشبكة.
+2. **No Blocking in Callback:** لا أقفال حاجبة أو انتظار futures أو ملفات أو شبكات أو اكتشاف أجهزة أو تحميل أصول أو تخصيص غير محدود داخل المسار الآني.
+3. **One Audio Authority:** محرك واحد وساعة صوت واحدة وملكية واحدة للأجهزة والأصوات والمزج.
+4. **Control/Data Separation:** عمليات التحكم والبناء والتخصيص الثقيل تتم خارج callback ثم تُنشر بأمان عند حدود كتلة صوتية.
+5. **Bounded Everything:** طوابير ومخازن وموارد وحدود أصوات وعمليات استعادة ذات سعة وسياسة معلنتين.
+6. **No Silent Loss:** رفض الأوامر أو تأجيلها أو إلغاؤها أو إسقاطها يجب أن يكون نتيجة صريحة قابلة للرصد.
+7. **Non-Destructive Production:** تحرير الجلسات لا يعدل ملفات المصدر الأصلية إلا بطلب صريح وموثق.
+8. **Clock Clarity:** كل طابع زمني يحدد مجاله ووحدته ومصدره وتحويله.
+9. **Ownership by Contract:** كل تكامل يحدد المالك والمستهلك والعمر والخيط والزمن والفشل والإصدار والاختبار.
+10. **Device Independence:** منطق الصوت لا يعتمد على نوع جهاز أو نظام تشغيل محدد.
+11. **Quality by Evidence:** لا إعلان لدعم منصة أو Codec أو Plug-in أو جهاز دون تأهيل واختبارات وأدلة.
+12. **Reproducibility:** إعدادات الجلسة والمعالجة والتصدير قابلة للحفظ وإعادة الإنتاج.
+13. **Privacy by Design:** الالتقاط الحي يتطلب نية مستخدم واضحة وصلاحية منصة سارية وحالة مرئية.
+14. **Failure Isolation:** فقد جهاز أو تعطل إضافة أو فشل تحليل لا ينبغي أن يفسد المشروع أو يوقف كل المجال الصوتي.
+15. **No False Completion:** وجود ملف أو Target أو واجهة لا يثبت القدرة التشغيلية.
 
-## Build and test commands
+## 6. المعمارية الطبقية
 
-Run from the repository root with an installed C++20 toolchain, CMake, and the repository-configured vcpkg toolchain. The vcpkg manifest and baseline pin miniaudio to 0.11.26; CMake rejects system/developer-local headers and verifies the version macros. Follow [DOC/MINIAUDIO_DEPENDENCY_POLICY.md](DOC/MINIAUDIO_DEPENDENCY_POLICY.md) for the reproducible restore command and update procedure. Use an out-of-source build directory.
+تتكون المنظومة من طبقات منطقية متعاونة:
 
-### Standalone, cross-platform audio build with tests
+1. **Platform Audio Adapters:** مهايئات WASAPI/CoreAudio/AAudio/PipeWire/ALSA وغيرها عند تأهيلها.
+2. **Device and Stream Boundary:** اكتشاف الأجهزة والتفاوض على الصيغ وفتح التدفقات وإغلاقها وإشعاراتها.
+3. **Audio Engine Core:** إدارة دورة الحياة والساعة والمخازن والـcallbacks والجدولة.
+4. **Voice and Source Runtime:** إنشاء مصادر الصوت وإدارتها وتخصيصها والتحكم فيها.
+5. **Audio Graph and DSP:** بناء الرسوم البيانية وتقييمها ومعالجة PCM.
+6. **Mixing and Automation:** التوجيه والمزج وتطبيق التغيرات الزمنية.
+7. **Capture and Recording Services:** التقاط PCM وتسليمه إلى مسارات الكتابة غير الآنية.
+8. **Workstation Domain Model:** الجلسات والمسارات والمقاطع والتحرير والإعدادات غير الهدامة.
+9. **Diagnostics and Recovery:** الصحة والقياس والتعافي والتقارير.
+10. **Integration Facades:** واجهات آمنة للمستويات المستهلكة.
 
-```sh
-cmake -S . -B build/audio \
-  -DGPLATFORM_AUDIO_ONLY_BUILD=ON \
-  -DGPLATFORM_BUILD_TESTS=ON \
-  -DGPLATFORM_AUDIO_BUILD_TESTS=ON
-cmake --build build/audio --config Release --parallel
-ctest --test-dir build/audio -C Release --output-on-failure
-```
+يجب ألا تتسرب أنواع SDK الأصلية أو مقابض الأجهزة أو تفاصيل miniaudio أو تفاصيل واجهة المستخدم إلى العقود العامة العابرة للمستويات.
 
-The audio-only profile configures Level 7 without the Windows editor/player, renderer, or Level 6 runtime. The repository root enforces this boundary at configure time: it rejects renderer/runtime/Studio subdirectories and known runtime/editor targets if they enter the audio-only build graph. This is the recommended first verification path for audio changes. To build without tests, set `GPLATFORM_BUILD_TESTS=OFF` and `GPLATFORM_AUDIO_BUILD_TESTS=OFF`.
+## 7. Audio Engine — المحرك الصوتي الأساسي
 
-With audio tests enabled, CTest first runs `GPlatform.AudioMiniaudioDependencyPolicy`, which verifies that an arbitrary developer-local include path and a mismatched miniaudio version are rejected at configure time. It then runs `GPlatform.AudioCMakeGeneratorMatrix`. It discovers the host generators whose native tools are installed and performs a fresh audio-only configure, build, install, and isolated external-consumer configure/build/run for each detected generator. The matrix covers Ninja and Ninja Multi-Config, Unix Makefiles, NMake/MinGW Makefiles, Visual Studio 17 2022, and Xcode when each is available on the host; the generator used for the parent build is always included. A missing generator tool is not reported as a pass.
+يجب أن يقدم المحرك خدمة صوتية عامة قابلة للتهيئة والتشغيل والإيقاف وإعادة التهيئة، مع فصل واضح بين التحكم والتنفيذ الآني.
 
-For an Android NDK configuration with `GPLATFORM_BUILD_TESTS=ON`, CTest registers `GPlatform.AudioAndroidCMakeGeneratorMatrix`. It reconfigures and builds the native Android graph with each detected NDK-compatible generator (Ninja and the host make generator, plus the parent generator), installs the native audio package, checks the exported Android target and public/transitive headers, then configures and builds the independent consumer with the same NDK toolchain, ABI, platform level, and STL. The cross-compiled consumer is deliberately not executed on the desktop host.
+### 7.1 دورة حياة المحرك
 
-### Focused test selection
+يجب أن تكون دورة الحياة آلة حالات صريحة، مثل:
 
-After configuring with both test options enabled, run the core suites by CTest name:
+- Uninitialized
+- Configuring
+- Initializing
+- Ready
+- Starting
+- Running
+- Interrupted
+- Recovering
+- Stopping
+- Stopped
+- Failed
+- Disposed
 
-```sh
-ctest --test-dir build/audio -C Release --output-on-failure \
-  -R 'GPlatform\.(AudioStandalone|AudioCaptureContract|AudioDeviceBackendContract|AudioDSP|AudioMixing|AudioAutomation|AudioDeviceRecovery|AudioQualityDiagnostics)'
-```
+كل انتقال له شروط ونتيجة وأخطاء معلنة. لا يُسمح بانتقالات غير قانونية أو بإعلان Ready قبل اكتمال المتطلبات الإلزامية.
 
-Run the workstation session/workspace suites separately:
+### 7.2 التهيئة المعاملاتية
 
-```sh
-ctest --test-dir build/audio -C Release --output-on-failure \
-  -R 'GPlatform\.AudioWorkstation(Session|Workspace)'
-```
+- التحقق من إعدادات المحرك وقدرات المنصة والصيغ المطلوبة.
+- إنشاء موارد التحكم والموارد الآنية قبل بدء التدفق.
+- تهيئة مخازن PCM والمخططات والساعة.
+- فتح الجهاز وفق سياسة اختيار واضحة.
+- التحقق من الصيغة الفعلية المتفاوض عليها.
+- ربط callback بعد اكتمال جميع الموارد التي يحتاجها.
+- نشر حالة التشغيل بعد نجاح جميع الخطوات.
+- عند الفشل، تنفيذ rollback بترتيب عكسي وتحرير الموارد المكتملة فقط.
 
-The seven core system test ownership is:
+### 7.3 تنفيذ الكتلة الصوتية
 
-| System | CTest test | Notes |
+يجب أن تكون معالجة كل كتلة محددة الحدود والوقت والذاكرة. يتعين على المحرك:
+- قراءة مدخلات PCM أو مصادر الصوت الجاهزة.
+- تنفيذ الأوامر المقبولة وفق ترتيبها.
+- تقييم الأصوات والمزج وDSP.
+- كتابة المخارج بالقنوات والصيغة المطلوبة.
+- ملء الجزء غير المنتج بالصمت عند الضرورة بدلاً من تسليم بيانات غير صالحة.
+- تحديث عدادات محدودة الكلفة.
+- نشر الأحداث التشخيصية عبر handoff محدود وغير حاجب.
+
+لا يقوم callback بفتح ملف أو تحميل عينة أو بناء Graph أو إعادة فتح جهاز أو استدعاء UI.
+
+### 7.4 التشغيل والإيقاف
+
+- Start وStop وPause وResume عمليات ذات نتائج محددة.
+- الإيقاف يغلق قبول الأوامر الجديدة قبل تفكيك الطوابير.
+- يجب انتظار انتهاء callbacks قبل تحرير الحالة التي تستخدمها.
+- الإغلاق المتكرر آمن ولا يحرر الموارد مرتين.
+- تُسجل الأوامر المقبولة التي أُلغيت أثناء الإغلاق، ولا تُعرض على أنها نُفذت.
+- لا يؤدي فشل جهاز الخرج إلى إتلاف الرسم البياني أو حالة الأصوات إن كان الاحتفاظ بها ممكناً وآمناً.
+
+## 8. Real-Time Audio — الزمن الحقيقي والكمون
+
+يجب أن يلتزم المسار الآني بميزانية زمنية مشتقة من حجم الكتلة ومعدل العينات:
+
+\[
+T_{\mathrm{block}}=\frac{N_{\mathrm{frames}}}{f_s}
+\]
+
+حيث \(N_{\mathrm{frames}}\) عدد الإطارات الصوتية في الكتلة و\(f_s\) معدل العينات.
+
+المتطلبات:
+- دعم معدلات العينات والصيغ والقنوات التي تؤهلها المنصة فعلياً.
+- أحجام مخازن قابلة للضبط وفق الجهاز وحالة الاستخدام.
+- قياس زمن callback ووقت DSP والـunderruns والـoverruns.
+- دعم التشغيل منخفض الكمون والتسجيل والمراقبة المباشرة.
+- منع التخصيصات غير المحدودة في المسار الآني.
+- تحديد سلوك الصمت أو التجاوز عند عدم توفر البيانات.
+- عدم الخلط بين latency المعلن من النظام والكمون المقاس end-to-end.
+- اختبار أسوأ حالة، لا المتوسط فقط.
+- الحفاظ على جودة الإشارة عند تغيير حجم الكتلة أو الجهاز.
+
+لا توضع أرقام أداء عالمية غير قابلة للتحقق؛ تُحدد ميزانيات لكل منصة وجهاز مرجعي وتثبت بالقياس.
+
+## 9. الساعة الصوتية ومجالات الزمن
+
+يجب أن تكون الساعة الصوتية مرجعاً موحداً لكل ما يحدث داخل مجال الصوت. ويجب التمييز بين:
+
+- **Audio Sample Time:** موضع العينة داخل تدفق أو خط صوتي.
+- **Audio Frame Time:** موضع إطار صوتي متعدد القنوات.
+- **Device Clock:** الساعة التي يفرضها الجهاز الفعلي.
+- **Engine Audio Clock:** الزمن المنطقي المستقر لمحرك الصوت.
+- **Monotonic Host Time:** ساعة النظام الرتيبة المستخدمة لربط الأحداث.
+- **Musical Time:** الزمن الموسيقي المعبر عنه بالنبضات والـtempo والميزان.
+- **Video/Presentation Time:** زمن الفيديو أو الإطار الذي يملكه مستوى الفيديو/التسجيل.
+
+كل Timestamp يجب أن يحمل المجال والوحدة ومعدل العينات أو مرجع الساعة. لا يجوز تمرير رقم زمني مجرد دون سياق.
+
+### 9.1 الانجراف والمزامنة
+
+- اكتشاف فرق السرعة بين أجهزة الإدخال والإخراج المستقلة.
+- تقدير Clock Drift دون قفزات غير مسموعة.
+- استخدام resampling أو تعويض مناسب عند الحاجة.
+- عدم افتراض تزامن ساعتين لمجرد تساوي معدل العينات الاسمي.
+- توثيق تحويلات الزمن ومصدرها ودقتها.
+- اختبار الانجراف على جلسات طويلة وأجهزة فعلية.
+- الحفاظ على استمرارية Audio Clock عند إعادة فتح endpoint متى كان ذلك ممكناً، مع توثيق أي discontinuity.
+
+## 10. PCM والصيغ والتحويل
+
+يجب أن تمتلك المنظومة عقد PCM صريحاً يحدد:
+- Sample format وbit depth.
+- Sample rate.
+- Channel count وchannel layout.
+- Interleaved أو planar.
+- Frame count وbuffer size.
+- Alignment وstride.
+- Valid byte range.
+- Ownership وlifetime.
+- Timestamp وclock domain.
+- Silence representation.
+- قواعد التحقق من overflow وNaN وInfinity.
+
+يجب دعم تحويلات دقيقة ومختبرة بين الصيغ ومعدلات العينات وتخطيطات القنوات، مع تجنب التحويلات المتكررة غير الضرورية. يجب تحديد سياسة clipping وheadroom وdither عند التحويل إلى صيغ صحيحة. لا يُسمح باعتبار وجود decoder أو مكتبة خارجية دليلاً على دعم صيغة دون اختبار corpus فعلي.
+
+## 11. AudioDSP — المعالجة الرقمية للإشارات
+
+يجب أن يكون AudioDSP قلباً حسابياً مستقلاً عن الجهاز والواجهة والمشروع، قابلاً للاستخدام في الزمن الحقيقي وOffline Render.
+
+### 11.1 نموذج المعالجة
+
+- عقد DSP ذات مدخلات ومخرجات وصيغ معلنة.
+- سلاسل ورسوم بيانية قابلة للتحقق قبل نشرها.
+- فصل إعداد العقدة عن تنفيذها في callback.
+- إعداد مسبق للذاكرة والحالة ومخازن التأخير.
+- نشر ذري للتغييرات عند حدود كتلة آمنة.
+- رفض الرسم غير الصالح دون استبدال الرسم العامل.
+- دعم mono/stereo/multichannel حسب العقد.
+- إدارة latency لكل عقدة وتعويض التأخير حيث يلزم.
+- استقرار عددي وحماية من NaN/Infinity والتراكم غير المحدود.
+- تنفيذ حتمي حيث تسمح الخوارزمية والعتاد بذلك.
+
+### 11.2 عائلات المعالجة المستهدفة
+
+- Gain وPan وBalance.
+- Filters: Low-pass وHigh-pass وBand-pass وNotch وParametric EQ.
+- Dynamics: Compressor وLimiter وGate وExpander وTransient Shaper.
+- Time-based: Delay وEcho وReverb وChorus وFlanger وPhaser.
+- Pitch وTime Stretch وPitch Shift.
+- Distortion وSaturation وOverdrive.
+- Modulation وEnvelope وLFO.
+- Noise reduction عند دعم خوارزمية واختبارها.
+- Spatial processing وBinaural/HRTF عند التأهيل.
+- Metering وAnalysis nodes.
+
+يجب أن يكون لكل مؤثر نطاق معاملات ووحدات واستجابة انتقال وتكلفة CPU وlatency وسياسة reset موثقة.
+
+### 11.3 Real-Time وOffline
+
+يجب أن تدعم الخوارزميات المناسبة مساري التنفيذ:
+- Real-Time لمعالجة التدفق الحي ضمن ميزانية callback.
+- Offline Render لمعالجة الملفات والجلسات دون قيود زمن callback.
+
+لا يجوز استدعاء عمليات الملفات أو التصدير من مسار callback. يجب أن تتطابق نتائج المسارين ضمن حدود دقة معلنة ومختبرة.
+
+## 12. AudioMixing — المزج والتوجيه
+
+يجب أن يكون Mixer احترافياً قائماً على رسم بياني واضح، لا مجموعة مستويات صوت مستقلة.
+
+### 12.1 أنواع الناقلات
+
+- Track.
+- Group/Bus.
+- Aux Return.
+- Sidechain input.
+- Master.
+- Monitor/Control Room عند دعم المنتج لها.
+
+### 12.2 مسار الإشارة
+
+يجب تحديد ترتيب Gain وPan وInsert Effects وSends وFader وMetering لكل نوع ناقل. ويجب أن تكون نقاط الإرسال قبل الخافض أو بعده وفق نموذج صريح. يجب منع دورات التوجيه والتحقق من وصول المسارات إلى وجهات صحيحة.
+
+### 12.3 خصائص المزج
+
+- Gain وPan وMute وSolo.
+- Solo-safe وMute groups عند الحاجة.
+- Sends وReturns متعددة.
+- Sidechain routing.
+- Grouping وVCA-style control إذا دعم المنتج ذلك.
+- Headroom عائم داخلياً وعدم القص قبل نقطة الخرج المقصودة.
+- Metering للـPeak وRMS وTrue Peak وClipping.
+- إدارة latency compensation.
+- حفظ واستعادة إعدادات الرسم البياني.
+- تحديثات ذرية لا توقف callback ولا تحرر الرسم المستخدم من خيط الصوت.
+
+### 12.4 التصدير والمقاييس
+
+يجب فصل القياس اللحظي عن تحليل الملف النهائي. دعم LUFS/LRA وTrue Peak وEBU R128 وITU-R BS.1770 وأي معيار آخر يجب أن يُثبت بخوارزميات مرجعية واختبارات مطابقة. لا يجوز الإعلان عن معيار قياس لمجرد وجود Peak أو RMS meter.
+
+## 13. VoiceManagement — الأصوات ومصادر التشغيل
+
+يجب أن يدير النظام دورة حياة كل Voice من الطلب حتى الإيقاف والتحرير.
+
+- حالات Voice واضحة: Pending، Scheduled، Playing، Paused، Releasing، Stopped، Stolen، Failed.
+- هوية ثابتة لا تعتمد على عنوان ذاكرة.
+- handles ذات جيل وسياق لمنع استخدام مراجع قديمة.
+- حدود تعدد صوتي على مستوى المحرك والمجموعة والفئة والمصدر.
+- سياسات أولوية قابلة للتفسير.
+- Virtualization للأصوات التي لا تحتاج معالجة كاملة عند دعمها.
+- Voice Stealing مع انتقالات تمنع النقرات.
+- معالجة أوامر Play/Pause/Stop/Volume/Pitch/Position.
+- جدولة دقيقة مرتبطة بساعة الصوت.
+- دعم أصوات عينات ومصادر مولدة وآلات افتراضية.
+- فصل مسار التحكم عن تحديثات الصوت.
+- قياسات للعدد النشط والمرفوض والمستبدل والمؤجل.
+
+### 13.1 الطوابير والضغط
+
+كل طابور أوامر محدود السعة. يجب تعريف نتيجة صريحة لكل فئة أمر عند QueueFull أو QueueContended. لا يعني قبول الأمر تنفيذه فوراً؛ يجب التمييز بين Submitted وAccepted وExecuted وRejected وCancelled. يجب أن يكون لأوامر الإيقاف الحرجة مسار محمي محدود السعة، مع ترتيب نشر لا يخرق ترتيب الأوامر المنطقي. امتلاء المسار المحمي نفسه يظل فشلاً معلناً لا إسقاطاً صامتاً.
+
+## 14. AudioAutomation — الأتمتة الصوتية
+
+يجب أن يتيح النظام تعريف مسارات زمنية للتحكم في أي معلمة صوتية معلنة.
+
+- مسارات أتمتة مرتبطة بمعرفات أهداف مستقرة.
+- نقاط زمنية مرتبة ودقيقة.
+- وحدات وقيم وحدود معلنة.
+- استيفاء Step وLinear وCurves وأنواع أخرى موثقة.
+- أوضاع Read وWrite وTouch وLatch حيث تلائم المنتج.
+- تسجيل حركة المعاملات وإعادة تشغيلها.
+- ربط الزمن الموسيقي بالزمن الصوتي.
+- تطبيق معاملات سلس وخالٍ من النقرات.
+- تجميع الأحداث وتجهيزها خارج callback.
+- منع المعاملات غير الصالحة أو خارج النطاق.
+- دعم Undo/Redo عبر نموذج التحرير المالك.
+- اختبار الحواف الزمنية والانتقالات وتغير Tempo.
+
+لا تصبح AudioAutomation مجدول أوامر عاماً، ولا تنقل إدارة الجلسة أو الواجهة إليها.
+
+## 15. الالتقاط والتسجيل الصوتي
+
+يجب أن يقدم Level 7 خدمة التقاط مستقلة عن المنتج المستهلك، مع فصل الميكروفون عن Loopback/system audio.
+
+### 15.1 Capture Pipeline
+
+- اختيار مصدر الإدخال صراحة.
+- التفاوض على معدل العينات والقنوات والصيغة.
+- إرجاع PCM مع Timestamp وclock domain.
+- كشف فقد العينات والانقطاع وإعادة الاتصال.
+- مخازن محدودة وسياسة backpressure.
+- تسليم البيانات إلى Writer غير آني.
+- الحفاظ على ترتيب الحزم والطوابع الزمنية.
+- إظهار حالة المصدر الفعلية لا حالة الطلب فقط.
+- عدم الكتابة إلى المشروع أو الشبكة دون إجراء منتج صريح.
+
+### 15.2 Recording Integrity
+
+- تسجيل متعدد القنوات عند دعم الجهاز.
+- قياس dropouts وoverruns وunderruns.
+- كتابة آمنة مع إغلاق الملف والتحقق من اكتماله.
+- استعادة أو تمييز الملفات غير المكتملة بعد الانقطاع.
+- عدم الادعاء بنجاح التسجيل إذا لم تُحفظ البيانات.
+- اختبار جلسات طويلة وأحجام ملفات كبيرة.
+- التحقق من الملف الناتج بقراءته وتحليل metadata والمدة وعدد العينات.
+
+## 16. AudioDeviceRecovery — الأجهزة والتعافي
+
+يجب أن يتعامل النظام مع دورة حياة الجهاز كعملية تحكم منفصلة عن callback.
+
+### 16.1 الحالات والأحداث
+
+- Device Discovered / Removed.
+- Default Device Changed.
+- Stream Started / Stopped.
+- Device Invalidated.
+- Format Negotiation Failed.
+- Permission Denied / Revoked.
+- Application Interrupted.
+- System Suspended / Resumed.
+- Driver Reset.
+- Device Reconnected.
+
+### 16.2 سياسة التعافي
+
+- callbacks والإشعارات الأصلية تنشر طلب تعافٍ فقط.
+- خيط تحكم متسلسل يتولى إيقاف التدفق وإغلاقه وإعادة فتحه.
+- لا يعاد استخدام native handle مبطل.
+- Retry محدود مع backoff وسبب قابل للرصد.
+- لا تغيير صامت إلى جهاز أو صيغة أخرى.
+- الحفاظ على Mixer Graph والأصوات متى أمكن.
+- إعادة بناء endpoint دون تحرير موارد لا تتطلب ذلك.
+- عدم استئناف التشغيل قبل التحقق من صلاحية الموارد.
+- فصل Permission Denied عن Unplug أو transient failure.
+- إبلاغ المستهلك بحالة الاستعادة ونتيجتها.
+
+يجب اختبار فقد الجهاز وإعادته وتبديل Bluetooth وUSB وتغيير sample rate وsleep/wake وserver restart على الأجهزة الفعلية المؤهلة.
+
+## 17. AudioQualityDiagnostics — الجودة والتشخيص
+
+يجب أن يقدم النظام قياسات موضوعية قابلة للتفسير، دون أن يغير الإشارة أو يثقل المسار الآني.
+
+### 17.1 القياسات
+
+- Peak وRMS وTrue Peak.
+- Clipping وNaN/Infinity.
+- Underrun وOverrun وDropout.
+- Callback duration وdeadline misses.
+- Buffer depth وqueue saturation.
+- Latency وclock drift.
+- Channel imbalance وunexpected silence.
+- Noise/frequency analysis عند تشغيل تحليل مناسب.
+- Loudness metrics عند تنفيذ معاييرها وتأهيلها.
+- Device state وrecovery attempts.
+- Voice counts وstealing/virtualization.
+- DSP graph CPU and latency cost.
+
+### 17.2 قواعد القياس
+
+- لا تخصيص غير محدود أو IO أو انتظار داخل callback.
+- نقل القياسات عبر مخازن محدودة.
+- لكل مقياس وحدة ومجال زمني ومصدر وصلاحية.
+- التمييز بين القياس الخام والتنبيه والحكم.
+- لا تُرسل عينات صوتية خاصة إلى Logs أو Crash Reports أو Telemetry.
+- تعطل لوحة التشخيص لا يوقف المحرك.
+- تقارير قابلة للتصدير وإعادة إنتاج السيناريو.
+
+## 18. Audio Workstation — محطة العمل الصوتية
+
+يجب أن يكون Workstation منتج DAW حقيقياً، لا نافذة Mixer أو مجموعة أدوات تسجيل. يمتلك المستوى نموذج الجلسة ومساحة العمل وبيانات التحرير الصوتية، بينما تظل الواجهة المرئية في Level 10.
+
+### 18.1 نموذج المشروع والجلسة
+
+- Sessions متعددة مستقلة.
+- معرفات ثابتة وإصدارات Schema.
+- إعدادات Sample Rate وTempo وTime Signature.
+- Tracks وGroups وAux وMaster.
+- Clips/Regions وSource references.
+- Markers وRanges وLoop regions.
+- إعدادات الأجهزة والمراقبة.
+- Automation lanes.
+- Plugin/Effect state عند دعمها.
+- بيانات Undo/Redo وRecovery.
+- روابط أصول مستقرة عبر Level 2.
+
+يجب أن تكون الجلسة غير هدّامة: المقاطع تشير إلى مصادرها وتحدد source-in/source-out وtimeline-start والسرعة والتحويلات، ولا تكتب فوق المصدر الأصلي بسبب التحرير العادي.
+
+### 18.2 المسارات والتحرير
+
+يجب أن يدعم المنتج النهائي:
+- Audio Tracks متعددة القنوات.
+- Bus/Group/Aux/Return/Master.
+- تسجيل عدة مسارات بالتزامن حسب قدرات الأجهزة.
+- قص ونسخ ولصق وتقسيم ودمج ونقل وتكرار المقاطع.
+- Trim وSlip وRipple وفق أوضاع واضحة.
+- Fade In/Out وCrossfade.
+- Time Stretch وPitch Shift عند التأهيل.
+- Snap/Grid/Markers وSelection ranges.
+- Waveform display وPeak cache.
+- تحرير دقيق بالعينة والزمن الموسيقي.
+- Undo/Redo معاملاتياً.
+- Non-destructive source preservation.
+
+### 18.3 MIDI والتأليف
+
+يجب أن تكون بنية MIDI مستقلة ومتكاملة عند اعتمادها في نطاق المنتج:
+- MIDI tracks وclips وevents.
+- Note On/Off وvelocity وcontrollers.
+- Piano Roll وQuantization وHumanization.
+- Tempo maps وtime signatures.
+- أدوات افتراضية ومصادر صوتية.
+- مزامنة MIDI مع Audio Clock.
+- إدارة latency والتأخير التعويضي.
+- استيراد وتصدير ملفات MIDI بعد اختبار التوافق.
+
+لا يُعلن دعم MIDI أو الآلات الافتراضية لمجرد وجود نوع بيانات أو واجهة غير متصلة بمسار الصوت.
+
+### 18.4 Mixer Workspace
+
+يجب أن يقدم مساحة مزج احترافية منفصلة عن واجهة Creator Studio، مع قنوات وحافلات وإرساليات وInsert chains وmeters وautomation وmonitoring. واجهة Audio Mixer تستهلك نموذج Workstation وخدمات Level 7، ولا تملك محرك مزج خاصاً بها.
+
+### 18.5 Effects and Plugin Ecosystem
+
+يجب أن يدعم النظام مؤثرات داخلية أولاً، ثم صيغ الإضافات الخارجية فقط بعد بناء Host حقيقي يحدد:
+- ABI/API وإصداراتها.
+- اكتشاف الإضافات وبياناتها.
+- تحميلها وعزلها.
+- إدارة الذاكرة والخيوط.
+- تمرير Audio/MIDI/Automation.
+- تعويض الكمون.
+- حفظ واستعادة الحالة.
+- حماية المحرك من التعطل.
+- التحقق من الترخيص والتوزيع.
+- اختبارات توافق ومجموعة إضافات مرجعية.
+
+لا يُعلن دعم VST3 أو CLAP أو LV2 أو Audio Unit قبل وجود تنفيذ Host فعلي واختبارات ABI والعزل والتوافق. وجود DSP داخلي لا يعني وجود Plug-in Host.
+
+### 18.6 Mastering and Delivery
+
+يجب أن يدعم مسار الإتقان:
+- سلسلة معالجة مستقلة قابلة للحفظ.
+- Metering مرجعي.
+- Loudness وTrue Peak وفق المعايير المعلنة.
+- Dither للصيغ الصحيحة عند الحاجة.
+- Export presets موثقة.
+- WAV/PCM وصيغ أخرى بعد تأهيل كل Encoder.
+- Metadata وBWF/iXML عند دعمها.
+- Render offline قابل للتكرار.
+- تقرير بالمواصفات والمدة والذروة والجهارة والملف الناتج.
+- إعادة فتح الملف والتحقق منه بعد التصدير.
+
+## 19. الفصل بين Audio Workstation وCreator Studio
+
+هذا الفصل إلزامي على مستوى المنتج والبنية والحالة:
+
+- Creator Studio يملك واجهة تحرير الفيديو ومساحة عمل المونتاج المرئي.
+- Audio Workstation/Audio Mixer يملك واجهة ومساحة عمل تحرير الصوت.
+- لا دمج مرئي بين الواجهتين في Workspace واحد.
+- لا مشاركة عرضية لحالة التحرير أو Timeline أو Selection أو Undo stack.
+- لا يملك Creator Studio مسارات Mixer أو Voices أو DSP أو Audio Session State.
+- يمكن لـ Creator Studio طلب خدمات Level 7 عبر عقود عامة: تشغيل/إيقاف/تصدير/معاينة/تسليم PCM أو Audio Render وفق صلاحيات واضحة.
+- يظل لكل منتج سياق جلسة وUndo/Redo وحفظ مستقل.
+- لا يعني التكامل الصوتي أن Audio Mixer يصبح تبويباً داخلياً في Creator Studio أو أن Creator Studio يتحول إلى مالك للصوت.
+
+## 20. Workstation Domain Model مقابل واجهة المستخدم
+
+يجب أن يبقى نموذج Workstation قابلاً للاستخدام دون Windows UI أو Widgets أو Studio runtime.
+
+- النموذج يملك session/workspace data وعقود التحرير.
+- الواجهة تملك التفاعل والرسم وحالة الأدوات المرئية.
+- الأصول الدائمة تظل في Level 2.
+- حفظ حالة Workstation يكون ضمن مساحة بيانات المشروع المخصصة للصوت وبعقود Level 2.
+- لا تُخزن مقابض الأجهزة أو pointers أو handles الآنية كهوية دائمة.
+- لا تنفذ عمليات UI داخل callback.
+- لا تتسرب أنواع الودجات إلى مكتبات الصوت الأساسية.
+
+## 21. الحفظ والاستعادة والاعتمادية
+
+يجب ألا يكون حفظ الجلسة مجرد كتابة ملف واحد دون ضمانات.
+
+- Schema versioning وmigration.
+- حفظ ذري أو transactional وفق عقد التخزين.
+- منع استبدال جلسة صالحة بملف جزئي.
+- نسخ احتياطية أو journal عند الحاجة.
+- Autosave غير حاجب للمسار الآني.
+- استعادة آخر حالة سليمة.
+- تمييز ملفات الوسائط المفقودة أو المعدلة.
+- استعادة إعدادات الأجهزة دون افتراض بقاء الجهاز نفسه.
+- حفظ إعدادات المؤثرات والأتمتة والروابط.
+- التعامل مع توقف الطاقة أو انهيار التطبيق.
+- تقارير توضح ما تم استعادته وما تعذر.
+- عدم إعلان نجاح الحفظ قبل تأكيد التخزين والتحقق.
+
+## 22. إدارة الموارد والملكية والعمر
+
+كل مورد صوتي يجب أن تكون له هوية ومالك وعمر محدد:
+
+- ملفات المصدر وأصول المشروع: Level 2.
+- مخازن PCM العابرة: Level 7.
+- Voices ومصادر التشغيل: VoiceManagement.
+- عقد DSP وحالتها: AudioDSP.
+- Graph المزج: AudioMixing.
+- جلسة التحرير: Workstation.
+- مقابض الأجهزة: Device Backend/Engine.
+- قياسات الجودة: AudioQualityDiagnostics.
+
+يجب استخدام handles أو معرفات ذات سياق وجيل حيث يلزم، ومنع استخدام handle بعد إبطال الجلسة أو المحرك. يجب ألا يحدث تحرير لمورد ما زال callback يستخدمه. وتكون إدارة cache والذاكرة والتحميل والإخلاء محدودة وقابلة للقياس.
+
+## 23. التزامن وملكية الخيوط
+
+يجب تحديد خيوط التنفيذ لكل واجهة:
+
+- **Audio Callback Thread:** معالجة محدودة deterministic قدر الإمكان، بلا IO أو قفل حاجب أو تخصيص غير محدود.
+- **Control Thread:** تهيئة المحرك وتغيير الأجهزة وبناء الرسوم ونشرها.
+- **Capture/Writer Thread:** استلام PCM وكتابة الملفات وإدارة أخطاء التخزين.
+- **Analysis Threads:** التحليل والقياس الثقيل وبناء waveform peaks.
+- **UI Thread:** التفاعل والعرض فقط.
+- **Background Workers:** تحميل الأصول وفك الترميز المسبق والتصدير والنسخ الاحتياطي.
+
+يجب أن تكون الطوابير محدودة السعة، مع سياسة backpressure لكل فئة أوامر. لا تستدعى callbacks خارجية أثناء الاحتفاظ بقفل داخلي طويل. يجب اختبار shutdown أثناء نشاط المنتجين والمستهلكين، وإلغاء المهام، وانعدام deadlock وdata races وuse-after-free.
+
+## 24. الخصوصية وأذونات الميكروفون والالتقاط
+
+الميكروفون مستشعر حساس يتحكم به المستخدم. يجب التمييز بين:
+- نية المستخدم لبدء ميزة تحتاج الميكروفون.
+- تفويض نظام التشغيل.
+- فتح Capture Stream فعلياً.
+- الاحتفاظ بالتسجيل في ملف أو مشروع.
+- إرسال البيانات إلى عملية أخرى أو شبكة.
+- System Audio Loopback، وهو ليس Microphone Capture.
+
+القواعد:
+1. لا تفعيل ضمني عند تشغيل التطبيق أو تحميل المشروع.
+2. طلب الإذن عند إجراء المستخدم لميزة تتطلب الالتقاط.
+3. فحص الإذن الحالي قبل كل جلسة التقاط.
+4. الفشل المغلق عند الرفض أو السحب أو عدم اليقين.
+5. إيقاف التدفق وإبطال الجلسة فور سحب الإذن.
+6. مؤشر مرئي يعكس حالة التدفق الفعلية وزر إيقاف واضح.
+7. لا حفظ أو رفع أو إرسال للعينات دون إجراء صريح وبيان الوجهة.
+8. لا تسجيل عينات PCM في Logs أو تقارير الأعطال.
+9. لا طلب صلاحيات غير لازمة.
+10. لا اعتبار وجود جهاز أو نجاح Playback موافقة على Microphone Capture.
+
+يجب أن تتولى مهايئات المنصة مصافحة الصلاحيات، بينما يملك Level 7 دورة التقاط الصوت. المنتج المستهلك يملك شرح الإجراء وتدفق تجربة المستخدم.
+
+## 25. المنصات ومهايئات الأجهزة والتأهيل
+
+يجب أن يكون Backend الصوت مستقلاً عن الواجهة العامة، مع مهايئات لكل منصة مؤهلة.
+
+مجالات التأهيل المستهدفة:
+- Windows: WASAPI shared، وexclusive عند تقديمه كميزة معلنة.
+- macOS/iOS: CoreAudio وفق دعم المنتج.
+- Android: AAudio، مع fallback موثق عند الحاجة.
+- Linux: PipeWire/ALSA أو مسارات أخرى حسب التوزيعات المدعومة.
+
+هذه أهداف تأهيل وليست إعلان دعم تلقائي. لكل منصة يجب تسجيل:
+- إصدار OS والمعمارية.
+- Compiler/toolchain.
+- backend المختار فعلياً.
+- اسم الجهاز/المشغل وإصداره.
+- sample rates والقنوات والصيغ المدعومة.
+- negotiated format وbuffer frames.
+- latency المقدر والمقاس.
+- نتائج Input وOutput وFull Duplex.
+- Hot-plug وdevice switch وsleep/resume.
+- permission denial/revocation.
+- اختبار soak طويل.
+- تقارير الأداء والأعطال.
+
+يجب فصل الحالات: Implemented، Buildable، Runtime Tested، Hardware Tested، Qualified. غياب الدليل يعني Not Qualified.
+
+## 26. صيغ الوسائط والترميز
+
+يجب أن تكون صيغ الإدخال والإخراج محددة في Format Manifest يوضح:
+- الحاوية والـCodec.
+- Decoder/Encoder الفعلي.
+- sample formats ومعدلات العينات والقنوات.
+- metadata المدعومة.
+- القيود المعروفة.
+- الترخيص والحقوق.
+- corpus الاختبارات.
+- نتائج round-trip وquality tests.
+
+يجب اختبار WAV/PCM على الأقل كمسار أساسي، وأي صيغة إضافية مثل FLAC أو MP3 أو AAC أو Opus يجب أن تخضع لتأهيل منفصل. لا يعني دعم Decoder دعم Encoder أو العكس. ولا يعني وجود مكتبة صوتية دعم كل الصيغ التي يمكن للمكتبة نظرياً التعامل معها.
+
+## 27. الأمن وسلامة المدخلات
+
+يجب التعامل مع ملفات الصوت والـmetadata والإضافات والجلسات على أنها بيانات قد تكون تالفة أو غير موثوقة.
+
+- التحقق من أطوال الملفات ومعدلات العينات والقنوات وأحجام المخازن.
+- حماية من integer overflow وout-of-bounds.
+- حدود للذاكرة والمدة وعدد القنوات.
+- رفض قيم NaN/Infinity في المعاملات غير المسموح بها.
+- عدم الثقة بمسارات الملفات أو أسماء الأجهزة القادمة من مدخل خارجي.
+- عزل Plug-ins عند دعمها.
+- عدم تحميل شيفرة أو موارد غير موثوقة دون تحقق.
+- عدم كشف المسارات المحلية أو الأسرار في تقارير الإنتاج.
+- مراجعة تراخيص Codecs وSDKs والإضافات.
+- اختبار fuzzing لصيغ الملفات والـmetadata والـschemas.
+
+## 28. التكاملات العابرة للمستويات
+
+كل تكامل يجب أن يوثق المالك والمستهلك والواجهة والعمر والخيط والساعة والفشل والإصدار والاختبارات. العقود التفصيلية في \`INTEGRATION_CONTRACTS.md\` هي المرجع الملزم.
+
+| المستوى المستهلك | ما يقدمه Level 7 | ما يبقى مملوكاً للمستهلك |
 |---|---|---|
-| Engine | `GPlatform.AudioStandalone`, `GPlatform.AudioCaptureContract`, `GPlatform.AudioDeviceBackendContract` | Playback conformance, capture behavior, and the platform-neutral device backend lifecycle contract; the standalone suite also exercises engine/voice behavior. |
-| AudioDSP | `GPlatform.AudioDSP` | DSP chain tests. |
-| AudioMixing | `GPlatform.AudioMixing` | Mixer graph/routing tests. |
-| VoiceManagement | `GPlatform.AudioStandalone` | Voice behavior is compiled into the engine translation unit and verified through engine tests; it has no separate CMake test executable today. |
-| AudioAutomation | `GPlatform.AudioAutomation` | Automation behavior tests. |
-| AudioDeviceRecovery | `GPlatform.AudioDeviceRecovery` | Recovery state and lifecycle tests. |
-| AudioQualityDiagnostics | `GPlatform.AudioQualityDiagnostics` | Quality metric and diagnostic tests. |
+| Level 2 | تحليل/تشغيل/تحويل صوتي واستخدام الأصول الصوتية المحلولة | هوية الأصول والمشروع والاعتماديات الدائمة |
+| Level 6 | أصوات اللعبة والمزج والمؤثرات والتوقيت الصوتي والتقاط عند السماح | دورة حياة المحرك والجلسة والإطار والمحاكاة |
+| Level 8 | Audio render وPCM وclock anchors وخدمات المزامنة | Timeline الفيديو والمقاطع والتركيب وسياسة مشروع الفيديو |
+| Level 9 | Microphone/System Audio capture وPCM timestamps وحالة الجهاز | Screen capture وترميز الفيديو والمكساج النهائي والتحقق من الحاوية |
+| Level 10 | نموذج Workstation وخدمات الصوت العامة | Widgets والنوافذ وحالة الواجهة وتركيب التطبيق |
+| Level 11 | أوامر صوتية typed ودلالات Audio Automation | الصلاحيات والأوامر العامة والتاريخ الدائم والجدولة العابرة للمستويات |
 
-Workstation tests are `GPlatform.AudioWorkstationSession` and `GPlatform.AudioWorkstationWorkspace`. Do not claim a test exists for a system unless its target is actually registered by the relevant CMake configuration.
+### 28.1 قواعد Level 6
 
-### Full Windows product build
+Level 6 لا ينشئ Audio Engine أو Mixer أو Audio Clock خاصاً به. يرسل أحداث اللعب وأوامر الصوت عبر API Level 7. يجب أن تحدد كل رسالة توقيتها وسياقها وعمرها وسلوكها عند إيقاف الجلسة.
 
-The full editor/player configuration is Windows 10/11 x64 only. Configure from the repository root with the repository's supported dependency/toolchain setup and `-DGPLATFORM_BUILD_TESTS=ON`, then build and run CTest from that same out-of-source build directory. The standalone audio profile above is the portable Level 7-specific command and should not be replaced with an unverified platform-specific claim.
+### 28.2 قواعد Level 8
 
-## Platform and support qualification
+Level 8 يملك Timeline الفيديو ومقاطع الفيديو وعمليات التركيب. Level 7 يملك معالجة الصوت. عند ربط Clip صوتي بخط فيديو يجب أن تكون source-in/source-out وtimeline-start وplayback-rate وclock conversion معلنة. يجب أن يدعم الصوت Offline Render ومزامنة Preview دون نقل ملكية Mixer أو Audio Clock إلى Level 8.
 
-The presence of a platform branch or successful compilation is not proof of runtime or hardware support. Use [DOC/PLATFORM_QUALIFICATION.md](DOC/PLATFORM_QUALIFICATION.md) to record exact OS, architecture, compiler, dependency, backend, device/driver, negotiated stream format, test corpus, and evidence.
+### 28.3 قواعد Level 9
 
-In particular:
-- Windows, Apple, Android and Unix build/link paths are not automatically qualified hardware backends.
-- The current Android path must not be described as AAudio-qualified; the qualification document records the OpenSL ES path as partial and physical-device evidence as missing.
-- Do not advertise codec/container support based only on miniaudio being present. Decoder and encoder support are separate and require a format manifest and test corpus.
-- Do not advertise VST3, CLAP, LV2 or Audio Unit hosting unless an actual host/ABI and its isolation tests exist.
-- Accessibility and performance claims require the documented assistive-technology and benchmark evidence.
+Level 9 يملك التقاط الشاشة وإطارات الفيديو وترميزها وتغليف MP4 والتحقق النهائي. Level 7 يملك التقاط الصوت وتدفقات PCM والطوابع الزمنية. يجب ألا يُعتبر نجاح التقاط الفيديو دليلاً على نجاح الصوت أو تزامنه. يجب اختبار الانجراف وفقد العينات ومطابقة بداية ونهاية التدفقين.
 
-## Native backend assessment
+### 28.4 قواعد Level 10
 
-- [Modern native audio backend assessment and qualification gate](DOC/NATIVE_AUDIO_BACKEND_ASSESSMENT.md)
+واجهة Audio Mixer/Workstation مستقلة بصرياً ومعمارياً عن واجهة Creator Studio. يسمح باستدعاء خدمات الصوت، ولا يسمح بدمج Workspace أو مشاركة Selection/Undo/Session State أو امتلاك UI لحالة المحرك.
 
-## Related contracts and documents
+### 28.5 قواعد Level 11
 
-- [Cross-level ownership and integration contracts](INTEGRATION_CONTRACTS.md)
-- [Audio thread ownership and execution contract](DOC/THREAD_OWNERSHIP.md)
-- [Audio integration product requirements](Integrations/README.md)
-- [Device, format, plug-in, accessibility and performance qualification](DOC/PLATFORM_QUALIFICATION.md)
-- [miniaudio dependency, licensing, supported backends and update policy](DOC/MINIAUDIO_DEPENDENCY_POLICY.md)
-- [Platform-neutral audio device backend contract](DOC/AUDIO_DEVICE_BACKEND_CONTRACT.md)
-- [Complete audio lifecycle state machines, allowed transitions, invalidation and failure semantics](DOC/AUDIO_STATE_MACHINE.md)
-- [Audio source-file failure, truncation, mutation and decoder-recovery policy](DOC/AUDIO_SOURCE_FILE_FAILURE_POLICY.md)
-- [Third-party miniaudio license notice](../../ThirdPartyNotices/miniaudio-LICENSE.txt)
+أوامر الصوت تمر عبر واجهات typed ذات صلاحيات واضحة. Level 7 يفسر الأوامر الصوتية ويطبقها؛ Level 11 يظل مالك نظام الأوامر العامة والتاريخ والتفويض.
 
-## Verification and change acceptance
+## 29. الأداء والجودة
 
-For every change, verify the owning system's unit tests, public API and CMake dependency direction. For cross-level changes, also verify the relevant integration contract: provider/consumer, data authority, public surface, lifetime, thread rules, timebase, failure/cancellation, capability/version behavior and integration tests.
+يجب وضع ميزانيات محددة لكل منصة واستخدام:
+- callback deadline وworst-case processing time.
+- end-to-end latency.
+- CPU لكل كتلة ولكل DSP node.
+- peak memory وallocation rate.
+- underrun/overrun/dropout rate.
+- queue depth وqueue-full frequency.
+- عدد Voices النشطة والافتراضية.
+- زمن بناء Graph ونشره.
+- زمن التعافي بعد فقد جهاز.
+- جودة إعادة أخذ العينات.
+- قياسات loudness وtrue peak عند اعتمادها.
+- استهلاك الطاقة والحرارة على المحمول.
 
-A documentation update is not evidence that implementation or hardware qualification is complete. Record what was actually built, executed and qualified; never convert an unrun test or an untested platform into a passing claim.
+يجب قياس هذه المؤشرات على أجهزة مرجعية معلنة، مع build/configuration ثابتين ونتائج قابلة لإعادة الإنتاج. يجب ألا تخفي أنظمة التشخيص التراجع أو تحوله إلى متوسطات مضللة.
 
-## Microphone permissions and privacy
+## 30. استراتيجية الاختبارات المطلوبة
 
-The normative cross-platform policy is [DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md](DOC/MICROPHONE_PERMISSION_AND_PRIVACY.md). It defines just-in-time user intent, OS authorization, fail-closed denial/revocation handling, visible capture state, data minimization, and the platform support gate. Current implementation status is intentionally explicit: `Engine/AudioCaptureStream` provides Windows/WASAPI capture only; macOS, iOS, Android, Linux and Web microphone providers and their native permission handshakes are not implemented. Android playback support is not microphone-capture support. `AudioCaptureStream::Start` opens a stream and does not display a permission prompt, so callers must enforce the documented authorization flow before calling it.
+وجود ملفات اختبار أو CTest target لا يثبت أن السلوك صحيح. يجب أن تكون الاختبارات قابلة للتشغيل، حقيقية، وتتحقق من نتائج PCM والتوقيت والحالة والموارد.
 
+### 30.1 Unit Tests
+- دورة حياة المحرك والـVoice والـDevice.
+- PCM validation والتحويل وإعادة أخذ العينات.
+- DSP nodes والرسوم البيانية والاستقرار العددي.
+- Mixing routing ومنع الدورات وheadroom.
+- Automation interpolation والحدود الزمنية.
+- Clock conversion وdrift compensation.
+- Queue ordering وoverflow وcancellation.
+- Recovery state machine وretry/backoff.
+- Diagnostics metrics وصلاحية البيانات.
+- Workstation session serialization وmigration.
 
-## Runtime safety contracts
+### 30.2 Audio Signal Tests
+- RMS/Peak/True Peak مقابل مراجع معروفة.
+- Silence وDC وimpulse وsine sweep وnoise.
+- clipping وNaN/Infinity.
+- channel routing وphase/polarity.
+- gain accuracy وpan law.
+- frequency response وfilter response.
+- compressor/limiter envelope.
+- resampling quality وaliasing.
+- fades/crossfades وعدم وجود clicks.
+- export decode/round-trip والتحقق من metadata.
 
-- [Audio handle ownership, concurrency, and engine lifetime](DOC/AUDIO_HANDLE_OWNERSHIP_AND_LIFETIME.md)
-- [Voice priority, audibility, protected voices and deterministic stealing policy](DOC/VOICE_PRIORITY_AUDIBILITY_AND_STEALING_POLICY.md)
-- [Voice concurrency scopes, multi-rule conflict resolution and live policy changes](DOC/AUDIO_CONCURRENCY_POLICY.md)
+### 30.3 Integration Tests
+- Engine مع Device Backend حقيقي أو fake deterministic.
+- Engine مع VoiceManagement وDSP وMixing.
+- Workstation session إلى Preview ثم Offline Render.
+- Automation إلى معامل DSP في الزمن الصحيح.
+- Capture إلى Writer ثم إعادة فتح الملف والتحقق منه.
+- Device recovery مع الحفاظ على graph والـvoices عند الإمكان.
+- Level 6 gameplay event إلى صوت مسموع/نتيجة PCM.
+- Level 8 timeline إلى Audio Render متزامن.
+- Level 9 capture إلى ملف متعدد الوسائط متحقق منه.
+- Level 10 Workspace منفصل مع خدمات المحرك.
+- Level 2 asset resolution إلى تشغيل فعلي.
+
+### 30.4 Concurrency Tests
+- Stop/Shutdown أثناء وجود Producers.
+- تبديل الجهاز أثناء نشاط callbacks.
+- نشر Graph أثناء تشغيل Graph قديم.
+- إنهاء جلسة مع أوامر معلقة.
+- Capture وWriter تحت ضغط التخزين.
+- Automation updates بالتزامن مع callback.
+- إلغاء تحميل مصدر أثناء استخدامه.
+- التأكد من غياب deadlocks وdata races وuse-after-free.
+
+### 30.5 Failure Recovery Tests
+- فقد جهاز الإخراج أو الإدخال.
+- رفض الإذن أو سحبه أثناء الالتقاط.
+- تغيير sample rate أو channel layout.
+- driver reset أو audio server restart.
+- تلف ملف مصدر أو انقطاع القراءة.
+- امتلاء القرص أو فشل الكتابة.
+- crash أثناء الحفظ أو التصدير.
+- إضافة معطوبة أو غير متوافقة.
+- queue saturation وrecovery cancellation.
+- استعادة جلسة بعد إغلاق غير نظيف.
+
+### 30.6 Stress and Soak Tests
+- عدد كبير من الأصوات المتزامنة.
+- Graph معقد متعدد الحافلات والمؤثرات.
+- تسجيل متعدد القنوات طويل المدة.
+- جلسات DAW كبيرة وطويلة.
+- تبديل الأجهزة مراراً.
+- تشغيل طويل مع مراقبة التسرب.
+- تبديل Play/Pause/Stop وفتح/إغلاق الجلسات.
+- ضغط CPU وDisk وMemory بالتزامن.
+
+### 30.7 Hardware Qualification Tests
+يجب تنفيذ اختبارات فعلية على أجهزة ومنصات معلنة، تشمل Full Duplex وHot Plug وBluetooth وUSB وSuspend/Resume وPermission وLong Soak. الاختبارات الوهمية والعقود لا تستبدل الاختبار على الجهاز.
+
+### 30.8 نزاهة التقارير
+
+كل تقرير يذكر commit/build/toolchain/platform/device/backend/format/scenario/result. يجب الفصل بين Passed وFailed وSkipped وNot Run وNot Qualified. لا تُحسب الاختبارات غير المنفذة نجاحاً، ولا يثبت compile وحده جودة الصوت أو دعم الجهاز.
+
+## 31. البناء والتغليف والتوزيع
+
+يجب أن يكون بناء Level 7 قابلاً للتكرار ومستقلاً عن UI عند اختبار المحرك وحده.
+
+- Root CMake هو مدخل بناء المستوى.
+- الأهداف العامة تصدر عبر targets وinclude roots موثقة.
+- لا يعتمد Audio Engine على Level 10 أو Level 8 أو Level 9.
+- لا تدخل SDKs أو headers خاصة في API العامة دون ضرورة.
+- install/export يشمل جميع headers والاعتماديات اللازمة.
+- اختبار Install Consumer مستقل يثبت أن المستهلك يستطيع الربط دون مسارات مصدر خاصة.
+- سياسات dependencies وversions وlicenses معلنة.
+- Android NDK/ABI/toolchain matrix عند تأهيل Android.
+- فصل Debug/Development/Release.
+- حزم Runtime لا تحتوي أدوات تطوير غير لازمة.
+- التحقق من الرموز والاعتماديات والملفات المضمنة.
+- بناء نظيف من بيئة موثقة وإنتاج تقارير artifacts قابلة للفحص.
+
+نجاح بناء مكتبة لا يعني نجاح بناء محطة العمل أو الحزمة النهائية أو تأهيل جهاز صوت.
+
+## 32. التوثيق والواجهات العامة
+
+يجب أن يحتوي المستوى على وثائق متزامنة مع العقود والتنفيذ:
+- Audio Engine API and lifecycle.
+- PCM formats and buffer ownership.
+- Audio clock domains and drift.
+- Thread ownership and real-time policy.
+- Device backend contract and recovery.
+- Voice priority/concurrency/stealing.
+- DSP graph and processing contract.
+- Mixing routing and metering.
+- Automation model and timing.
+- Capture and microphone privacy.
+- Workstation session model and serialization.
+- Integration contracts across levels.
+- Platform qualification matrix.
+- Format/codec manifest and licensing.
+- Performance methodology and benchmark reports.
+- Troubleshooting and recovery procedures.
+
+الأمثلة البرمجية يجب أن تكون قابلة للبناء والتشغيل، وألا توثق API غير موجودة أو تتجاوز قواعد الخيوط.
+
+## 33. معايير القبول الإنتاجي للمستوى
+
+لا يُعد Level 7 مكتملاً إلا عندما يمكن إثبات الآتي:
+
+- محرك صوت واحد ذو دورة حياة صحيحة وآمنة.
+- مسار callback ملتزم بحدود الزمن والذاكرة والتزامن.
+- ساعة صوتية ومجالات زمن موثقة وتحويلات صحيحة.
+- PCM contracts واضحة وتحويلات مختبرة.
+- Voice Management يعمل فعلياً مع حدود وأوامر وأولويات معلنة.
+- DSP graph قابل للبناء والنشر والتنفيذ الآمن.
+- Mixer routing صحيح وخالٍ من الدورات ويملك metering موثوقاً.
+- Automation تصل إلى معاملات الصوت في التوقيت الصحيح.
+- Capture/Recording ينتج ملفات قابلة لإعادة الفتح والتحقق.
+- Device Recovery يعيد بناء التدفق دون فساد الموارد أو ادعاء نجاح زائف.
+- Diagnostics لا يضر المسار الآني ويقدم قياسات صحيحة.
+- Workstation session model غير هدّام وقابل للحفظ والاستعادة.
+- واجهة Audio Mixer منفصلة تماماً عن Creator Studio.
+- تكاملات Levels 2/6/8/9/10/11 تتبع العقود والملكية.
+- صلاحيات الميكروفون والخصوصية تعمل وفق نية المستخدم.
+- المنصات والصيغ والإضافات موصوفة بحالة تأهيل مثبتة.
+- اختبارات الإشارة والتزامن والتعافي والضغط والأجهزة موجودة وتعمل.
+- التغليف والتثبيت والاستهلاك الخارجي يعمل دون مسارات مصدر خاصة.
+- تقارير الجودة والأداء تميز الأدلة الفعلية عن غير المختبر.
+
+## 34. تعريف اكتمال أي نظام تابع للمستوى
+
+لا يعلن اكتمال أي نظام إلا بعد تحقق ما ينطبق من الآتي:
+
+1. مسؤولية محددة ومالك وحيد.
+2. API عامة وعقود بيانات مستقرة.
+3. تنفيذ متصل فعلياً بمسار التشغيل أو الإنتاج.
+4. دورة حياة وملكية موارد وإبطال handles موثقة.
+5. قواعد خيوط وتزامن وإلغاء وbackpressure.
+6. سلوك أخطاء وفشل وتعافٍ محدد.
+7. تكامل مع المالكين الآخرين دون نسخ مسؤولياتهم.
+8. CMake targets وinstall/export صحيحة.
+9. اختبارات سلوكية وصوتية ومرجعية قابلة للتشغيل.
+10. اختبارات تزامن وفشل وضغط مناسبة.
+11. قياسات أداء وجودة قابلة لإعادة الإنتاج.
+12. تأهيل الأجهزة والصيغ عند ادعاء دعمها.
+13. وثائق تطابق API والتنفيذ الفعلي.
+14. تقرير يوضح ما تم بناؤه وتشغيله واختباره وما لم يتم.
+
+وجود Header أو Class أو CMake target أو README أو Test file ليس دليلاً منفرداً على الاكتمال.
+
+## 35. النتيجة النهائية المطلوبة
+
+يجب أن يصبح Level 7 المنصة الصوتية الوحيدة والموثوقة في GPlatform: محركاً آنياً آمناً، ومعالجة DSP دقيقة، وإدارة أصوات ومصادر قوية، ومزجاً احترافياً، وأتمتة زمنية، والتقاطاً وتسجيلًا موثوقين، واستعادة أجهزة منظمة، وتشخيصاً موضوعياً، ومحطة عمل صوتية حقيقية، وتكاملاً آمناً مع الألعاب والفيديو والتسجيل والاستوديو والأوامر.
+
+المعيار ليس عدد المؤثرات أو الأجهزة أو الملفات، بل قدرة المنظومة المتكاملة على إنتاج صوت صحيح ومتزامن وقابل للتحقق، والعمل لفترات طويلة دون انقطاع غير مبرر، والتعافي من الفشل، وحفظ عمل المستخدم، وتصدير نتائج صحيحة، مع احترام ملكية كل مستوى وعدم التضحية بسلامة الزمن الحقيقي أو خصوصية المستخدم.
