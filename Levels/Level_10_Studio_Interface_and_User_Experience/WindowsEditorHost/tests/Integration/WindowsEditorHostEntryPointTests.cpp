@@ -34,6 +34,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previousInstance,
 
 int main()
 {
+    (void)previousInstance;
+    (void)commandLine;
     const auto expectedInstance = reinterpret_cast<HINSTANCE>(
         static_cast<std::uintptr_t>(0x1234));
     constexpr int expectedShowCommand = SW_SHOW;
