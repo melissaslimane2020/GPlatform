@@ -319,6 +319,8 @@ namespace GPlatform::Scene
             // Stable lexical node-ID ordering is independent of hash-table order.
             auto compare = [this](std::size_t a, std::size_t b)
             {
+                if (m_nodes[a].sourceOrder != m_nodes[b].sourceOrder)
+                    return m_nodes[a].sourceOrder > m_nodes[b].sourceOrder;
                 return m_nodes[a].id > m_nodes[b].id;
             };
             std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(compare)> ready(compare);
@@ -395,9 +397,19 @@ namespace GPlatform::Scene
             std::size_t indegree = 0;
         };
 
-        [[nodiscard]] bool AddCommand(std::size_t commandIndex)
+        [[nodiscard]] bool AddCommand(std::size_t commandIndex,
+            std::string commandType = "SceneCommand")
         {
             if (m_legacyIndexByCommand.contains(commandIndex)) return false;
+            NodeDescriptor descriptor;
+            descriptor.id = CommandNodeId(commandIndex);
+            descriptor.commandType = std::move(commandType);
+            descriptor.sourceOrder = commandIndex;
+            // SceneCommand currently exposes no authoritative resource-effect
+            // metadata. Keep the node conservative until its owner supplies it.
+            descriptor.effectsKnown = false;
+            descriptor.parallelSafe = false;
+            if (!AddNode(std::move(descriptor))) return false;
             m_legacyIndexByCommand.emplace(commandIndex, m_legacyNodes.size());
             m_legacyNodes.push_back(Node{commandIndex});
             return true;
@@ -409,6 +421,9 @@ namespace GPlatform::Scene
             const auto to = m_legacyIndexByCommand.find(dependent);
             if (from == m_legacyIndexByCommand.end() || to == m_legacyIndexByCommand.end() ||
                 from->second == to->second) return false;
+            const auto typed = AddDependency(Edge{CommandNodeId(prerequisite),
+                CommandNodeId(dependent), DependencyKind::Ordering, {}, true});
+            if (!typed) return false;
             auto& edges = m_legacyNodes[from->second].dependents;
             if (std::find(edges.begin(), edges.end(), to->second) != edges.end()) return true;
             edges.push_back(to->second);
@@ -420,25 +435,46 @@ namespace GPlatform::Scene
             std::string* error = nullptr) const
         {
             order.clear();
-            std::vector<std::size_t> indegrees;
-            indegrees.reserve(m_legacyNodes.size());
-            for (const auto& node : m_legacyNodes) indegrees.push_back(node.indegree);
-            std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<>> ready;
-            for (std::size_t i = 0; i < m_legacyNodes.size(); ++i)
-                if (indegrees[i] == 0) ready.push(i);
-            while (!ready.empty())
+            Plan plan;
+            std::vector<Diagnostic> diagnostics;
+            if (!BuildPlan(plan, &diagnostics))
             {
-                const auto current = ready.top();
-                ready.pop();
-                order.push_back(m_legacyNodes[current].commandIndex);
-                for (const auto dependent : m_legacyNodes[current].dependents)
-                    if (--indegrees[dependent] == 0) ready.push(dependent);
-            }
-            if (order.size() != m_legacyNodes.size())
-            {
-                order.clear();
-                if (error) *error = "Command dependency cycle detected; batch cannot execute.";
+                if (error)
+                {
+                    *error = diagnostics.empty()
+                        ? "Command dependency graph could not produce an executable plan."
+                        : diagnostics.front().code + ": " + diagnostics.front().message;
+                }
                 return false;
+            }
+
+            order.reserve(plan.orderedNodeIds.size());
+            for (const auto& id : plan.orderedNodeIds)
+            {
+                constexpr std::string_view prefix = "scene-command/";
+                if (id.compare(0, prefix.size(), prefix) != 0)
+                {
+                    order.clear();
+                    if (error) *error = "Legacy command node has an invalid stable identifier.";
+                    return false;
+                }
+                try
+                {
+                    const auto index = static_cast<std::size_t>(std::stoull(id.substr(prefix.size())));
+                    if (m_legacyIndexByCommand.find(index) == m_legacyIndexByCommand.end())
+                    {
+                        order.clear();
+                        if (error) *error = "Dependency plan references an unknown command index.";
+                        return false;
+                    }
+                    order.push_back(index);
+                }
+                catch (...)
+                {
+                    order.clear();
+                    if (error) *error = "Dependency plan contains a malformed command index.";
+                    return false;
+                }
             }
             if (error) error->clear();
             return true;
@@ -450,7 +486,8 @@ namespace GPlatform::Scene
             const std::vector<SceneCommand>& commands)
         {
             CommandDependencyGraph graph;
-            for (std::size_t i = 0; i < commands.size(); ++i) (void)graph.AddCommand(i);
+            for (std::size_t i = 0; i < commands.size(); ++i)
+                (void)graph.AddCommand(i, CommandKindName(commands[i].kind));
 
             std::size_t lastCreate = InvalidIndex;
             std::size_t lastRename = InvalidIndex;
@@ -504,6 +541,26 @@ namespace GPlatform::Scene
 
     private:
         static constexpr std::size_t InvalidIndex = static_cast<std::size_t>(-1);
+
+        [[nodiscard]] static std::string CommandNodeId(std::size_t index)
+        {
+            return "scene-command/" + std::to_string(index);
+        }
+
+        [[nodiscard]] static std::string CommandKindName(SceneCommandKind kind)
+        {
+            switch (kind)
+            {
+            case SceneCommandKind::CreateEntity: return "CreateEntity";
+            case SceneCommandKind::RenameEntity: return "RenameEntity";
+            case SceneCommandKind::SetPosition: return "SetPosition";
+            case SceneCommandKind::Translate: return "Translate";
+            case SceneCommandKind::SetRotation: return "SetRotation";
+            case SceneCommandKind::SetScale: return "SetScale";
+            case SceneCommandKind::ResetTransform: return "ResetTransform";
+            }
+            return "UnknownSceneCommand";
+        }
 
         static bool IsValidAccessMode(AccessMode mode) noexcept
         {
