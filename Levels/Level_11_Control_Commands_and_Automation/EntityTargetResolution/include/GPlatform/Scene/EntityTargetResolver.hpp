@@ -99,8 +99,12 @@ namespace GPlatform::Scene
                 return Failure(EntityTargetStatus::InvalidRequest, world);
             if (hasHandleFields && !static_cast<bool>(query.handle))
                 return Failure(EntityTargetStatus::InvalidRequest, world);
+            if (hasSelectionFields && !static_cast<bool>(query.selection))
+                return Failure(EntityTargetStatus::InvalidRequest, world,
+                    EntityTargetSource::CurrentSelection);
             if (hasSelectionFields && !query.useSelection)
-                return Failure(EntityTargetStatus::InvalidRequest, world);
+                return Failure(EntityTargetStatus::InvalidRequest, world,
+                    EntityTargetSource::CurrentSelection);
 
             if (query.handle)
                 return ResolveHandle(world, query.handle, EntityTargetSource::SafeHandle);
