@@ -97,5 +97,56 @@ int main()
         assert(transform && std::abs(transform->position[0] - 6.0f) < 0.0001f);
     }
 
+
+    {
+        // Structural tokens must be validated even in a branch made inactive
+        // by an earlier successful condition.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("MalformedElse");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF entity.exists\\n"
+            L"rename name=Selected\\n"
+            L"ELSE unexpected\\n"
+            L"rename name=MustNotRun\\n"
+            L"ENDIF", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "MalformedElse");
+    }
+
+    {
+        // An empty nested IF is invalid even when its containing branch is inactive.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("EmptyNestedIf");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF false\\n"
+            L"IF\\n"
+            L"rename name=MustNotRun\\n"
+            L"ENDIF\\n"
+            L"ENDIF", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "EmptyNestedIf");
+    }
+
+    {
+        // Delimiter tokens cannot carry ignored trailing text.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("MalformedEndif");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF entity.exists\\n"
+            L"rename name=MustNotRun\\n"
+            L"ENDIF trailing", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "MalformedEndif");
+    }
+
     return 0;
 }
