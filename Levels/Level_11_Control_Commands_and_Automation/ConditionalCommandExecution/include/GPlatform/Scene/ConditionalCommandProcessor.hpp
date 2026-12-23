@@ -318,7 +318,6 @@ namespace GPlatform::Scene
                     else ++result.skippedLines;
                     result.instructions.push_back(L'\n');
                     result.validationInstructions.push_back(L'\n');
-                    result.validationInstructions.push_back(L'\n');
                 }
                 if (end==std::wstring::npos) break;
                 start=end+1; ++line;
