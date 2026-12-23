@@ -88,6 +88,23 @@ namespace GPlatform::Scene
                 return AsBoolean(value, result);
             }
 
+            // Static validation checks grammar, types and the allowlisted reference schema
+            // without requiring runtime values to exist in the current scene.
+            bool Validate()
+            {
+                const bool previousMode = m_validateOnly;
+                const std::size_t previousPosition = m_position;
+                m_validateOnly = true;
+                m_position = 0;
+                Value value;
+                const bool valid = m_valid && !m_tokens.empty() &&
+                    ParseOr(value) && m_position == m_tokens.size() &&
+                    value.kind == Value::Kind::Boolean;
+                m_validateOnly = previousMode;
+                m_position = previousPosition;
+                return valid;
+            }
+
         private:
             static bool AsBoolean(const Value& v, bool& out)
             {
@@ -169,31 +186,35 @@ namespace GPlatform::Scene
             }
             bool Resolve(const std::wstring& key, Value& out) const
             {
-                const auto* entity = m_selected ? m_scene.world.FindEntity(m_selected) : nullptr;
+                const auto* entity = m_validateOnly ? nullptr :
+                    (m_selected ? m_scene.world.FindEntity(m_selected) : nullptr);
                 if (key == L"entity.exists" || key == L"selected.exists")
-                { out={}; out.boolean=entity != nullptr; return true; }
+                { out={}; out.boolean=m_validateOnly || entity != nullptr; return true; }
                 if (key == L"scene.entity_count")
-                { out.kind=Value::Kind::Number; out.number=static_cast<double>(m_scene.world.EntityCount()); return true; }
+                { out.kind=Value::Kind::Number; out.number=m_validateOnly ? 0.0 : static_cast<double>(m_scene.world.EntityCount()); return true; }
                 if (key == L"entity.name")
                 {
-                    if (!entity) return false;
+                    if (!m_validateOnly && !entity) return false;
                     out.kind=Value::Kind::String;
-                    out.string.assign(entity->name.begin(), entity->name.end()); return true;
+                    if (!m_validateOnly) out.string.assign(entity->name.begin(), entity->name.end());
+                    return true;
                 }
                 if (key.rfind(L"transform.",0)==0)
                 {
-                    if (!entity) return false;
-                    const auto* t=m_scene.world.GetComponent<TransformComponent>(m_selected);
-                    if (!t) return false;
                     const auto dot=key.rfind(L'.');
-                    if (dot==std::wstring::npos || dot+1>=key.size()) return false;
+                    if (dot==std::wstring::npos || dot<=10 || dot+2!=key.size()) return false;
                     const wchar_t axis=key.back();
                     const int index=axis==L'x'?0:axis==L'y'?1:axis==L'z'?2:-1;
                     if (index<0) return false;
                     const auto component=key.substr(10,dot-10);
+                    if (component!=L"position" && component!=L"rotation" && component!=L"scale") return false;
+                    if (m_validateOnly)
+                    { out.kind=Value::Kind::Number; out.number=0.0; return true; }
+                    if (!entity) return false;
+                    const auto* t=m_scene.world.GetComponent<TransformComponent>(m_selected);
+                    if (!t) return false;
                     const float* values=component==L"position"?t->position:
-                        component==L"rotation"?t->rotation:component==L"scale"?t->scale:nullptr;
-                    if (!values) return false;
+                        component==L"rotation"?t->rotation:t->scale;
                     if (!std::isfinite(values[index])) return false;
                     out.kind=Value::Kind::Number; out.number=values[index]; return true;
                 }
@@ -213,6 +234,7 @@ namespace GPlatform::Scene
             std::vector<std::wstring> m_tokens;
             std::size_t m_position=0;
             bool m_valid=true;
+            bool m_validateOnly=false;
         };
 
         struct Frame { bool parentActive=true; bool active=true; bool branchTaken=false; bool sawElse=false; std::size_t line=1; };
@@ -266,10 +288,12 @@ namespace GPlatform::Scene
                         const bool parent=active;
                         bool condition=false;
                         if (expressionText.empty()) fail(L"IF requires a non-empty condition expression.");
-                        else if (parent)
+                        else
                         {
                             Expression expression(expressionText,scene,selected);
-                            if (!expression.Evaluate(condition)) fail(L"Invalid condition or unknown condition variable.");
+                            if (!expression.Validate()) fail(L"Invalid IF expression, type, or context reference.");
+                            else if (parent && !expression.Evaluate(condition))
+                                fail(L"IF condition could not be evaluated from the current scene context.");
                         }
                         stack.push_back({parent,parent && condition,parent && condition,false,line});
                     }
@@ -284,10 +308,12 @@ namespace GPlatform::Scene
                         auto& f=stack.back(); bool condition=false;
                         const auto expressionText = conditionText(6);
                         if (expressionText.empty()) fail(L"ELSEIF requires a non-empty condition expression.");
-                        else if (f.parentActive && !f.branchTaken)
+                        else
                         {
                             Expression expression(expressionText,scene,selected);
-                            if (!expression.Evaluate(condition)) fail(L"Invalid ELSEIF condition or unknown condition variable.");
+                            if (!expression.Validate()) fail(L"Invalid ELSEIF expression, type, or context reference.");
+                            else if (f.parentActive && !f.branchTaken && !expression.Evaluate(condition))
+                                fail(L"ELSEIF condition could not be evaluated from the current scene context.");
                         }
                         f.active=f.parentActive && !f.branchTaken && condition;
                         f.branchTaken=f.branchTaken || f.active;
