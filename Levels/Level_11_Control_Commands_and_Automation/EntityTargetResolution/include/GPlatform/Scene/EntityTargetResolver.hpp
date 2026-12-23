@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace GPlatform::Scene
@@ -122,11 +123,11 @@ namespace GPlatform::Scene
                 return Failure(EntityTargetStatus::InvalidRequest, world, EntityTargetSource::WorldEntityId);
             const Entity* entity = world.FindEntity(id);
             if (!entity)
-                return Failure(EntityTargetStatus::NotFound, world, EntityTargetSource::StableId);
+                return Failure(EntityTargetStatus::NotFound, world, EntityTargetSource::WorldEntityId);
             const EntityHandle handle = world.GetHandle(id);
             if (!world.IsAlive(handle))
-                return Failure(EntityTargetStatus::StaleHandle, world, EntityTargetSource::StableId);
-            return Resolved(world, *entity, handle, EntityTargetSource::StableId);
+                return Failure(EntityTargetStatus::StaleHandle, world, EntityTargetSource::WorldEntityId);
+            return Resolved(world, *entity, handle, EntityTargetSource::WorldEntityId);
         }
 
         [[nodiscard]] static EntityTargetResult ResolveName(
