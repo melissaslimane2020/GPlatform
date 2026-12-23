@@ -129,6 +129,58 @@ int main()
         assert(snapshot.lastError.empty());
     }
 
+    // Authorized scheduled commands resolve current permissions only when due.
+    {
+        SceneCommandScheduler scheduler;
+        Scene scene;
+        CommandRole currentRole = CommandRole::Builder;
+        int permissionLookups = 0;
+        const auto id = scheduler.ScheduleAuthorizedSceneCommandAt(
+            origin + std::chrono::seconds(3),
+            L"create entity name=PermissionCheckedLater", scene, 0,
+            [&]() -> std::optional<CommandPermissionContext> {
+                ++permissionLookups;
+                CommandPermissionContext context;
+                context.subjectId = "session.current-user";
+                context.role = currentRole;
+                return context;
+            });
+
+        assert(permissionLookups == 0);
+        assert(scheduler.Pump(origin + std::chrono::seconds(2)) == 0);
+        assert(permissionLookups == 0);
+
+        // The creator's permission is revoked after scheduling but before dispatch.
+        currentRole = CommandRole::Viewer;
+        assert(scheduler.Pump(origin + std::chrono::seconds(3)) == 1);
+        assert(permissionLookups == 1);
+        assert(scene.world.EntityCount() == 0);
+
+        ScheduledCommandSnapshot snapshot;
+        assert(scheduler.Get(id, snapshot));
+        assert(snapshot.state == ScheduledCommandState::Failed);
+        assert(snapshot.lastError.find(L"denied") != std::wstring::npos);
+    }
+
+    // An unavailable current identity fails closed and is never treated as execution.
+    {
+        SceneCommandScheduler scheduler;
+        Scene scene;
+        int permissionLookups = 0;
+        const auto id = scheduler.ScheduleAuthorizedSceneCommandAt(
+            origin, L"create entity name=MustNotRun", scene, 0,
+            [&]() -> std::optional<CommandPermissionContext> {
+                ++permissionLookups;
+                return std::nullopt;
+            });
+        assert(scheduler.Pump(origin) == 1);
+        assert(permissionLookups == 1);
+        assert(scene.world.EntityCount() == 0);
+        ScheduledCommandSnapshot snapshot;
+        assert(scheduler.Get(id, snapshot));
+        assert(snapshot.state == ScheduledCommandState::Failed);
+    }
+
     // Rejected commands and thrown callbacks are surfaced as failed jobs.
     {
         SceneCommandScheduler scheduler;
