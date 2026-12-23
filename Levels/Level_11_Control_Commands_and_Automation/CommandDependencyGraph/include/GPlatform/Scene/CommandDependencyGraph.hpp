@@ -94,7 +94,8 @@ namespace GPlatform::Scene
             std::size_t maxDescriptionBytes = 16384;
         };
 
-        explicit CommandDependencyGraph(Limits limits = {}) : m_limits(limits) {}
+        CommandDependencyGraph() = default;
+        explicit CommandDependencyGraph(Limits limits) : m_limits(limits) {}
 
         [[nodiscard]] bool AddNode(NodeDescriptor descriptor, Diagnostic* diagnostic = nullptr)
         {
@@ -171,31 +172,55 @@ namespace GPlatform::Scene
         // conservatively outside this graph.
         [[nodiscard]] bool InferResourceDependencies(std::vector<Diagnostic>* diagnostics = nullptr)
         {
+            std::unordered_map<std::string, std::vector<std::pair<std::size_t, AccessMode>>> priorUsers;
             std::vector<Edge> inferred;
             for (std::size_t i = 0; i < m_nodes.size(); ++i)
             {
-                for (std::size_t j = i + 1; j < m_nodes.size(); ++j)
+                std::unordered_set<std::size_t> conflictingPrerequisites;
+                for (const auto& access : m_nodes[i].resources)
                 {
-                    const auto& earlier = m_nodes[i];
-                    const auto& later = m_nodes[j];
-                    bool conflict = false;
-                    for (const auto& a : earlier.resources)
-                    {
-                        for (const auto& b : later.resources)
-                        {
-                            if (a.resourceId == b.resourceId && Conflicts(a.mode, b.mode))
-                            {
-                                conflict = true;
-                                break;
-                            }
-                        }
-                        if (conflict) break;
-                    }
-                    if (conflict)
-                        inferred.push_back(Edge{earlier.id, later.id, DependencyKind::ReadWrite, {}, true});
+                    const auto found = priorUsers.find(access.resourceId);
+                    if (found == priorUsers.end()) continue;
+                    for (const auto& prior : found->second)
+                        if (Conflicts(prior.second, access.mode))
+                            conflictingPrerequisites.insert(prior.first);
                 }
+                std::vector<std::size_t> orderedPrerequisites(
+                    conflictingPrerequisites.begin(), conflictingPrerequisites.end());
+                std::sort(orderedPrerequisites.begin(), orderedPrerequisites.end());
+                for (const auto prerequisite : orderedPrerequisites)
+                    inferred.push_back(Edge{m_nodes[prerequisite].id, m_nodes[i].id,
+                        DependencyKind::ReadWrite, {}, true});
+
+                for (const auto& access : m_nodes[i].resources)
+                    priorUsers[access.resourceId].push_back({i, access.mode});
             }
 
+            // Validate the complete inferred batch before mutating the graph.
+            if (inferred.size() > m_limits.maxEdges - (std::min)(m_edges.size(), m_limits.maxEdges))
+            {
+                if (diagnostics) diagnostics->push_back(MakeDiagnostic(
+                    "CDG_EDGE_LIMIT_EXCEEDED", "Resource inference would exceed the configured edge limit."));
+                return false;
+            }
+            for (const auto& candidate : inferred)
+            {
+                for (const auto& existing : m_edges)
+                {
+                    if (existing.prerequisite == candidate.prerequisite &&
+                        existing.dependent == candidate.dependent &&
+                        (existing.kind != candidate.kind || existing.condition != candidate.condition ||
+                         existing.requiresSuccessfulCompletion != candidate.requiresSuccessfulCompletion))
+                    {
+                        auto d = MakeDiagnostic("CDG_CONFLICTING_PARALLEL_EDGES",
+                            "Resource inference conflicts with an existing dependency contract.");
+                        d.prerequisite = candidate.prerequisite;
+                        d.dependent = candidate.dependent;
+                        if (diagnostics) diagnostics->push_back(std::move(d));
+                        return false;
+                    }
+                }
+            }
             for (auto& edge : inferred)
             {
                 Diagnostic diagnostic;
@@ -548,36 +573,46 @@ namespace GPlatform::Scene
         [[nodiscard]] std::vector<std::string> FindCyclePath() const
         {
             enum class Mark : std::uint8_t { Unvisited, Visiting, Done };
+            struct Frame { std::size_t node; std::size_t nextEdge; };
             std::vector<Mark> marks(m_nodes.size(), Mark::Unvisited);
-            std::vector<std::size_t> stack;
+            std::vector<Frame> stack;
             std::vector<std::string> cycle;
-            std::function<bool(std::size_t)> visit = [&](std::size_t current)
+            std::vector<std::size_t> stable(m_nodes.size());
+            for (std::size_t i = 0; i < stable.size(); ++i) stable[i] = i;
+            std::sort(stable.begin(), stable.end(),
+                [this](auto a, auto b) { return m_nodes[a].id < m_nodes[b].id; });
+
+            for (const auto start : stable)
             {
-                marks[current] = Mark::Visiting;
-                stack.push_back(current);
-                for (const auto next : m_outgoing[current])
+                if (marks[start] != Mark::Unvisited) continue;
+                marks[start] = Mark::Visiting;
+                stack.push_back({start, 0});
+                while (!stack.empty())
                 {
+                    auto& frame = stack.back();
+                    if (frame.nextEdge >= m_outgoing[frame.node].size())
+                    {
+                        marks[frame.node] = Mark::Done;
+                        stack.pop_back();
+                        continue;
+                    }
+                    const auto next = m_outgoing[frame.node][frame.nextEdge++];
                     if (marks[next] == Mark::Unvisited)
                     {
-                        if (visit(next)) return true;
+                        marks[next] = Mark::Visiting;
+                        stack.push_back({next, 0});
                     }
                     else if (marks[next] == Mark::Visiting)
                     {
-                        const auto begin = std::find(stack.begin(), stack.end(), next);
-                        for (auto it = begin; it != stack.end(); ++it) cycle.push_back(m_nodes[*it].id);
+                        const auto begin = std::find_if(stack.begin(), stack.end(),
+                            [next](const Frame& item) { return item.node == next; });
+                        for (auto it = begin; it != stack.end(); ++it)
+                            cycle.push_back(m_nodes[it->node].id);
                         cycle.push_back(m_nodes[next].id);
-                        return true;
+                        return cycle;
                     }
                 }
-                stack.pop_back();
-                marks[current] = Mark::Done;
-                return false;
-            };
-            std::vector<std::size_t> stable(m_nodes.size());
-            for (std::size_t i = 0; i < stable.size(); ++i) stable[i] = i;
-            std::sort(stable.begin(), stable.end(), [this](auto a, auto b) { return m_nodes[a].id < m_nodes[b].id; });
-            for (const auto index : stable)
-                if (marks[index] == Mark::Unvisited && visit(index)) break;
+            }
             return cycle;
         }
 
