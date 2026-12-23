@@ -4,6 +4,7 @@
 # name/ID matching rules into their own command paths.
 add_library(GPlatformEntityTargetResolution INTERFACE)
 add_library(GPlatform::EntityTargetResolution ALIAS GPlatformEntityTargetResolution)
+set_target_properties(GPlatformEntityTargetResolution PROPERTIES EXPORT_NAME EntityTargetResolution)
 target_include_directories(GPlatformEntityTargetResolution INTERFACE
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>"
