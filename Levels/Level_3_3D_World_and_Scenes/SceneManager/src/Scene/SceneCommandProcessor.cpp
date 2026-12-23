@@ -729,7 +729,13 @@ namespace GPlatform::Scene
                 reason = L"The target handle is stale or belongs to another World.";
                 break;
             case EntityTargetStatus::InvalidRequest:
-                reason = L"Specify exactly one target selector.";
+                reason = L"Specify exactly one valid target selector.";
+                break;
+            case EntityTargetStatus::InvalidScope:
+                reason = L"The target scope is invalid or does not match this World.";
+                break;
+            case EntityTargetStatus::ResourceLimitExceeded:
+                reason = L"Target resolution exceeded the configured candidate limit.";
                 break;
             case EntityTargetStatus::Resolved:
                 break;
