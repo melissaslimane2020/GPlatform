@@ -141,9 +141,6 @@ namespace GPlatform::Scene
                 return Fail(diagnostic, "CDG_DEPENDENCY_KIND_UNKNOWN", "The dependency kind is not supported.");
             if (edge.kind == DependencyKind::Conditional && edge.condition.empty())
                 return Fail(diagnostic, "CDG_CONDITION_MISSING", "A conditional dependency must carry a typed condition reference.");
-            if (m_edges.size() >= m_limits.maxEdges)
-                return Fail(diagnostic, "CDG_EDGE_LIMIT_EXCEEDED", "The graph edge limit has been reached.");
-
             for (const auto& existing : m_edges)
             {
                 if (existing.prerequisite == edge.prerequisite && existing.dependent == edge.dependent)
@@ -158,6 +155,9 @@ namespace GPlatform::Scene
                         "The same endpoints already have a different dependency contract.");
                 }
             }
+
+            if (m_edges.size() >= m_limits.maxEdges)
+                return Fail(diagnostic, "CDG_EDGE_LIMIT_EXCEEDED", "The graph edge limit has been reached.");
 
             m_edges.push_back(std::move(edge));
             m_outgoing[from->second].push_back(to->second);
@@ -270,6 +270,7 @@ namespace GPlatform::Scene
         [[nodiscard]] bool BuildPlan(Plan& plan, std::vector<Diagnostic>* diagnostics = nullptr) const
         {
             plan = {};
+            if (diagnostics) diagnostics->clear();
             auto validation = Validate();
             if (!validation.empty())
             {
@@ -515,6 +516,7 @@ namespace GPlatform::Scene
         {
             if (diagnostic)
             {
+                *diagnostic = {};
                 diagnostic->code = std::move(code);
                 diagnostic->message = std::move(message);
                 diagnostic->severity = Severity::Error;
