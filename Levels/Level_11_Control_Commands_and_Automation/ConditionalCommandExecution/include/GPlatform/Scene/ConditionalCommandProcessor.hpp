@@ -271,7 +271,7 @@ namespace GPlatform::Scene
                         }
                         stack.push_back({parent,parent && condition,parent && condition,false,line});
                     }
-                    result.instructions.push_back(L'\\n');
+                    result.instructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"elseif"))
                 {
@@ -289,21 +289,21 @@ namespace GPlatform::Scene
                         f.active=f.parentActive && !f.branchTaken && condition;
                         f.branchTaken=f.branchTaken || f.active;
                     }
-                    result.instructions.push_back(L'\\n');
+                    result.instructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"else"))
                 {
                     if (trimmed.size() != 4) fail(L"ELSE does not accept a condition or trailing tokens.");
                     else if (stack.empty() || stack.back().sawElse) fail(L"ELSE without a matching IF or duplicate ELSE.");
                     else { auto& f=stack.back(); f.sawElse=true; f.active=f.parentActive && !f.branchTaken; f.branchTaken=true; }
-                    result.instructions.push_back(L'\\n');
+                    result.instructions.push_back(L'\n');
                 }
                 else if (isKeyword(L"endif"))
                 {
                     if (trimmed.size() != 5) fail(L"ENDIF does not accept trailing tokens.");
                     else if (stack.empty()) fail(L"ENDIF without a matching IF.");
                     else stack.pop_back();
-                    result.instructions.push_back(L'\\n');
+                    result.instructions.push_back(L'\n');
                 }
                 else
                 {
