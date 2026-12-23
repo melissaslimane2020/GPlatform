@@ -69,6 +69,13 @@ int main()
         assert(result.status == EntityTargetStatus::InvalidRequest);
     }
     {
+        EntityTargetQuery query;
+        query.useSelection = true;
+        query.selection = EntityHandle{player, 0, world.GetWorldId()};
+        const auto result = EntityTargetResolver::Resolve(world, query);
+        assert(result.status == EntityTargetStatus::InvalidRequest);
+    }
+    {
         world.CreateEntity("Guard Alpha");
         EntityTargetQuery query;
         query.exactName = "Guard Alpha";
