@@ -18,7 +18,8 @@
 #include <fstream>
 #include <string>
 #include <span>
-#include <thread>\n#include <unordered_map>
+#include <thread>
+#include <unordered_map>
 namespace {
 class TemporaryDirectory final {
 public:
