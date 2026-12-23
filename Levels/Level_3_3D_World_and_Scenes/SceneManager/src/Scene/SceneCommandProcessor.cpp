@@ -456,6 +456,18 @@ namespace GPlatform::Scene
             return report;
         }
 
+        // Validate command syntax in every branch before selecting executable commands.
+        const auto branchPreflight = SceneCommandParser::Parse(conditional.validationInstructions);
+        if (!branchPreflight.Succeeded())
+        {
+            report.rejectedCommands = (std::max)(std::size_t{1}, branchPreflight.diagnostics.size());
+            report.diagnostics = branchPreflight.diagnostics;
+            report.summary = L"Command batch rejected: at least one conditional branch contains an invalid command; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
+        // Only the selected branch reaches permission checks, dependency planning, validation and execution.
         const auto parsed = SceneCommandParser::Parse(conditional.instructions);
         report.parsedCommands = parsed.commands.size();
         if (!parsed.Succeeded())
@@ -511,6 +523,18 @@ namespace GPlatform::Scene
             PersistCommandHistory(instructions, report);
             return report;
         }
+        // Validate command syntax in every branch before selecting executable commands.
+        const auto branchPreflight = SceneCommandParser::Parse(conditional.validationInstructions);
+        if (!branchPreflight.Succeeded())
+        {
+            report.rejectedCommands = (std::max)(std::size_t{1}, branchPreflight.diagnostics.size());
+            report.diagnostics = branchPreflight.diagnostics;
+            report.summary = L"Command batch rejected: at least one conditional branch contains an invalid command; no scene changes were applied.";
+            PersistCommandHistory(instructions, report);
+            return report;
+        }
+
+        // Only the selected branch reaches permission checks, dependency planning, validation and execution.
         const auto parsed = SceneCommandParser::Parse(conditional.instructions);
         report.parsedCommands = parsed.commands.size();
         report.diagnostics = parsed.diagnostics;
