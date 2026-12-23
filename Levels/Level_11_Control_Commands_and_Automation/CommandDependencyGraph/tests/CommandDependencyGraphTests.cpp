@@ -50,6 +50,12 @@ int main()
         std::vector<std::size_t> order;
         assert(graph.BuildExecutionOrder(order));
         assert((order == std::vector<std::size_t>{0, 1, 2, 3}));
+        CommandDependencyGraph::Plan typedPlan;
+        assert(graph.BuildPlan(typedPlan));
+        assert(typedPlan.executable);
+        assert(typedPlan.orderedNodeIds.size() == commands.size());
+        assert(graph.EdgeCount() > 0);
+        assert(typedPlan.orderedNodeIds.front() == "scene-command/0");
         // Create is a prerequisite of all following operations on its entity.
         // The graph's topological plan remains deterministic and source-stable.
     }
