@@ -119,6 +119,8 @@ namespace GPlatform::Scene
             const std::size_t index = m_nodes.size();
             m_indexById.emplace(descriptor.id, index);
             m_nodes.push_back(std::move(descriptor));
+            m_outgoing.emplace_back();
+            m_incoming.emplace_back();
             ++m_version;
             ClearDiagnostic(diagnostic);
             return true;
@@ -596,6 +598,8 @@ namespace GPlatform::Scene
             {
                 append(node->id); append(node->commandType); append(node->definitionRef);
                 append(node->definitionVersion); append(node->targetId);
+                append(node->effectsKnown ? "1" : "0");
+                append(node->parallelSafe ? "1" : "0");
                 for (const auto& resource : node->resources)
                 {
                     append(resource.resourceId);
@@ -637,24 +641,44 @@ namespace GPlatform::Scene
                 for (std::size_t i = 0; i < m_nodes.size(); ++i)
                     if (level[i] == wave) candidates.push_back(m_nodes[i].id);
                 std::sort(candidates.begin(), candidates.end());
-                std::vector<std::string> safe;
+
+                std::vector<std::string> safeGroup;
+                const auto flushSafeGroup = [&]()
+                {
+                    if (!safeGroup.empty())
+                    {
+                        waves.push_back(std::move(safeGroup));
+                        safeGroup.clear();
+                    }
+                };
                 for (const auto& candidate : candidates)
                 {
-                    const auto index = m_indexById.at(candidate);
-                    const auto& node = m_nodes[index];
-                    bool independent = node.parallelSafe && node.effectsKnown;
-                    for (const auto& accepted : safe)
+                    const auto& node = m_nodes[m_indexById.at(candidate)];
+                    bool canJoinGroup = node.parallelSafe && node.effectsKnown;
+                    if (canJoinGroup)
                     {
-                        const auto& other = m_nodes[m_indexById.at(accepted)];
-                        if (!other.parallelSafe || !other.effectsKnown) { independent = false; break; }
-                        for (const auto& a : node.resources)
-                            for (const auto& b : other.resources)
-                                if (a.resourceId == b.resourceId && Conflicts(a.mode, b.mode))
-                                    independent = false;
+                        for (const auto& accepted : safeGroup)
+                        {
+                            const auto& other = m_nodes[m_indexById.at(accepted)];
+                            for (const auto& a : node.resources)
+                                for (const auto& b : other.resources)
+                                    if (a.resourceId == b.resourceId && Conflicts(a.mode, b.mode))
+                                        canJoinGroup = false;
+                        }
                     }
-                    if (independent) safe.push_back(candidate);
+                    if (canJoinGroup)
+                    {
+                        safeGroup.push_back(candidate);
+                    }
+                    else
+                    {
+                        flushSafeGroup();
+                        // Preserve every node in the plan. Unknown effects or
+                        // resource conflicts become conservative singleton waves.
+                        waves.push_back({candidate});
+                    }
                 }
-                if (!safe.empty()) waves.push_back(std::move(safe));
+                flushSafeGroup();
             }
         }
 
