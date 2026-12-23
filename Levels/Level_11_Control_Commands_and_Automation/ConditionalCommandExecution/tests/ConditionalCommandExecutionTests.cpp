@@ -148,5 +148,23 @@ int main()
         assert(scene.world.FindEntity(entity)->name == "MalformedEndif");
     }
 
+
+    {
+        // Numeric values are not implicitly converted to Boolean conditions.
+        Scene scene;
+        const EntityId entity = scene.world.CreateEntity("NumericCondition");
+        scene.world.AddComponent<TransformComponent>(entity);
+        const auto report = SceneCommandProcessor::Apply(
+            L"IF 1\\n"
+            L"rename name=MustNotRun\\n"
+            L"ELSE\\n"
+            L"rename name=MustNotRunEither\\n"
+            L"ENDIF", scene, entity);
+        assert(report.appliedCommands == 0);
+        assert(report.rejectedCommands > 0);
+        assert(!report.diagnostics.empty());
+        assert(scene.world.FindEntity(entity)->name == "NumericCondition");
+    }
+
     return 0;
 }
