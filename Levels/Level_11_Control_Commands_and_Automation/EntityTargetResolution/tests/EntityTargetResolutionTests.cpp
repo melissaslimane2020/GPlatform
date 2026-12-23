@@ -19,7 +19,7 @@ int main()
         query.expectedWorldId = world.GetWorldId();
         const auto result = EntityTargetResolver::Resolve(world, query);
         assert(result.Succeeded() && result.entity == guard);
-        assert(result.source == EntityTargetSource::StableId);
+        assert(result.source == EntityTargetSource::WorldEntityId);
         assert(result.scopeWorldId == world.GetWorldId());
     }
     {
