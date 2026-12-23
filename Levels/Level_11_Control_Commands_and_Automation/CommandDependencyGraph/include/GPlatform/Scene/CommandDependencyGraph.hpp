@@ -4,20 +4,339 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <limits>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace GPlatform::Scene
 {
-    // Command graph edges point from prerequisite -> dependent. A stable
-    // topological sort keeps source order whenever two commands are otherwise
-    // independent, while enforcing entity-lifecycle and read/write hazards.
+    // Dependency edges always point prerequisite -> dependent. This component
+    // models and plans work; it never executes commands or grants permission.
     class CommandDependencyGraph final
     {
     public:
+        enum class DependencyKind : std::uint8_t
+        {
+            Ordering, Data, Resource, Lifecycle, ReadWrite,
+            Completion, Conditional, Cleanup
+        };
+
+        enum class AccessMode : std::uint8_t
+        {
+            Read, Write, Create, Delete, Acquire, Release
+        };
+
+        enum class Severity : std::uint8_t { Info, Warning, Error };
+
+        struct ResourceAccess
+        {
+            std::string resourceId;
+            AccessMode mode = AccessMode::Read;
+        };
+
+        struct NodeDescriptor
+        {
+            std::string id;
+            std::string commandType;
+            std::string definitionRef;
+            std::string definitionVersion;
+            std::string targetId;
+            std::string description;
+            std::vector<ResourceAccess> resources;
+            std::size_t sourceOrder = 0;
+            bool effectsKnown = true;
+            bool parallelSafe = true;
+        };
+
+        struct Edge
+        {
+            std::string prerequisite;
+            std::string dependent;
+            DependencyKind kind = DependencyKind::Ordering;
+            // Conditional edges are metadata only. This planner deliberately
+            // refuses to treat an unevaluated condition as satisfied.
+            std::string condition;
+            bool requiresSuccessfulCompletion = true;
+        };
+
+        struct Diagnostic
+        {
+            std::string code;
+            std::string message;
+            Severity severity = Severity::Error;
+            std::string nodeId;
+            std::string prerequisite;
+            std::string dependent;
+            std::vector<std::string> path;
+        };
+
+        struct Plan
+        {
+            std::uint64_t graphVersion = 0;
+            std::uint64_t fingerprint = 0; // FNV-1a; identity checksum, not cryptographic.
+            std::vector<std::string> orderedNodeIds;
+            std::vector<std::vector<std::string>> independentWaves;
+            bool executable = false;
+        };
+
+        struct Limits
+        {
+            std::size_t maxNodes = 100000;
+            std::size_t maxEdges = 500000;
+            std::size_t maxIdentifierBytes = 1024;
+            std::size_t maxDescriptionBytes = 16384;
+        };
+
+        explicit CommandDependencyGraph(Limits limits = {}) : m_limits(limits) {}
+
+        [[nodiscard]] bool AddNode(NodeDescriptor descriptor, Diagnostic* diagnostic = nullptr)
+        {
+            if (descriptor.id.empty() || descriptor.id.size() > m_limits.maxIdentifierBytes)
+                return Fail(diagnostic, "CDG_NODE_ID_INVALID", "Node identifier is empty or exceeds the configured limit.");
+            if (descriptor.commandType.empty())
+                return Fail(diagnostic, "CDG_COMMAND_TYPE_MISSING", "A node must declare its typed command kind.");
+            if (descriptor.description.size() > m_limits.maxDescriptionBytes)
+                return Fail(diagnostic, "CDG_DESCRIPTION_TOO_LARGE", "Node description exceeds the configured limit.");
+            if (m_nodes.size() >= m_limits.maxNodes)
+                return Fail(diagnostic, "CDG_NODE_LIMIT_EXCEEDED", "The graph node limit has been reached.");
+            if (m_indexById.find(descriptor.id) != m_indexById.end())
+                return Fail(diagnostic, "CDG_DUPLICATE_NODE_ID", "A node with this stable identifier already exists.");
+            for (const auto& access : descriptor.resources)
+            {
+                if (access.resourceId.empty() || access.resourceId.size() > m_limits.maxIdentifierBytes)
+                    return Fail(diagnostic, "CDG_RESOURCE_ID_INVALID", "Resource effects require a valid stable resource identifier.");
+                if (!IsValidAccessMode(access.mode))
+                    return Fail(diagnostic, "CDG_ACCESS_MODE_UNKNOWN", "The resource access mode is not supported.");
+            }
+
+            const std::size_t index = m_nodes.size();
+            m_indexById.emplace(descriptor.id, index);
+            m_nodes.push_back(std::move(descriptor));
+            ++m_version;
+            ClearDiagnostic(diagnostic);
+            return true;
+        }
+
+        [[nodiscard]] bool AddDependency(Edge edge, Diagnostic* diagnostic = nullptr)
+        {
+            if (edge.prerequisite.empty() || edge.dependent.empty())
+                return Fail(diagnostic, "CDG_EDGE_ENDPOINT_EMPTY", "Both dependency endpoints must have stable identifiers.");
+            if (edge.prerequisite == edge.dependent)
+                return Fail(diagnostic, "CDG_SELF_DEPENDENCY", "A node cannot depend on itself.");
+            const auto from = m_indexById.find(edge.prerequisite);
+            const auto to = m_indexById.find(edge.dependent);
+            if (from == m_indexById.end() || to == m_indexById.end())
+                return Fail(diagnostic, "CDG_EDGE_ENDPOINT_UNKNOWN", "A dependency references a node that is not present in this graph.");
+            if (!IsValidDependencyKind(edge.kind))
+                return Fail(diagnostic, "CDG_DEPENDENCY_KIND_UNKNOWN", "The dependency kind is not supported.");
+            if (edge.kind == DependencyKind::Conditional && edge.condition.empty())
+                return Fail(diagnostic, "CDG_CONDITION_MISSING", "A conditional dependency must carry a typed condition reference.");
+            if (m_edges.size() >= m_limits.maxEdges)
+                return Fail(diagnostic, "CDG_EDGE_LIMIT_EXCEEDED", "The graph edge limit has been reached.");
+
+            for (const auto& existing : m_edges)
+            {
+                if (existing.prerequisite == edge.prerequisite && existing.dependent == edge.dependent)
+                {
+                    if (existing.kind == edge.kind && existing.condition == edge.condition &&
+                        existing.requiresSuccessfulCompletion == edge.requiresSuccessfulCompletion)
+                    {
+                        ClearDiagnostic(diagnostic);
+                        return true; // Idempotent insertion of the exact same relation.
+                    }
+                    return Fail(diagnostic, "CDG_CONFLICTING_PARALLEL_EDGES",
+                        "The same endpoints already have a different dependency contract.");
+                }
+            }
+
+            m_edges.push_back(std::move(edge));
+            m_outgoing[from->second].push_back(to->second);
+            m_incoming[to->second].push_back(from->second);
+            ++m_version;
+            ClearDiagnostic(diagnostic);
+            return true;
+        }
+
+        // Infer only explicit resource hazards. Unknown effects are not treated
+        // as proof of independence; callers must supply metadata or serialize
+        // conservatively outside this graph.
+        [[nodiscard]] bool InferResourceDependencies(std::vector<Diagnostic>* diagnostics = nullptr)
+        {
+            std::vector<Edge> inferred;
+            for (std::size_t i = 0; i < m_nodes.size(); ++i)
+            {
+                for (std::size_t j = i + 1; j < m_nodes.size(); ++j)
+                {
+                    const auto& earlier = m_nodes[i];
+                    const auto& later = m_nodes[j];
+                    bool conflict = false;
+                    for (const auto& a : earlier.resources)
+                    {
+                        for (const auto& b : later.resources)
+                        {
+                            if (a.resourceId == b.resourceId && Conflicts(a.mode, b.mode))
+                            {
+                                conflict = true;
+                                break;
+                            }
+                        }
+                        if (conflict) break;
+                    }
+                    if (conflict)
+                        inferred.push_back(Edge{earlier.id, later.id, DependencyKind::ReadWrite, {}, true});
+                }
+            }
+
+            for (auto& edge : inferred)
+            {
+                Diagnostic diagnostic;
+                if (!AddDependency(std::move(edge), &diagnostic))
+                {
+                    if (diagnostics) diagnostics->push_back(std::move(diagnostic));
+                    return false;
+                }
+            }
+            if (diagnostics) diagnostics->clear();
+            return true;
+        }
+
+        [[nodiscard]] std::vector<Diagnostic> Validate() const
+        {
+            std::vector<Diagnostic> diagnostics;
+            if (m_nodes.size() > m_limits.maxNodes)
+                diagnostics.push_back(MakeDiagnostic("CDG_NODE_LIMIT_EXCEEDED", "The graph exceeds its configured node limit."));
+            if (m_edges.size() > m_limits.maxEdges)
+                diagnostics.push_back(MakeDiagnostic("CDG_EDGE_LIMIT_EXCEEDED", "The graph exceeds its configured edge limit."));
+
+            for (const auto& edge : m_edges)
+            {
+                if (m_indexById.find(edge.prerequisite) == m_indexById.end() ||
+                    m_indexById.find(edge.dependent) == m_indexById.end())
+                {
+                    auto d = MakeDiagnostic("CDG_EDGE_ENDPOINT_UNKNOWN", "A dependency endpoint is missing.");
+                    d.prerequisite = edge.prerequisite;
+                    d.dependent = edge.dependent;
+                    diagnostics.push_back(std::move(d));
+                }
+                if (edge.kind == DependencyKind::Conditional && edge.condition.empty())
+                {
+                    auto d = MakeDiagnostic("CDG_CONDITION_MISSING", "A conditional dependency has no condition reference.");
+                    d.prerequisite = edge.prerequisite;
+                    d.dependent = edge.dependent;
+                    diagnostics.push_back(std::move(d));
+                }
+            }
+            return diagnostics;
+        }
+
+        [[nodiscard]] bool BuildPlan(Plan& plan, std::vector<Diagnostic>* diagnostics = nullptr) const
+        {
+            plan = {};
+            auto validation = Validate();
+            if (!validation.empty())
+            {
+                if (diagnostics) *diagnostics = std::move(validation);
+                return false;
+            }
+
+            // A conditional branch must be resolved by a trusted owner before a
+            // concrete executable plan can be issued.
+            for (const auto& edge : m_edges)
+            {
+                if (edge.kind == DependencyKind::Conditional)
+                {
+                    auto d = MakeDiagnostic("CDG_CONDITION_UNRESOLVED",
+                        "Conditional dependency has not been evaluated by its trusted condition provider.");
+                    d.prerequisite = edge.prerequisite;
+                    d.dependent = edge.dependent;
+                    if (diagnostics) diagnostics->push_back(std::move(d));
+                    return false;
+                }
+            }
+
+            std::vector<std::size_t> indegree(m_nodes.size(), 0);
+            for (std::size_t i = 0; i < m_nodes.size(); ++i)
+                indegree[i] = m_incoming[i].size();
+
+            // Stable lexical node-ID ordering is independent of hash-table order.
+            auto compare = [this](std::size_t a, std::size_t b)
+            {
+                return m_nodes[a].id > m_nodes[b].id;
+            };
+            std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(compare)> ready(compare);
+            for (std::size_t i = 0; i < m_nodes.size(); ++i)
+                if (indegree[i] == 0) ready.push(i);
+
+            std::vector<std::size_t> orderedIndices;
+            orderedIndices.reserve(m_nodes.size());
+            while (!ready.empty())
+            {
+                const auto current = ready.top();
+                ready.pop();
+                orderedIndices.push_back(current);
+                for (const auto dependent : m_outgoing[current])
+                    if (--indegree[dependent] == 0) ready.push(dependent);
+            }
+
+            if (orderedIndices.size() != m_nodes.size())
+            {
+                auto d = MakeDiagnostic("CDG_CYCLE_DETECTED",
+                    "The dependency graph contains a directed cycle; no executable plan was produced.");
+                d.path = FindCyclePath();
+                if (diagnostics) diagnostics->push_back(std::move(d));
+                return false;
+            }
+
+            plan.graphVersion = m_version;
+            plan.fingerprint = ComputeFingerprint();
+            plan.executable = true;
+            plan.orderedNodeIds.reserve(orderedIndices.size());
+            for (const auto index : orderedIndices)
+                plan.orderedNodeIds.push_back(m_nodes[index].id);
+
+            BuildIndependentWaves(orderedIndices, plan.independentWaves);
+            if (diagnostics) diagnostics->clear();
+            return true;
+        }
+
+        [[nodiscard]] bool IsPlanCurrent(const Plan& plan) const noexcept
+        {
+            return plan.executable && plan.graphVersion == m_version &&
+                plan.fingerprint == ComputeFingerprint();
+        }
+
+        [[nodiscard]] std::vector<std::string> DirectPrerequisites(std::string_view id) const
+        {
+            return DirectQuery(id, m_incoming);
+        }
+
+        [[nodiscard]] std::vector<std::string> DirectDependents(std::string_view id) const
+        {
+            return DirectQuery(id, m_outgoing);
+        }
+
+        [[nodiscard]] std::vector<std::string> TransitivePrerequisites(std::string_view id) const
+        {
+            return TransitiveQuery(id, m_incoming);
+        }
+
+        [[nodiscard]] std::vector<std::string> TransitiveDependents(std::string_view id) const
+        {
+            return TransitiveQuery(id, m_outgoing);
+        }
+
+        [[nodiscard]] std::size_t NodeCount() const noexcept { return m_nodes.size(); }
+        [[nodiscard]] std::size_t EdgeCount() const noexcept { return m_edges.size(); }
+        [[nodiscard]] std::uint64_t Version() const noexcept { return m_version; }
+
+        // Compatibility surface for the existing SceneCommandProcessor path.
         struct Node
         {
             std::size_t commandIndex = 0;
@@ -27,22 +346,22 @@ namespace GPlatform::Scene
 
         [[nodiscard]] bool AddCommand(std::size_t commandIndex)
         {
-            if (m_indexByCommand.contains(commandIndex)) return false;
-            m_indexByCommand.emplace(commandIndex, m_nodes.size());
-            m_nodes.push_back(Node{commandIndex});
+            if (m_legacyIndexByCommand.contains(commandIndex)) return false;
+            m_legacyIndexByCommand.emplace(commandIndex, m_legacyNodes.size());
+            m_legacyNodes.push_back(Node{commandIndex});
             return true;
         }
 
         [[nodiscard]] bool AddDependency(std::size_t prerequisite, std::size_t dependent)
         {
-            const auto from = m_indexByCommand.find(prerequisite);
-            const auto to = m_indexByCommand.find(dependent);
-            if (from == m_indexByCommand.end() || to == m_indexByCommand.end() ||
+            const auto from = m_legacyIndexByCommand.find(prerequisite);
+            const auto to = m_legacyIndexByCommand.find(dependent);
+            if (from == m_legacyIndexByCommand.end() || to == m_legacyIndexByCommand.end() ||
                 from->second == to->second) return false;
-            auto& edges = m_nodes[from->second].dependents;
+            auto& edges = m_legacyNodes[from->second].dependents;
             if (std::find(edges.begin(), edges.end(), to->second) != edges.end()) return true;
             edges.push_back(to->second);
-            ++m_nodes[to->second].indegree;
+            ++m_legacyNodes[to->second].indegree;
             return true;
         }
 
@@ -51,21 +370,20 @@ namespace GPlatform::Scene
         {
             order.clear();
             std::vector<std::size_t> indegrees;
-            indegrees.reserve(m_nodes.size());
-            for (const auto& node : m_nodes) indegrees.push_back(node.indegree);
-            // A min-heap makes ties deterministic by original command index.
+            indegrees.reserve(m_legacyNodes.size());
+            for (const auto& node : m_legacyNodes) indegrees.push_back(node.indegree);
             std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<>> ready;
-            for (std::size_t i = 0; i < m_nodes.size(); ++i)
+            for (std::size_t i = 0; i < m_legacyNodes.size(); ++i)
                 if (indegrees[i] == 0) ready.push(i);
             while (!ready.empty())
             {
                 const auto current = ready.top();
                 ready.pop();
-                order.push_back(m_nodes[current].commandIndex);
-                for (const auto dependent : m_nodes[current].dependents)
+                order.push_back(m_legacyNodes[current].commandIndex);
+                for (const auto dependent : m_legacyNodes[current].dependents)
                     if (--indegrees[dependent] == 0) ready.push(dependent);
             }
-            if (order.size() != m_nodes.size())
+            if (order.size() != m_legacyNodes.size())
             {
                 order.clear();
                 if (error) *error = "Command dependency cycle detected; batch cannot execute.";
@@ -75,7 +393,7 @@ namespace GPlatform::Scene
             return true;
         }
 
-        [[nodiscard]] std::size_t CommandCount() const noexcept { return m_nodes.size(); }
+        [[nodiscard]] std::size_t CommandCount() const noexcept { return m_legacyNodes.size(); }
 
         [[nodiscard]] static CommandDependencyGraph FromCommands(
             const std::vector<SceneCommand>& commands)
@@ -107,14 +425,12 @@ namespace GPlatform::Scene
                     lastRename = i;
                     continue;
                 }
-
                 if (kind == SceneCommandKind::ResetTransform)
                 {
                     if (lastTransform != InvalidIndex) (void)graph.AddDependency(lastTransform, i);
                     lastTransform = lastPosition = lastRotation = lastScale = i;
                     continue;
                 }
-
                 if (kind == SceneCommandKind::SetPosition || kind == SceneCommandKind::Translate)
                 {
                     if (lastPosition != InvalidIndex) (void)graph.AddDependency(lastPosition, i);
@@ -137,7 +453,219 @@ namespace GPlatform::Scene
 
     private:
         static constexpr std::size_t InvalidIndex = static_cast<std::size_t>(-1);
-        std::vector<Node> m_nodes;
-        std::unordered_map<std::size_t, std::size_t> m_indexByCommand;
+
+        static bool IsValidAccessMode(AccessMode mode) noexcept
+        {
+            switch (mode)
+            {
+            case AccessMode::Read: case AccessMode::Write: case AccessMode::Create:
+            case AccessMode::Delete: case AccessMode::Acquire: case AccessMode::Release: return true;
+            }
+            return false;
+        }
+
+        static bool IsValidDependencyKind(DependencyKind kind) noexcept
+        {
+            switch (kind)
+            {
+            case DependencyKind::Ordering: case DependencyKind::Data: case DependencyKind::Resource:
+            case DependencyKind::Lifecycle: case DependencyKind::ReadWrite: case DependencyKind::Completion:
+            case DependencyKind::Conditional: case DependencyKind::Cleanup: return true;
+            }
+            return false;
+        }
+
+        static bool Conflicts(AccessMode a, AccessMode b) noexcept
+        {
+            return a != AccessMode::Read || b != AccessMode::Read;
+        }
+
+        static bool Fail(Diagnostic* diagnostic, std::string code, std::string message)
+        {
+            if (diagnostic)
+            {
+                diagnostic->code = std::move(code);
+                diagnostic->message = std::move(message);
+                diagnostic->severity = Severity::Error;
+            }
+            return false;
+        }
+
+        static void ClearDiagnostic(Diagnostic* diagnostic)
+        {
+            if (diagnostic) *diagnostic = {};
+        }
+
+        static Diagnostic MakeDiagnostic(std::string code, std::string message)
+        {
+            Diagnostic d;
+            d.code = std::move(code);
+            d.message = std::move(message);
+            return d;
+        }
+
+        [[nodiscard]] std::vector<std::string> DirectQuery(
+            std::string_view id, const std::vector<std::vector<std::size_t>>& adjacency) const
+        {
+            const auto found = m_indexById.find(std::string(id));
+            if (found == m_indexById.end()) return {};
+            std::vector<std::string> result;
+            for (const auto index : adjacency[found->second]) result.push_back(m_nodes[index].id);
+            std::sort(result.begin(), result.end());
+            return result;
+        }
+
+        [[nodiscard]] std::vector<std::string> TransitiveQuery(
+            std::string_view id, const std::vector<std::vector<std::size_t>>& adjacency) const
+        {
+            const auto found = m_indexById.find(std::string(id));
+            if (found == m_indexById.end()) return {};
+            std::vector<bool> visited(m_nodes.size(), false);
+            std::vector<std::size_t> pending{found->second};
+            visited[found->second] = true;
+            while (!pending.empty())
+            {
+                const auto current = pending.back();
+                pending.pop_back();
+                for (const auto next : adjacency[current])
+                {
+                    if (!visited[next])
+                    {
+                        visited[next] = true;
+                        pending.push_back(next);
+                    }
+                }
+            }
+            std::vector<std::string> result;
+            for (std::size_t i = 0; i < visited.size(); ++i)
+                if (visited[i] && i != found->second) result.push_back(m_nodes[i].id);
+            std::sort(result.begin(), result.end());
+            return result;
+        }
+
+        [[nodiscard]] std::vector<std::string> FindCyclePath() const
+        {
+            enum class Mark : std::uint8_t { Unvisited, Visiting, Done };
+            std::vector<Mark> marks(m_nodes.size(), Mark::Unvisited);
+            std::vector<std::size_t> stack;
+            std::vector<std::string> cycle;
+            std::function<bool(std::size_t)> visit = [&](std::size_t current)
+            {
+                marks[current] = Mark::Visiting;
+                stack.push_back(current);
+                for (const auto next : m_outgoing[current])
+                {
+                    if (marks[next] == Mark::Unvisited)
+                    {
+                        if (visit(next)) return true;
+                    }
+                    else if (marks[next] == Mark::Visiting)
+                    {
+                        const auto begin = std::find(stack.begin(), stack.end(), next);
+                        for (auto it = begin; it != stack.end(); ++it) cycle.push_back(m_nodes[*it].id);
+                        cycle.push_back(m_nodes[next].id);
+                        return true;
+                    }
+                }
+                stack.pop_back();
+                marks[current] = Mark::Done;
+                return false;
+            };
+            std::vector<std::size_t> stable(m_nodes.size());
+            for (std::size_t i = 0; i < stable.size(); ++i) stable[i] = i;
+            std::sort(stable.begin(), stable.end(), [this](auto a, auto b) { return m_nodes[a].id < m_nodes[b].id; });
+            for (const auto index : stable)
+                if (marks[index] == Mark::Unvisited && visit(index)) break;
+            return cycle;
+        }
+
+        [[nodiscard]] std::uint64_t ComputeFingerprint() const noexcept
+        {
+            std::uint64_t hash = 14695981039346656037ull;
+            const auto append = [&hash](std::string_view value)
+            {
+                for (const unsigned char ch : value) { hash ^= ch; hash *= 1099511628211ull; }
+                hash ^= 0xffu;
+                hash *= 1099511628211ull;
+            };
+            std::vector<const NodeDescriptor*> nodes;
+            nodes.reserve(m_nodes.size());
+            for (const auto& node : m_nodes) nodes.push_back(&node);
+            std::sort(nodes.begin(), nodes.end(), [](auto a, auto b) { return a->id < b->id; });
+            for (const auto* node : nodes)
+            {
+                append(node->id); append(node->commandType); append(node->definitionRef);
+                append(node->definitionVersion); append(node->targetId);
+                for (const auto& resource : node->resources)
+                {
+                    append(resource.resourceId);
+                    append(std::to_string(static_cast<unsigned>(resource.mode)));
+                }
+            }
+            std::vector<Edge> edges = m_edges;
+            std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b)
+            {
+                if (a.prerequisite != b.prerequisite) return a.prerequisite < b.prerequisite;
+                if (a.dependent != b.dependent) return a.dependent < b.dependent;
+                if (a.kind != b.kind) return a.kind < b.kind;
+                return a.condition < b.condition;
+            });
+            for (const auto& edge : edges)
+            {
+                append(edge.prerequisite); append(edge.dependent);
+                append(std::to_string(static_cast<unsigned>(edge.kind)));
+                append(edge.condition);
+                append(edge.requiresSuccessfulCompletion ? "1" : "0");
+            }
+            return hash;
+        }
+
+        void BuildIndependentWaves(const std::vector<std::size_t>& ordered,
+            std::vector<std::vector<std::string>>& waves) const
+        {
+            std::vector<std::size_t> level(m_nodes.size(), 0);
+            for (const auto current : ordered)
+            {
+                for (const auto dependent : m_outgoing[current])
+                    level[dependent] = (std::max)(level[dependent], level[current] + 1);
+            }
+            std::size_t maxLevel = 0;
+            for (const auto value : level) maxLevel = (std::max)(maxLevel, value);
+            for (std::size_t wave = 0; wave <= maxLevel && !m_nodes.empty(); ++wave)
+            {
+                std::vector<std::string> candidates;
+                for (std::size_t i = 0; i < m_nodes.size(); ++i)
+                    if (level[i] == wave) candidates.push_back(m_nodes[i].id);
+                std::sort(candidates.begin(), candidates.end());
+                std::vector<std::string> safe;
+                for (const auto& candidate : candidates)
+                {
+                    const auto index = m_indexById.at(candidate);
+                    const auto& node = m_nodes[index];
+                    bool independent = node.parallelSafe && node.effectsKnown;
+                    for (const auto& accepted : safe)
+                    {
+                        const auto& other = m_nodes[m_indexById.at(accepted)];
+                        if (!other.parallelSafe || !other.effectsKnown) { independent = false; break; }
+                        for (const auto& a : node.resources)
+                            for (const auto& b : other.resources)
+                                if (a.resourceId == b.resourceId && Conflicts(a.mode, b.mode))
+                                    independent = false;
+                    }
+                    if (independent) safe.push_back(candidate);
+                }
+                if (!safe.empty()) waves.push_back(std::move(safe));
+            }
+        }
+
+        Limits m_limits;
+        std::uint64_t m_version = 0;
+        std::vector<NodeDescriptor> m_nodes;
+        std::vector<Edge> m_edges;
+        std::unordered_map<std::string, std::size_t> m_indexById;
+        std::vector<std::vector<std::size_t>> m_outgoing;
+        std::vector<std::vector<std::size_t>> m_incoming;
+        std::unordered_map<std::size_t, std::size_t> m_legacyIndexByCommand;
+        std::vector<Node> m_legacyNodes;
     };
 }
