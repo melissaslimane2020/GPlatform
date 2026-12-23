@@ -58,6 +58,15 @@ namespace GPlatform::Scene
             const CommandPermissionContext& context,
             EntityId selectedEntity)
         {
+            if (!IsValidRole(context.role))
+                return {false, 0, L"Command execution denied: the subject role is unknown."};
+
+            constexpr auto knownPermissions = static_cast<std::uint32_t>(CommandPermission::All);
+            const auto grantedBits = static_cast<std::uint32_t>(context.granted);
+            const auto deniedBits = static_cast<std::uint32_t>(context.denied);
+            if (((grantedBits | deniedBits) & ~knownPermissions) != 0)
+                return {false, 0, L"Command execution denied: the permission context contains unknown permission bits."};
+
             if (context.subjectId.empty())
                 return {false, 0, L"Command execution denied: authenticated subject identity is missing."};
             if (commands.empty())
@@ -111,6 +120,19 @@ namespace GPlatform::Scene
         }
 
     private:
+        [[nodiscard]] static constexpr bool IsValidRole(CommandRole role) noexcept
+        {
+            switch (role)
+            {
+            case CommandRole::Viewer:
+            case CommandRole::Editor:
+            case CommandRole::Builder:
+            case CommandRole::Administrator:
+                return true;
+            }
+            return false;
+        }
+
         [[nodiscard]] static constexpr std::uint32_t RolePermissions(CommandRole role) noexcept
         {
             switch (role)
