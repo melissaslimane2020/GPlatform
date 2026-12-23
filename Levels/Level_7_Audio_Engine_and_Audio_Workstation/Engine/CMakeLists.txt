@@ -276,6 +276,9 @@ if(GPLATFORM_AUDIO_BUILD_TESTS)
     add_subdirectory(
         "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/tests/Unit"
         "${CMAKE_CURRENT_BINARY_DIR}/VoiceManagementUnitTests")
+    add_subdirectory(
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/VoiceManagement/tests/Concurrency"
+        "${CMAKE_CURRENT_BINARY_DIR}/VoiceManagementConcurrencyTests")
 endif()
 
 # Install the complete public header trees for Engine and its Foundation memory
