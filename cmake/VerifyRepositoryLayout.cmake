@@ -44,6 +44,7 @@ set(_allowed_root_files
     ".github/workflows/manual-windows-build.yml"
     "cmake/GPlatformRuntimeConfig.cmake.in"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake"
+    "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
     "cmake/VerifyTestOwnership.cmake"
     "cmake/VerifyRepositoryLayout.cmake"
 )
