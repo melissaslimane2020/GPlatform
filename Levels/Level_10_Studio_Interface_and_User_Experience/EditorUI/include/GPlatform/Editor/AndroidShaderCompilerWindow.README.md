@@ -4,7 +4,7 @@
 
 ## 1. الغاية والنتيجة المطلوبة
 
-يجب أن تكون \`AndroidShaderCompilerWindow\` نافذة أدوات احترافية داخل EditorUI تتيح للمستخدم إعداد وتشغيل ومراقبة مسارات تجهيز Shader الخاصة بمنصة Android، وفهم نتائجها بدقة، مع الحفاظ على الفصل بين:
+يجب أن تكون `AndroidShaderCompilerWindow` نافذة أدوات احترافية داخل EditorUI تتيح للمستخدم إعداد وتشغيل ومراقبة مسارات تجهيز Shader الخاصة بمنصة Android، وفهم نتائجها بدقة، مع الحفاظ على الفصل بين:
 
 1. تجهيز وترجمة الأصول على جهاز البناء (Host-side cooking).
 2. التحقق من ملفات Shader والـ metadata والـ interfaces.
@@ -51,7 +51,7 @@
 
 التوقيع العام المستهدف:
 
-\`\`\`cpp
+```cpp
 #pragma once
 
 #ifndef NOMINMAX
@@ -71,7 +71,7 @@ namespace GPlatform::Editor
         const std::filesystem::path& gplatformRoot,
         const std::filesystem::path& pythonExecutable);
 }
-\`\`\`
+```
 
 ### 3.1 دلالات الدالة
 
@@ -86,7 +86,7 @@ namespace GPlatform::Editor
 ### 3.2 ما لا يجب أن يظهر في Header
 
 لا يعرّف الملف العام:
-- \`WindowState\` أو \`HWND\` لعناصر التحكم الداخلية.
+- `WindowState` أو `HWND` لعناصر التحكم الداخلية.
 - أسماء controls أو IDs أو Timer IDs.
 - أنواع العمليات أو تفاصيل JSON أو parser.
 - حقول cache أو report أو log.
@@ -209,7 +209,7 @@ namespace GPlatform::Editor
 - Build ID وmanifest input identity يطابقان العملية الحالية.
 - لا توجد أخطاء حاسمة أو mismatch مخفي.
 
-نجاح هذه الشروط لا يعني إنشاء \`VkShaderModule\` أو Graphics/Compute Pipeline على جهاز Android، ولا يثبت توافق كل GPU/driver. يجب أن تعرض الواجهة هذه الحدود صراحة.
+نجاح هذه الشروط لا يعني إنشاء `VkShaderModule` أو Graphics/Compute Pipeline على جهاز Android، ولا يثبت توافق كل GPU/driver. يجب أن تعرض الواجهة هذه الحدود صراحة.
 
 ## 7. عقد backend: OpenGL ES 3.0 / GLSL ES
 
@@ -236,24 +236,24 @@ namespace GPlatform::Editor
 - source schema/manifest صالح.
 - لم يحدث ادعاء compile/link لم ينفذه Host.
 
-لا يجوز تسمية هذه النتيجة Compiled أو Linked أو Runtime Ready. يجب أن تعرض النافذة عبارة واضحة تفيد بأن \`glCompileShader\` و\`glLinkProgram\` وقراءة driver info logs يجب أن تتم في GLES context صالح على جهاز Android أو بيئة Runtime معتمدة.
+لا يجوز تسمية هذه النتيجة Compiled أو Linked أو Runtime Ready. يجب أن تعرض النافذة عبارة واضحة تفيد بأن `glCompileShader` و`glLinkProgram` وقراءة driver info logs يجب أن تتم في GLES context صالح على جهاز Android أو بيئة Runtime معتمدة.
 
 ## 8. تقرير النتائج: عقد موثوق وقابل للتطور
 
 يجب أن يعتمد التنفيذ على JSON parser حقيقي ومكتبة موثوقة أو parser معتمد في المشروع، لا على التقاط حقول JSON بتعبيرات Regex أو البحث النصي غير البنيوي.
 
 يجب أن يحتوي التقرير على الأقل على:
-- \`schemaVersion\`.
-- \`buildId\` و\`operationId\`.
-- \`backend\` و\`targetEnvironment\`.
-- \`status\` و\`validationLevel\`.
-- \`runtimeCompilationRequired\` أو ما يعادلها بدلالة صريحة.
-- \`compiler\` و\`toolchain\` identity.
-- \`artifacts[]\` مع path/size/hash/metadata.
-- \`diagnostics[]\` مع code/severity/message/source location.
-- \`cache\` metrics.
-- \`timing\` ومرحلة التنفيذ.
-- \`inputManifestHash\` وShader ABI version عند انطباقهما.
+- `schemaVersion`.
+- `buildId` و`operationId`.
+- `backend` و`targetEnvironment`.
+- `status` و`validationLevel`.
+- `runtimeCompilationRequired` أو ما يعادلها بدلالة صريحة.
+- `compiler` و`toolchain` identity.
+- `artifacts[]` مع path/size/hash/metadata.
+- `diagnostics[]` مع code/severity/message/source location.
+- `cache` metrics.
+- `timing` ومرحلة التنفيذ.
+- `inputManifestHash` وShader ABI version عند انطباقهما.
 - provenance ومعلومات reproducibility المناسبة.
 
 ### 8.1 قواعد قبول التقرير
@@ -630,15 +630,15 @@ namespace GPlatform::Editor
 ## 22. مراجع التكامل داخل المشروع
 
 تُقرأ هذه الوثيقة مع العقود الفعلية التالية عند تنفيذ العمل:
-- \`Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/README.md\` — عقد EditorUI وحدود الملكية وتجربة المستخدم والاختبارات.
-- \`Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include/GPlatform/Editor/AndroidShaderCompilerWindow.hpp\` — نقطة الدخول العامة للنافذة.
-- \`Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidShaderCompilerWindow.cpp\` — تنفيذ النافذة ودورة حياة controls/process.
-- \`Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidPerformanceWindow.cpp\` — نقطة الوصول من Android Tools.
-- \`Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/CMakeLists.txt\` — إدراج المصدر والاعتماديات العامة.
-- \`Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/\` — ملكية pipelines وmanifests وتقارير تجهيز Shader.
-- \`Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/\` — أدوات Host-side ذات الصلة بمسارات Android.
-- \`Levels/Level_5_Rendering/ \` — Shader System وRenderer وواجهات Vulkan/GLES؛ يجب تأكيد المسارات الفعلية في شجرة المستودع قبل ربطها.
-- \`Levels/Level_6_Runtime/ \` — دورة حياة Android Runtime والسياق الرسومي؛ يجب تأكيد المسارات الفعلية في شجرة المستودع قبل ربطها.
+- `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/README.md` — عقد EditorUI وحدود الملكية وتجربة المستخدم والاختبارات.
+- `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include/GPlatform/Editor/AndroidShaderCompilerWindow.hpp` — نقطة الدخول العامة للنافذة.
+- `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidShaderCompilerWindow.cpp` — تنفيذ النافذة ودورة حياة controls/process.
+- `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/src/AndroidPerformanceWindow.cpp` — نقطة الوصول من Android Tools.
+- `Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/CMakeLists.txt` — إدراج المصدر والاعتماديات العامة.
+- `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/` — ملكية pipelines وmanifests وتقارير تجهيز Shader.
+- `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/Platforms/Android/Exporter/python/` — أدوات Host-side ذات الصلة بمسارات Android.
+- `Levels/Level_5_Rendering/ ` — Shader System وRenderer وواجهات Vulkan/GLES؛ يجب تأكيد المسارات الفعلية في شجرة المستودع قبل ربطها.
+- `Levels/Level_6_Runtime/ ` — دورة حياة Android Runtime والسياق الرسومي؛ يجب تأكيد المسارات الفعلية في شجرة المستودع قبل ربطها.
 
 هذه القائمة خريطة مسؤوليات وليست ادعاءً بأن كل مسار فرعي أعلاه قد تمت مراجعته في هذا التغيير. يجب على المطور التحقق من المسارات الفعلية وأسماء الخدمات والعقود قبل تنفيذ أي تكامل.
 
