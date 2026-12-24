@@ -315,14 +315,13 @@ if (!defaults) {
     return HandleConfigurationBootstrapFailure(defaults.Error());
 }
 
-// يمكن تركيب القيم الناتجة في طبقة Defaults لدى Resolver.
-// لا يعني ذلك حفظها أو تطبيقها على المستهلكين.
-auto defaultsLayer = std::make_shared<ConfigurationMapProvider>(
-    "platform-defaults", defaults.Value());
-resolver.AddLayer(defaultsLayer, ConfigurationLayerKind::Defaults);
+// يمرر المضيف القيم المتحققة إلى ConfigurationProvider
+// حقيقي يملكه نظام Configuration، ثم يسجله في Resolver كطبقة Defaults.
+// يجب أن يطابق SourceName هوية مستقرة وفريدة للمصدر.
+// لا يعني التسجيل حفظ القيم أو تطبيقها على المستهلكين.
 ```
 
-اسم `ConfigurationMapProvider` في المثال تمثيلي؛ يجب استخدام المزود الفعلي المملوك للنظام وعدم اختراع واجهة جديدة لمجرد مطابقة المثال. لا يثبت المثال وحده صحة الترتيب أو التكامل أو دورة الحياة.
+يجب أن يستخدم المضيف تنفيذ `ConfigurationProvider` موجوداً ومملوكاً للنظام، وأن يوفر هوية `SourceName()` مستقرة وفريدة. لا يثبت المثال وحده صحة الترتيب أو التكامل أو دورة الحياة.
 
 ## 15. قرارات تصميم غير قابلة للالتباس
 
