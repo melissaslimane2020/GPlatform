@@ -434,7 +434,7 @@ int main() {
 ```powershell
 cmake -S . -B build -DGPLATFORM_BUILD_TESTS=ON -DGPLATFORM_SUBSYSTEMS_BUILD_TESTS=ON
 cmake --build build --target gplatform_dependency_graph_GraphAudit_tests --config Debug
-ctest --test-dir build -C Debug -R "^GPlatform\\.DependencyGraph\\.GraphAudit$" --output-on-failure
+ctest --test-dir build -C Debug -R "^GPlatform\.DependencyGraph\.GraphAudit$" --output-on-failure
 ```
 
 يجب كذلك تشغيل المجموعة الكاملة الخاصة بـDependencyGraph عند إجراء تغيير يمس العقود المشتركة، لأن اختبار GraphAudit وحده لا يثبت سلامة Graph Core كله. ولا يجوز اعتبار اختبار CTest ناجحاً إذا لم يكن الهدف قد بُني فعلياً أو إذا لم تُنفذ الحالة بسبب تعطيل التوكيدات.
