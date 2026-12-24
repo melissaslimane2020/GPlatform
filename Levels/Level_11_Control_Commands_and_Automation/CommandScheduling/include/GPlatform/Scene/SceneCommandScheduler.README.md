@@ -781,8 +781,8 @@
 
 ## مراجع داخلية
 
-- [المواصفة العامة لـ CommandScheduling](../../README.md)
-- [المواصفة العامة للمستوى 11](../../../README.md)
+- [المواصفة العامة لـ CommandScheduling](../../../README.md)
+- [المواصفة العامة للمستوى 11](../../../../README.md)
 - [SceneCommandScheduler.hpp](./SceneCommandScheduler.hpp)
 - [اختبارات CommandScheduling](../../../CommandScheduling/tests/CommandSchedulingTests.cpp)
 
