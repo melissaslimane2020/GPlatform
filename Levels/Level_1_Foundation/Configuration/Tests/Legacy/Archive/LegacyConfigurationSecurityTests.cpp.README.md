@@ -4,8 +4,8 @@
 >
 > **الملكية:** Level 1 — Foundation / Configuration  
 > **الموضع:** Tests / Legacy / Archive  
-> **الواجهة المعمارية الحالية:** \`GPlatform::Configuration\`  
-> **الملف المرتبط:** \`LegacyConfigurationSecurityTests.cpp\`
+> **الواجهة المعمارية الحالية:** `GPlatform::Configuration`  
+> **الملف المرتبط:** `LegacyConfigurationSecurityTests.cpp`
 
 ---
 
@@ -21,18 +21,18 @@
 
 هذا الملف موجود تحت:
 
-\`Levels/Level_1_Foundation/Configuration/Tests/Legacy/Archive/\`
+`Levels/Level_1_Foundation/Configuration/Tests/Legacy/Archive/`
 
 ويجب إبقاؤه في الأرشيف ما دام يعتمد على واجهات التهيئة القديمة. لا يجوز نقله إلى مجموعة الاختبارات النشطة أو تقديمه بوصفه اختباراً حديثاً لمجرد أن اسمه يتضمن Security.
 
-وفق عقد أرشيف الاختبارات في \`Tests/Legacy/README.md\`، فإن الملفات داخل \`Archive/\` محفوظة كأدلة تاريخية لواجهة \`GPlatform::Core\` القديمة، وليست جزءاً من عقد Level 1 العام الحالي. كما أن ملف CMake النشط للاختبارات لا يدرج هذا الملف ضمن أهدافه؛ الاختبارات الأمنية الحالية موزعة على أهداف مستقلة مثل:
+وفق عقد أرشيف الاختبارات في `Tests/Legacy/README.md`، فإن الملفات داخل `Archive/` محفوظة كأدلة تاريخية لواجهة `GPlatform::Core` القديمة، وليست جزءاً من عقد Level 1 العام الحالي. كما أن ملف CMake النشط للاختبارات لا يدرج هذا الملف ضمن أهدافه؛ الاختبارات الأمنية الحالية موزعة على أهداف مستقلة مثل:
 
-- \`GPlatformConfigurationSecretStorageTests\`
-- \`GPlatformConfigurationPlatformPathTests\`
-- \`GPlatformConfigurationAuditStoreTests\`
-- \`GPlatformConfigurationAuthorizationAuditTests\`
-- \`GPlatformConfigurationAuthenticatorTests\`
-- \`GPlatformConfigurationBackupRepositoryTests\`
+- `GPlatformConfigurationSecretStorageTests`
+- `GPlatformConfigurationPlatformPathTests`
+- `GPlatformConfigurationAuditStoreTests`
+- `GPlatformConfigurationAuthorizationAuditTests`
+- `GPlatformConfigurationAuthenticatorTests`
+- `GPlatformConfigurationBackupRepositoryTests`
 
 هذه الأهداف هي مواضع التحقق النشطة بحسب تسجيل CMake الحالي. وجودها لا يثبت وحده أن جميع السيناريوهات نجحت؛ الإثبات يتطلب تشغيلها في بيئة البناء المستهدفة وتسجيل النتائج الفعلية.
 
@@ -83,12 +83,12 @@
 - سياسة الاحتفاظ والتدوير.
 - نطاق المؤسسة/المستأجر الذي تنتمي إليه.
 
-يجب أن يحتفظ Snapshot ببيانات وصفية صريحة لمسارات الأسرار، مثل \`secret_keys\`، إلى جانب القيم المحمية. لا يجوز الاعتماد على أسماء مثل \`password\` أو \`token\` لتحديد ما إذا كانت القيمة سرية؛ فقد يكون اسم المفتاح غير مألوف، وقد يحتوي مفتاح عادي على كلمة توحي بالحساسية.
+يجب أن يحتفظ Snapshot ببيانات وصفية صريحة لمسارات الأسرار، مثل `secret_keys`، إلى جانب القيم المحمية. لا يجوز الاعتماد على أسماء مثل `password` أو `token` لتحديد ما إذا كانت القيمة سرية؛ فقد يكون اسم المفتاح غير مألوف، وقد يحتوي مفتاح عادي على كلمة توحي بالحساسية.
 
 ### حالات يجب إثباتها
 
 - المفتاح المصنف Sensitive يُحمى حتى لو كان اسمه غير متوقع.
-- المفتاح غير الحساس لا يُحجب لمجرد أن اسمه يحتوي كلمة عامة مثل \`mode\` أو \`renderer\`.
+- المفتاح غير الحساس لا يُحجب لمجرد أن اسمه يحتوي كلمة عامة مثل `mode` أو `renderer`.
 - غياب تعريف الحساسية أو تعارضه مع بيانات التخزين لا يؤدي إلى تخزين مكشوف.
 - Snapshot العامة ونتائج Resolve العامة لا تعرض القيمة السرية.
 - لا تفقد بيانات التصنيف عند الحفظ أو التحميل أو النسخ الاحتياطي أو الترحيل.
@@ -97,7 +97,7 @@
 
 ### 6.1 حماية المنصة
 
-يجب أن يعتمد التنفيذ على مزود حماية منصي موثوق من خلال واجهة مجردة مثل \`ConfigurationSecretProtector\`:
+يجب أن يعتمد التنفيذ على مزود حماية منصي موثوق من خلال واجهة مجردة مثل `ConfigurationSecretProtector`:
 
 - Windows: حماية مرتبطة بهوية المستخدم عبر DPAPI، مع رفض البيانات التي لا تطابق مزود الحماية المتوقع.
 - Android: مفاتيح داخل Android Keystore، مع تشفير موثق مثل AES-GCM أو بديل معتمد يحقق السرية وسلامة البيانات.
@@ -135,7 +135,7 @@
 
 ## 7. عقد التفويض والهوية
 
-يجب أن يستخدم مسار الإنتاج \`ConfigurationPrincipal\` منشأ من المضيف الموثوق، ويحمل subject وorganization وtenant وcorrelation_id والأدوار التي تم التحقق منها.
+يجب أن يستخدم مسار الإنتاج `ConfigurationPrincipal` منشأ من المضيف الموثوق، ويحمل subject وorganization وtenant وcorrelation_id والأدوار التي تم التحقق منها.
 
 يجب ألا يثق الاختبار في قائمة أدوار مصدرها العميل. كما يجب أن يرفض النظام افتراضياً عند غياب subject أو correlation ID المطلوب أو عند عدم تطابق المؤسسة/المستأجر.
 
@@ -168,7 +168,7 @@
 
 ## 8. عقد الكشف الآمن في الذاكرة
 
-يجب أن تعيد قراءة السر المصرح بها كائناً مخصصاً مثل \`ConfigurationSecretValue\`، لا قيمة إعداد عامة قابلة للتسلسل أو الطباعة.
+يجب أن تعيد قراءة السر المصرح بها كائناً مخصصاً مثل `ConfigurationSecretValue`، لا قيمة إعداد عامة قابلة للتسلسل أو الطباعة.
 
 يجب أن يحقق هذا الغلاف:
 
@@ -181,7 +181,7 @@
 - يعالج القيم المركبة والقوائم والخرائط recursively عند التنظيف.
 - لا يدعي مسح النسخ التي ينشئها المستهلك أو المكتبات الخارجية.
 
-يجب أن تتحقق الاختبارات من أن الغلاف يعيد \`[REDACTED]\` عند العرض، وأن المسار المصرح به فقط هو الذي يستطيع استهلاك القيمة، وأن النسخ غير المصرح بها أو عمليات serialization لا تكشفها.
+يجب أن تتحقق الاختبارات من أن الغلاف يعيد `[REDACTED]` عند العرض، وأن المسار المصرح به فقط هو الذي يستطيع استهلاك القيمة، وأن النسخ غير المصرح بها أو عمليات serialization لا تكشفها.
 
 يجب توثيق حدود ضمانات secure erase: لا يمكن ضمان محو كل نسخة أنشأها المترجم أو allocator أو نظام التشغيل أو مستهلك خارجي. المطلوب هو تقليل النسخ، تقليل مدة الاحتفاظ، ومسح الذاكرة المملوكة التي يمكن التحكم بها.
 
@@ -327,20 +327,20 @@
 | Diagnostics | redaction في logs/events/errors/metrics/export |
 | Package integration | المستهلك النهائي يستخدم الواجهة العامة دون الوصول إلى internals |
 
-كل حالة يجب أن يكون لها اسم واضح، وfixture مستقل، ونتيجة فشل تشخيصية لا تحتوي أسراراً، وأن تعمل في بناء Release كما تعمل في Debug؛ لا تعتمد على \`assert\` وحده إذا كان يمكن تعطيله بواسطة \`NDEBUG\`.
+كل حالة يجب أن يكون لها اسم واضح، وfixture مستقل، ونتيجة فشل تشخيصية لا تحتوي أسراراً، وأن تعمل في بناء Release كما تعمل في Debug؛ لا تعتمد على `assert` وحده إذا كان يمكن تعطيله بواسطة `NDEBUG`.
 
 ## 16. تصميم بنية الاختبار
 
 عند إنشاء بديل حديث لهذا الاختبار، يجب أن تكون البنية مقسمة إلى وحدات مفهومة، مثلاً:
 
-- \`SecretProtectorContractTests\`: عقد المزود وتنسيق الغلاف.
-- \`SecretStorageConfidentialityTests\`: سرية البيانات الدائمة والنسخ.
-- \`SecretAuthorizationTests\`: الهوية والصلاحيات وعزل المستأجر.
-- \`SecretAuditRedactionTests\`: عدم التسرب والتدقيق.
-- \`SecretFilesystemSecurityTests\`: المسارات والروابط والصلاحيات.
-- \`SecretMigrationRecoveryTests\`: الترحيل والتعافي.
-- \`SecretBackupProfileSecurityTests\`: النسخ وProfiles.
-- \`SecretConcurrencyTests\`: التزامن وتدوير المفاتيح.
+- `SecretProtectorContractTests`: عقد المزود وتنسيق الغلاف.
+- `SecretStorageConfidentialityTests`: سرية البيانات الدائمة والنسخ.
+- `SecretAuthorizationTests`: الهوية والصلاحيات وعزل المستأجر.
+- `SecretAuditRedactionTests`: عدم التسرب والتدقيق.
+- `SecretFilesystemSecurityTests`: المسارات والروابط والصلاحيات.
+- `SecretMigrationRecoveryTests`: الترحيل والتعافي.
+- `SecretBackupProfileSecurityTests`: النسخ وProfiles.
+- `SecretConcurrencyTests`: التزامن وتدوير المفاتيح.
 
 يجب استخدام مزود اختباري deterministic قابل لحقن حالات الفشل في اختبارات الوحدة، ثم اختبار مزود المنصة الحقيقي في اختبارات تكامل منفصلة. لا تستخدم fake protector لإثبات عمل DPAPI أو Keystore.
 
@@ -355,17 +355,17 @@
 
 ## 17. التكامل مع واجهات Configuration
 
-الاختبارات الحديثة يجب أن تستهدف واجهات Level 1 العامة تحت \`GPlatform::Configuration\`، وأن تمر عبر \`ConfigurationService\` ومخزن الملفات ومزود الحماية والتفويض والتدقيق كما يفعل المستهلك الفعلي.
+الاختبارات الحديثة يجب أن تستهدف واجهات Level 1 العامة تحت `GPlatform::Configuration`، وأن تمر عبر `ConfigurationService` ومخزن الملفات ومزود الحماية والتفويض والتدقيق كما يفعل المستهلك الفعلي.
 
-يجب ألا تعتمد الاختبارات الجديدة على واجهات \`GPlatform::Core::Configuration\` القديمة أو على \`ConfigurationSecurity\` القديم كمسار الإنتاج. يمكن الاحتفاظ بها داخل الأرشيف لتفسير تاريخ النظام فقط.
+يجب ألا تعتمد الاختبارات الجديدة على واجهات `GPlatform::Core::Configuration` القديمة أو على `ConfigurationSecurity` القديم كمسار الإنتاج. يمكن الاحتفاظ بها داخل الأرشيف لتفسير تاريخ النظام فقط.
 
 يجب أن تكون حدود الثقة واضحة:
-- \`ConfigurationService\` هو نقطة التحكم في الوصول والتنسيق.
-- \`ConfigurationPolicy\` يقرر السماح أو الرفض وفق Principal موثوق.
-- \`ConfigurationSecretProtector\` يعزل آلية حماية المنصة.
-- \`ConfigurationStore\` حد داخلي للتخزين؛ لا يمرر ناتج Load غير المحمي إلى امتداد أو مستهلك غير موثوق.
-- \`ConfigurationSecretValue\` هو غلاف الكشف الصريح محدود العمر.
-- \`ConfigurationAuditStore\` يسجل البيانات الوصفية للعمليات دون القيم.
+- `ConfigurationService` هو نقطة التحكم في الوصول والتنسيق.
+- `ConfigurationPolicy` يقرر السماح أو الرفض وفق Principal موثوق.
+- `ConfigurationSecretProtector` يعزل آلية حماية المنصة.
+- `ConfigurationStore` حد داخلي للتخزين؛ لا يمرر ناتج Load غير المحمي إلى امتداد أو مستهلك غير موثوق.
+- `ConfigurationSecretValue` هو غلاف الكشف الصريح محدود العمر.
+- `ConfigurationAuditStore` يسجل البيانات الوصفية للعمليات دون القيم.
 
 يجب ألا تمنح الاختبارات امتداداً أو Adapter وصولاً مباشراً إلى Snapshot مفكوكة الحماية أو إلى مخزن داخلي يتجاوز التفويض.
 
@@ -390,7 +390,7 @@
 
 ## 19. حدود ما يثبته الملف المؤرشف حالياً
 
-الملف التاريخي المرتبط بهذه الوثيقة يستخدم واجهات \`GPlatform::Core\` القديمة ويجمع عدة فحوص في دالة \`main()\` واحدة. وتغطي عينته التاريخية بصورة مباشرة:
+الملف التاريخي المرتبط بهذه الوثيقة يستخدم واجهات `GPlatform::Core` القديمة ويجمع عدة فحوص في دالة `main()` واحدة. وتغطي عينته التاريخية بصورة مباشرة:
 
 - Protect/Unprotect في مسار Windows القديم.
 - بادئة envelope بإصدار.
@@ -424,12 +424,12 @@
 
 | محور التغطية | موضع الاختبار النشط الحالي |
 |---|---|
-| تخزين الأسرار وحمايتها | \`Tests/Security/ConfigurationSecretStorageTests.cpp\` |
-| المسارات وصلاحيات المنصة | \`Tests/Security/ConfigurationPlatformPathTests.cpp\` |
-| المصادقة وسلامة الملف | \`Tests/Security/ConfigurationAuthenticatorTests.cpp\` |
-| التفويض والتدقيق | \`Tests/Security/ConfigurationAuthorizationAuditTests.cpp\` و\`ConfigurationAuditStoreTests.cpp\` |
-| النسخ الاحتياطي والاستعادة | \`Tests/Security/ConfigurationBackupRepositoryTests.cpp\` |
-| توافق التنسيق والترحيل | \`Tests/Compatibility/ConfigurationFormatMigrationTests.cpp\` |
+| تخزين الأسرار وحمايتها | `Tests/Security/ConfigurationSecretStorageTests.cpp` |
+| المسارات وصلاحيات المنصة | `Tests/Security/ConfigurationPlatformPathTests.cpp` |
+| المصادقة وسلامة الملف | `Tests/Security/ConfigurationAuthenticatorTests.cpp` |
+| التفويض والتدقيق | `Tests/Security/ConfigurationAuthorizationAuditTests.cpp` و`ConfigurationAuditStoreTests.cpp` |
+| النسخ الاحتياطي والاستعادة | `Tests/Security/ConfigurationBackupRepositoryTests.cpp` |
+| توافق التنسيق والترحيل | `Tests/Compatibility/ConfigurationFormatMigrationTests.cpp` |
 
 هذه خريطة ملكية وتسجيل، وليست تقريراً بأن جميع حالات المصفوفة أعلاه منفذة أو ناجحة. يجب تحديث الخريطة عندما تتغير أهداف CMake أو مسؤوليات الاختبارات.
 
@@ -437,17 +437,17 @@
 
 ينبغي قراءة هذه الوثيقة مع المصادر التالية، مع اعتبار العقود الفنية وسجلات الحالة هي المرجع عند اختلاف الوصف عن التنفيذ:
 
-- \`Configuration/README.md\` — الرؤية النهائية ومتطلبات المنتج.
-- \`Configuration/Documentation/TECHNICAL_CONTRACTS.md\` — العقود الفنية وحالة التنفيذ المعلنة.
-- \`Configuration/Documentation/DECISIONS.md\` — قرارات التصميم وحدودها.
-- \`Configuration/Tests/Legacy/README.md\` — سياسة الأرشيف والاختبارات البديلة.
-- \`Configuration/include/GPlatform/Configuration/ConfigurationService.hpp\` — واجهة الخدمة وحدود التحكم.
-- \`Configuration/include/GPlatform/Configuration/ConfigurationAuthorization.hpp\` — Principal وسياسة التفويض.
-- \`Configuration/include/GPlatform/Configuration/ConfigurationSecretProtector.hpp\` — حد مزود حماية الأسرار.
-- \`Configuration/include/GPlatform/Configuration/ConfigurationSecretValue.hpp\` — عقد الكشف المحدود العمر.
-- \`Configuration/include/GPlatform/Configuration/ConfigurationSnapshot.hpp\` — revision وإصدار التنسيق وmetadata الأسرار.
-- \`Configuration/src/Platform/Windows/DPAPISecretProtector.cpp\` — تكامل DPAPI الخاص بـWindows.
-- \`Configuration/Tests/CMakeLists.txt\` — الأهداف المسجلة فعلياً.
+- `Configuration/README.md` — الرؤية النهائية ومتطلبات المنتج.
+- `Configuration/Documentation/TECHNICAL_CONTRACTS.md` — العقود الفنية وحالة التنفيذ المعلنة.
+- `Configuration/Documentation/DECISIONS.md` — قرارات التصميم وحدودها.
+- `Configuration/Tests/Legacy/README.md` — سياسة الأرشيف والاختبارات البديلة.
+- `Configuration/include/GPlatform/Configuration/ConfigurationService.hpp` — واجهة الخدمة وحدود التحكم.
+- `Configuration/include/GPlatform/Configuration/ConfigurationAuthorization.hpp` — Principal وسياسة التفويض.
+- `Configuration/include/GPlatform/Configuration/ConfigurationSecretProtector.hpp` — حد مزود حماية الأسرار.
+- `Configuration/include/GPlatform/Configuration/ConfigurationSecretValue.hpp` — عقد الكشف المحدود العمر.
+- `Configuration/include/GPlatform/Configuration/ConfigurationSnapshot.hpp` — revision وإصدار التنسيق وmetadata الأسرار.
+- `Configuration/src/Platform/Windows/DPAPISecretProtector.cpp` — تكامل DPAPI الخاص بـWindows.
+- `Configuration/Tests/CMakeLists.txt` — الأهداف المسجلة فعلياً.
 
 ---
 
