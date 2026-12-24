@@ -189,12 +189,12 @@ A change that cannot answer these questions must not turn the archive into a sec
 
 ## 13. Related authoritative documentation
 
-- `../README.md` — Configuration subsystem's product-level architecture and intended capabilities.
-- `../../Documentation/LEGACY_COMPATIBILITY.md` — exact legacy data compatibility and archive policy.
-- `../../Documentation/TECHNICAL_CONTRACTS.md` — cross-component technical invariants.
-- `../../Tests/Legacy/README.md` — archived test classification and modern replacement ownership.
-- `../../Tests/TEST_MATRIX.md` — active verification classification.
-- `../../CMakeLists.txt` — active library source and test composition.
+- `../../../README.md` — Configuration subsystem's product-level architecture and intended capabilities.
+- `../../../Documentation/LEGACY_COMPATIBILITY.md` — exact legacy data compatibility and archive policy.
+- `../../../Documentation/TECHNICAL_CONTRACTS.md` — cross-component technical invariants.
+- `../../../Tests/Legacy/README.md` — archived test classification and modern replacement ownership.
+- `../../../Tests/TEST_MATRIX.md` — active verification classification.
+- `../../../CMakeLists.txt` — active library source and test composition.
 
 ## 14. Final architectural rule
 
