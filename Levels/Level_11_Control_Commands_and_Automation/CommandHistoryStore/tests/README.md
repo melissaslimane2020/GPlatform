@@ -679,13 +679,13 @@
 ```powershell
 cmake -S . -B out/build-command-history -DGPLATFORM_BUILD_TESTS=ON
 cmake --build out/build-command-history --config Debug --target GPlatformCommandHistoryStoreTests
-ctest --test-dir out/build-command-history -C Debug --output-on-failure -R "^GPlatform\\.CommandHistoryStore$"
+ctest --test-dir out/build-command-history -C Debug --output-on-failure -R "^GPlatform\.CommandHistoryStore$"
 ```
 
 للتأكد من تسجيل الاختبار دون تشغيله:
 
 ```powershell
-ctest --test-dir out/build-command-history -C Debug -N -R "^GPlatform\\.CommandHistoryStore$"
+ctest --test-dir out/build-command-history -C Debug -N -R "^GPlatform\.CommandHistoryStore$"
 ```
 
 ملاحظات التشغيل:
