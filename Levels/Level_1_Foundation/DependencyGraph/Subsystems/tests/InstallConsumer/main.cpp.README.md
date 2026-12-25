@@ -526,7 +526,7 @@ int main()
 ```powershell
 cmake -S Levels/Level_1_Foundation/DependencyGraph/Subsystems -B build/dependency-graph-consumer
 cmake --build build/dependency-graph-consumer --config Release
-ctest --test-dir build/dependency-graph-consumer -C Release --output-on-failure -R "^GPlatform\\.DependencyGraph\\.InstallConsume$"
+ctest --test-dir build/dependency-graph-consumer -C Release --output-on-failure -R "^GPlatform\.DependencyGraph\.InstallConsume$"
 ```
 
 هذه أوامر مرجعية توضح كيفية استدعاء الاختبار المسجل. يجب أن تتطابق خيارات البناء الفعلية مع مسار المشروع الذي يملك الحزمة وإعدادات الاختبار. لا تعني كتابة الأوامر في هذه الوثيقة أنها نُفذت، ولا يجوز إعلان نجاحها دون نتيجة تشغيل فعلية.
