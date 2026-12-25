@@ -395,7 +395,7 @@ cmake --build build --config Debug --target DistributedOutboxRetryWorkerTests
 ### 9.2 Run only this test
 
 ```powershell
-ctest --test-dir build -C Debug -R "^GPlatform\\.Events\\.DistributedOutboxRetryWorkerTests$" --output-on-failure
+ctest --test-dir build -C Debug -R "^GPlatform\.Events\.DistributedOutboxRetryWorkerTests$" --output-on-failure
 ```
 
 For a single-configuration generator, omit the configuration selector if the generator does not use it. Use the same build directory and configuration for build and test.
