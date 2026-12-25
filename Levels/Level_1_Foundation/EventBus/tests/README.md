@@ -183,7 +183,7 @@ ctest --test-dir build -C Debug -R "^GPlatform\\.Events\\."
 ```powershell
 cmake -S . -B build-events-stress -DGPLATFORM_BUILD_TESTS=OFF -DGPLATFORM_EVENTS_BUILD_TESTS=OFF -DGPLATFORM_EVENTS_BUILD_STRESS_TESTS=ON
 cmake --build build-events-stress --config RelWithDebInfo --target EventConcurrencyTests
-ctest --test-dir build-events-stress -C RelWithDebInfo -L "events;stress"
+ctest --test-dir build-events-stress -C RelWithDebInfo -L "stress"
 ```
 
 ### Sanitizer profile
