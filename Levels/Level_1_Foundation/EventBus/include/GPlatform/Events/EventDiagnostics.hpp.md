@@ -2,7 +2,7 @@
 
 > **Document type:** Architectural contract and implementation target  
 > **Owning system:** Level 1 — Foundation / EventBus  
-> **Public header:** \`include/GPlatform/Events/EventDiagnostics.hpp\`  
+> **Public header:** `include/GPlatform/Events/EventDiagnostics.hpp`  
 > **Language baseline:** C++20  
 > **Primary consumer:** EventBus hosts, diagnostics integrations, support tooling, tests, and higher-level observability adapters  
 > **Normative intent:** This document specifies the qualities and behavior the final public header must provide. It is not a statement that every capability described here is already implemented.
@@ -11,7 +11,7 @@
 
 ## 1. Purpose
 
-\`EventDiagnostics.hpp\` is the public presentation boundary for turning an immutable EventBus diagnostic observation into a compact, deterministic, human-readable representation.
+`EventDiagnostics.hpp` is the public presentation boundary for turning an immutable EventBus diagnostic observation into a compact, deterministic, human-readable representation.
 
 Its central responsibility is to make operational state understandable without exposing mutable internals, requiring callers to inspect implementation objects, or making diagnostic formatting a second source of truth.
 
@@ -36,12 +36,12 @@ The file belongs to Level 1 Foundation because it presents diagnostics for the L
 | Concern | Authoritative owner | Responsibility of EventDiagnostics |
 |---|---|---|
 | EventBus lifecycle | EventBus lifecycle coordinator | Present the sampled lifecycle value |
-| Aggregate counters and latency | \`EventMetrics\` | Present the supplied metrics snapshot without recalculation |
-| Queue depth, capacity, and pressure | \`EventQueue\` | Present queue observations with their units and meanings |
+| Aggregate counters and latency | `EventMetrics` | Present the supplied metrics snapshot without recalculation |
+| Queue depth, capacity, and pressure | `EventQueue` | Present queue observations with their units and meanings |
 | Subscription registry | Subscription registry | Present bounded counts only; never expose subscription objects |
 | Dispatch workers | Dispatch engine | Present configured/observed counts only when their semantics are explicit |
-| Recent in-memory event history | \`EventHistory\` | Do not duplicate or persist history |
-| Durable audit trail | \`EventAuditSink\` and its configured owner | Do not claim that a formatted string is an audit record |
+| Recent in-memory event history | `EventHistory` | Do not duplicate or persist history |
+| Durable audit trail | `EventAuditSink` and its configured owner | Do not claim that a formatted string is an audit record |
 | Traces and spans | Event tracing contract and host tracing integration | Preserve correlation references only when explicitly included in a safe snapshot |
 | Logging destinations | Host application / logging integration | Return text; do not choose or own a destination |
 | Dashboards and UI | Higher-level product layers | Supply presentation-ready information without moving EventBus ownership upward |
@@ -55,7 +55,7 @@ The header must not:
 - publish, subscribe to, dispatch, retry, acknowledge, or replay events;
 - start, stop, pause, or reconfigure the EventBus;
 - create threads, timers, background tasks, or polling loops;
-- access private \`detail/\` implementation objects;
+- access private `detail/` implementation objects;
 - mutate counters, gauges, histograms, queue state, or lifecycle state;
 - write journals, audit records, files, sockets, or telemetry;
 - authenticate users or authorize diagnostic access;
@@ -70,24 +70,24 @@ These boundaries keep diagnostics observational, predictable, and safe to call f
 
 The public include path is:
 
-\`\`\`cpp
+```cpp
 #include <GPlatform/Events/EventDiagnostics.hpp>
-\`\`\`
+```
 
 The namespace is:
 
-\`\`\`cpp
+```cpp
 GPlatform::Events
-\`\`\`
+```
 
 The header should expose a small, stable set of formatting functions and, only where justified, small formatting options or result value types. It should not reproduce the EventBus API.
 
-The primary operation should remain a non-mutating formatter for an already captured \`EventBusSnapshot\`. The established \`Describe(const EventBusSnapshot&)\` name is the compatibility anchor. Its contract should be explicit:
+The primary operation should remain a non-mutating formatter for an already captured `EventBusSnapshot`. The established `Describe(const EventBusSnapshot&)` name is the compatibility anchor. Its contract should be explicit:
 
 - accepts a const snapshot reference;
 - does not require a live EventBus instance;
 - does not acquire EventBus locks or call back into the bus;
-- returns an owning \`std::string\`;
+- returns an owning `std::string`;
 - does not retain references to the input;
 - does not modify the snapshot;
 - produces deterministic output for equivalent snapshot values;
@@ -99,7 +99,7 @@ If additional formatting overloads or options are introduced, they must be addit
 
 The intended dependency direction is:
 
-\`\`\`text
+```text
 EventBus runtime owners
         |
         v
@@ -110,7 +110,7 @@ EventDiagnostics formatter
         |
         v
 Host logging / UI / support tooling
-\`\`\`
+```
 
 The formatter must not include the full EventBus facade merely to obtain the snapshot declaration. The snapshot is a value contract and should be independently includable. The final include graph should use the narrowest public headers that declare the types directly referenced by the formatter.
 
@@ -118,8 +118,8 @@ The header must:
 
 - include every standard and project type it directly uses;
 - not depend on transitive includes;
-- not include private \`detail/\` headers;
-- avoid introducing a circular dependency with \`EventBus.hpp\` or \`EventBusTypes.hpp\`;
+- not include private `detail/` headers;
+- avoid introducing a circular dependency with `EventBus.hpp` or `EventBusTypes.hpp`;
 - compile when included first in an otherwise minimal C++20 translation unit;
 - avoid non-portable platform APIs and platform-specific formatting behavior;
 - keep implementation-only helpers out of the public namespace unless they are deliberately documented API.
@@ -128,7 +128,7 @@ A public header should not force downstream consumers to include unrelated Event
 
 ## 4. Input model: EventBusSnapshot
 
-The formatter's primary input is the immutable value observation represented by \`EventBusSnapshot\`.
+The formatter's primary input is the immutable value observation represented by `EventBusSnapshot`.
 
 The snapshot is assembled from the components that own the underlying information. It is not a command, synchronization primitive, durable checkpoint, or promise that every field was sampled at one indivisible instant.
 
@@ -140,14 +140,14 @@ The lifecycle state must be presented symbolically and consistently:
 
 | State | Meaning |
 |---|---|
-| \`Created\` | The bus object exists but has not entered its operational state |
-| \`Running\` | The bus is operational and accepts work according to its policies |
-| \`Stopping\` | Shutdown has begun; new work may be rejected while accepted work drains or is cancelled |
-| \`Stopped\` | Shutdown completed; the instance is not restartable |
+| `Created` | The bus object exists but has not entered its operational state |
+| `Running` | The bus is operational and accepts work according to its policies |
+| `Stopping` | Shutdown has begun; new work may be rejected while accepted work drains or is cancelled |
+| `Stopped` | Shutdown completed; the instance is not restartable |
 
 The formatter must not expose an implementation-dependent integer as the primary lifecycle representation. Enum ordinals are not a stable diagnostic vocabulary and may change when the enum evolves.
 
-A symbolic state name is required. If an unknown or future enum value is encountered, the formatter should emit an explicit stable fallback such as \`Unknown\` rather than crashing, indexing outside a table, or presenting a misleading known state.
+A symbolic state name is required. If an unknown or future enum value is encountered, the formatter should emit an explicit stable fallback such as `Unknown` rather than crashing, indexing outside a table, or presenting a misleading known state.
 
 The output must not infer lifecycle from worker count, queue closure, or the presence of pending tasks. The lifecycle owner is authoritative.
 
@@ -208,7 +208,7 @@ Never print callback objects, subscription handles, thread identifiers, internal
 
 ## 5. Output contract
 
-The main \`Describe\` operation should produce a concise, stable, human-readable diagnostic summary.
+The main `Describe` operation should produce a concise, stable, human-readable diagnostic summary.
 
 The output should be:
 
@@ -239,16 +239,16 @@ Fixed ordering makes logs diffable and reduces noise in support tooling.
 
 ### 5.2 Boolean and enum rendering
 
-Boolean values should use explicit stable words such as \`true\` / \`false\`, or a documented \`healthy\` / \`unhealthy\` vocabulary where the field is a health indicator.
+Boolean values should use explicit stable words such as `true` / `false`, or a documented `healthy` / `unhealthy` vocabulary where the field is a health indicator.
 
-Enums should be rendered by symbolic names. Avoid \`static_cast<int>\` as the public representation.
+Enums should be rendered by symbolic names. Avoid `static_cast<int>` as the public representation.
 
 For enum values not recognized by the current formatter, use an explicit unknown marker. Do not assume enum values are contiguous unless the enum contract guarantees it.
 
 ### 5.3 Numeric rendering
 
 - Use unsigned-safe formatting for unsigned counters.
-- Do not narrow 64-bit counters to \`int\`, \`long\`, or platform-sized values.
+- Do not narrow 64-bit counters to `int`, `long`, or platform-sized values.
 - Do not perform arithmetic that can overflow merely to produce a display value.
 - Avoid percentages unless the denominator is present, nonzero, and semantically compatible.
 - Avoid rate calculations unless the snapshot includes a trustworthy time interval or the caller supplies one.
@@ -332,9 +332,9 @@ The formatter should:
 - avoid repeated conversions of the same source value;
 - keep output length predictable for the standard summary.
 
-Returning \`std::string\` necessarily permits allocation. That allocation should be bounded by the known field set and should not scale with event payload size or event-history capacity.
+Returning `std::string` necessarily permits allocation. That allocation should be bounded by the known field set and should not scale with event payload size or event-history capacity.
 
-If a no-allocation API is ever needed for a real-time path, it should be a separate carefully designed overload that writes into a caller-provided bounded buffer and reports truncation explicitly. The standard \`Describe\` API should not pretend to be allocation-free.
+If a no-allocation API is ever needed for a real-time path, it should be a separate carefully designed overload that writes into a caller-provided bounded buffer and reports truncation explicitly. The standard `Describe` API should not pretend to be allocation-free.
 
 The formatter must not be called from a hard real-time callback unless the caller has explicitly accepted its allocation and execution characteristics.
 
@@ -352,7 +352,7 @@ The API should have simple failure semantics:
 
 Do not catch every exception and return a success-looking empty string. Such behavior hides failures and makes logs misleading.
 
-Do not use the EventBus' \`EventResult\` to report formatter status: formatting is not event delivery.
+Do not use the EventBus' `EventResult` to report formatter status: formatting is not event delivery.
 
 If a future bounded-buffer formatter is introduced, it must distinguish complete output from truncated output. Truncation must never be silent.
 
@@ -370,7 +370,7 @@ At minimum, distinguish:
 
 A stopped retry worker is not automatically unhealthy when the bus is stopping or stopped. A closed queue is not automatically an error during orderly shutdown. Storage health and transport health are separate dimensions and must not be collapsed into one Boolean without preserving the underlying values.
 
-The formatter may show a neutral summary such as \`storageHealthy=false\`; it should not claim the whole platform is down, degraded, or safe based on one flag.
+The formatter may show a neutral summary such as `storageHealthy=false`; it should not claim the whole platform is down, degraded, or safe based on one flag.
 
 Any future aggregate status must define:
 - which source indicators participate;
@@ -412,7 +412,7 @@ These systems are complementary and must remain separate.
 
 ### 12.1 EventHistory
 
-\`EventHistory\` is a bounded in-memory record store that supports filtered queries and classification-aware redaction. \`EventDiagnostics\` should not copy or reimplement its retention, filtering, or query behavior.
+`EventHistory` is a bounded in-memory record store that supports filtered queries and classification-aware redaction. `EventDiagnostics` should not copy or reimplement its retention, filtering, or query behavior.
 
 A snapshot summary may report a retained-record count if that count is part of the snapshot. It must not claim that the records are durable.
 
@@ -443,7 +443,7 @@ This separation allows applications to use the same diagnostic value in a local 
 
 The header is part of the installed public Events include tree. Its API should be conservative.
 
-- Preserve the established \`Describe(const EventBusSnapshot&)\` source contract unless a deliberate compatibility migration is approved.
+- Preserve the established `Describe(const EventBusSnapshot&)` source contract unless a deliberate compatibility migration is approved.
 - Do not expose private implementation types in public signatures.
 - Prefer additive overloads over changing existing return types.
 - Keep formatting options value-based and small.
@@ -460,7 +460,7 @@ The following examples describe the intended usage pattern. They are illustrativ
 
 ### 14.1 Capture first, format second
 
-\`\`\`cpp
+```cpp
 #include <GPlatform/Events/EventBus.hpp>
 #include <GPlatform/Events/EventDiagnostics.hpp>
 
@@ -471,28 +471,28 @@ const auto snapshot = bus.Snapshot();
 
 // Format the value without retaining or mutating the bus.
 const std::string summary = GPlatform::Events::Describe(snapshot);
-\`\`\`
+```
 
 The snapshot operation belongs to the EventBus. The formatter receives only the resulting value.
 
 ### 14.2 Send the text to a host-owned logger
 
-\`\`\`cpp
+```cpp
 const auto snapshot = bus.Snapshot();
 hostLogger.Info(GPlatform::Events::Describe(snapshot));
-\`\`\`
+```
 
 The host owns logger selection, destination, access policy, and retention.
 
 ### 14.3 Use the formatter in a test
 
-\`\`\`cpp
+```cpp
 const auto snapshot = bus.Snapshot();
 const auto description = GPlatform::Events::Describe(snapshot);
 
 assert(!description.empty());
 assert(description.find("state=") != std::string::npos);
-\`\`\`
+```
 
 Tests should primarily assert semantic fields through the snapshot value. Exact string assertions should be limited to the stable formatting contract, such as symbolic lifecycle names and required labels.
 
@@ -502,10 +502,10 @@ The public header needs focused tests. Passing unrelated EventBus tests does not
 
 ### 15.1 Header self-containment
 
-- Compile a translation unit that includes only \`EventDiagnostics.hpp\`.
+- Compile a translation unit that includes only `EventDiagnostics.hpp`.
 - Compile with the project's C++20 baseline.
 - Compile with supported GCC, Clang, and MSVC configurations.
-- Verify no private \`detail/\` include is required by downstream callers.
+- Verify no private `detail/` include is required by downstream callers.
 - Verify the installed include tree exposes the header correctly.
 
 ### 15.2 Functional formatting tests
@@ -558,7 +558,7 @@ Record allocation count, output bytes, and latency on the target toolchains. Do 
 
 - Build the owning EventBus target.
 - Build the focused diagnostic tests.
-- Verify installation includes \`EventDiagnostics.hpp\`.
+- Verify installation includes `EventDiagnostics.hpp`.
 - Verify a downstream consumer can include and link the public Events package.
 - Verify no optional test, benchmark, fuzzing, or sanitizer dependency leaks into the production public interface.
 
@@ -567,7 +567,7 @@ Record allocation count, output bytes, and latency on the target toolchains. Do 
 The final implementation is acceptable when all of the following hold:
 
 1. The header is independently includable under C++20.
-2. The public API formats an immutable \`EventBusSnapshot\` without requiring a live bus.
+2. The public API formats an immutable `EventBusSnapshot` without requiring a live bus.
 3. Lifecycle states are rendered symbolically, not as implementation-dependent integers.
 4. Counters, gauges, queue values, and latency observations retain their correct meanings.
 5. Units are explicit and numeric conversions are safe.
@@ -599,7 +599,7 @@ Keep the contract small: capture a snapshot elsewhere, render it faithfully here
 
 ## 18. Maintenance rule
 
-Whenever \`EventBusSnapshot\`, \`EventMetricsSnapshot\`, \`EventQueueMetricsSnapshot\`, lifecycle enums, or the \`Describe\` API changes, maintainers must review this document and its focused tests in the same change.
+Whenever `EventBusSnapshot`, `EventMetricsSnapshot`, `EventQueueMetricsSnapshot`, lifecycle enums, or the `Describe` API changes, maintainers must review this document and its focused tests in the same change.
 
 A documentation update must not claim that a capability exists solely because it is desirable. Implementation, tests, and public contract must converge before a feature is described as available.
 
