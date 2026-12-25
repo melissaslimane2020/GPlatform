@@ -103,7 +103,7 @@
 - `ShutdownCoordinator.hpp`
 - `StartupTransaction.hpp`
 - `TopologicalSorter.hpp`
-- `Utilities.hpp)
+- `Utilities.hpp`
 - `Subsystems.hpp`
 
 يجب اختبار كل ترويسة عامة فعلية في الشجرة، بما في ذلك الترويسات التي لا يستخدمها السيناريو السلوكي المختصر. هذه القائمة خريطة نطاق وليست إذناً بتجاهل أي ملف عام إضافي يظهر في المجلد.
