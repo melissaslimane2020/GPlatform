@@ -201,8 +201,8 @@ cmake --build build --config Release --target GPlatformEventJournalBenchmarks
 Run it explicitly:
 
 ```powershell
-.`build\Levels\Level_1_Foundation\EventBus\benchmarks\Release\GPlatformEventJournalBenchmarks.exe`
-.`build\Levels\Level_1_Foundation\EventBus\benchmarks\Release\GPlatformEventJournalBenchmarks.exe` 50000
+.\build\Levels\Level_1_Foundation\EventBus\benchmarks\Release\GPlatformEventJournalBenchmarks.exe
+.\build\Levels\Level_1_Foundation\EventBus\benchmarks\Release\GPlatformEventJournalBenchmarks.exe 50000
 ```
 
 On single-configuration generators, the executable may be emitted at a different build-directory location. Use the actual generator output path.
