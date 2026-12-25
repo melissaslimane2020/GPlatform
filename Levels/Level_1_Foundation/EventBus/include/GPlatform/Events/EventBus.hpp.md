@@ -353,13 +353,13 @@ int main() {
     auto subscription = bus.Subscribe<AssetImported>(
         [](const AssetImported& event, const EventContext& context) {
             std::cout << "Imported asset: " << event.assetId
-                      << " (event: " << context.id.value << ")\\n";
+                      << " (event: " << context.id.value << ")\n";
         });
 
     const auto result = bus.Publish(AssetImported{"asset-001"});
     if (result.status != EventStatus::Delivered) {
         std::cerr << "Event publication did not complete as delivered: "
-                  << result.message << '\\n';
+                  << result.message << '\n';
     }
 
     subscription.ResetAndWait(std::chrono::seconds{2});
