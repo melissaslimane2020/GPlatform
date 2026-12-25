@@ -347,7 +347,7 @@ Those concerns belong to the owning implementation, dedicated test suites, and t
 - [EventBus benchmark suite overview and workload matrix](README.md)
 - [Benchmark target registration](CMakeLists.txt)
 - [EventBus build options and target definition](../CMakeLists.txt)
-- [Level 1 test ownership rules](../../../../TEST_OWNERSHIP.md)
+- [Level 1 test ownership rules](../../../TEST_OWNERSHIP.md)
 - [Level 1 architecture overview](../../README.md)
 
 ---
