@@ -505,6 +505,7 @@ EventCheckpointStore يملك دلالات checkpoint والفهرس المنط�
 المثال التالي يوضح نمط استخدام المفتاح المركب، ولا يثبت وحده ذرية أثر الأعمال مع checkpoint:
 
 ```cpp
+#include <filesystem>
 #include <GPlatform/Events/EventCheckpointStore.hpp>
 
 using namespace GPlatform::Events;
@@ -519,6 +520,7 @@ const CheckpointKey key{
     "partition-03"
 };
 
+const std::filesystem::path checkpointFile{"./data/asset-indexer.checkpoints"};
 EventCheckpointStore store(checkpointFile);
 
 if (!key.Valid()) {
@@ -527,7 +529,7 @@ if (!key.Valid()) {
 
 const auto lastCommitted = store.Get(key);
 
-const std::uint64_t nextSequence = /* obtain from the ordered stream */;
+const std::uint64_t nextSequence = 121; // Supplied by the ordered event stream.
 
 if (!lastCommitted || nextSequence > *lastCommitted) {
     // Process the event according to the consumer's ordering policy.
