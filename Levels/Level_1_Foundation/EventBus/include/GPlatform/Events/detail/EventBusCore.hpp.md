@@ -1,16 +1,16 @@
 # EventBusCore — Internal Event Bus Runtime Contract
 
 > **Document type:** Header-level architecture and engineering contract  
-> **Canonical header:** \`include/GPlatform/Events/detail/EventBusCore.hpp\`  
-> **Canonical public facade:** \`include/GPlatform/Events/EventBus.hpp\`  
+> **Canonical header:** `include/GPlatform/Events/detail/EventBusCore.hpp`  
+> **Canonical public facade:** `include/GPlatform/Events/EventBus.hpp`  
 > **Owning system:** Level 1 — Foundation / EventBus  
-> **Namespace:** \`GPlatform::Events::Detail\`  
+> **Namespace:** `GPlatform::Events::Detail`  
 > **Language baseline:** C++20  
 > **Status:** Normative design target for the internal core
 
 ## 1. Purpose and authority
 
-\`EventBusCore\` is the internal runtime engine behind the stable \`GPlatform::Events::EventBus\` facade. Its responsibility is to coordinate the lifetime and execution of one event-bus instance and to enforce the contracts that connect publication, validation, routing, subscriptions, delivery, asynchronous work, durable delivery, distributed transport, diagnostics, and shutdown.
+`EventBusCore` is the internal runtime engine behind the stable `GPlatform::Events::EventBus` facade. Its responsibility is to coordinate the lifetime and execution of one event-bus instance and to enforce the contracts that connect publication, validation, routing, subscriptions, delivery, asynchronous work, durable delivery, distributed transport, diagnostics, and shutdown.
 
 This document specifies what the component is required to guarantee. It is not a line-by-line commentary, a snapshot of every implementation detail, or a declaration that every desired guarantee has already been proven by tests. The implementation, public types, system-level documentation, CMake target, and tests remain the evidence sources for actual behavior.
 
@@ -41,7 +41,7 @@ The words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** expres
 
 ### 2.1 Ownership
 
-The EventBus system belongs to Level 1 Foundation. \`EventBusCore\` owns the coordination of a single bus instance. It does not own the business meaning or authoritative storage of arbitrary event payloads, project assets, scenes, game sessions, UI state, or higher-level domain workflows.
+The EventBus system belongs to Level 1 Foundation. `EventBusCore` owns the coordination of a single bus instance. It does not own the business meaning or authoritative storage of arbitrary event payloads, project assets, scenes, game sessions, UI state, or higher-level domain workflows.
 
 The core owns or coordinates:
 
@@ -60,28 +60,28 @@ The owning helper components encapsulate narrower state groups. The core coordin
 
 The supported application entry point is:
 
-- \`GPlatform/Events/EventBus.hpp\` — the stable \`GPlatform::Events::EventBus\` facade.
-- \`GPlatform/Events/Events.hpp\` — the supported aggregate include when the consumer needs the broader public event surface.
+- `GPlatform/Events/EventBus.hpp` — the stable `GPlatform::Events::EventBus` facade.
+- `GPlatform/Events/Events.hpp` — the supported aggregate include when the consumer needs the broader public event surface.
 
-The facade may inherit or delegate to the internal core as an implementation technique. That technique does not make \`EventBusCore\` a supported public base class. The \`detail\` namespace is an explicit signal that consumers must not rely on its class layout, private helper types, state representation, or internal helper headers.
+The facade may inherit or delegate to the internal core as an implementation technique. That technique does not make `EventBusCore` a supported public base class. The `detail` namespace is an explicit signal that consumers must not rely on its class layout, private helper types, state representation, or internal helper headers.
 
-The core MUST NOT require consumers to construct \`State\`, \`SubscriptionRegistry\`, \`DispatchEngine\`, \`DurableDelivery\`, \`DistributedGateway\`, or \`LifecycleCoordinator\` directly.
+The core MUST NOT require consumers to construct `State`, `SubscriptionRegistry`, `DispatchEngine`, `DurableDelivery`, `DistributedGateway`, or `LifecycleCoordinator` directly.
 
 ### 2.3 Ownership map
 
 | Concern | Canonical owner | Core's responsibility |
 |---|---|---|
-| Public bus API | \`EventBus\` facade | Implement the facade's runtime behavior |
+| Public bus API | `EventBus` facade | Implement the facade's runtime behavior |
 | Event context and identity | Public event value types | Validate and propagate them without redefining them |
-| Subscription handles | \`EventSubscription\` | Create and maintain valid handle-to-slot control |
-| Subscription slots and consumer quotas | \`SubscriptionRegistry\` | Coordinate snapshots, admission, and delivery |
-| Queue and dispatch workers | \`DispatchEngine\` plus \`EventQueue\` | Submit work, account for it, and stop it safely |
-| Retry workers | \`DurableDelivery\` and retry-worker type | Register, wake, and stop workers under explicit lifetime rules |
-| Route policy | \`DistributedGateway\` / \`EventRouter\` | Request policy decisions and enforce them consistently |
-| Lifecycle transition | \`LifecycleCoordinator\` | Serialize shutdown and publish terminal state |
-| Schemas | \`EventSchemaRegistry\` | Enforce schema identity, version, and validation |
-| Middleware | \`EventMiddlewarePipeline\` | Invoke the correct phase and preserve terminal outcomes |
-| History and metrics | \`EventHistory\` / \`EventMetrics\` | Record outcomes and expose coherent snapshots |
+| Subscription handles | `EventSubscription` | Create and maintain valid handle-to-slot control |
+| Subscription slots and consumer quotas | `SubscriptionRegistry` | Coordinate snapshots, admission, and delivery |
+| Queue and dispatch workers | `DispatchEngine` plus `EventQueue` | Submit work, account for it, and stop it safely |
+| Retry workers | `DurableDelivery` and retry-worker type | Register, wake, and stop workers under explicit lifetime rules |
+| Route policy | `DistributedGateway` / `EventRouter` | Request policy decisions and enforce them consistently |
+| Lifecycle transition | `LifecycleCoordinator` | Serialize shutdown and publish terminal state |
+| Schemas | `EventSchemaRegistry` | Enforce schema identity, version, and validation |
+| Middleware | `EventMiddlewarePipeline` | Invoke the correct phase and preserve terminal outcomes |
+| History and metrics | `EventHistory` / `EventMetrics` | Record outcomes and expose coherent snapshots |
 | Persistence formats | Outbox, checkpoint, journal and store types | Orchestrate their contracts without replacing their storage ownership |
 | Distributed protocol and transport | Distributed protocol, node and transport types | Coordinate serialization, sending, ACK validation, retry and recovery |
 
@@ -97,14 +97,14 @@ Internal tasks may retain shared ownership of the state they need so that accept
 
 ### 3.2 Admission closes before teardown
 
-Once the bus enters \`Stopping\`:
+Once the bus enters `Stopping`:
 
 - new publication and new background work MUST be rejected;
 - no new subscription delivery may be admitted after the relevant cancellation boundary;
 - already admitted callbacks MUST retain valid state until completion;
 - drain mode MUST permit only the work explicitly accepted before shutdown;
 - non-drain mode MUST cancel queued work that has not begun, while accurately accounting for every cancelled task;
-- terminal \`Stopped\` state MUST NOT be published while owned workers or admitted callbacks can still access destroyed state.
+- terminal `Stopped` state MUST NOT be published while owned workers or admitted callbacks can still access destroyed state.
 
 ### 3.3 No callback under an internal registry lock
 
@@ -162,10 +162,10 @@ Stopped
 
 | State | Required meaning |
 |---|---|
-| \`Created\` | Configuration and owned state exist; publication is not yet available |
-| \`Running\` | The bus accepts operations permitted by configuration |
-| \`Stopping\` | New admission is closed; the selected drain/cancel policy is being completed |
-| \`Stopped\` | All bus-owned worker activity is complete and subscriptions are deactivated |
+| `Created` | Configuration and owned state exist; publication is not yet available |
+| `Running` | The bus accepts operations permitted by configuration |
+| `Stopping` | New admission is closed; the selected drain/cancel policy is being completed |
+| `Stopped` | All bus-owned worker activity is complete and subscriptions are deactivated |
 
 Construction MUST validate configuration before starting workers. Invalid configuration MUST fail construction with a clear error and MUST NOT leave partially running threads or externally visible registrations.
 
@@ -185,7 +185,7 @@ The core MUST detect this condition and return an explicit reentrant outcome, or
 
 ## 5. Construction and configuration contract
 
-The constructor accepts an \`EventBusConfig\` value and creates a self-contained bus runtime.
+The constructor accepts an `EventBusConfig` value and creates a self-contained bus runtime.
 
 Before any worker starts, it MUST validate at least:
 
@@ -483,26 +483,26 @@ The shutdown API supports a bounded wait and an explicit drain choice.
 
 With drain enabled:
 
-1. transition to \`Stopping\`;
+1. transition to `Stopping`;
 2. close new queue admission while preserving accepted queued work;
 3. request retry-worker stop and wait for their bounded termination;
 4. allow accepted dispatch tasks and admitted callbacks to finish;
 5. wait until pending tasks, active dispatches, and worker exits satisfy the drain predicate;
 6. join workers;
 7. deactivate all remaining subscriptions;
-8. publish \`Stopped\`.
+8. publish `Stopped`.
 
 ### 14.2 Cancel mode
 
 With drain disabled:
 
-1. transition to \`Stopping\`;
+1. transition to `Stopping`;
 2. close the queue and cancel work not yet started;
 3. release all associated pending counts and reservations exactly once;
 4. allow already running callbacks to finish safely;
 5. stop retry workers and join dispatch workers;
 6. deactivate subscriptions;
-7. publish \`Stopped\`.
+7. publish `Stopped`.
 
 Cancel mode MUST NOT terminate a callback unsafely or destroy memory still in use by an admitted callback.
 
@@ -510,7 +510,7 @@ Cancel mode MUST NOT terminate a callback unsafely or destroy memory still in us
 
 A timeout MUST use a monotonic clock and one absolute deadline shared across all shutdown stages. Each stage receives only the remaining budget. The timeout MUST NOT be restarted independently for each worker.
 
-If the deadline expires, return \`TimedOut\`, preserve \`Stopping\`, and retain enough state for a later shutdown call to finish. A timeout is not proof of failure to stop permanently; it is proof that completion was not achieved within the requested budget.
+If the deadline expires, return `TimedOut`, preserve `Stopping`, and retain enough state for a later shutdown call to finish. A timeout is not proof of failure to stop permanently; it is proof that completion was not achieved within the requested budget.
 
 Negative timeouts MUST be rejected as invalid. Infinite timeout behavior MUST be explicit.
 
@@ -554,12 +554,12 @@ The core MUST prefer correctness and bounded resource behavior over an unmeasure
 
 The EventBus owner is built as the Level 1 EventBus library target. The current system CMake contract establishes:
 
-- target: \`GPlatformLevel1EventBus\`;
-- public aliases: \`GPlatform::Level1::EventBus\`, \`GPlatformEvents\`, and \`GPlatform::Events\`;
+- target: `GPlatformLevel1EventBus`;
+- public aliases: `GPlatform::Level1::EventBus`, `GPlatformEvents`, and `GPlatform::Events`;
 - language feature: C++20;
-- production dependencies: \`Threads::Threads\` and \`OpenSSL::Crypto\`;
-- Windows socket dependency: \`ws2_32\` on Windows;
-- public include root: the EventBus system's \`include\` directory;
+- production dependencies: `Threads::Threads` and `OpenSSL::Crypto`;
+- Windows socket dependency: `ws2_32` on Windows;
+- public include root: the EventBus system's `include` directory;
 - installed public EventBus headers under the package include directory.
 
 The detail header is an implementation dependency of the public facade and is installed with the EventBus include tree for compilation of the facade. Its installation does not make it a supported external API.
@@ -570,7 +570,7 @@ Test, fuzzing, benchmark, and sanitizer dependencies MUST remain opt-in and MUST
 
 ## 18. Testing and verification contract
 
-Tests belong to the EventBus owner unless they explicitly verify an integration boundary owned by another system. The test suite must exercise public behavior through \`GPlatform/Events/EventBus.hpp\` or the supported aggregate include. Tests that inspect implementation details may supplement, but must not replace, public contract tests.
+Tests belong to the EventBus owner unless they explicitly verify an integration boundary owned by another system. The test suite must exercise public behavior through `GPlatform/Events/EventBus.hpp` or the supported aggregate include. Tests that inspect implementation details may supplement, but must not replace, public contract tests.
 
 ### 18.1 Construction and configuration
 
@@ -630,17 +630,17 @@ Tests belong to the EventBus owner unless they explicitly verify an integration 
 - timeout returns within the requested deadline;
 - a later shutdown call can complete after timeout;
 - reentrant shutdown never self-joins or deadlocks;
-- all workers are joined before \`Stopped\` is published.
+- all workers are joined before `Stopped` is published.
 
 ### 18.7 Tooling profiles
 
 Use the owning CMake options where supported:
 
-- \`GPLATFORM_EVENTS_BUILD_TESTS\`;
-- \`GPLATFORM_EVENTS_BUILD_STRESS_TESTS\`;
-- \`GPLATFORM_EVENTS_BUILD_FUZZERS\`;
-- \`GPLATFORM_EVENTS_BUILD_BENCHMARKS\`;
-- \`GPLATFORM_EVENTS_SANITIZER\` with the supported \`NONE\`, \`ADDRESS\`, \`THREAD\`, or \`UNDEFINED\` profiles.
+- `GPLATFORM_EVENTS_BUILD_TESTS`;
+- `GPLATFORM_EVENTS_BUILD_STRESS_TESTS`;
+- `GPLATFORM_EVENTS_BUILD_FUZZERS`;
+- `GPLATFORM_EVENTS_BUILD_BENCHMARKS`;
+- `GPLATFORM_EVENTS_SANITIZER` with the supported `NONE`, `ADDRESS`, `THREAD`, or `UNDEFINED` profiles.
 
 Fuzzing requires a supported Clang/libFuzzer toolchain. Thread sanitizer is not available on every platform/compiler. Tests must be reported as **run** only after actual execution, with command, toolchain, exit status, and relevant limitations recorded.
 
@@ -650,14 +650,14 @@ The current EventBus test tree includes focused suites such as:
 
 | Test file | Contract area |
 |---|---|
-| \`tests/EventCoreTests.cpp\` | Publish/subscribe, async completion, consumer admission, queue snapshots |
-| \`tests/EventConcurrencyTests.cpp\` | Concurrent publishers and subscription churn |
-| \`tests/EventSubscriptionLifecycleTests.cpp\` | RAII, reset/wait, pause/resume, quotas and shutdown timeout |
-| \`tests/EventBusFacadeCompatibilityTests.cpp\` | Public facade construction, non-copyability and lifecycle |
-| \`tests/EventDurabilityTests.cpp\` | Durable delivery behavior |
-| \`tests/EventRoutingContractTests.cpp\` | Routing contract |
-| \`tests/DistributedReliabilityTests.cpp\` | Distributed retry and reliability |
-| \`tests/DistributedSecurityProviderTests.cpp\` | Distributed security boundary |
+| `tests/EventCoreTests.cpp` | Publish/subscribe, async completion, consumer admission, queue snapshots |
+| `tests/EventConcurrencyTests.cpp` | Concurrent publishers and subscription churn |
+| `tests/EventSubscriptionLifecycleTests.cpp` | RAII, reset/wait, pause/resume, quotas and shutdown timeout |
+| `tests/EventBusFacadeCompatibilityTests.cpp` | Public facade construction, non-copyability and lifecycle |
+| `tests/EventDurabilityTests.cpp` | Durable delivery behavior |
+| `tests/EventRoutingContractTests.cpp` | Routing contract |
+| `tests/DistributedReliabilityTests.cpp` | Distributed retry and reliability |
+| `tests/DistributedSecurityProviderTests.cpp` | Distributed security boundary |
 
 The presence of a test source file is not evidence that it has been built or executed. New tests must be registered by the owning test CMake configuration and must verify observable outcomes, not merely internal counters.
 
@@ -665,32 +665,32 @@ The presence of a test source file is not evidence that it has been built or exe
 
 The core must remain aligned with these owner-defined components and documents:
 
-- \`EventBus.hpp\` — public facade.
-- \`EventBusTypes.hpp\` — public lifecycle, snapshot and durable receipt types.
-- \`EventBusConfig.hpp\` — configuration and validation policy.
-- \`EventSubscription.hpp\` and \`EventSubscriptionOptions.hpp\` — RAII handle and subscription policy.
-- \`EventContext.hpp\` — event identity, metadata, classification and validation.
-- \`EventSchemaRegistry.hpp\` / \`EventSchema.hpp\` — schema identity and validation.
-- \`EventMiddlewarePipeline.hpp\` — middleware phases.
-- \`EventQueue.hpp\` / \`EventQueuePolicy.hpp\` — bounded asynchronous queue.
-- \`EventOutbox.hpp\`, \`EventCheckpointStore.hpp\`, \`EventDeadLetterStore.hpp\` — durable storage boundaries.
-- \`Distributed/DistributedEventNode.hpp\`, distributed envelope/ACK and retry-worker types — transport boundary.
-- \`detail/SubscriptionRegistry.hpp\` — slot and consumer-budget ownership.
-- \`detail/DispatchEngine.hpp\` — queue and worker ownership.
-- \`detail/DurableDelivery.hpp\` — retry-worker ownership.
-- \`detail/DistributedGateway.hpp\` — route-policy gateway.
-- \`detail/LifecycleCoordinator.hpp\` — lifecycle transition ownership.
-- \`detail/README.md\` — internal ownership map.
-- \`EventBus/README.md\` — system-level architecture and usage.
-- \`EventBus/CMakeLists.txt\` — target, dependency, installation and test options.
-- \`Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md\` — architecture ownership.
-- \`Levels/TEST_OWNERSHIP.md\` — test placement and classification.
+- `EventBus.hpp` — public facade.
+- `EventBusTypes.hpp` — public lifecycle, snapshot and durable receipt types.
+- `EventBusConfig.hpp` — configuration and validation policy.
+- `EventSubscription.hpp` and `EventSubscriptionOptions.hpp` — RAII handle and subscription policy.
+- `EventContext.hpp` — event identity, metadata, classification and validation.
+- `EventSchemaRegistry.hpp` / `EventSchema.hpp` — schema identity and validation.
+- `EventMiddlewarePipeline.hpp` — middleware phases.
+- `EventQueue.hpp` / `EventQueuePolicy.hpp` — bounded asynchronous queue.
+- `EventOutbox.hpp`, `EventCheckpointStore.hpp`, `EventDeadLetterStore.hpp` — durable storage boundaries.
+- `Distributed/DistributedEventNode.hpp`, distributed envelope/ACK and retry-worker types — transport boundary.
+- `detail/SubscriptionRegistry.hpp` — slot and consumer-budget ownership.
+- `detail/DispatchEngine.hpp` — queue and worker ownership.
+- `detail/DurableDelivery.hpp` — retry-worker ownership.
+- `detail/DistributedGateway.hpp` — route-policy gateway.
+- `detail/LifecycleCoordinator.hpp` — lifecycle transition ownership.
+- `detail/README.md` — internal ownership map.
+- `EventBus/README.md` — system-level architecture and usage.
+- `EventBus/CMakeLists.txt` — target, dependency, installation and test options.
+- `Levels/DOMAIN_OWNERSHIP_AND_RUNTIME_CONTRACTS.md` — architecture ownership.
+- `Levels/TEST_OWNERSHIP.md` — test placement and classification.
 
 These references define neighboring contracts. They do not authorize this core to absorb the responsibilities owned by those components.
 
 ## 20. Change protocol
 
-Any change to \`EventBusCore\` MUST be reviewed against the following sequence:
+Any change to `EventBusCore` MUST be reviewed against the following sequence:
 
 1. Identify the exact public behavior or internal invariant being changed.
 2. Identify the single owning helper component for any new state.
@@ -709,7 +709,7 @@ Do not add a second registry, dispatch engine, queue, retry manager, or lifecycl
 
 A change to this core is acceptable only when all applicable statements are true:
 
-- [ ] The public \`EventBus\` facade remains the supported entry point.
+- [ ] The public `EventBus` facade remains the supported entry point.
 - [ ] No higher-level dependency or duplicate domain owner is introduced.
 - [ ] Configuration is validated before workers start.
 - [ ] Every asynchronous task and callback has explicit lifetime and accounting.
@@ -719,7 +719,7 @@ A change to this core is acceptable only when all applicable statements are true
 - [ ] Sync, async, durable and distributed paths enforce the required security/schema/routing rules.
 - [ ] Results distinguish queue acceptance, local delivery, persistence, transport acceptance and remote acknowledgement.
 - [ ] Retry and sender dependencies are owned through shutdown.
-- [ ] Shutdown is monotonic, deadline-aware, reentrant-safe and join-complete before \`Stopped\`.
+- [ ] Shutdown is monotonic, deadline-aware, reentrant-safe and join-complete before `Stopped`.
 - [ ] Metrics, history and audit remain safe, bounded and classification-aware.
 - [ ] Owner-level tests cover the changed behavior and relevant race/failure cases.
 - [ ] Build/install/test configuration remains aligned with the owning EventBus target.
@@ -727,4 +727,4 @@ A change to this core is acceptable only when all applicable statements are true
 
 ---
 
-**Governing principle:** \`EventBusCore\` is the coordinator of one bounded, policy-enforcing, observable event runtime. It must preserve clear ownership, truthful delivery guarantees, safe callback lifetimes, balanced concurrency accounting, and deterministic shutdown while remaining hidden behind the stable public EventBus facade.
+**Governing principle:** `EventBusCore` is the coordinator of one bounded, policy-enforcing, observable event runtime. It must preserve clear ownership, truthful delivery guarantees, safe callback lifetimes, balanced concurrency accounting, and deterministic shutdown while remaining hidden behind the stable public EventBus facade.
