@@ -405,6 +405,6 @@ Do not weaken an assertion merely to make a changed implementation pass. First d
 - `tests/EventDurabilityTests.cpp` — broader durable EventBus behavior.
 - `tests/DistributedOutboxRetryWorkerTests.cpp` — retry-worker orchestration, sender behavior, and Outbox integration.
 - `tests/CMakeLists.txt` — test target and CTest registration.
-- `../TEST_OWNERSHIP.md` — repository-wide test ownership and suite boundaries.
+- `../../TEST_OWNERSHIP.md` — repository-wide test ownership and suite boundaries.
 
 The normative requirements in this document define the evidence expected from `EventOutboxTests.cpp`. They do not assert that every listed scenario has already been implemented or executed.
