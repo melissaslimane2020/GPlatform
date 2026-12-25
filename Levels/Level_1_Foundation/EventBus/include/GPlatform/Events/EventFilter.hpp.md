@@ -279,6 +279,7 @@ If a predicate evaluates sensitive metadata, the caller must enforce the appropr
 ```cpp
 #include <GPlatform/Events/EventFilter.hpp>
 
+#include <cstddef>
 #include <string>
 
 struct AssetImported {
