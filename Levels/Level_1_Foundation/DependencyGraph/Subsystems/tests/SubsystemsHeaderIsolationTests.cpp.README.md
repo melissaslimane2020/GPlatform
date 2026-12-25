@@ -232,7 +232,7 @@ int main() {}
 ```powershell
 cmake -S Levels/Level_1_Foundation/DependencyGraph/Subsystems -B build/subsystems-header-isolation
 cmake --build build/subsystems-header-isolation --config Release --target gplatform_subsystems_header_isolation_tests
-ctest --test-dir build/subsystems-header-isolation -C Release --output-on-failure -R "^GPlatform\\.Subsystems\\.HeaderIsolation$"
+ctest --test-dir build/subsystems-header-isolation -C Release --output-on-failure -R "^GPlatform\.Subsystems\.HeaderIsolation$"
 ```
 
 ولتشغيل جميع اختبارات مشروع Subsystems:
