@@ -1,13 +1,13 @@
 # SpanScope.hpp — المواصفة الهندسية المرجعية لنطاق التتبّع RAII
 
 > **نوع الوثيقة:** مواصفة تصميم وعقد سلوكي معيارية (Normative Engineering Specification)  
-> **الملف الموثّق:** \`Levels/Level_1_Foundation/TracingProfiling/include/GPlatform/Diagnostics/Tracing/SpanScope.hpp\`  
+> **الملف الموثّق:** `Levels/Level_1_Foundation/TracingProfiling/include/GPlatform/Diagnostics/Tracing/SpanScope.hpp`  
 > **النظام المالك:** Level 1 — Foundation / TracingProfiling  
 > **المجال:** إدارة دورة حياة Span وربط سياق Trace بنطاق تنفيذ C++  
 > **معيار اللغة:** C++20  
-> **مساحة الأسماء:** \`GPlatform::Diagnostics\`  
-> **المستودع:** \`melissaslimane2020/GPlatform\`  
-> **الفرع المرجعي:** \`main\`
+> **مساحة الأسماء:** `GPlatform::Diagnostics`  
+> **المستودع:** `melissaslimane2020/GPlatform`  
+> **الفرع المرجعي:** `main`
 
 ---
 
@@ -98,7 +98,7 @@
 
 يجب أن يكون الاسم العام:
 
-\`GPlatform::Diagnostics::SpanScope\`
+`GPlatform::Diagnostics::SpanScope`
 
 ويجب أن يكون الرأس المتخصص SpanScope.hpp نقطة الدخول المعلنة لهذا النوع. ينبغي أن يملك هذا الرأس تصريح SpanScope أو أن يكون واجهة عامة رقيقة تستورد التصريح من موضع مالك واحد محدد بوضوح. لا يجوز أن توجد نسختان متنافستان من تعريف الصنف في SpanScope.hpp وDiagnosticsApi.hpp.
 
@@ -208,7 +208,7 @@ private:
 
 يجب أن تكون دورة الحياة حتمية:
 
-\`Inactive -> Active -> Ending -> Ended\`
+`Inactive -> Active -> Ending -> Ended`
 
 ويجوز أن توجد حالة فشل نهائية أو حالة غير مكتملة وفق نموذج Span وTracer، لكن لا يجوز تحويل الفشل إلى نجاح صامت.
 
