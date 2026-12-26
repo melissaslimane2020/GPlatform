@@ -296,7 +296,7 @@
 - `Exporter/python/gplatform_android_emulator.py` — محلل Profiles ومنسق دورة حياة Emulator وAVD.
 - `Exporter/python/gplatform_android_schema.py` — آلية التحقق المركزية من JSON Schema.
 - `Tests/test_android_emulator.py` — اختبارات الكتالوج والتحقق والجاهزية ودورة الحياة.
-- `../CMakeLists.txt` ضمن AssetCooking — تسجيل اختبارات Android وتثبيت ملفات Profiles وSchemas ضمن مخرجات التثبيت.
+- `Levels/Level_2_Project_Asset_Content_Management/AssetCooking/CMakeLists.txt` — تسجيل اختبارات Android وتثبيت ملفات Profiles وSchemas ضمن مخرجات التثبيت.
 
 هذه المراجع توضح حدود التكامل؛ لكنها لا تنقل مسؤولياتها إلى ملف الكتالوج نفسه.
 
