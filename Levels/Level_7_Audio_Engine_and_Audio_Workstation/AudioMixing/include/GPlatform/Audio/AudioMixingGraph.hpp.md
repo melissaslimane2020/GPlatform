@@ -379,3 +379,191 @@ True Peak ليس مرادفاً لـsample peak، ولا يجوز الادعاء
 - تُذكر نتائج الاختبارات التي نُفذت فعلاً فقط، وتظل الاختبارات غير المنفذة موسومة بوضوح بأنها لم تُشغّل.
 
 **الخلاصة الهندسية:** يجب أن يكون `AudioMixingGraph.hpp` عقداً موثوقاً لرسم مزج صوتي ثابت البنية أثناء التشغيل، قابلاً للتحقق مسبقاً، حتمياً في ترتيب الإشارة، آمناً في callback، واضح الملكية، وقابلاً للتكامل مع DSP ومحرك الصوت ومحطة العمل دون أن يستولي على مسؤولياتها.
+
+
+---
+
+## 16. مواصفة البيانات والذاكرة وحدود PCM
+
+يجب أن يكون عقد ProcessBlock صريحاً بشأن شكل البيانات وملكيتها، لا أن يكتفي بتوقيع المؤشرات والأعداد.
+
+- جميع المخازن Float32 وInterleaved وفق AudioPcmFormat المركزي في AudioDSP. يجب التحقق من sample rate وchannel layout وعدد القنوات بوصفها صيغة واحدة متكاملة؛ لا يجوز استنتاج ترتيب السماعات من عدد القنوات وحده.
+- يمرر المستدعي مخزناً مستقلاً لكل Bus. يظل المخزن ملكاً للمستدعي، ولا يحتفظ Graph بمؤشر إليه بعد عودة الاستدعاء ولا يحرره أو يعيد تخصيصه.
+- يجب أن تكون مخازن مصادر الصوت مهيأة ببيانات الكتلة، ومخازن التجميع والـAux مهيأة بالصفر قبل استقبال Sends. لا يجوز أن تعتمد النتيجة على عينات متبقية من كتلة سابقة.
+- يجب ألا تتداخل مناطق الذاكرة القابلة للكتابة بين مخازن Buses، وألا يحدث aliasing بين مصدر Send ووجهته. التداخل يجعل النتيجة معتمدة على ترتيب التنفيذ ويجب رفضه أو منعه بعقد صريح.
+- يجب رفض null pointers وعدد المخازن غير الكافي والصيغ غير المدعومة وأحجام الكتل غير المسموحة قبل تعديل أول عينة.
+- يجب وضع حد أعلى معلن للـframes متوافق مع Engine callback وAudioPcmFormat. والتحقق من overflow يشمل frames × channels وكل offset وكل حجم byte قبل الوصول إلى الذاكرة.
+- يجب تحديد frames=0 كـno-op أو كخطأ صريح، مع تحديد أثره على meters وSidechain state. لا يجوز ترك السلوك ضمنياً.
+- أي فشل يمكن اكتشافه من arguments أو graph structure يجب أن يحدث قبل تعديل العينات أو تحديث حالة المعالجة.
+
+### 16.1 تخطيط القنوات وقانون Pan
+
+Mono وStereo وQuad و5.1 و7.1 ليست أعداد قنوات متبادلة المعنى. يجب تعريف سياسة Pan لكل layout مدعوم:
+- Mono: توثيق ما إذا كان Pan يتجاهل أو يطبق attenuation محدداً.
+- Stereo: تعريف Pan law، وسلوك اليسار/المركز/اليمين، وكون القانون constant-power أو linear.
+- Quad و5.1 و7.1: تعريف القنوات المتأثرة بالتحريك، ومصير FC وLFE والقنوات الخلفية/الجانبية.
+- لا يجوز إسقاط قناة أو إعادة ترتيبها أو توزيعها ضمنياً؛ تحويل التخطيط مسؤولية channel matrix صريحة.
+
+كل تغيير في Pan law أو channel mapping تغيير سلوكي يجب أن تصاحبه اختبارات عينات مرجعية وتقييم توافق المشاريع.
+
+---
+
+## 17. الترتيب الدلالي لمعالجة الإشارة
+
+يجب أن يكون ترتيب مراحل كل Bus جزءاً ثابتاً من العقد العام. الترتيب المرجعي:
+
+1. استلام عينات المصدر أو مجموع الإشارات القادمة من Buses السابقة.
+2. فحص القيم غير finite وتطبيق سياسة استعادة موحدة.
+3. حساب Sidechain detector/envelope وتطبيق gain reduction على الهدف.
+4. إتاحة PreFader Sends بعد Sidechain وقبل fader.
+5. تطبيق channel fader gain.
+6. إتاحة PostFaderPrePan Sends.
+7. تطبيق Pan أو channel matrix.
+8. حساب القياسات عند نقطة معلنة وثابتة.
+9. إتاحة PostFaderPostPan Sends.
+10. عند Master فقط، تطبيق حد PCM النهائي أو تمرير الإشارة إلى limiter مستقل قبل إخراجها.
+
+يجب تعريف نقطة Meter بدقة بالنسبة إلى Pan وlimiter وhard clamp. إذا احتاج المنتج قياساً قبل الحد النهائي وبعده، فيجب أن تكون له حقول منفصلة لا حقل واحد بمعنيين.
+
+### 17.1 Headroom وMaster boundary
+
+يجب الحفاظ على floating-point headroom في Track وGroup وAuxReturn، وعدم قص الإشارة عند كل Send أو Bus وسيط. ويجب التمييز بين:
+- تجاوز Peak لمجال PCM قبل المعالجة النهائية.
+- عدد العينات التي خضعت فعلياً لـhard clipping.
+- Gain reduction الناتج عن limiter ديناميكي.
+- True Peak المقاس أو المقدّر بين العينات.
+
+Hard clamp ليس Limiter احترافياً. الـLimiter يتطلب سلوكاً زمنياً وlookahead وlatency موثقاً واختبارات transient. يجب ألا يدعي النظام وجود Limiter لمجرد قص العينات إلى المجال [-1, 1].
+
+### 17.2 القيم غير المحدودة
+
+يجب ألا تنتقل NaN أو +Inf أو -Inf إلى Bus لاحق أو خرج PCM. يجب توثيق ما إذا كانت تستبدل بصفر أو تعالج بسياسة أخرى، وأن يكون invalid counter محدداً: هل يحصي العينة مرة عند أول اكتشاف أم كل مرحلة رصدتها؟ يجب تحصين detector وenvelope وعمليات الجمع وGain من نشر NaN أو overflow إلى بقية القنوات والوجهات.
+
+---
+
+## 18. قواعد Sidechain وSolo وMute وMetering
+
+### 18.1 Sidechain
+
+وجود Threshold وRatio وحدهما لا يكفي لتعريف Compressor/ducker. يجب تحديد:
+- نوع detector: Peak أو RMS أو تجميع متعدد القنوات.
+- طريقة حساب envelope، ومعادلة Attack/Release ووحداتها.
+- منحنى الضغط وعلاقته بـThreshold وRatio.
+- سلوك الصمت والانتقالات بين الكتل وعند إعادة تهيئة Graph.
+- نقطة أخذ detector: قبل/بعد معالجة المصدر، وبأي ترتيب بالنسبة إلى Sends.
+- عدد sidechain bindings المسموح لكل target وسلوك التكرار.
+
+يجب أن تكون معاملات الزمن محسوبة من sample rate الفعلي، وأن يستمر envelope عبر حدود الكتل. ويجب أن يضمن الترتيب الطوبولوجي أن detector جاهز قبل معالجة target، وأن تمنع cycle detection الاعتماد الدائري.
+
+### 18.2 Solo وMute
+
+يجب أن تعرف القواعد صراحةً:
+- هل Solo على Group يفتح جميع مصادره upstream؟
+- هل Solo على Track يفتح Aux returns المشتركة؟
+- هل توجد Solo Safe؟
+- هل Mute يمنع الصوت المحلي فقط أم Sends الصادرة أيضاً؟
+- ما أولوية Mute عند اجتماعها مع Solo؟
+- هل يستمر Sidechain detector لمسار مسموع إذا كان مصدره غير مسموع؟
+
+يجب أن تحسب أهلية السماع وفق نموذج topology محدد، لا وفق شروط محلية تتغير دلالتها مع ترتيب المرور. وتختبر الشبكات المتفرعة والمجموعات المتداخلة والـAux المشتركة.
+
+### 18.3 Metering
+
+لكل قيمة Meter يجب تحديد نقطة القياس ووحدتها ونطاقها، وهل هي per-channel أو aggregate، وهل هي لكل block أو smoothed، وهل clipped/invalid تراكمية أم خاصة بالكتلة، وكيف يتم reset. يجب أن تكون قراءتها من خيط التحكم خالية من data races، وألا تستخدم snapshots كوسيلة تحكم حرجة في callback آخر.
+
+---
+
+## 19. الفصل المعماري للمسؤوليات المساعدة
+
+يجب أن يبقى AudioMixingGraph.hpp واجهة مركزة على Bus/Send/Sidechain/Graph validation/ProcessBlock/Meter. لا ينبغي أن يكون مستودعاً لكل خدمة تستعمل الإشارة الصوتية.
+
+| المسؤولية | المالك الصحيح | حدود التكامل |
+|---|---|---|
+| Graph topology وBuses وSends وSidechain ومعالجة الكتل | AudioMixing | واجهة PCM ثابتة وتنفيذ محدود |
+| تجهيز Graph ونشره وتقاعده | AudioMixingGraphExchange.hpp | نقل ملكية واضح ونشر عند block boundary |
+| Automation modes وتسجيل/قراءة القيم الزمنية | AudioAutomation | Graph يستهلك القيم المحسوبة ولا يملك timeline automation |
+| Compressor/Limiter/Mastering chain | AudioDSP أو خدمة Mastering مملوكة بوضوح | إعداد مسبق وlatency/true-peak contract |
+| WAV/RIFF/RF64 encoding وملفات التصدير | خدمة Export/Workstation المالكة | كل I/O خارج callback |
+| جهاز الصوت والـcallback ودورة الحياة | Engine | يملك buffers/runtime lifetime ويستدعي Graph |
+| واجهة Mixer المرئية | Level 10 | أوامر تحكم وsnapshots، لا mutable runtime graph |
+
+### 19.1 Automation
+
+يجب فصل state machine الخاصة بـOff/Read/Touch/Latch/Write عن رأس Graph. لا يخزن Graph نقاط الزمن ولا يسجل حركة المستخدم ولا يفسر transport. يجب أن تكون هوية parameter مستقرة ومستقلة عن عنوان الذاكرة أو ترتيب عنصر UI، وأن تكون جميع frame positions مرتبطة بـclock domain معلوم وفق وثائق Audio clock وframe quantization.
+
+### 19.2 Mastering
+
+يجب أن تكون Mastering chain قابلة للتهيئة قبل التشغيل أو Offline render، وأن ترفض الإعدادات غير الصالحة دون إفساد الإعداد السابق. وجود lookahead في إعدادات API لا يثبت وجود lookahead فعلي؛ يجب أن توجد ذاكرة تأخير حقيقية واختبارات latency وtransient behavior. يجب تحديد ترتيب Compressor وLimiter، وتعويض latency، ومطابقة offline/realtime ضمن tolerance معلن إذا كان المساران مدعومين.
+
+### 19.3 WAV Export
+
+كتابة الملفات خدمة خارج callback وليست مسؤولية Graph. يجب أن تحدد الخدمة:
+- PCM integer وIEEE float المدعومة، bit depth، endianness، channel layout.
+- صحة RIFF/data sizes وbyte rate وblock alignment وpadding.
+- حد RIFF 32-bit وسياسة RF64 أو الرفض قبل تجاوزه.
+- تحويل العينات وdither policy وseed وإمكانية reproducibility.
+- partial writes وdisk full وseek/close failures.
+- Begin/Write/Finalize/Cancel وسلوك الإنهاء المتكرر والملف الجزئي.
+- تحرير الموارد عند الفشل دون إخفاء الخطأ عن المستدعي.
+
+يجب التحقق من الملف الناتج بقراءة header وchunks والحجم ومحتوى العينات، لا بمجرد وجود توقيع RIFF.
+
+---
+
+## 20. مصفوفة قبول واختبارات موسعة
+
+| المجال | السيناريو المطلوب | معيار النجاح |
+|---|---|---|
+| Buffer contract | null، count ناقص، aliasing، frames=0/حد أقصى/أكبر من الحد | رفض مسبق أو no-op موثق |
+| PCM layout | Mono/Stereo/Quad/5.1/7.1 مع mismatch | قبول الصيغ المدعومة فقط وعدم إسقاط القنوات |
+| Pan law | يسار/مركز/يمين لكل layout | عينات مرجعية ضمن tolerance معلن |
+| Routing | fan-in/fan-out وTrack→Group→Aux→Master | جمع صحيح وheadroom وسيط |
+| Sidechain | detector صامت/نبضي/مستمر عبر عدة blocks | envelope وgain reduction مطابقان للنموذج |
+| Solo/Mute | مجموعات متداخلة وAux مشتركة وSidechain | السلوك يطابق القواعد دون تسرب صوتي |
+| Non-finite | NaN/Inf في المصدر والجمع والdetector وMaster | لا تتلوث الوجهات ولا يخرج PCM غير finite |
+| Meter | block صامت وpeak معروف وقراءة متزامنة | قيم صحيحة ولا توجد data races |
+| Real-time | تتبع تخصيص/تحرير/قفل/I/O | صفر عمليات محظورة في callback |
+| Determinism | نفس graph وPCM والإعدادات | خرج مطابق وفق tolerance floating-point معلن |
+| Export | PCM16/24/Float32 وodd data size وفشل كتابة | header والحجم والمحتوى صحيح والفشل ظاهر |
+| Lifecycle | نشر متكرر وامتلاء retire queue وshutdown | لا use-after-free ولا تدمير داخل callback |
+| Package | استهلاك الرأس بعد install من مشروع خارجي | لا مسارات source/build ولا تبعيات مفقودة |
+
+يجب فصل correctness tests عن stress/benchmark. تقارير الأداء تذكر block size وعدد القنوات وbuses/sends ونوع CPU/compiler وإعدادات البناء. لا تُسجل اختبارات تعتمد على scheduler أو جهاز بعينه كاختبارات صحة حتمية.
+
+يجب أن تثبت اختبارات التكامل مساراً كاملاً: بناء candidate على control thread، التحقق والتحضير، النشر عبر Exchange، التبني عند حد block، ثم جمع graph القديم على maintenance thread. كما يجب أن يثبت Engine أن ترتيب مخازن Buses ومعدل العينة وعدد frames مصدرها callback contract، لا UI أو ملف المشروع.
+
+---
+
+## 21. سياسة التوافق والتطور
+
+الأنواع العامة وحقول aggregate وقيم enum وحدود السعة وترتيب مراحل الإشارة أجزاء من API contract. قبل تغييرها يجب:
+1. البحث عن كل المستهلكين والاختبارات والواجهات المثبتة.
+2. تقييم source compatibility وABI وتوافق بيانات المشاريع المحفوظة.
+3. توفير alias أو overload أو migration عند الحاجة بدلاً من تغيير معنى قيمة بصمت.
+4. تحديث اختبارات AudioMixing وGraphExchange وEngine وAudioAutomation ذات الصلة.
+5. إعادة فحص CMake install/export واستهلاك مشروع خارجي.
+6. توثيق أي تغيير في Pan law أو clipping أو latency أو الصوت الناتج كتغيير سلوكي.
+
+كل قدرة موصوفة يجب أن تحمل حالة مثبتة مستقلة: Planned أو Implemented أو Integrated أو Tested أو Verified. لا تثبت الوثيقة وحدها تنفيذ أي قدرة.
+
+---
+
+## 22. بوابة القبول النهائية الموسعة
+
+لا يعد التصميم مستوفياً إلا إذا ثبت أن:
+- Graph يملك topology وتوجيه الإشارة فقط، مع فصل Automation وMastering وfile I/O إلى مالكيها.
+- كل Bus وSend وSidechain صالح الهوية والمعاملات، وتُرفض الحالات غير الصالحة قبل النشر.
+- فحص acyclic execution dependencies منفصل عن audible reachability إلى Master.
+- Tap semantics وPan law وSolo/Mute rules محددة وغير ملتبسة.
+- buffers caller-owned وغير متداخلة ومهيأة وفق عقد معلوم قبل callback.
+- جميع الحسابات والحلقات bounded، ولا توجد تخصيصات أو أقفال أو I/O أو تدمير في المسار الحقيقي.
+- Graph يلتزم بتنسيق PCM المركزي وتخطيط القنوات الفعلي.
+- meters ذات نقطة قياس ووحدة ودلالة زمنية واضحة.
+- Sidechain envelope مستمر ومحصن من NaN/Inf.
+- Exchange وحده يدير نشر Graph واستبداله، وshutdown يثبت quiescence قبل التحرير.
+- Master output boundary يميز hard clipping عن limiting وtrue-peak behavior.
+- التصدير ينتج ملفات قابلة للتحقق من header وchunks والحجم والعينات.
+- اختبارات الوحدة والتكامل والتزامن والضغط والتثبيت تثبت العقود.
+- كل ادعاء تنفيذ أو اختبار مرتبط بدليل، وكل ما لم ينفذ موسوم بوضوح.
+
+**المعيار النهائي:** يجب أن يكون AudioMixingGraph.hpp واجهة مجال صغيرة ومتماسكة تقدم رسماً صوتياً صالحاً ومجهزاً مسبقاً، وتنفذ معالجة PCM محدودة وحتمية وآمنة للخيط الصوتي. وكل ما يتعلق بتوقيت الأتمتة، وسلاسل Mastering، وملفات WAV، ودورة حياة الأجهزة وواجهة المستخدم يبقى خارج هذا الرأس وتحت مالكه الصحيح، مع تكامل موثق واختبارات تثبت المسار الكامل.
