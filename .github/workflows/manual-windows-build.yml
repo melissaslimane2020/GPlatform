@@ -159,7 +159,9 @@ jobs:
         run: |
           $warnings = if ("${{ inputs.warnings_as_errors }}" -eq "true") { "ON" } else { "OFF" }
           $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
-          & cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=ON" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=$warnings" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1 |
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
+          if (Test-Path $buildDir) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
+          & cmake -S . -B $buildDir -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=ON" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=$warnings" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1 |
             Tee-Object diagnostics/cmake-configure.log
           $code = $LASTEXITCODE
           "Configure exit code: $code" | Add-Content diagnostics/result.txt
@@ -171,7 +173,8 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          & cmake --build build --config ${{ inputs.configuration }} --parallel --verbose -- /v:diag "/bl:diagnostics/msbuild.binlog" 2>&1 |
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
+          & cmake --build $buildDir --config ${{ inputs.configuration }} --parallel --verbose -- /v:diag "/bl:diagnostics/msbuild.binlog" 2>&1 |
             Tee-Object diagnostics/cmake-build.log
           $code = $LASTEXITCODE
           "Build exit code: $code" | Add-Content diagnostics/result.txt
@@ -182,7 +185,8 @@ jobs:
         if: steps.configure.outcome == 'success' && steps.build.outcome == 'success'
         shell: pwsh
         run: |
-          & ctest --test-dir build -C ${{ inputs.configuration }} --output-on-failure 2>&1 |
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
+          & ctest --test-dir $buildDir -C ${{ inputs.configuration }} --output-on-failure 2>&1 |
             Tee-Object diagnostics/ctest.log
           $code = $LASTEXITCODE
           "CTest exit code: $code" | Add-Content diagnostics/result.txt
@@ -193,18 +197,20 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force diagnostics | Out-Null
-          if (Test-Path build/CMakeCache.txt) { Copy-Item build/CMakeCache.txt diagnostics/CMakeCache.txt -Force }
-          if (Test-Path build/CMakeFiles) {
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
+          if (Test-Path (Join-Path $buildDir "CMakeCache.txt")) { Copy-Item (Join-Path $buildDir "CMakeCache.txt") diagnostics/CMakeCache.txt -Force }
+          $cmakeFilesDir = Join-Path $buildDir "CMakeFiles"
+          if (Test-Path $cmakeFilesDir) {
             New-Item -ItemType Directory -Force diagnostics/cmake-files | Out-Null
-            Get-ChildItem build/CMakeFiles -Recurse -File |
+            Get-ChildItem $cmakeFilesDir -Recurse -File |
               Where-Object { $_.Name -match 'CMake(Output|Error)\.log$|\.log$' } |
               ForEach-Object {
                 $dest = Join-Path diagnostics/cmake-files $_.Name
                 Copy-Item $_.FullName $dest -Force
               }
           }
-          if (Test-Path build) {
-            Get-ChildItem build -Recurse -File | Select-Object FullName,Length |
+          if (Test-Path $buildDir) {
+            Get-ChildItem $buildDir -Recurse -File | Select-Object FullName,Length |
               Format-Table -AutoSize | Out-String -Width 240 |
               Set-Content diagnostics/build-file-inventory.txt
           }
@@ -214,15 +220,18 @@ jobs:
         if: steps.configure.outcome == 'success' && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
         shell: pwsh
         run: |
-          $exe = "build/src/${{ inputs.configuration }}/GPlatform.exe"
-          if (-not (Test-Path $exe -PathType Leaf)) {
-            "Expected executable path: $exe" | Set-Content diagnostics/package-error.txt
-            if (Test-Path build) {
-              Get-ChildItem build -Filter GPlatform.exe -File -Recurse |
-                Select-Object -ExpandProperty FullName |
-                Add-Content diagnostics/package-error.txt
-            }
-            throw "Expected executable not found: $exe. See diagnostics/package-error.txt and build-file-inventory.txt."
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
+          $executables = @(Get-ChildItem -LiteralPath $buildDir -Filter GPlatform.exe -File -Recurse -ErrorAction SilentlyContinue)
+          if ($executables.Count -ne 1) {
+            "Build directory: $buildDir" | Set-Content diagnostics/package-error.txt
+            "Expected exactly one GPlatform.exe; discovered $($executables.Count)." | Add-Content diagnostics/package-error.txt
+            $executables | Select-Object -ExpandProperty FullName | Add-Content diagnostics/package-error.txt
+            throw "Expected exactly one GPlatform.exe under $buildDir; discovered $($executables.Count). See diagnostics/package-error.txt and build-file-inventory.txt."
+          }
+          $exe = $executables[0].FullName
+          $profiles = "Levels/Level_1_Foundation/Configuration/Profiles"
+          if (-not (Test-Path $profiles -PathType Container)) {
+            throw "Authoritative configuration profile directory is missing: $profiles"
           }
 
           # Verify that the executable does not import the MSVC dynamic runtime.
@@ -250,7 +259,8 @@ jobs:
           $portableRoot = "package/GPlatform-Portable-x64"
           New-Item -ItemType Directory -Force $portableRoot | Out-Null
           Copy-Item $exe "$portableRoot/GPlatform.exe" -Force
-          Copy-Item "build/Config/Profiles" "$portableRoot/Config/Profiles" -Recurse -Force
+          New-Item -ItemType Directory -Force "$portableRoot/Config" | Out-Null
+          Copy-Item $profiles "$portableRoot/Config/Profiles" -Recurse -Force
           @'
           @echo off
           setlocal
@@ -301,6 +311,8 @@ jobs:
           } finally {
             $archive.Dispose()
           }
+          "Build directory: $buildDir" | Add-Content diagnostics/result.txt
+          "Configuration profiles source: $profiles" | Add-Content diagnostics/result.txt
           "Packaged executable: $exe" | Add-Content diagnostics/result.txt
           "MSVC runtime: static; dynamic runtime dependency scan passed." | Add-Content diagnostics/result.txt
 
