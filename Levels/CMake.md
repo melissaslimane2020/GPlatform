@@ -790,3 +790,12 @@ cmake --build ..\GPlatform-build\android-arm64 --parallel
 6. لم تُشغّل GitHub Actions؛ ملفات workflow الحالية كانت manual-dispatch فقط، وتشغيلها يظل بيد المستخدم.
 
 **الحالة:** تحسّن إغلاق CMake package/export بصورة ملموسة، لكن منظومة البناء لم تحصل بعد على تحقق أصلي كامل. لا يُعلن اكتمال CMake أو Runtime package قبل نجاح configure/build/install/consumer/CTest في البيئات المدعومة.
+
+
+## 16. Revalidation addendum — 2026-12-29 (Phase 7 baseline)
+
+- Re-read remote `main` at `1ef9e004eeeda46b05aaed068c075145d86f4c1d` before this addendum. Historical counts and issue tables above are not current-main measurements.
+- Phase 6's Engine installed-consumer path is implemented and registered, but its actual install/consumer run remains unverified. Full Windows/MSVC, Android NDK, audio-only, Failure Recovery, and Security execution remain open gates.
+- The root project registers `GPlatform.Phase7RegressionGuards` when `GPLATFORM_BUILD_TESTS=ON`. It checks test-inventory drift, unverified status integrity, required evidence documents, and manual-only workflow declarations.
+- This addendum documents source-level implementation only. The guard itself was not run; no configure/build/CTest or workflow execution is claimed.
+- For current phase status, use the Phase 6/7 reports and the latest dated section of `.gplatform-agent/04_EXECUTION_LEDGER.md`.

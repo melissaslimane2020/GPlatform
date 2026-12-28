@@ -446,3 +446,9 @@ flowchart TB
 ---
 
 **GPlatform — بيئة واحدة لتحويل الأفكار إلى ألعاب وتجارب ومحتوى ومنتجات رقمية احترافية.**
+
+## Engineering status and verification evidence
+
+The eleven Levels describe the intended product architecture; they are not a claim that every system is complete. Engineering phase reports under `Levels/PHASE_*.md`, the test ownership inventory, and `.gplatform-agent/04_EXECUTION_LEDGER.md` record implementation and verification evidence. Read each report's baseline and execution-status section before treating a change as validated.
+
+**Evidence rule:** a source file or CMake test registration is not proof that a test ran or passed. A passing result requires an actual configure/build/test run with retained runner output. At the latest documented engineering checkpoint, Phase 6 packaging/recovery/security validation remained open; consult the Phase 6 and Phase 7 audit reports for exact limits.

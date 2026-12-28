@@ -417,3 +417,24 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - `GPlatformRuntimeConfig.cmake.in` resolves assimp, EngineMemory, Engine, GPlatformAudio, GPlatformDiagnostics, GPlatformEvents, nlohmann_json, and Threads before loading `GPlatformRuntimeTargets.cmake`. Runtime's install interface uses package-owned Audio/Events/Diagnostics targets; the Events package config resolves OpenSSL Crypto.
 - RuntimeBuild does not duplicate the Diagnostics target in the Runtime export set; the dependency is provided by the Diagnostics package. This avoids duplicate imported target definitions.
 - This was a source-level dependency-graph revalidation; installed-package consumer tests were not executed in this session. No code change was required in this audit pass.
+
+
+## 2026-12-29 — Phase 7: Documentation alignment and regression prevention
+
+### Baseline and documentation findings
+- Re-read remote `main`: `1ef9e004eeeda46b05aaed068c075145d86f4c1d`.
+- The Phase 6 audit accurately records the Engine installed-consumer runner as implemented/registered but not executed; Failure Recovery and Security suites were source-inspected/registered, not run.
+- `Levels/CMake.md` and `.gplatform-agent/05_REPOSITORY_INTELLIGENCE.md` contain older snapshots. Their original measurements were retained and explicitly labeled historical; current status addenda direct readers to dated phase evidence.
+- Root README now distinguishes intended architecture from implementation and execution evidence and links the phase reports and ledger.
+
+### Regression prevention added
+- Added `cmake/VerifyPhase7RegressionGuards.cmake` and its README.
+- The guard validates the six-column test inventory, unique existing Level-owned test paths, 40-character Git blob SHA fields, and the conservative `not_runtime_verified` state; compares inventory rows one-to-one with discovered Level C++ test source paths; checks required evidence documents; and enforces manual-only workflow trigger declarations.
+- Registered `GPlatform.Phase7RegressionGuards` under `GPLATFORM_BUILD_TESTS` in root CMake.
+- Added the guard files to the repository-root policy allowlist; no workflow definition was changed.
+
+### Verification and limits
+- Source-level review only. The full repository guard was not executed; no complete checkout/build environment was available for this work.
+- Windows/MSVC configure/build, install, Engine installed consumer, Android NDK, audio-only, full CTest, Failure Recovery, and Security tests remain unexecuted in this phase.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+- Phase 7 guard implementation is delivered, but execution of the guard and product test matrix remains open. No test pass is claimed.

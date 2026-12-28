@@ -66,6 +66,8 @@ set(_allowed_root_files
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
     "cmake/VerifyRepositoryLayout.cmake"
     "cmake/VerifyRepositoryLayout.cmake.README.md"
+    "cmake/VerifyPhase7RegressionGuards.cmake"
+    "cmake/VerifyPhase7RegressionGuards.cmake.README.md"
     "cmake/VerifyTestOwnership.cmake"
     "cmake/VerifyTestOwnership.cmake.README.md"
 

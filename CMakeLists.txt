@@ -168,6 +168,11 @@ if(GPLATFORM_BUILD_TESTS)
         COMMAND ${CMAKE_COMMAND}
             "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
             -P "${PROJECT_SOURCE_DIR}/cmake/VerifyDomainPublicInterfaceOwnership.cmake")
+
+    add_test(NAME GPlatform.Phase7RegressionGuards
+        COMMAND ${CMAKE_COMMAND}
+            "-DREPOSITORY_ROOT=${PROJECT_SOURCE_DIR}"
+            -P "${PROJECT_SOURCE_DIR}/cmake/VerifyPhase7RegressionGuards.cmake")
 endif()
 
 # The audio library is a first-class target, not a private source file of Runtime.

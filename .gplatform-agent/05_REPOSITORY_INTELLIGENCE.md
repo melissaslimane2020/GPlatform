@@ -217,3 +217,12 @@ The tree contains groups of identical tiny headers in LoggingDiagnostics/Tracing
 6. Only after the P0 configure blockers are corrected, perform supported build/test validation in the appropriate environment. Do not trigger GitHub Actions; the user runs workflows manually.
 
 **Phase 1 status: PARTIAL — structural inventory and initial forensic findings are recorded; complete target/source/test dependency mapping and resolution of the P0 CMake alias collision remain outstanding.**
+
+
+## Current-main status note — Phase 7 baseline (2026-12-29)
+
+This file's snapshot commit, counts, module inventory, and issue list above are **historical evidence**, not a live description of current `main`. The repository has since received additional commits, including test ownership cleanup and Engine installed-package consumer work. Do not reuse the historical numeric totals as current counts without a fresh recursive-tree scan.
+
+The latest reviewed baseline for Phase 7 was `1ef9e004eeeda46b05aaed068c075145d86f4c1d`. Phase 6 remains partially implemented: its package-consumer test is registered but not executed, and recovery/security suites are inspected/registered rather than proven passing. Phase 7 adds a static CMake regression guard for test-inventory drift, evidence-status integrity, required reports, and manual-only workflow declarations. See the Phase 6 and Phase 7 audit reports.
+
+The new guard has not itself been run in this environment. No configure/build/CTest or GitHub Actions execution is claimed.
