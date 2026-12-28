@@ -3,7 +3,6 @@ if(GPLATFORM_BUILD_TESTS)
         tests/WorldTransitionSystemTests.cpp
     )
     target_include_directories(GPlatformWorldTransitionTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
     )
@@ -18,7 +17,6 @@ if(GPLATFORM_BUILD_TESTS)
         tests/SceneTransitionFrameworkTests.cpp
     )
     target_include_directories(GPlatformSceneTransitionFrameworkTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
     )
