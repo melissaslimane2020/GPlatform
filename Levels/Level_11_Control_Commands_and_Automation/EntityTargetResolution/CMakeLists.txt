@@ -23,7 +23,6 @@ if(GPLATFORM_BUILD_TESTS)
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
     )
     target_include_directories(GPlatformEntityTargetResolutionTests PRIVATE
-        "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
     )
