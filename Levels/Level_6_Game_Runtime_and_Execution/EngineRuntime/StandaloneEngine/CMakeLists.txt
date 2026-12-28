@@ -394,6 +394,13 @@ endif()
 
 install(TARGETS Engine EXPORT EngineTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+# Engine.hpp exposes these module-owned public headers through Engine::Engine.
+# Install them beside the Engine headers so an installed consumer never needs
+# the source tree or build-tree include paths.
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include/Engine/Plugins"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Engine")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include/Engine/Diagnostics"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Engine")
 install(EXPORT EngineTargets FILE EngineTargets.cmake NAMESPACE Engine:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Engine)
 configure_package_config_file(cmake/EngineConfig.cmake.in ${CMAKE_CURRENT_BINARY_DIR}/EngineConfig.cmake INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Engine)
 write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/EngineConfigVersion.cmake VERSION ${PROJECT_VERSION} COMPATIBILITY SameMajorVersion)
@@ -419,4 +426,23 @@ if(ENGINE_BUILD_TESTS)
   target_compile_options(engine_config_watcher_tests PRIVATE -UNDEBUG)
  endif()
  add_test(NAME engine_config_watcher_lifecycle COMMAND engine_config_watcher_tests)
+
+ # Install the complete package, then configure/build/run a separate consumer
+ # using only the install prefix. This catches missing public headers and
+ # unresolved exported target dependencies that in-tree tests cannot detect.
+ add_test(NAME engine_installed_package_consumer
+  COMMAND "${CMAKE_COMMAND}"
+   "-DENGINE_BINARY_DIR=${CMAKE_BINARY_DIR}"
+   "-DENGINE_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+   "-DENGINE_TEST_BINARY_DIR=${CMAKE_CURRENT_BINARY_DIR}/installed-package-consumer"
+   "-DENGINE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/installed-package-consumer/install"
+   "-DENGINE_GENERATOR=${CMAKE_GENERATOR}"
+   "-DENGINE_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+   "-DENGINE_GENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+   "-DENGINE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+   "-DENGINE_CONFIG=$<CONFIG>"
+   -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/Packaging/RunInstalledConsumer.cmake")
+ set_tests_properties(engine_installed_package_consumer PROPERTIES
+  LABELS "packaging;install;export;consumer;integration"
+  TIMEOUT 600)
 endif()
