@@ -366,8 +366,8 @@ zipStorePath=wrapper/dists
 وعلى Windows:
 
 ```powershell
-.\\gradlew.bat --version
-.\\gradlew.bat help
+.\gradlew.bat --version
+.\gradlew.bat help
 ```
 
 يجب التحقق من:
