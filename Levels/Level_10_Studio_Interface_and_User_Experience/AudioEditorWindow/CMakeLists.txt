@@ -7,7 +7,6 @@ add_library(GPlatformAudioEditorWindow STATIC
 target_include_directories(GPlatformAudioEditorWindow
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/include"
 )
 
 target_compile_definitions(GPlatformAudioEditorWindow PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
