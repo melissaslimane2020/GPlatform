@@ -13,8 +13,9 @@ foreach(_required IN ITEMS
     endif()
 endforeach()
 
+string(CONCAT _legacy_root_include "${PROJECT_SOURCE_DIR}/" "include")
 foreach(_legacy IN ITEMS
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/MultiWorldManager.hpp"
+    "${_legacy_root_include}/GPlatform/Scene/MultiWorldManager.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldLifecycleManager.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldPartitioningSystem.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldRuntimeIsolation.hpp"
