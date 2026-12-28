@@ -107,7 +107,7 @@ distributionPath=wrapper/dists
 القيمة المستهدفة:
 
 ```properties
-distributionUrl=https\\://services.gradle.org/distributions/gradle-9.6.0-bin.zip
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-bin.zip
 ```
 
 المتطلبات:
