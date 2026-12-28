@@ -1,0 +1,82 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "windows-msvc-base",
+      "hidden": true,
+      "generator": "Visual Studio 17 2022",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "binaryDir": "${sourceDir}/../GPlatform-build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": {
+          "type": "FILEPATH",
+          "value": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+        },
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+      }
+    },
+    {
+      "name": "windows-msvc-full",
+      "displayName": "GPlatform — Windows MSVC full build",
+      "description": "Configures the complete Windows x64 product with the pinned vcpkg manifest and the static MSVC runtime.",
+      "inherits": "windows-msvc-base",
+      "cacheVariables": {
+        "GPLATFORM_AUDIO_ONLY_BUILD": "OFF",
+        "GPLATFORM_BUILD_TESTS": "ON",
+        "GPLATFORM_AUDIO_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "windows-msvc-audio-only",
+      "displayName": "GPlatform — Windows MSVC Audio-only",
+      "description": "Configures only Level 7 audio and its standalone tests; it does not configure the renderer, game runtime, or Studio.",
+      "inherits": "windows-msvc-base",
+      "cacheVariables": {
+        "GPLATFORM_AUDIO_ONLY_BUILD": "ON",
+        "GPLATFORM_BUILD_TESTS": "OFF",
+        "GPLATFORM_AUDIO_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "windows-msvc-full",
+      "configurePreset": "windows-msvc-full",
+      "configuration": "Release",
+      "jobs": 2
+    },
+    {
+      "name": "windows-msvc-audio-only",
+      "configurePreset": "windows-msvc-audio-only",
+      "configuration": "Release",
+      "jobs": 2
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-msvc-full",
+      "configurePreset": "windows-msvc-full",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-msvc-audio-only",
+      "configurePreset": "windows-msvc-audio-only",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
