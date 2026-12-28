@@ -8,8 +8,9 @@ foreach(_required IN ITEMS
     endif()
 endforeach()
 
+string(CONCAT _legacy_root_include "${PROJECT_SOURCE_DIR}/" "include")
 foreach(_legacy IN ITEMS
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Input/InputSystem.hpp"
+    "${_legacy_root_include}/GPlatform/Input/InputSystem.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
     "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/Internal/GameRuntime.hpp")
