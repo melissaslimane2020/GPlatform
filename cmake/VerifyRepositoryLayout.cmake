@@ -159,8 +159,8 @@ foreach(_metadata IN LISTS _build_metadata)
     foreach(_forbidden IN ITEMS
         "add_subdirectory(src)"
         "src/CMakeLists.txt"
-        "${PROJECT_SOURCE_DIR}/include"
-        "${CMAKE_SOURCE_DIR}/include"
+        "\${PROJECT_SOURCE_DIR}/include"
+        "\${CMAKE_SOURCE_DIR}/include"
         "tests/Core/"
         "Config/Profiles/")
         string(FIND "${_metadata_text}" "${_forbidden}" _found)
