@@ -36,6 +36,7 @@ set(_allowed_root_files
     ".gitattributes"
     ".gitignore"
     "CMakeLists.txt"
+    "CMakePresets.json"
     "README.md"
     "vcpkg-configuration.json"
     "vcpkg.json"
