@@ -4,12 +4,20 @@ if(NOT DEFINED REPOSITORY_ROOT OR REPOSITORY_ROOT STREQUAL "")
     message(FATAL_ERROR "REPOSITORY_ROOT must point to the GPlatform checkout.")
 endif()
 file(REAL_PATH "${REPOSITORY_ROOT}" _root)
+if(NOT IS_DIRECTORY "${_root}")
+    message(FATAL_ERROR "REPOSITORY_ROOT is not an existing directory: ${_root}")
+endif()
 
-# Explicit top-level directory allowlist. .git is repository metadata only;
-# .github is automation metadata; .gplatform-agent contains only the explicitly
-# allowlisted ChatGPT agent knowledge files; cmake contains repository-level
-# build checks and package-config templates; Levels is the sole product/system tree.
-set(_allowed_root_directories ".git" ".github" ".gplatform-agent" "cmake" "Levels")
+# Explicit top-level directory policy. ThirdPartyNotices is retained as the
+# legal-notice owner for vendored dependencies; it is not a product source tree.
+set(_allowed_root_directories
+    ".git"
+    ".github"
+    ".gplatform-agent"
+    "cmake"
+    "Levels"
+    "ThirdPartyNotices"
+)
 file(GLOB _root_children LIST_DIRECTORIES TRUE "${_root}/*" "${_root}/.*")
 foreach(_child IN LISTS _root_children)
     if(IS_DIRECTORY "${_child}")
@@ -20,11 +28,19 @@ foreach(_child IN LISTS _root_children)
     endif()
 endforeach()
 
-# Exact file allowlist. New root files require an explicit architectural
-# decision and a corresponding update to this list and its documentation.
+# Exact file allowlist outside Levels/. Keep automation, repository-wide CMake
+# governance, and third-party legal notices explicit. A new file in these
+# locations requires an architectural owner and a deliberate policy update.
 set(_allowed_root_files
+    # Root governance and build entry points.
     ".gitattributes"
     ".gitignore"
+    "CMakeLists.txt"
+    "README.md"
+    "vcpkg-configuration.json"
+    "vcpkg.json"
+
+    # Agent/project governance.
     ".gplatform-agent/00_CHATGPT_PROJECT_INSTRUCTIONS.md"
     ".gplatform-agent/01_AGENT_CONSTITUTION.md"
     ".gplatform-agent/02_REPOSITORY_MAP.md"
@@ -32,23 +48,39 @@ set(_allowed_root_files
     ".gplatform-agent/04_EXECUTION_LEDGER.md"
     ".gplatform-agent/05_REPOSITORY_INTELLIGENCE.md"
     ".gplatform-agent/06_BUILD_DEPENDENCY_TEST_MATRIX.md"
-    "ARCHITECTURE_BASELINE_2026-12-21.md"
-    "CMakeLists.txt"
-    "FBI.MD"
-    "REPOSITORY_ROOT_ALLOWLIST.md"
-    "README.md"
-    "real.md"
-    "vcpkg-configuration.json"
-    "vcpkg.json"
+
+    # GitHub automation: two inventory scanners and five manual workflows.
+    ".github/scripts/level1_missing_files_inventory.py"
+    ".github/scripts/missing_files_inventory.py"
     ".github/workflows/android-platform-readiness.yml"
+    ".github/workflows/manual-build-failure-diagnostics.yml"
+    ".github/workflows/manual-level-1-missing-files-inventory.yml"
+    ".github/workflows/manual-missing-files-inventory.yml"
     ".github/workflows/manual-windows-build.yml"
+
+    # Repository-wide CMake policy and installed-package templates.
+    "cmake/GPlatformAudioConfig.cmake.in"
     "cmake/GPlatformRuntimeConfig.cmake.in"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
+    "cmake/VerifyRepositoryLayout.cmake"
+    "cmake/VerifyRepositoryLayout.cmake.README.md"
     "cmake/VerifyTestOwnership.cmake"
     "cmake/VerifyTestOwnership.cmake.README.md"
-    "cmake/VerifyRepositoryLayout.cmake"
+
+    # Third-party legal notice; license text must not be treated as product code.
+    "ThirdPartyNotices/miniaudio-LICENSE.txt"
 )
+
+# Fail on stale allowlist entries as well as unapproved files. This keeps the
+# policy synchronized in both directions instead of silently accumulating
+# paths that no longer exist.
+foreach(_approved_file IN LISTS _allowed_root_files)
+    if(NOT EXISTS "${_root}/${_approved_file}" OR IS_DIRECTORY "${_root}/${_approved_file}")
+        message(FATAL_ERROR
+            "Repository-root allowlist entry is missing or is not a file: ${_approved_file}")
+    endif()
+endforeach()
 
 file(GLOB_RECURSE _repository_files LIST_DIRECTORIES FALSE "${_root}/*" "${_root}/.*")
 set(_unexpected_files)
@@ -60,7 +92,7 @@ foreach(_file IN LISTS _repository_files)
     endif()
     if(_relative MATCHES "^Levels/")
         # Product code, tests, public interfaces, system documentation and
-        # system-local build metadata must all live below a numbered owner.
+        # system-local build metadata must all live below a numbered Level owner.
         if(NOT _relative MATCHES "^Levels/Level_[0-9]+_[^/]+/" AND
            NOT _relative MATCHES "^Levels/[^/]+\\.md$")
             list(APPEND _unexpected_files "${_relative} (not under one numbered Level owner)")
@@ -127,8 +159,8 @@ foreach(_metadata IN LISTS _build_metadata)
     foreach(_forbidden IN ITEMS
         "add_subdirectory(src)"
         "src/CMakeLists.txt"
-        "\${PROJECT_SOURCE_DIR}/include"
-        "\${CMAKE_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/include"
+        "${CMAKE_SOURCE_DIR}/include"
         "tests/Core/"
         "Config/Profiles/")
         string(FIND "${_metadata_text}" "${_forbidden}" _found)
