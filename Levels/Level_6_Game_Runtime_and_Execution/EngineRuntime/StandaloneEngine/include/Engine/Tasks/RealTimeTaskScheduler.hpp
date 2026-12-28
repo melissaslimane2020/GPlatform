@@ -34,12 +34,14 @@ class RealTimeTaskScheduler {
  using Clock=RealTimeTaskOptions::Clock;
  struct Job { std::function<RealTimeTaskStatus()> execute; Clock::time_point release,deadline; std::chrono::nanoseconds budget; std::uint64_t sequence; };
  mutable std::mutex mutex_;
+ std::mutex shutdown_mutex_;
  std::condition_variable cv_;
  std::vector<Job> jobs_;
  std::vector<std::thread> workers_;
  bool stopping_{false};
  std::uint64_t sequence_{0};
  std::atomic<std::uint64_t> submitted_{0},completed_{0},deadline_misses_{0},budget_overruns_{0},failed_{0},active_{0};
+ static thread_local RealTimeTaskScheduler* current_scheduler_;
  void worker();
  void enqueue(Job job);
 public:
