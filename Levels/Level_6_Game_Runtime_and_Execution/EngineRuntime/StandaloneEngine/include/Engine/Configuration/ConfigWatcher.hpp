@@ -1,9 +1,20 @@
 #pragma once
-#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <thread>
 namespace Engine {
-class ConfigWatcher{std::filesystem::path path_;std::function<void()> callback_;std::chrono::milliseconds interval_;std::atomic_bool stop_{false};std::thread thread_;void run();public:ConfigWatcher(std::filesystem::path,std::function<void()>,std::chrono::milliseconds interval=std::chrono::milliseconds(250));~ConfigWatcher();bool start();void stop();};
+class ConfigWatcher {
+ struct State; std::shared_ptr<State> state_; std::mutex lifecycleMutex_;
+ std::condition_variable lifecycleCondition_; std::thread thread_; bool starting_{false};
+ static void run(std::shared_ptr<State>) noexcept;
+public:
+ ConfigWatcher(std::filesystem::path,std::function<void()>,std::chrono::milliseconds interval=std::chrono::milliseconds(250));
+ ~ConfigWatcher(); ConfigWatcher(const ConfigWatcher&)=delete; ConfigWatcher& operator=(const ConfigWatcher&)=delete;
+ ConfigWatcher(ConfigWatcher&&)=delete; ConfigWatcher& operator=(ConfigWatcher&&)=delete;
+ bool start(); void stop() noexcept;
+};
 }
