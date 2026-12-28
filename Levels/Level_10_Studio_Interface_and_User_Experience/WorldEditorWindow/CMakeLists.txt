@@ -5,7 +5,6 @@ add_library(GPlatformWorldEditorWindow STATIC
 target_include_directories(GPlatformWorldEditorWindow
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        "${PROJECT_SOURCE_DIR}/include"
     PRIVATE
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
