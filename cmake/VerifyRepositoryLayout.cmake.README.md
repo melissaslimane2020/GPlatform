@@ -41,7 +41,9 @@ The repository-level layout policy has several complementary concepts:
 4. **.github/** — automation definitions, not product implementation.
 5. **.gplatform-agent/** — explicitly approved repository-agent knowledge,
    not a second product source tree.
-6. **.git/** — version-control metadata, excluded from product-file policy.
+6. **ThirdPartyNotices/** — third-party license and legal-notice material only;
+   it is not a product source tree.
+7. **.git/** — version-control metadata, excluded from product-file policy.
 
 The verifier protects these boundaries. It does not define the internal design
 of every Level, nor does it replace module-specific ownership checks such as
@@ -184,7 +186,9 @@ The policy must distinguish:
 - The authoritative Levels tree.
 
 An allowlisted directory does not grant unlimited permission to put arbitrary
-files in it. Its contents need their own explicit policy where required.
+files in it. Its contents need their own explicit policy where required. In
+particular, `.github/`, `cmake/`, `.gplatform-agent/`, and `ThirdPartyNotices/`
+are governed by the exact nested file entries above.
 
 ### 5.2 Exact root-file allowlist
 
@@ -196,9 +200,18 @@ The policy must answer two separate questions:
 1. Is this path allowed to exist outside `Levels/`?
 2. Is this file in the correct owner and correct subdirectory?
 
-The list must be kept synchronized with the real repository. Package
-configuration templates, CMake checks, workflow definitions, and governance
-documents must not be accidentally omitted or admitted through broad patterns.
+The list must be kept synchronized with the real repository in both directions:
+all approved entries must exist, and every non-Level file must match an approved
+entry. The current implementation explicitly enumerates root governance/build
+files, the seven `.gplatform-agent/` documents, both `.github/scripts/` Python
+scanners, all five `.github/workflows/` definitions, the repository-wide CMake
+verifiers and package templates (including `GPlatformAudioConfig.cmake.in`),
+and `ThirdPartyNotices/miniaudio-LICENSE.txt`. These nested paths are exact
+entries, not directory-wide wildcards. The legal-notice directory is approved
+only for the listed license file. Missing/stale entries and unlisted files are
+both fatal. Package configuration templates, CMake checks, workflow definitions,
+and governance documents must not be accidentally omitted or admitted through
+broad patterns.
 
 A policy change should include:
 - The path being added or removed.
