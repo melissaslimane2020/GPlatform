@@ -30,6 +30,7 @@ concurrency:
 
 jobs:
   diagnose-build:
+    if: github.ref == 'refs/heads/main'
     name: Configure and build GPlatform with keep-going diagnostics
     runs-on: windows-2022
     timeout-minutes: 120
