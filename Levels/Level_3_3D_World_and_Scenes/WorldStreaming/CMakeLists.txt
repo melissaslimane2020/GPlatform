@@ -5,7 +5,6 @@ add_library(GPlatform::WorldStreaming ALIAS GPlatformWorldStreaming)
 
 target_include_directories(GPlatformWorldStreaming
     PUBLIC
-        "${PROJECT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/SpatialIndex/include"
