@@ -1,0 +1,85 @@
+# Test Ownership, Registration and Execution Audit
+
+Repository: melissaslimane2020/GPlatform  
+Branch: main  
+Audited commit: 0ab6459143c1bec1a77c9d7f27a9156e76bacb3e
+
+## Ownership rule
+
+Every C++ test source is assigned to one domain owner: the deepest module directory between its Level_* root and its tests/ or Tests/ directory. The owner is responsible for test intent, fixtures, maintenance, and canonical source. Its CMake owner must create the executable (or script test) and register it with add_test, unless a non-CTest runner is explicitly documented. A source file existing under a tests directory is not proof of registration.
+
+The CSV inventory contains one row per retained C++ test source, with its owner, suite category, nearest candidate CMakeLists path, and source blob SHA. The candidate CMake path is a navigation hint, not registration proof. Every row is marked not_runtime_verified because no configured test run was available.
+
+## Repository inventory at the audited tree
+
+| Measure | Count |
+|---|---:|
+| Recursive tree entries | 3,938 |
+| Candidate test-related files under tests/ or Tests/ (C++/C/Python/PowerShell/CMake/TXT) | 384 |
+| C++ test-source paths before duplicate cleanup | 336 |
+| C++ test-source paths after exact duplicate cleanup | 324 |
+| CMakeLists.txt files | 177 |
+
+C++ test-source paths by level before cleanup:
+
+| Level | C++ source paths |
+|---|---:|
+| Level_1_Foundation | 125 |
+| Level_10_Studio_Interface_and_User_Experience | 19 |
+| Level_11_Control_Commands_and_Automation | 7 |
+| Level_2_Project_Asset_Content_Management | 17 |
+| Level_3_3D_World_and_Scenes | 31 |
+| Level_4_3D_Content_Creation_and_Editing | 6 |
+| Level_5_Rendering_and_3D_Engine | 22 |
+| Level_6_Game_Runtime_and_Execution | 70 |
+| Level_7_Audio_Engine_and_Audio_Workstation | 24 |
+| Level_8_Video_Editing_Studio | 11 |
+| Level_9_Screen_Recording_and_Content_Creation | 4 |
+
+These are path counts, not unique logical test cases, CTest case counts, passing tests, or proof of registration. Some executables expose multiple CTest cases through command-line modes; consumer main.cpp files may be packaging fixtures.
+
+## Duplicate cleanup performed
+
+Git blob identity showed 12 byte-for-byte duplicate C++ sources under both Level 1 JobSystem and Level 6 StandaloneEngine. Their contents use Engine APIs. JobSystem/CMakeTests/CMakeLists.txt does not reference any of the 12; StandaloneEngine/CMakeLists.txt does reference the canonical Level 6 copies and registers the corresponding Engine tests. The unregistered Level 1 copies were therefore removed; canonical Level 6 copies were retained.
+
+| Removed duplicate basename | Canonical owner |
+|---|---|
+| RealTimeTaskSchedulerIntegrationTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| RealTimeTaskSchedulerRecoveryTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| RealTimeTaskSchedulerSecurityTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| RealTimeTaskSchedulerStressTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| RealTimeTaskSchedulerTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| TaskGraphTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingConcurrencyTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingIntegrationTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingRecoveryTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingSoakTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingStressTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+| ThreadSchedulingTests.cpp | Level 6 / EngineRuntime / StandaloneEngine |
+
+A similarly named RealTimeTaskSchedulerConcurrencyTests.cpp pair was retained: the two paths have different blob SHAs and different contents. Six package-consumer main.cpp files are also distinct fixtures, not duplicates.
+
+## Registration evidence inspected
+
+- JobSystem: JobSystem/CMakeTests/CMakeLists.txt registers five JobSystem-owned executables: JobSystem integration, synchronization, continuation, failure recovery, and stress. It does not reference the 12 duplicate Engine files removed above.
+- StandaloneEngine: EngineRuntime/StandaloneEngine/CMakeLists.txt declares and registers the retained Engine ThreadScheduling and RealTimeTaskScheduler tests. Registration is conditional on ENGINE_BUILD_TESTS.
+- EventBus: EventBus/tests/CMakeLists.txt creates and registers its enumerated suite under GPLATFORM_EVENTS_BUILD_TESTS; concurrency coverage has a separate test/stress option gate.
+- AssetCooking: AssetCooking/tests/CMakeLists.txt registers AssetCooking, MaterialCooker, SkeletonCooker, and LODCooker test executables under GPLATFORM_BUILD_TESTS.
+- Root: GPLATFORM_BUILD_TESTS is opt-in and defaults OFF. Android, audio-only, and Windows desktop configure different test graphs. A source may be registered but absent from a selected build profile.
+
+This is targeted registration evidence, not a complete source-to-add_executable/add_test proof for all retained sources.
+
+## Execution evidence and release gate
+
+No CMake configure, build, CTest run, or platform test executable was run during this audit. Therefore no tests are claimed as executed or passed. Registration is proven only for the specific suites listed above by CMake source inspection.
+
+To close the phase, configure each supported profile with tests enabled, build its test targets, run CTest with failure output, and retain configure/build/CTest logs plus Testing/Temporary/LastTest.log and CTestCostData.txt (or equivalent runner artifacts). Windows/MSVC, Android NDK, and audio-only require separate evidence. A test counts as executed only when runner output records that exact CTest case and result.
+
+## CSV schema
+
+- test_source: repository-relative source path.
+- owner: unique domain owner derived from the directory hierarchy.
+- suite_category: first directory below tests/ where present.
+- nearest_candidate_cmake: nearest existing CMakeLists candidate; not proof of registration.
+- blob_sha: source identity at the audited commit.
+- registration_execution_status: not_runtime_verified until configure/build/CTest evidence is captured.
