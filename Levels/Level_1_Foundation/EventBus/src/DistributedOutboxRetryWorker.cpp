@@ -10,12 +10,12 @@ std::int64_t DistributedOutboxRetryWorker::UnixMillis()noexcept{return std::chro
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(EventOutbox&o,Sender s,EventRetryPolicy p,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
  :outbox_(std::shared_ptr<EventOutbox>(&o,[](EventOutbox*){})),sender_(std::move(s)),policy_(p),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
  if(!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Invalid distributed Outbox retry worker configuration");
- metrics_.running=true;worker_=std::thread([this]{Run();});workerId_=worker_.get_id();
+ metrics_.running=true;worker_=std::thread([this]{Run();});
 }
 DistributedOutboxRetryWorker::DistributedOutboxRetryWorker(std::shared_ptr<EventOutbox> outbox,std::shared_ptr<void> lifetime,Sender sender,EventRetryPolicy policy,std::chrono::milliseconds ack,Exhausted exhausted,std::chrono::milliseconds poll)
  :outbox_(std::move(outbox)),senderLifetime_(std::move(lifetime)),sender_(std::move(sender)),policy_(policy),ackTimeout_(ack),pollInterval_(poll),exhausted_(std::move(exhausted)){
  if(!outbox_||!senderLifetime_||!sender_||!policy_.Valid()||ackTimeout_.count()<=0||pollInterval_.count()<=0)throw std::invalid_argument("Shared retry worker requires owned Outbox, sender dependencies, and valid timing policy");
- metrics_.running=true;worker_=std::thread([this]{Run();});workerId_=worker_.get_id();
+ metrics_.running=true;worker_=std::thread([this]{Run();});
 }
 DistributedOutboxRetryWorker::Sender DistributedOutboxRetryWorker::AdaptLegacySender(LegacySender sender){
  if(!sender)throw std::invalid_argument("Distributed Outbox retry worker requires a Sender");
@@ -36,7 +36,10 @@ bool DistributedOutboxRetryWorker::StopFor(std::chrono::milliseconds timeout)noe
  const auto maxTimeout=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::time_point::max()-started);
  const auto deadline=timeout==std::chrono::milliseconds::max()||timeout>=maxTimeout?std::chrono::steady_clock::time_point::max():started+timeout;
  RequestStop();
- if(workerId_==std::this_thread::get_id())return false;
+ {
+  std::scoped_lock lock(mutex_);
+  if(workerId_==std::this_thread::get_id()&&workerId_!=std::thread::id{})return false;
+ }
  std::unique_lock<std::timed_mutex> joinLock(joinMutex_,std::defer_lock);
  if(deadline==std::chrono::steady_clock::time_point::max())joinLock.lock();
  else if(!joinLock.try_lock_until(deadline))return false;
@@ -46,10 +49,11 @@ bool DistributedOutboxRetryWorker::StopFor(std::chrono::milliseconds timeout)noe
  else ready=changed_.wait_until(lock,deadline,done);
  lock.unlock();if(!ready)return false;worker_.join();return true;
 }
-void DistributedOutboxRetryWorker::Stop()noexcept{RequestStop();if(workerId_!=std::this_thread::get_id())(void)StopFor(std::chrono::milliseconds::max());}
+void DistributedOutboxRetryWorker::Stop()noexcept{(void)StopFor(std::chrono::milliseconds::max());}
 void DistributedOutboxRetryWorker::Wake()noexcept{changed_.notify_all();}
 DistributedOutboxRetrySnapshot DistributedOutboxRetryWorker::Snapshot()const noexcept{std::scoped_lock lock(mutex_);auto r=metrics_;r.retryLatency=retryLatency_.Snapshot();r.storageLatency=storageLatency_.Snapshot();return r;}
 void DistributedOutboxRetryWorker::Run()noexcept{
+ {std::scoped_lock lock(mutex_);workerId_=std::this_thread::get_id();}
  const auto stop=stopSource_.get_token();
  while(!stop.stop_requested()){
   const auto now=UnixMillis();(void)outbox_->Expire(now);auto pending=outbox_->Pending();std::sort(pending.begin(),pending.end(),[](const OutboxEvent&a,const OutboxEvent&b){return a.sequence==b.sequence?a.id.value<b.id.value:a.sequence<b.sequence;});
@@ -94,6 +98,6 @@ void DistributedOutboxRetryWorker::Run()noexcept{
   }
   std::unique_lock lock(mutex_);changed_.wait_for(lock,pollInterval_,[&]{return stop.stop_requested();});
  }
- {std::scoped_lock lock(mutex_);metrics_.running=false;}changed_.notify_all();
+ {std::scoped_lock lock(mutex_);metrics_.running=false;workerId_={};}changed_.notify_all();
 }
 }
