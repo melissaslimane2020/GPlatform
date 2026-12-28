@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <thread>
 int main(){using namespace std::chrono_literals;namespace fs=std::filesystem;
  const auto path=fs::temp_directory_path()/("GPlatformConfigWatcher-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".cfg");

@@ -4,6 +4,7 @@
 #include <cassert>
 #include <chrono>
 #include <thread>
+#include <vector>
 
 using namespace GPlatform::Events;
 using namespace std::chrono_literals;
