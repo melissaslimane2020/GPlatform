@@ -10,10 +10,7 @@
       "name": "windows-msvc-base",
       "hidden": true,
       "generator": "Visual Studio 17 2022",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
+      "architecture": "x64",
       "binaryDir": "${sourceDir}/../GPlatform-build/${presetName}",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": {
