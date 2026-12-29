@@ -63,7 +63,7 @@ jobs:
           # The vcpkg registry also uses SHA-1; keep its checkout explicit.
           GIT_DEFAULT_HASH: sha1
         run: |
-          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diagnostics" | Out-Null
           $configuration = Get-Content vcpkg-configuration.json -Raw | ConvertFrom-Json
           $baseline = $configuration.'default-registry'.baseline
           if ($baseline -notmatch '^[0-9a-fA-F]{40}$') {
@@ -95,8 +95,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Pinned vcpkg commit $baseline does not contain versions/baseline.json."
           }
-          "vcpkg baseline: $baseline" | Set-Content diagnostics/vcpkg-baseline.txt
-          "vcpkg object format: $((git -C $vcpkgRoot rev-parse --show-object-format).Trim())" | Add-Content diagnostics/vcpkg-baseline.txt
+          "vcpkg baseline: $baseline" | Set-Content "$env:RUNNER_TEMP/diagnostics/vcpkg-baseline.txt"
+          "vcpkg object format: $((git -C $vcpkgRoot rev-parse --show-object-format).Trim())" | Add-Content "$env:RUNNER_TEMP/diagnostics/vcpkg-baseline.txt"
 
           & (Join-Path $vcpkgRoot "bootstrap-vcpkg.bat") -disableMetrics
           if ($LASTEXITCODE -ne 0) { throw "Failed to bootstrap vcpkg at pinned baseline $baseline." }
@@ -109,34 +109,34 @@ jobs:
           $env:VCPKG_DEFAULT_TRIPLET = "x64-windows-static"
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          & (Join-Path $vcpkgRoot "vcpkg.exe") version 2>&1 | Tee-Object diagnostics/vcpkg-version.txt
+          & (Join-Path $vcpkgRoot "vcpkg.exe") version 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/vcpkg-version.txt"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg is not operational." }
 
       - name: Prepare diagnostics
         if: always()
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force diagnostics | Out-Null
-          "Repository: $env:GITHUB_REPOSITORY" | Set-Content diagnostics/environment.txt
-          "Commit: $env:GITHUB_SHA" | Add-Content diagnostics/environment.txt
-          "Ref: $env:GITHUB_REF" | Add-Content diagnostics/environment.txt
-          "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH" | Add-Content diagnostics/environment.txt
-          "Git default object format: $env:GIT_DEFAULT_HASH" | Add-Content diagnostics/environment.txt
-          git --version 2>&1 | Tee-Object diagnostics/git-version.txt
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diagnostics" | Out-Null
+          "Repository: $env:GITHUB_REPOSITORY" | Set-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
+          "Commit: $env:GITHUB_SHA" | Add-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
+          "Ref: $env:GITHUB_REF" | Add-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
+          "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH" | Add-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
+          "Git default object format: $env:GIT_DEFAULT_HASH" | Add-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
+          git --version 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/git-version.txt"
           try {
-            Get-ComputerInfo | Out-String -Width 240 | Set-Content diagnostics/system-info.txt
+            Get-ComputerInfo | Out-String -Width 240 | Set-Content "$env:RUNNER_TEMP/diagnostics/system-info.txt"
           } catch {
-            "Get-ComputerInfo failed: $($_.Exception.Message)" | Set-Content diagnostics/system-info.txt
+            "Get-ComputerInfo failed: $($_.Exception.Message)" | Set-Content "$env:RUNNER_TEMP/diagnostics/system-info.txt"
           }
           if (Get-Command cmake -ErrorAction SilentlyContinue) {
-            cmake --version 2>&1 | Tee-Object diagnostics/cmake-version.txt
+            cmake --version 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/cmake-version.txt"
           } else {
-            "CMake executable was not found on PATH." | Set-Content diagnostics/cmake-version.txt
+            "CMake executable was not found on PATH." | Set-Content "$env:RUNNER_TEMP/diagnostics/cmake-version.txt"
           }
           if (Get-Command msbuild -ErrorAction SilentlyContinue) {
-            msbuild -version -nologo 2>&1 | Tee-Object diagnostics/msbuild-version.txt
+            msbuild -version -nologo 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/msbuild-version.txt"
           } else {
-            "MSBuild was not found on PATH. Visual Studio setup step outcome: ${{ steps.setup_msbuild.outcome }}" | Set-Content diagnostics/msbuild-version.txt
+            "MSBuild was not found on PATH. Visual Studio setup step outcome: ${{ steps.setup_msbuild.outcome }}" | Set-Content "$env:RUNNER_TEMP/diagnostics/msbuild-version.txt"
           }
           $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
           $vsPath = if (Test-Path $vswhere) {
@@ -145,12 +145,12 @@ jobs:
           $vsDevCmd = if ($vsPath) { Join-Path $vsPath "Common7\Tools\VsDevCmd.bat" } else { $null }
           if ($vsDevCmd -and (Test-Path $vsDevCmd)) {
             cmd.exe /d /s /c "`"$vsDevCmd`" -no_logo -arch=x64 -host_arch=x64 && cl" 2>&1 |
-              Tee-Object diagnostics/compiler-version.txt
+              Tee-Object "$env:RUNNER_TEMP/diagnostics/compiler-version.txt"
           } else {
             "Visual Studio C++ compiler environment was not found. CMake configure will report whether the compiler toolchain is available." |
-              Set-Content diagnostics/compiler-version.txt
+              Set-Content "$env:RUNNER_TEMP/diagnostics/compiler-version.txt"
           }
-          "MSBuild setup action outcome: ${{ steps.setup_msbuild.outcome }}" | Add-Content diagnostics/environment.txt
+          "MSBuild setup action outcome: ${{ steps.setup_msbuild.outcome }}" | Add-Content "$env:RUNNER_TEMP/diagnostics/environment.txt"
 
       - name: Configure CMake
         id: configure
@@ -162,9 +162,9 @@ jobs:
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
           if (Test-Path $buildDir) { Remove-Item -LiteralPath $buildDir -Recurse -Force }
           & cmake -S . -B $buildDir -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=ON" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=$warnings" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1 |
-            Tee-Object diagnostics/cmake-configure.log
+            Tee-Object "$env:RUNNER_TEMP/diagnostics/cmake-configure.log"
           $code = $LASTEXITCODE
-          "Configure exit code: $code" | Add-Content diagnostics/result.txt
+          "Configure exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           if ($code -ne 0) { exit $code }
 
       - name: Build with verbose MSBuild diagnostics
@@ -174,10 +174,10 @@ jobs:
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
-          & cmake --build $buildDir --config ${{ inputs.configuration }} --parallel --verbose -- /v:diag "/bl:diagnostics/msbuild.binlog" 2>&1 |
-            Tee-Object diagnostics/cmake-build.log
+          & cmake --build $buildDir --config ${{ inputs.configuration }} --parallel --verbose -- /v:diag "/bl:$env:RUNNER_TEMP/diagnostics/msbuild.binlog" 2>&1 |
+            Tee-Object "$env:RUNNER_TEMP/diagnostics/cmake-build.log"
           $code = $LASTEXITCODE
-          "Build exit code: $code" | Add-Content diagnostics/result.txt
+          "Build exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           if ($code -ne 0) { exit $code }
 
       - name: Run CTest suite
@@ -187,32 +187,32 @@ jobs:
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
           & ctest --test-dir $buildDir -C ${{ inputs.configuration }} --output-on-failure 2>&1 |
-            Tee-Object diagnostics/ctest.log
+            Tee-Object "$env:RUNNER_TEMP/diagnostics/ctest.log"
           $code = $LASTEXITCODE
-          "CTest exit code: $code" | Add-Content diagnostics/result.txt
+          "CTest exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           if ($code -ne 0) { exit $code }
 
       - name: Collect CMake diagnostic files
         if: always()
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force diagnostics | Out-Null
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diagnostics" | Out-Null
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
-          if (Test-Path (Join-Path $buildDir "CMakeCache.txt")) { Copy-Item (Join-Path $buildDir "CMakeCache.txt") diagnostics/CMakeCache.txt -Force }
+          if (Test-Path (Join-Path $buildDir "CMakeCache.txt")) { Copy-Item (Join-Path $buildDir "CMakeCache.txt") "$env:RUNNER_TEMP/diagnostics/CMakeCache.txt" -Force }
           $cmakeFilesDir = Join-Path $buildDir "CMakeFiles"
           if (Test-Path $cmakeFilesDir) {
-            New-Item -ItemType Directory -Force diagnostics/cmake-files | Out-Null
+            New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diagnostics/cmake-files" | Out-Null
             Get-ChildItem $cmakeFilesDir -Recurse -File |
               Where-Object { $_.Name -match 'CMake(Output|Error)\.log$|\.log$' } |
               ForEach-Object {
-                $dest = Join-Path diagnostics/cmake-files $_.Name
+                $dest = Join-Path $env:RUNNER_TEMP/diagnostics/cmake-files $_.Name
                 Copy-Item $_.FullName $dest -Force
               }
           }
           if (Test-Path $buildDir) {
             Get-ChildItem $buildDir -Recurse -File | Select-Object FullName,Length |
               Format-Table -AutoSize | Out-String -Width 240 |
-              Set-Content diagnostics/build-file-inventory.txt
+              Set-Content "$env:RUNNER_TEMP/diagnostics/build-file-inventory.txt"
           }
 
       - name: Create self-contained portable package
@@ -223,10 +223,10 @@ jobs:
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
           $executables = @(Get-ChildItem -LiteralPath $buildDir -Filter GPlatform.exe -File -Recurse -ErrorAction SilentlyContinue)
           if ($executables.Count -ne 1) {
-            "Build directory: $buildDir" | Set-Content diagnostics/package-error.txt
-            "Expected exactly one GPlatform.exe; discovered $($executables.Count)." | Add-Content diagnostics/package-error.txt
-            $executables | Select-Object -ExpandProperty FullName | Add-Content diagnostics/package-error.txt
-            throw "Expected exactly one GPlatform.exe under $buildDir; discovered $($executables.Count). See diagnostics/package-error.txt and build-file-inventory.txt."
+            "Build directory: $buildDir" | Set-Content "$env:RUNNER_TEMP/diagnostics/package-error.txt"
+            "Expected exactly one GPlatform.exe; discovered $($executables.Count)." | Add-Content "$env:RUNNER_TEMP/diagnostics/package-error.txt"
+            $executables | Select-Object -ExpandProperty FullName | Add-Content "$env:RUNNER_TEMP/diagnostics/package-error.txt"
+            throw "Expected exactly one GPlatform.exe under $buildDir; discovered $($executables.Count). See $env:RUNNER_TEMP/diagnostics/package-error.txt and build-file-inventory.txt."
           }
           $exe = $executables[0].FullName
           $profiles = "Levels/Level_1_Foundation/Configuration/Profiles"
@@ -248,12 +248,12 @@ jobs:
           if (-not $dumpbin) { throw "The x64 MSVC dumpbin.exe tool was not found; cannot verify portable runtime dependencies." }
           $dependencyReport = & $dumpbin.FullName /dependents $exe 2>&1
           $dumpbinExit = $LASTEXITCODE
-          $dependencyReport | Set-Content diagnostics/executable-dependencies.txt
+          $dependencyReport | Set-Content "$env:RUNNER_TEMP/diagnostics/executable-dependencies.txt"
           if ($dumpbinExit -ne 0) {
-            throw "dumpbin could not inspect executable dependencies; see diagnostics/executable-dependencies.txt."
+            throw "dumpbin could not inspect executable dependencies; see $env:RUNNER_TEMP/diagnostics/executable-dependencies.txt."
           }
           if (($dependencyReport -join "`n") -match '(?i)\b(?:VCRUNTIME|MSVCP|CONCRT|VCOMP)\d*(?:_\d+)?D?\.dll\b') {
-            throw "The executable still imports a Visual C++ runtime DLL. The package is not self-contained; see diagnostics/executable-dependencies.txt."
+            throw "The executable still imports a Visual C++ runtime DLL. The package is not self-contained; see $env:RUNNER_TEMP/diagnostics/executable-dependencies.txt."
           }
 
           $portableRoot = "package/GPlatform-Portable-x64"
@@ -307,14 +307,14 @@ jobs:
                 -not ($entries -contains "GPlatform-Portable-x64/Config/Profiles/Player.cfg")) {
               throw "Portable ZIP is missing one or more required files: $($entries -join ', ')"
             }
-            "Portable ZIP entries: $($entries -join ', ')" | Add-Content diagnostics/result.txt
+            "Portable ZIP entries: $($entries -join ', ')" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           } finally {
             $archive.Dispose()
           }
-          "Build directory: $buildDir" | Add-Content diagnostics/result.txt
-          "Configuration profiles source: $profiles" | Add-Content diagnostics/result.txt
-          "Packaged executable: $exe" | Add-Content diagnostics/result.txt
-          "MSVC runtime: static; dynamic runtime dependency scan passed." | Add-Content diagnostics/result.txt
+          "Build directory: $buildDir" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          "Configuration profiles source: $profiles" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          "Packaged executable: $exe" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          "MSVC runtime: static; dynamic runtime dependency scan passed." | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
 
       - name: Upload portable application
         id: upload
@@ -332,7 +332,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GPlatform-build-diagnostics
-          path: diagnostics/
+          path: ${{ runner.temp }}/diagnostics/
           if-no-files-found: warn
           retention-days: 30
           compression-level: 6
