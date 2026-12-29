@@ -1,11 +1,11 @@
 # Level 10 owns the Windows editor host, executable entry point, and composition.
-add_subdirectory(../WorldEditorWindow)
-add_subdirectory(../ThemeSystem)
-add_subdirectory(../ThemeDesigner)
-add_subdirectory(../ThemeProfilesRepository)
-add_subdirectory(../EditorUI)
-add_subdirectory(../ApplicationComposition)
-add_subdirectory(../AudioEditorWindow)
+add_subdirectory(../WorldEditorWindow "${CMAKE_CURRENT_BINARY_DIR}/WorldEditorWindow")
+add_subdirectory(../ThemeSystem "${CMAKE_CURRENT_BINARY_DIR}/ThemeSystem")
+add_subdirectory(../ThemeDesigner "${CMAKE_CURRENT_BINARY_DIR}/ThemeDesigner")
+add_subdirectory(../ThemeProfilesRepository "${CMAKE_CURRENT_BINARY_DIR}/ThemeProfilesRepository")
+add_subdirectory(../EditorUI "${CMAKE_CURRENT_BINARY_DIR}/EditorUI")
+add_subdirectory(../ApplicationComposition "${CMAKE_CURRENT_BINARY_DIR}/ApplicationComposition")
+add_subdirectory(../AudioEditorWindow "${CMAKE_CURRENT_BINARY_DIR}/AudioEditorWindow")
 
 # Keep the process entry point independently linkable so its COM/host hand-off
 # contract can be exercised by the owning module's integration tests.

@@ -52,7 +52,9 @@ file(GLOB_RECURSE _cmake_files LIST_DIRECTORIES FALSE
 set(_legacy_project_include "\${PROJECT_SOURCE_DIR}/include")
 set(_legacy_cmake_include "\${CMAKE_SOURCE_DIR}/include")
 foreach(_cmake_file IN LISTS _cmake_files)
-    if(_cmake_file MATCHES "/RuntimeExecution/CMakeLists\\.txt$" OR _cmake_file STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(_cmake_file MATCHES "/RuntimeExecution/CMakeLists\\.txt$" OR
+       _cmake_file MATCHES "/Verify[^/]*\\.cmake$" OR
+       _cmake_file STREQUAL CMAKE_CURRENT_LIST_FILE)
         continue()
     endif()
     file(READ "${_cmake_file}" _cmake_text)

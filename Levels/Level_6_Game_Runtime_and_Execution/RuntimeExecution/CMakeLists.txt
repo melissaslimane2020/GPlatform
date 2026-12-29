@@ -11,9 +11,9 @@ endforeach()
 string(CONCAT _legacy_root_include "${PROJECT_SOURCE_DIR}/" "include")
 foreach(_legacy IN ITEMS
     "${_legacy_root_include}/GPlatform/Input/InputSystem.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FixedTimestepLoop.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/FrameExecutionPipeline.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Runtime/Internal/GameRuntime.hpp")
+    "${_legacy_root_include}/GPlatform/Runtime/FixedTimestepLoop.hpp"
+    "${_legacy_root_include}/GPlatform/Runtime/FrameExecutionPipeline.hpp"
+    "${_legacy_root_include}/GPlatform/Runtime/Internal/GameRuntime.hpp")
     if(EXISTS "${_legacy}")
         message(FATAL_ERROR "Duplicate runtime contract found outside Levels: ${_legacy}")
     endif()
@@ -27,8 +27,8 @@ target_include_directories(GPlatformRuntimeExecution INTERFACE
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem/Public>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>"
-    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/include>"
-    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/include>"
+    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/integrations/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>"
     "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include>"

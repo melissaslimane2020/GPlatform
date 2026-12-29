@@ -162,19 +162,29 @@ foreach(_metadata IN LISTS _build_metadata)
         continue()
     endif()
     file(READ "${_metadata}" _metadata_text)
+    file(RELATIVE_PATH _metadata_relative "${_root}" "${_metadata}")
+    # "add_subdirectory(src)" and src/CMakeLists.txt are retired only at the
+    # repository root. A Level-owned module may legitimately own a local src/.
+    if(_metadata_relative STREQUAL "CMakeLists.txt")
+        foreach(_root_src_token IN ITEMS "add_subdirectory(src)" "src/CMakeLists.txt")
+            string(FIND "${_metadata_text}" "${_root_src_token}" _root_src_found)
+            if(NOT _root_src_found EQUAL -1)
+                message(FATAL_ERROR
+                    "Root build metadata still references retired source path token: ${_root_src_token}")
+            endif()
+        endforeach()
+    endif()
     foreach(_forbidden IN ITEMS
-        "add_subdirectory(src)"
-        "src/CMakeLists.txt"
         "\${PROJECT_SOURCE_DIR}/include"
         "\${CMAKE_SOURCE_DIR}/include"
         "\${PROJECT_SOURCE_DIR}/tests/Core/"
         "\${CMAKE_SOURCE_DIR}/tests/Core/"
-        "Config/Profiles/")
+        "\${PROJECT_SOURCE_DIR}/Config/Profiles/"
+        "\${CMAKE_SOURCE_DIR}/Config/Profiles/")
         string(FIND "${_metadata_text}" "${_forbidden}" _found)
         if(NOT _found EQUAL -1)
-            file(RELATIVE_PATH _metadata_relative "${_root}" "${_metadata}")
             message(FATAL_ERROR
-                "Build metadata ${_metadata_relative} still references retired path token: ${_forbidden}")
+                "Build metadata ${_metadata_relative} still references retired repository-root path token: ${_forbidden}")
         endif()
     endforeach()
 endforeach()

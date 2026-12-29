@@ -72,7 +72,11 @@ file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/*.kts"
     "${_repository_root}/CMakeLists.txt")
 foreach(_source_file IN LISTS _source_files)
-    if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE OR
+       _source_file MATCHES "/\\.github/workflows/manual-windows-build\\.yml$")
+        # The Windows packaging workflow deliberately stages canonical profile
+        # files under the portable artifact's Config/Profiles directory. This
+        # is an output layout, not a source-code consumer of a retired root.
         continue()
     endif()
     file(REAL_PATH "${_source_file}" _source_file_real)

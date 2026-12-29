@@ -153,7 +153,6 @@ else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
 endif()
 
-)
 
 # Export both independent audio and runtime targets as one relocatable package.
 install(TARGETS
@@ -191,7 +190,7 @@ install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/Scen
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeDiagnostics/integrations/include/GPlatform/"
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/integrations/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform")
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include/GPlatform/"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/GPlatform"
