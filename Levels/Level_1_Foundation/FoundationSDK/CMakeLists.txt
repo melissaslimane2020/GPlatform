@@ -12,19 +12,33 @@ target_include_directories(GPlatformLevel1FoundationSDK INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
-    GPlatformFoundationContracts
-    GPlatformJobSystem
-    GPlatformLevel1EventBus
-    GPlatformLevel1MemoryResources
-    GPlatformConfiguration
-    GPlatformDiagnostics
-    GPlatformLevel1TracingProfiling
-    GPlatformDependencyGraphCore
-    GPlatformSubsystems
-    GPlatformLevel1FoundationComposition
-    GPlatformLevel1FoundationSecurity
-    GPlatformLevel1FoundationHealth
-    GPlatformLevel1CoreEngineRuntime)
+    $<BUILD_INTERFACE:GPlatformFoundationContracts>
+    $<INSTALL_INTERFACE:GPlatform::FoundationContracts>
+    $<BUILD_INTERFACE:GPlatformJobSystem>
+    $<INSTALL_INTERFACE:GPlatform::JobSystem>
+    $<BUILD_INTERFACE:GPlatformLevel1EventBus>
+    $<INSTALL_INTERFACE:GPlatform::Events>
+    $<BUILD_INTERFACE:GPlatformLevel1MemoryResources>
+    $<INSTALL_INTERFACE:EngineMemory::EngineMemory>
+    $<BUILD_INTERFACE:GPlatformConfiguration>
+    $<INSTALL_INTERFACE:GPlatform::Configuration>
+    $<BUILD_INTERFACE:GPlatformDiagnostics>
+    $<INSTALL_INTERFACE:GPlatform::Diagnostics>
+    $<BUILD_INTERFACE:GPlatformLevel1TracingProfiling>
+    $<INSTALL_INTERFACE:GPlatform::TracingProfiling>
+    $<BUILD_INTERFACE:GPlatformDependencyGraphCore>
+    $<INSTALL_INTERFACE:GPlatform::DependencyGraphCore>
+    $<BUILD_INTERFACE:GPlatformSubsystems>
+    $<INSTALL_INTERFACE:GPlatform::Subsystems>
+    $<BUILD_INTERFACE:GPlatformLevel1FoundationComposition>
+    $<INSTALL_INTERFACE:GPlatform::FoundationComposition>
+    $<BUILD_INTERFACE:GPlatformLevel1FoundationSecurity>
+    $<INSTALL_INTERFACE:GPlatform::FoundationSecurity>
+    $<BUILD_INTERFACE:GPlatformLevel1FoundationHealth>
+    $<INSTALL_INTERFACE:GPlatform::FoundationHealth>
+    $<BUILD_INTERFACE:GPlatformLevel1CoreEngineRuntime>
+    $<INSTALL_INTERFACE:GPlatform::Level1CoreEngineRuntime>
+)
 
 # Export only the aggregation target. Every implementation library remains in
 # its owning package export set; the SDK config resolves those packages first.
