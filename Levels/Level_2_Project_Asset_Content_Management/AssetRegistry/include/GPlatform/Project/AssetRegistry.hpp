@@ -61,6 +61,8 @@ namespace GPlatform::Project
     {
     public:
         void Clear();
+        // Atomically replace indexed contents without moving either instance's mutexes.
+        [[nodiscard]] bool ReplaceContentsFrom(AssetRegistry&& source) noexcept;
         [[nodiscard]] bool Scan(const std::filesystem::path& projectRoot, const std::filesystem::path& assetDirectory);
         // Return an owned copy so callers cannot race Scan/Clear through a borrowed
         // reference. Prefer CaptureSnapshot when several indexed lookups must agree.

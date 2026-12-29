@@ -537,7 +537,7 @@ namespace GPlatform::Project
                 std::unordered_set<std::wstring> expected;
                 for (const auto& path : expectedRelativeFiles)
                 {
-                    if (!IsSafeRelative(path) ||
+                    if (!SafeRelative(path) ||
                         !expected.insert(path.lexically_normal().generic_wstring()).second)
                         return false;
                 }

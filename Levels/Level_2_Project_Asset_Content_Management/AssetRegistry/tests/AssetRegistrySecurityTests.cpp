@@ -93,6 +93,20 @@ int main()
         "AssetRegistry must retain the legacy AssetType extraction adapter during migration.");
     Require(compatibilityMetadata.sha256.empty(),
         "the extractor must not compute or imply content identity outside AssetRegistry.");
+    AssetRegistry replacementSource;
+    Require(replacementSource.Scan(root, L"Assets"),
+        "Replacement AssetRegistry could not build its candidate snapshot.");
+    const auto generationBeforeReplace = registry.CaptureSnapshot()->generation;
+    const auto expectedReplacementCount = replacementSource.CaptureSnapshot()->assets.size();
+    Require(registry.ReplaceContentsFrom(std::move(replacementSource)),
+        "AssetRegistry content replacement failed while preserving instance mutexes.");
+    const auto replacedSnapshot = registry.CaptureSnapshot();
+    Require(replacedSnapshot->generation > generationBeforeReplace &&
+        replacedSnapshot->assets.size() == expectedReplacementCount,
+        "AssetRegistry replacement did not publish a new generation and complete asset set.");
+    Require(replacementSource.GetAssets().empty(),
+        "AssetRegistry replacement did not leave the moved-from source empty.");
+
     // Exercise the v7 on-disk contract independently of provider availability:
     // multiple audio/video streams must retain their own duration and technical fields.
     {

@@ -1,6 +1,6 @@
 #pragma once
 #include "GPlatform/Core/EventBus.hpp"
-#include "GPlatform/Core/Memory.hpp"
+#include "Engine/Memory/Allocator.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/SceneReferenceManager.hpp"
 #include "GPlatform/Scene/SceneDependencyGraph.hpp"
@@ -152,22 +152,23 @@ namespace GPlatform::Scene
     private:
         struct SceneDeleter
         {
-            Core::PoolAllocator* allocator = nullptr;
+            Engine::PoolAllocator* allocator = nullptr;
             void operator()(Scene* scene) const noexcept
             {
                 if (!scene) return;
                 scene->~Scene();
-                allocator->Deallocate(scene);
+                allocator->deallocate(scene, sizeof(Scene), alignof(Scene));
             }
         };
         using ScenePtr = std::unique_ptr<Scene, SceneDeleter>;
+        [[nodiscard]] ScenePtr AllocateScene();
 
         void BindCurrentScene() noexcept;
         void PublishActivated() noexcept;
         void PublishClosed() noexcept;
         void Transition(SceneLifecycleState next, const char* reason) noexcept;
         void RecordFailure(const char* reason, SceneLifecycleState restoreState) noexcept;
-        Core::PoolAllocator m_scenePool{sizeof(Scene), 2};
+        Engine::PoolAllocator m_scenePool{sizeof(Scene), 2};
         ScenePtr m_current{nullptr, SceneDeleter{&m_scenePool}};
         SceneDependencyGraph m_dependencyGraph;
         SceneInstancingSystem m_instancing;

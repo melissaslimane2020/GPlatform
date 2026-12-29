@@ -8,6 +8,13 @@
 
 namespace GPlatform::Scene
 {
+    SceneManager::ScenePtr SceneManager::AllocateScene()
+    {
+        void* storage = m_scenePool.allocate(sizeof(Scene), alignof(Scene));
+        if (!storage) throw std::bad_alloc();
+        return ScenePtr(new (storage) Scene{}, SceneDeleter{&m_scenePool});
+    }
+
     SceneManager::SceneManager()
     {
         m_references.SetWorldResolver([this](const std::string& sceneId) -> World* {
@@ -167,7 +174,7 @@ namespace GPlatform::Scene
 
     Scene& SceneManager::NewScene(std::wstring name)
     {
-        ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+        ScenePtr next = AllocateScene();
         next->id = Core::NewGuid();
         next->name = std::move(name);
         Transition(SceneLifecycleState::Creating, "scene creation started");
@@ -200,7 +207,7 @@ namespace GPlatform::Scene
         Transition(SceneLifecycleState::Loading, "scene loading started");
         try
         {
-            ScenePtr candidate(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            ScenePtr candidate = AllocateScene();
             if (!SceneSerializer::Load(*candidate, path))
             {
                 RecordFailure("Scene file could not be loaded or failed validation.", restoreState);
@@ -308,7 +315,7 @@ namespace GPlatform::Scene
         Transition(SceneLifecycleState::Loading, "scene reload started");
         try
         {
-            ScenePtr candidate(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            ScenePtr candidate = AllocateScene();
             if (!SceneSerializer::Load(*candidate, m_currentPath))
             {
                 RecordFailure("Saved scene could not be reloaded; current scene was preserved.",
@@ -387,7 +394,7 @@ namespace GPlatform::Scene
         try
         {
             auto nextPath = path;
-            ScenePtr next(new (m_scenePool.Allocate()) Scene{}, SceneDeleter{&m_scenePool});
+            ScenePtr next = AllocateScene();
             *next = std::move(candidate);
             next->dirty = false;
 

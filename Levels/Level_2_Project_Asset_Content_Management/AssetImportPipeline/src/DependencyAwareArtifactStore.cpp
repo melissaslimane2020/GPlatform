@@ -289,10 +289,11 @@ ImportResult<std::vector<DependencyFileStamp>> DependencyAwareArtifactStore::Dis
     std::vector<DependencyFileStamp> dependencies;
     DependencyExtractorRegistry extractors;
     const DependencyExtractorRegistry::FileReadCallback readPinned=
-        [this,&limits,cancellation](const std::filesystem::path& relative,std::vector<std::byte>& bytes,std::string& readError) {
-            if(cancellation.stop_requested()){readError="Dependency read cancelled";return false;}
+        [this,&limits,cancellation](const std::filesystem::path& relative,std::vector<std::byte>& bytes,std::string& readError,std::stop_token readCancellation) {
+            const auto cancelled = [&] { return cancellation.stop_requested() || readCancellation.stop_requested(); };
+            if(cancelled()){readError="Dependency read cancelled";return false;}
             auto read=m_reader.Read(relative,limits);
-            if(cancellation.stop_requested()){readError="Dependency read cancelled";return false;}
+            if(cancelled()){readError="Dependency read cancelled";return false;}
             if(!read) {
                 readError=read.diagnostics.empty()?"Secure dependency read failed":read.diagnostics.front().message;
                 return false;

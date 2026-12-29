@@ -19,6 +19,7 @@ target_include_directories(GPlatformAssetImportPipelineObjects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/CoreEngineRuntime/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/MeshSerialization/include"
     "${GPLATFORM_STB_IMAGE_INCLUDE_DIR}"
 )
 target_compile_definitions(GPlatformAssetImportPipelineObjects PRIVATE GPLATFORM_HAS_ASSIMP=1)

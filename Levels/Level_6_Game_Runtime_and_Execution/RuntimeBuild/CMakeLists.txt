@@ -67,7 +67,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Mana
 
 set_target_properties(GPlatformRuntime PROPERTIES EXPORT_NAME Runtime)
 
-target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem $<BUILD_INTERFACE:GPlatformAudio> $<INSTALL_INTERFACE:GPlatform::Audio> $<BUILD_INTERFACE:GPlatformLevel1EventBus> $<INSTALL_INTERFACE:GPlatform::Events> $<BUILD_INTERFACE:GPlatformDiagnostics> $<INSTALL_INTERFACE:GPlatform::Diagnostics> GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatform::PrimitiveFactory GPlatform::TransactionalSceneSave GPlatformJobSystem $<BUILD_INTERFACE:GPlatformAudio> $<INSTALL_INTERFACE:GPlatform::Audio> $<BUILD_INTERFACE:GPlatformLevel1EventBus> $<INSTALL_INTERFACE:GPlatform::Events> $<BUILD_INTERFACE:GPlatformDiagnostics> $<INSTALL_INTERFACE:GPlatform::Diagnostics> EngineMemory::EngineMemory GPlatformDependencyExtraction ole32 windowscodecs mfplat mfreadwrite mfuuid propsys bcrypt Crypt32 Advapi32)
 # Interchange import is a required engine capability. Fail configuration rather
 # than silently producing a build that cannot load FBX, glTF or GLB assets.
 find_package(assimp CONFIG REQUIRED)
@@ -109,6 +109,8 @@ endif()
 
 target_include_directories(GPlatformRuntime
     PUBLIC
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/CoreEngineRuntime/include>
+        $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimePluginArchitecture/GPlatform/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeSystemScheduler/include>
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/GameSessionController/include>

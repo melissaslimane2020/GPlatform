@@ -35,7 +35,7 @@ namespace
         std::string signature;
         unsigned parsedVersion = 0;
         if (!(input >> signature >> parsedVersion) || signature != "GPLATFORM_PROJECT" ||
-            parsedVersion == 0 || parsedVersion > ProjectManifest::CurrentVersion)
+            parsedVersion == 0 || parsedVersion > GPlatform::Project::ProjectManifest::CurrentVersion)
             return false;
         version = parsedVersion;
         return true;
@@ -269,7 +269,7 @@ namespace GPlatform::Project
             auto candidateState = candidateTimeline.Snapshot();
             if (!timeline.ReplaceState(std::move(candidateState))) return false;
             project = std::move(candidateProject);
-            assets = std::move(candidateAssets);
+            if (!assets.ReplaceContentsFrom(std::move(candidateAssets))) return false;
             loadedTimelinePath = candidateTimelinePath;
             return true;
         }
@@ -281,7 +281,8 @@ namespace GPlatform::Project
         Timeline::TimelineEngine& timeline, AssetRegistry& assets,
         const std::vector<Scene::Scene*>& scenes,
         const std::vector<std::filesystem::path>& scenePaths,
-        const std::filesystem::path& timelinePath, bool allowPartial) noexcept
+        const std::filesystem::path& timelinePath, bool allowPartial,
+        const std::function<bool(std::size_t, const std::filesystem::path&)>& afterDocumentSaved) noexcept
     {
         try
         {
@@ -678,7 +679,7 @@ namespace GPlatform::Project
             if (!timeline.ReplaceState(candidateTimeline.Snapshot())) return false;
             for (std::size_t i = 0; i < scenes.size(); ++i)
                 *scenes[i] = std::move(candidateScenes[i]);
-            assets = std::move(candidateAssets);
+            if (!assets.ReplaceContentsFrom(std::move(candidateAssets))) return false;
             return true;
         }
         catch (...) { return false; }

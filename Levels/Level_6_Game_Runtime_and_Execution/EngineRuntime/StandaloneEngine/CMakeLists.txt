@@ -286,7 +286,10 @@ if(ENGINE_BUILD_TESTS)
  add_library(engine_test_plugin_incompatible MODULE ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/tests/Plugins/TestPluginIncompatibleAbi.cpp)
  foreach(plugin_target engine_test_plugin engine_test_plugin_v2 engine_test_plugin_incompatible)
   target_compile_features(${plugin_target} PRIVATE cxx_std_20)
-  target_include_directories(${plugin_target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_include_directories(${plugin_target} PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include
+   )
  endforeach()
  add_executable(engine_runtime_security_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/tests/Security/RuntimeSecurityTests.cpp)
  target_link_libraries(engine_runtime_security_tests PRIVATE Engine::Engine)

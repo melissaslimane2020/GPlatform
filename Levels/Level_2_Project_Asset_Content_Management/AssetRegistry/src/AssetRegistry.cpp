@@ -480,6 +480,23 @@ namespace GPlatform::Project
         catch (...) { return nullptr; }
     }
 
+    bool AssetRegistry::ReplaceContentsFrom(AssetRegistry&& source) noexcept
+    {
+        if (this == &source) return true;
+        try
+        {
+            std::scoped_lock lock(m_scanMutex, source.m_scanMutex, m_mutex, source.m_mutex);
+            m_assets = std::move(source.m_assets);
+            m_registryNamespace = std::move(source.m_registryNamespace);
+            ++m_generation;
+            source.m_assets.clear();
+            source.m_registryNamespace = {};
+            ++source.m_generation;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
     void AssetRegistry::Clear()
     {
         std::lock_guard scanLock(m_scanMutex);
