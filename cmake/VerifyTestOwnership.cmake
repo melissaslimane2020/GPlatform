@@ -23,7 +23,10 @@ file(GLOB_RECURSE _cmake_files LIST_DIRECTORIES FALSE
     "${_root}/cmake/*.cmake")
 list(REMOVE_DUPLICATES _cmake_files)
 foreach(_cmake_file IN LISTS _cmake_files)
-    if(_cmake_file STREQUAL CMAKE_CURRENT_LIST_FILE)
+    if(_cmake_file STREQUAL CMAKE_CURRENT_LIST_FILE OR
+       _cmake_file MATCHES "/Verify[^/]*\\.cmake$")
+        # Verifier scripts intentionally contain retired-path tokens as
+        # regression assertions; they are not product build references.
         continue()
     endif()
     file(READ "${_cmake_file}" _cmake_text)
