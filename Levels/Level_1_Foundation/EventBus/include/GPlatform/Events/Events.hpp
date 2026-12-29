@@ -38,4 +38,3 @@
 #include "Distributed/TcpTransport.hpp"
 #include "DistributedOutboxRetryWorker.hpp"
 #include "Version.hpp"
-}

@@ -502,7 +502,7 @@ namespace GPlatform::Creator
             if (!GPlatform::Timing::MonotonicFrameClock::TryGetNow100ns(sessionQpc100nsValue))
             {
                 SetError(L"Could not read the monotonic frame clock.");
-                break;
+                m_stopRequested.store(true, std::memory_order_release);
             }
             const LONGLONG sessionQpc100ns = static_cast<LONGLONG>(sessionQpc100nsValue);
             const auto framePeriod = std::chrono::nanoseconds(1'000'000'000LL / config.framesPerSecond);

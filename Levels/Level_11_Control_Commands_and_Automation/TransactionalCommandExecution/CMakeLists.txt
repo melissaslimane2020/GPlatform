@@ -17,7 +17,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformTransactionalCommandExecutionTests
         tests/TransactionalCommandExecutionTests.cpp
     )
-    target_link_libraries(GPlatformTransactionalCommandExecutionTests PRIVATE GPlatformTransactionalCommandExecution)
+    target_link_libraries(GPlatformTransactionalCommandExecutionTests PRIVATE GPlatformTransactionalCommandExecution GPlatformRuntime GPlatformLevel1EventBus)
     target_compile_definitions(GPlatformTransactionalCommandExecutionTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     if(MSVC)
         target_compile_options(GPlatformTransactionalCommandExecutionTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)

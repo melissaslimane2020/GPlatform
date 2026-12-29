@@ -27,7 +27,7 @@ if(GPLATFORM_BUILD_TESTS)
     add_executable(GPlatformWorldSpatialIndexTests
         tests/WorldSpatialIndexTests.cpp
     )
-    target_link_libraries(GPlatformWorldSpatialIndexTests PRIVATE GPlatform::WorldStreaming)
+    target_link_libraries(GPlatformWorldSpatialIndexTests PRIVATE GPlatform::WorldStreaming GPlatformRuntime GPlatformLevel1EventBus)
     if(MSVC)
         target_compile_options(GPlatformWorldSpatialIndexTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
         if(GPLATFORM_ENABLE_WARNINGS_AS_ERRORS)

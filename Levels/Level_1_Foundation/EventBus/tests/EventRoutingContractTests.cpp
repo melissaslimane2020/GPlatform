@@ -44,6 +44,7 @@ int main(){
  auto wrongTenant=context;wrongTenant.tenantId="tenant-b";assert(bus.Publish(RoutedContractEvent{8},wrongTenant,publisher).status==EventStatus::Rejected);assert(received==4);
  auto wrongRoute=context;wrongRoute.channel="diagnostics";assert(bus.Publish(RoutedContractEvent{2},wrongRoute,publisher).status==EventStatus::Rejected);assert(received==4);
  assert(bus.Router().Remove(typeid(RoutedContractEvent),"workspace.events"));assert(bus.Router().RemoveRule(typeid(RoutedContractEvent),1));assert(!bus.Router().HasRoutes(typeid(RoutedContractEvent)));bus.Router().SetAllowUnregisteredLocal(false);assert(bus.Publish(RoutedContractEvent{1},context,publisher).status==EventStatus::Rejected);
+ EventContext durableContext;durableContext.channel="durable.events";durableContext.tenantId="tenant-a";durableContext.classification=DataClassification::Confidential;
  // Durable route-policy bootstrap, monotonic versions, explicit rollback and restart recovery.
  const auto policyPath=std::filesystem::temp_directory_path()/"gplatform-event-route-policy-tests.journal";
  {
@@ -53,7 +54,6 @@ int main(){
   assert(restoredV4.allowed&&restoredV4.ruleVersion==4);
  }
  std::filesystem::remove(policyPath);std::filesystem::remove(policyPath.string()+".lock");
- EventContext durableContext;durableContext.channel="durable.events";durableContext.tenantId="tenant-a";durableContext.classification=DataClassification::Confidential;
  {
   EventRouter durable;std::string policyError;assert(durable.EnablePersistence(policyPath,policyError));
   EventRouteRule durableV4;durableV4.version=4;durableV4.channel="durable.events";durableV4.tenantId="tenant-a";durableV4.allowedFields={"value"};

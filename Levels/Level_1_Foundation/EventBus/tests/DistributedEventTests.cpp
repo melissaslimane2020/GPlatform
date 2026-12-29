@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <memory>
 using namespace GPlatform::Events::Distributed;
+using GPlatform::Events::EventId;
+using GPlatform::Events::EventRouteRule;
 class Memory final:public Transport{public:bool Send(std::span<const std::byte>b,std::string&)override{sent.assign(b.begin(),b.end());return true;}bool Receive(std::vector<std::byte>&b,std::string&)override{b=inbound;return !b.empty();}void Close()noexcept override{closed=true;}std::vector<std::byte>sent,inbound;bool closed=false;};
 struct Message{int value=0;};
 class MessageSerializer final:public GPlatform::Events::EventSerializer<Message>{public:bool Encode(const Message&m,std::vector<std::byte>&o,std::string&)const override{o.resize(4);for(unsigned i=0;i<4;++i)o[i]=static_cast<std::byte>((static_cast<unsigned>(m.value)>>(8*i))&255);return true;}bool Decode(std::span<const std::byte>b,Message&m,std::string&e)const override{if(b.size()!=4){e="bad message";return false;}unsigned x=0;for(unsigned i=0;i<4;++i)x|=static_cast<unsigned>(std::to_integer<unsigned char>(b[i]))<<(8*i);m.value=static_cast<int>(x);return true;}};

@@ -286,7 +286,7 @@ int main()
     assert(!registry.RegisterSecure(AssetType::Video, secureExtractor));
     assert(!registry.Register(AssetType::Video, legacyExtractor));
     assert(registry.RegisterSecure(AssetType::NativeMesh, secureExtractor));
-    assert(!registry.Register(AssetType::NativeMesh, secureExtractor));
+    assert(!registry.RegisterSecure(AssetType::NativeMesh, secureExtractor));
     assert(!registry.Register(AssetType::NativeMesh, legacyExtractor));
 
     std::filesystem::remove_all(root, ec);
