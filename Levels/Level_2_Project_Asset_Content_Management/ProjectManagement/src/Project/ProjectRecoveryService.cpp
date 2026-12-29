@@ -90,7 +90,7 @@ namespace GPlatform::Project
             // All disk data is validated before publishing any recovered component.
             if (hasTimeline && !timeline.ReplaceState(candidateTimeline.Snapshot())) return false;
             if (hasScene && !scenes.ReplaceCurrentScene(std::move(candidateScene))) return false;
-            assets = std::move(candidateAssets);
+            if (!assets.ReplaceContentsFrom(std::move(candidateAssets))) return false;
             return true;
         }
         catch (...) { return false; }

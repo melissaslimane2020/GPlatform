@@ -144,7 +144,7 @@ namespace GPlatform::Scene
             });
         }
         [[nodiscard]] SceneProfiler& GetSceneProfiler() noexcept { return *m_profiler; }
-        [[nodiscard]] const SceneProfiler& GetSceneProfiler() const noexcept { return m_profiler; }
+        [[nodiscard]] const SceneProfiler& GetSceneProfiler() const noexcept { return *m_profiler; }
 
         void Close() noexcept;
         [[nodiscard]] Scene* GetCurrentScene() noexcept { return m_current.get(); }

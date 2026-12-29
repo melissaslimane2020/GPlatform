@@ -108,6 +108,7 @@ namespace GPlatform::Project
             }
             else source = bitmap;
 
+            WICPixelFormatGUID pngFormat = GUID_WICPixelFormat32bppBGRA;
             if (FAILED(factory->CreateStream(&stream)) ||
                 FAILED(stream->InitializeFromFilename(destination.c_str(), GENERIC_WRITE)) ||
                 FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) ||
@@ -115,7 +116,7 @@ namespace GPlatform::Project
                 FAILED(encoder->CreateNewFrame(&frame, &properties)) ||
                 FAILED(frame->Initialize(properties.Get())) ||
                 FAILED(frame->SetSize(targetWidth, targetHeight)) ||
-                FAILED(frame->SetPixelFormat(&GUID_WICPixelFormat32bppBGRA)) ||
+                FAILED(frame->SetPixelFormat(&pngFormat)) ||
                 FAILED(frame->WriteSource(source.Get(), nullptr)) ||
                 FAILED(frame->Commit()) || FAILED(encoder->Commit())) return false;
             return true;
@@ -293,6 +294,7 @@ namespace GPlatform::Project
                 const UINT outHeight = (std::max)(1U, static_cast<UINT>(std::lround(height * scale)));
                 if (static_cast<std::uint64_t>(outWidth) * outHeight * 4ULL > 4ULL * 1024ULL * 1024ULL ||
                     cancelled.load(std::memory_order_relaxed)) return false;
+                WICPixelFormatGUID pngFormat = GUID_WICPixelFormat32bppBGRA;
                 if (FAILED(factory->CreateBitmapScaler(&scaler)) ||
                     FAILED(scaler->Initialize(frame.Get(), outWidth, outHeight, WICBitmapInterpolationModeFant)) ||
                     FAILED(factory->CreateFormatConverter(&converter)) ||
@@ -305,7 +307,7 @@ namespace GPlatform::Project
                     FAILED(encoder->CreateNewFrame(&frameEncoder, &properties)) ||
                     FAILED(frameEncoder->Initialize(properties.Get())) ||
                     FAILED(frameEncoder->SetSize(outWidth, outHeight)) ||
-                    FAILED(frameEncoder->SetPixelFormat(&GUID_WICPixelFormat32bppBGRA)) ||
+                    FAILED(frameEncoder->SetPixelFormat(&pngFormat)) ||
                     FAILED(frameEncoder->WriteSource(converter.Get(), nullptr)) ||
                     FAILED(frameEncoder->Commit()) || FAILED(encoder->Commit())) return false;
                 return !cancelled.load(std::memory_order_relaxed);
