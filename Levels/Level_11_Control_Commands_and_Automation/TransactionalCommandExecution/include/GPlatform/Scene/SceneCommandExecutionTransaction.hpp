@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <exception>
 #include <stdexcept>

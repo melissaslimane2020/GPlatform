@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 #include "GPlatform/Scene/WorldPersistenceSystem.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
 
 #include <commdlg.h>

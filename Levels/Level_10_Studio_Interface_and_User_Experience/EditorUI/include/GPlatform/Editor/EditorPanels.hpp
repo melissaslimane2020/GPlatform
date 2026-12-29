@@ -2,6 +2,7 @@
 #include "GPlatform/Editor/ConfigurationEditorAdapter.hpp"
 #include "GPlatform/Editor/GraphExplorerPanel.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Scene/SceneCommandScheduler.hpp"
 #include "GPlatform/Editor/AudioPreviewController.hpp"
 #include "GPlatform/Core/Memory.hpp"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <cmath>
 #include <cwchar>

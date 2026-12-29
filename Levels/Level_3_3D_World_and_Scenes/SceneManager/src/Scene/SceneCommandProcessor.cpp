@@ -603,6 +603,8 @@ namespace GPlatform::Scene
                 if (name.empty()) throw std::runtime_error("Could not encode the entity name as UTF-8.");
                 report.selectedEntity = scene.world.CreateEntity(name);
                 transaction.TrackCreated(report.selectedEntity);
+                // Scene command semantics and validator model newly created entities with a default transform.
+                scene.world.AddComponent<TransformComponent>(report.selectedEntity);
                 ++report.appliedCommands;
                 changed = true;
                 continue;

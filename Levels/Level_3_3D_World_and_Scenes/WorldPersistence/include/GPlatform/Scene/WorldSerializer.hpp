@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include <istream>
 #include <ostream>
 #include <sstream>

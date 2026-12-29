@@ -77,6 +77,20 @@ int main()
     }
 
     {
+        Scene scene;
+        const auto report = SceneCommandProcessor::Apply(
+            L"create entity name=CommandCreated\\nmove x=4 y=5 z=6", scene, EntityId{0});
+        assert(report.appliedCommands == 2);
+        assert(report.rejectedCommands == 0);
+        assert(report.selectedEntity != 0);
+        const auto* transform = scene.world.GetComponent<TransformComponent>(report.selectedEntity);
+        assert(transform != nullptr);
+        assert(std::abs(transform->position[0] - 4.0f) < 0.0001f);
+        assert(std::abs(transform->position[1] - 5.0f) < 0.0001f);
+        assert(std::abs(transform->position[2] - 6.0f) < 0.0001f);
+    }
+
+    {
         const auto parsed = SceneCommandParser::Parse(
             L"move x=180cm y=-25mm\\nrotate z=90deg");
         assert(parsed.Succeeded());

@@ -5,6 +5,7 @@
 #endif
 
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Modeling/Geometry/Mesh.hpp"
 #include "GPlatform/Modeling/Geometry/UndoRedoStack.hpp"

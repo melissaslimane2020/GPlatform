@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/World.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Scene/WorldRegionKey.hpp"
 #include "GPlatform/Scene/SystemScheduler.hpp"
 

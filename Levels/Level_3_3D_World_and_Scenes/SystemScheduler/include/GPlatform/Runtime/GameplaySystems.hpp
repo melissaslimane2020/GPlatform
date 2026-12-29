@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Scene/SystemScheduler.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <algorithm>
 #include <array>
