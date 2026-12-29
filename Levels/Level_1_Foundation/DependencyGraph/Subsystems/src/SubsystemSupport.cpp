@@ -4,7 +4,7 @@
 #include <charconv>
 #include <exception>
 namespace GPlatform::Subsystems {
-namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i={}){return{c,std::move(m),i.value};} }
+namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i=SubsystemId{}){return{c,std::move(m),i.value};} }
 void SubsystemDiagnostics::Record(const SubsystemId&i,const SubsystemError&e){std::lock_guard l(mutex_);failures_.push_back({i,e,++sequence_});}std::vector<SubsystemFailure>SubsystemDiagnostics::Failures()const{std::lock_guard l(mutex_);return failures_;}void SubsystemDiagnostics::Clear(){std::lock_guard l(mutex_);failures_.clear();sequence_=0;}
 void SubsystemMetrics::Add(const SubsystemId&i,std::chrono::nanoseconds a,std::chrono::nanoseconds b,std::chrono::nanoseconds c,std::chrono::nanoseconds d,bool f){std::lock_guard l(mutex_);auto&m=metrics_[i];m.id=i;m.initialize_time+=a;m.start_time+=b;m.stop_time+=c;m.shutdown_time+=d;if(f)++m.failures;}std::vector<SubsystemMetric>SubsystemMetrics::Snapshot()const{std::lock_guard l(mutex_);std::vector<SubsystemMetric>v;for(auto&[_,m]:metrics_)v.push_back(m);return v;}
 std::vector<SubsystemSnapshot>SubsystemSnapshotStore::Capture(const SubsystemRegistry&r,const std::map<SubsystemId,LifecycleState>&s){std::vector<SubsystemSnapshot>v;for(auto&d:r.Snapshot()){auto i=s.find(d.id);v.push_back({d.id,d.version,i==s.end()?LifecycleState::Registered:i->second});}return v;}

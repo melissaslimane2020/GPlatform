@@ -2,6 +2,7 @@
 #include "GPlatform/Project/MetadataFieldParsers.hpp"
 #include <Windows.h>
 #include <mfapi.h>
+#include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <propvarutil.h>
