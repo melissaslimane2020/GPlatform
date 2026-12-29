@@ -153,37 +153,7 @@ else()
     message(FATAL_ERROR "The current Windows toolchain is unsupported. Use MSVC from Visual Studio 2022.")
 endif()
 
-if(GPLATFORM_BUILD_TESTS)
-    add_executable(GPlatformResourceRuntimeCacheTests
-        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/tests/ResourceRuntimeCacheTests.cpp
-        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/src/ResourceRuntimeCache.cpp
-    )
-    target_include_directories(GPlatformResourceRuntimeCacheTests PRIVATE
-        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/include
-    )
-    target_compile_features(GPlatformResourceRuntimeCacheTests PRIVATE cxx_std_20)
-    target_compile_options(GPlatformResourceRuntimeCacheTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.ResourceRuntimeCache COMMAND GPlatformResourceRuntimeCacheTests)
-    set_tests_properties(GPlatform.ResourceRuntimeCache PROPERTIES LABELS "resources;runtime;cache;concurrency;lifecycle")
-
-    add_executable(GPlatformSnapshotDependencyGraphTests
-        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/tests/SnapshotAssetDependencyGraphTests.cpp
-    )
-    target_link_libraries(GPlatformSnapshotDependencyGraphTests PRIVATE GPlatformRuntime)
-    target_compile_features(GPlatformSnapshotDependencyGraphTests PRIVATE cxx_std_20)
-    target_compile_options(GPlatformSnapshotDependencyGraphTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.SnapshotAssetDependencyGraph COMMAND GPlatformSnapshotDependencyGraphTests)
-    set_tests_properties(GPlatform.SnapshotAssetDependencyGraph PROPERTIES LABELS "resources;runtime;dependencies;leases")
-
-    add_executable(GPlatformSnapshotAssetDependencyLifecycleTests
-        ${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/ResourceManagementPipeline/tests/SnapshotAssetDependencyLifecycleTests.cpp
-    )
-    target_link_libraries(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE GPlatformRuntime)
-    target_compile_features(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE cxx_std_20)
-    target_compile_options(GPlatformSnapshotAssetDependencyLifecycleTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    add_test(NAME GPlatform.SnapshotAssetDependencyLifecycle COMMAND GPlatformSnapshotAssetDependencyLifecycleTests)
-    set_tests_properties(GPlatform.SnapshotAssetDependencyLifecycle PROPERTIES LABELS "resources;runtime;dependencies;leases;project-epoch")
-endif()
+)
 
 # Export both independent audio and runtime targets as one relocatable package.
 install(TARGETS

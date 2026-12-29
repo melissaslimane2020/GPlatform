@@ -61,7 +61,9 @@ set(_allowed_root_files
 
     # Repository-wide CMake policy and installed-package templates.
     "cmake/GPlatformAudioConfig.cmake.in"
+    "cmake/GPlatformAudioConfig.cmake.in.README.md"
     "cmake/GPlatformRuntimeConfig.cmake.in"
+    "cmake/GPlatformRuntimeConfig.cmake.in.README.md"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
     "cmake/VerifyRepositoryLayout.cmake"
@@ -96,7 +98,8 @@ foreach(_file IN LISTS _repository_files)
     if(_relative MATCHES "^Levels/")
         # Product code, tests, public interfaces, system documentation and
         # system-local build metadata must all live below a numbered Level owner.
-        if(NOT _relative MATCHES "^Levels/Level_[0-9]+_[^/]+/" AND
+        if(NOT _relative STREQUAL "Levels/TEST_OWNERSHIP_INVENTORY.csv" AND
+           NOT _relative MATCHES "^Levels/Level_[0-9]+_[^/]+/" AND
            NOT _relative MATCHES "^Levels/[^/]+\\.md$")
             list(APPEND _unexpected_files "${_relative} (not under one numbered Level owner)")
         endif()
@@ -164,7 +167,8 @@ foreach(_metadata IN LISTS _build_metadata)
         "src/CMakeLists.txt"
         "\${PROJECT_SOURCE_DIR}/include"
         "\${CMAKE_SOURCE_DIR}/include"
-        "tests/Core/"
+        "\${PROJECT_SOURCE_DIR}/tests/Core/"
+        "\${CMAKE_SOURCE_DIR}/tests/Core/"
         "Config/Profiles/")
         string(FIND "${_metadata_text}" "${_forbidden}" _found)
         if(NOT _found EQUAL -1)

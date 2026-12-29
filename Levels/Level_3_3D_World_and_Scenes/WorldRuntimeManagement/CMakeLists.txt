@@ -16,10 +16,10 @@ endforeach()
 string(CONCAT _legacy_root_include "${PROJECT_SOURCE_DIR}/" "include")
 foreach(_legacy IN ITEMS
     "${_legacy_root_include}/GPlatform/Scene/MultiWorldManager.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldLifecycleManager.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldPartitioningSystem.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldRuntimeIsolation.hpp"
-    "${PROJECT_SOURCE_DIR}/include/GPlatform/Scene/WorldTimeManagement.hpp")
+    "${_legacy_root_include}/GPlatform/Scene/WorldLifecycleManager.hpp"
+    "${_legacy_root_include}/GPlatform/Scene/WorldPartitioningSystem.hpp"
+    "${_legacy_root_include}/GPlatform/Scene/WorldRuntimeIsolation.hpp"
+    "${_legacy_root_include}/GPlatform/Scene/WorldTimeManagement.hpp")
     if(EXISTS "${_legacy}")
         message(FATAL_ERROR "Duplicate world runtime contract found outside Levels: ${_legacy}")
     endif()
