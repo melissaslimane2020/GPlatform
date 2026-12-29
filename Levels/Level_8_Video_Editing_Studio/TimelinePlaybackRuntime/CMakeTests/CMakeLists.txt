@@ -1,7 +1,7 @@
 # Test targets owned by Level_8_Video_Editing_Studio / TimelinePlaybackRuntime; included only by the repository test configuration.
 
     add_executable(GPlatformPlaybackControllerTests ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/tests/PlaybackControllerTests.cpp)
-    target_include_directories(GPlatformPlaybackControllerTests PRIVATE  "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include")
+    target_include_directories(GPlatformPlaybackControllerTests PRIVATE  "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/include" "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelineClips/include" "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include>" "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/KeyframesAndTemporalAutomation/include>" "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/CoreEngineRuntime/include>" "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorGrading/include>" "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/ColorCorrection/include>")
     target_compile_definitions(GPlatformPlaybackControllerTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformPlaybackControllerTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformPlaybackControllerTests PRIVATE ole32)

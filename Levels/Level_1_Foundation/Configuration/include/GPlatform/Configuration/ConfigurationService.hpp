@@ -39,7 +39,7 @@ using ConfigurationSecretAuthorizer = std::function<bool(
 
 class ConfigurationService {
     mutable std::mutex mutex_;
-    std::mutex commit_serialization_mutex_;
+    mutable std::mutex commit_serialization_mutex_;
     ConfigurationApplyCoordinator apply_coordinator_;
     ConfigurationSnapshot state_;
     ConfigurationSchema schema_;

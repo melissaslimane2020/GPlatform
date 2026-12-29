@@ -7,6 +7,7 @@
 #include <cstddef>
 
 using GPlatform::Audio::AudioEffectProcessingChain;
+using GPlatform::Audio::AudioDspChain;
 
 namespace {
 bool Square(void*, float* channels, std::size_t count) noexcept {

@@ -381,7 +381,7 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                 IWICColorContext* contexts[] = { colorContext.Get() }; UINT actual = 0;
                 if (SUCCEEDED(frame->GetColorContexts(1, contexts, &actual)) && actual == 1) {
                     UINT profileBytes = 0;
-                    const HRESULT profileSizeResult = colorContext->GetProfileBytes(&profileBytes, nullptr);
+                    const HRESULT profileSizeResult = colorContext->GetProfileBytes(0, nullptr, &profileBytes);
                     if ((SUCCEEDED(profileSizeResult) || profileSizeResult == WINCODEC_ERR_INSUFFICIENTBUFFER) &&
                         profileBytes > maximumIccProfileBytes)
                         truncated = true;
@@ -398,7 +398,7 @@ bool ParseIccProfileHeader(const std::vector<BYTE>& b,IccProfileDescriptor& out)
                         profileBytes > 0 && profileBytes <= maximumIccProfileBytes &&
                         tagSlotsAvailable && encodedProfileBytes <= remaining && profileTagBytes <= remaining) {
                         std::vector<BYTE> profile(profileBytes);
-                        if (SUCCEEDED(colorContext->GetProfileBytes(&profileBytes, profile.data()))) {
+                        if (SUCCEEDED(colorContext->GetProfileBytes(profileBytes, profile.data(), &profileBytes))) {
                             static constexpr char hex[] = "0123456789abcdef";
                             std::string encodedProfile(static_cast<std::size_t>(profileBytes) * 2, '\0');
                             for (UINT i = 0; i < profileBytes; ++i) { encodedProfile[i * 2] = hex[profile[i] >> 4]; encodedProfile[i * 2 + 1] = hex[profile[i] & 0x0f]; }

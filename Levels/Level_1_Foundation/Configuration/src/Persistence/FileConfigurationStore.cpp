@@ -140,7 +140,7 @@ bool ApplyOwnerOnlyAcl(const std::filesystem::path& path, SE_OBJECT_TYPE objectT
     const bool exactOwnerAce = ownerRightsSidReady && allowedAce &&
         allowedAce->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
         (allowedAce->Mask & FILE_ALL_ACCESS) == FILE_ALL_ACCESS &&
-        ::EqualSid(reinterpret_cast<PSID>(&allowedAce->SidStart), ownerRightsSid);
+        ::EqualSid(reinterpret_cast<PSID>(const_cast<DWORD*>(&allowedAce->SidStart)), ownerRightsSid);
     if (ownerRightsSid) ::LocalFree(ownerRightsSid);
     if (verifiedDescriptor) ::LocalFree(verifiedDescriptor);
     const bool verified = hasSingleAce && exactOwnerAce;

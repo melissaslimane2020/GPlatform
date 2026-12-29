@@ -104,7 +104,8 @@ ConfigurationResult<ConfigurationBackupRepository::RestorePreview> Configuration
         for(const auto& item:loaded.Value().values)keys.insert(item.first);
     }else keys=selected;
     for(const auto& key:keys){
-        auto before=current.values.find(key),after=loaded.Value().values.find(key);
+        auto before=current.values.find(key);
+        auto after=loaded.Value().values.find(key);
         const bool hasBefore=before!=current.values.end(),hasAfter=after!=loaded.Value().values.end();
         if(hasBefore&&hasAfter&&before->second==after->second)continue;
         const bool sensitive=std::find(current.secret_keys.begin(),current.secret_keys.end(),key)!=current.secret_keys.end()||

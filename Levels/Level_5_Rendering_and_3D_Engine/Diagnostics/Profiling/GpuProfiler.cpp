@@ -15,7 +15,7 @@ double TimestampMilliseconds(std::uint64_t begin,std::uint64_t end,std::uint64_t
 GpuProfiler::GpuProfiler(std::size_t historyCapacity) noexcept:m_historyCapacity((std::max)(std::size_t{1},historyCapacity)){}
 GpuProfiler::~GpuProfiler(){Shutdown();}
 bool GpuProfiler::CreateQuery(ID3D11Device* device,D3D11_QUERY type,Microsoft::WRL::ComPtr<ID3D11Query>* output) noexcept {
- if(!device||!output)return false; D3D11_QUERY_DESC desc{}; desc.Query=type; return SUCCEEDED(device->CreateQuery(&desc,output));
+ if(!device||!output)return false; D3D11_QUERY_DESC desc{}; desc.Query=type; return SUCCEEDED(device->CreateQuery(&desc,output->GetAddressOf()));
 }
 bool GpuProfiler::Initialize(ID3D11Device* device,ID3D11DeviceContext* context,std::uint32_t maximumPassesPerFrame,std::uint32_t bufferedFrames) noexcept {
  if(m_initialized||!device||!context||maximumPassesPerFrame==0||maximumPassesPerFrame>1024||bufferedFrames<2||bufferedFrames>16)return false;

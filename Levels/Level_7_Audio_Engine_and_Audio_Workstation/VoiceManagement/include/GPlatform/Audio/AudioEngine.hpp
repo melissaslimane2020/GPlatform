@@ -564,18 +564,6 @@ public:
     // Reopens both playback paths and resumes from the last readable source frame.
     [[nodiscard]] bool RecoverDecoder() noexcept;
     // History is persisted by the caller to an application-owned file.
-    [[nodiscard]] bool RecordPlaybackHistory(const AudioVoice& voice);
-    [[nodiscard]] std::vector<AudioPlaybackHistoryEntry> GetPlaybackHistory() const;
-    [[nodiscard]] bool SavePlaybackHistory(const std::filesystem::path& file) const;
-    [[nodiscard]] bool LoadPlaybackHistory(const std::filesystem::path& file);
-    // Opens a source and seeks to its last recorded position when a matching entry exists.
-    [[nodiscard]] AudioVoice ResumeFromHistory(const std::filesystem::path& path,
-        const AudioPlaybackOptions& options = {});
-    // Captures all live voices atomically from the engine's perspective.
-    [[nodiscard]] bool SavePlaybackState(const std::filesystem::path& file) const;
-    // Recreates voices from a state snapshot. RestoreAllPaused is the safe default.
-    [[nodiscard]] std::vector<AudioVoice> RestorePlaybackState(const std::filesystem::path& file,
-        AudioPlaybackRestorePolicy policy = AudioPlaybackRestorePolicy::RestoreAllPaused);
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
     [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
@@ -669,6 +657,18 @@ public:
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioEngineClockSnapshot GetClockSnapshot() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    [[nodiscard]] bool RecordPlaybackHistory(const AudioVoice& voice);
+    [[nodiscard]] std::vector<AudioPlaybackHistoryEntry> GetPlaybackHistory() const;
+    [[nodiscard]] bool SavePlaybackHistory(const std::filesystem::path& file) const;
+    [[nodiscard]] bool LoadPlaybackHistory(const std::filesystem::path& file);
+    // Opens a source and seeks to its last recorded position when a matching entry exists.
+    [[nodiscard]] AudioVoice ResumeFromHistory(const std::filesystem::path& path,
+        const AudioPlaybackOptions& options = {});
+    // Captures all live voices atomically from the engine's perspective.
+    [[nodiscard]] bool SavePlaybackState(const std::filesystem::path& file) const;
+    // Recreates voices from a state snapshot. RestoreAllPaused is the safe default.
+    [[nodiscard]] std::vector<AudioVoice> RestorePlaybackState(const std::filesystem::path& file,
+        AudioPlaybackRestorePolicy policy = AudioPlaybackRestorePolicy::RestoreAllPaused);
     // Resolves only a currently live voice. Released, stale, and foreign IDs return an empty handle.
     [[nodiscard]] AudioVoice FindVoiceById(std::uint64_t voiceId) const noexcept;
     // Queues a request for control-thread dispatch in descending priority order.

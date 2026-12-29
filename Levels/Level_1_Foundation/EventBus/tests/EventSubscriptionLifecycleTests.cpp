@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <future>
 #include <stdexcept>
 #include <mutex>
 #include <thread>

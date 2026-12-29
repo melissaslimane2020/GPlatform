@@ -4107,7 +4107,7 @@ bool AudioEngine::EvaluatePlaybackAutomation(std::uint64_t playbackFrame) noexce
                 } catch (...) { ++failed; continue; }
             }
             if (targets.empty()) { ++failed; continue; }
-            for (const auto& voice : targets) {
+            for (auto& voice : targets) {
                 bool changed = false;
                 switch (binding.parameter) {
                 case AudioAutomationParameter::Volume: changed = voice.SetVolume(value); break;
@@ -4785,49 +4785,7 @@ bool AudioEngine::SavePlaybackState(const std::filesystem::path& file) const {
                 else if (ma_sound_get_cursor_in_pcm_frames(&voice->sound, &item.positionFrames) != MA_SUCCESS) continue;
                 if (item.state == AudioPlaybackState::Finished || item.state == AudioPlaybackState::Stopped ||
                     item.state == AudioPlaybackState::Failed || item.state == AudioPlaybackState::Invalidated) continue;
-                if (version == 2) {
-                auto& o = item.options;
-                auto& e = item.envelopeConfig;
-                auto& es = item.envelopeState;
-                unsigned envelopeStage = 0;
-                if (!(in >> o.stream >> o.looping >> o.spatialized >> std::quoted(o.bus) >>
-                    o.volume >> o.pitch >>
-                    o.position[0] >> o.position[1] >> o.position[2] >>
-                    o.direction[0] >> o.direction[1] >> o.direction[2] >>
-                    o.velocity[0] >> o.velocity[1] >> o.velocity[2] >>
-                    o.minDistance >> o.maxDistance >> o.dopplerFactor >> o.priority >>
-                    o.spatialBlend >> o.stealable >> o.virtualizable >>
-                    std::quoted(o.concurrencySource) >> std::quoted(o.concurrencyCategory) >>
-                    std::quoted(o.concurrencyGroup) >> item.listenerIndex >>
-                    e.attackSeconds >> e.decaySeconds >> e.sustainLevel >> e.releaseSeconds >>
-                    e.stopOnReleaseComplete >> envelopeStage >> es.gain >> es.elapsedSeconds >>
-                    es.active >> es.revision >> item.envelopeReleaseStartGain)) return {};
-                if (o.bus.empty() || !std::isfinite(o.volume) || o.volume < 0.0f ||
-                    !std::isfinite(o.pitch) || o.pitch <= 0.0f ||
-                    !std::isfinite(o.minDistance) || !std::isfinite(o.maxDistance) ||
-                    o.minDistance < 0.0f || o.maxDistance <= o.minDistance ||
-                    !std::isfinite(o.dopplerFactor) || o.dopplerFactor < 0.0f || o.dopplerFactor > 10.0f ||
-                    !std::isfinite(o.priority) || o.priority < 0.0f || o.priority > 1.0f ||
-                    !std::isfinite(o.spatialBlend) || o.spatialBlend < 0.0f || o.spatialBlend > 1.0f ||
-                    !IsFiniteVector(o.position) || !IsFiniteVector(o.direction) || !IsFiniteVector(o.velocity) ||
-                    (o.direction[0]*o.direction[0] + o.direction[1]*o.direction[1] + o.direction[2]*o.direction[2]) <= 1.0e-12f ||
-                    !std::isfinite(e.attackSeconds) || !std::isfinite(e.decaySeconds) ||
-                    !std::isfinite(e.sustainLevel) || !std::isfinite(e.releaseSeconds) ||
-                    e.attackSeconds < 0.0f || e.decaySeconds < 0.0f || e.releaseSeconds < 0.0f ||
-                    e.sustainLevel < 0.0f || e.sustainLevel > 1.0f ||
-                    envelopeStage > static_cast<unsigned>(AudioVoiceEnvelopeStage::Finished) ||
-                    !std::isfinite(es.gain) || es.gain < 0.0f || es.gain > 1.0f ||
-                    !std::isfinite(es.elapsedSeconds) || es.elapsedSeconds < 0.0f ||
-                    !std::isfinite(item.envelopeReleaseStartGain) ||
-                    item.envelopeReleaseStartGain < 0.0f || item.envelopeReleaseStartGain > 1.0f ||
-                    o.concurrencySource.size() > 4096 || o.concurrencyCategory.size() > 4096 ||
-                    o.concurrencyGroup.size() > 4096) return {};
-                es.stage = static_cast<AudioVoiceEnvelopeStage>(envelopeStage);
-                o.metadata = item.metadata;
-            } else {
-                item.options.metadata = item.metadata;
-            }
-            snapshots.push_back(std::move(item));
+                snapshots.push_back(std::move(item));
             }
         } catch (...) { return false; }
     }

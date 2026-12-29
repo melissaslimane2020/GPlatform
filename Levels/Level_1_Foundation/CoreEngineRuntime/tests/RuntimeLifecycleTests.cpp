@@ -43,7 +43,7 @@ void lifecycleAndHealthAreIntegrated() {
     assert(before.checks.front().id == "foundation.runtime.lifecycle");
 
     assert(runtime.RegisterService(
-        {"probe"}, service, Lifecycle(), {1, 0, 0}));
+        Subsystems::SubsystemId{"probe"}, service, Lifecycle(), {1, 0, 0}));
     const auto plan = runtime.Initialize("desktop");
     assert(plan);
     assert(runtime.State() == CoreEngineRuntime::RuntimeState::Initialized);
@@ -70,7 +70,7 @@ void lifecycleAndHealthAreIntegrated() {
         "initialize", "start", "stop", "start", "stop", "shutdown"}));
 
     assert(!runtime.RegisterService(
-        {"late"}, std::make_shared<Probe>(Probe{&events}), Lifecycle()));
+        Subsystems::SubsystemId{"late"}, std::make_shared<Probe>(Probe{&events}), Lifecycle()));
     assert(!runtime.Start());
 }
 
@@ -86,7 +86,7 @@ void initializationFailureIsVisibleAndTerminal() {
             "failing-service"
         });
     };
-    assert(runtime.RegisterService({"failing-service"}, service, std::move(lifecycle)));
+    assert(runtime.RegisterService(Subsystems::SubsystemId{"failing-service"}, service, std::move(lifecycle)));
     const auto result = runtime.Initialize("desktop");
     assert(!result);
     assert(runtime.State() == CoreEngineRuntime::RuntimeState::Failed);
@@ -102,8 +102,8 @@ void dependencyFailureIsReportedBeforeCallbacksRun() {
     std::vector<std::string> events;
     auto service = std::make_shared<Probe>(Probe{&events});
     assert(runtime.RegisterService(
-        {"consumer"}, service, Lifecycle(), {1, 0, 0},
-        {{"missing-provider", Subsystems::DependencyKind::Required, {}, {}}}));
+        Subsystems::SubsystemId{"consumer"}, service, Lifecycle(), {1, 0, 0},
+        {{Subsystems::SubsystemId{"missing-provider"}, Subsystems::DependencyKind::Required, {}, {}}}));
     const auto result = runtime.Initialize("desktop");
     assert(!result);
     assert(result.Error().code == Subsystems::ErrorCode::MissingDependency);

@@ -63,7 +63,7 @@ int main()
     std::uint64_t observedResultSum = 0;
     for (std::size_t producer = 0; producer < ProducerCount; ++producer)
     {
-        const auto& batch = batches[producer];
+        auto& batch = batches[producer];
         Require(batch.size() == JobsPerProducer);
         for (std::size_t index = 0; index < batch.size(); ++index)
         {

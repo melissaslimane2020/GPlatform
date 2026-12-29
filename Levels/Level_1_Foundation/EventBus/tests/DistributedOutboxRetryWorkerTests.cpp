@@ -14,7 +14,7 @@ int main(){
   EventOutbox outbox(path);assert(outbox.Append(event));EventRetryPolicy policy;policy.maxAttempts=4;policy.initialDelay=std::chrono::milliseconds(50);policy.maxDelay=std::chrono::milliseconds(100);policy.jitterRatio=0;
   std::atomic_int firstProcessCalls{0};
   {
-   DistributedOutboxRetryWorker worker(outbox,[&](const OutboxEvent&,std::string&error){++firstProcessCalls;error="connection reset";return false;},policy,std::chrono::milliseconds(15),{},std::chrono::milliseconds(2));
+   DistributedOutboxRetryWorker worker(outbox,[&](const OutboxEvent&,std::string&error){++firstProcessCalls;error="connection reset";return false;},policy,std::chrono::milliseconds(15),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(2));
    for(int i=0;i<100&&firstProcessCalls.load()==0;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
    assert(firstProcessCalls.load()==1);worker.Stop();
   }
@@ -26,7 +26,7 @@ int main(){
   EventRetryPolicy policy;policy.maxAttempts=4;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(10);policy.jitterRatio=0;
   std::atomic_int resumedCalls{0};
   {
-   DistributedOutboxRetryWorker worker(recovered,[&](const OutboxEvent&,std::string&){++resumedCalls;return true;},policy,std::chrono::milliseconds(15),{},std::chrono::milliseconds(2));
+   DistributedOutboxRetryWorker worker(recovered,[&](const OutboxEvent&,std::string&){++resumedCalls;return true;},policy,std::chrono::milliseconds(15),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(2));
    for(int i=0;i<200&&resumedCalls.load()==0;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
    assert(resumedCalls.load()==1);assert(worker.Snapshot().sent==1);worker.Stop();
   }
@@ -60,7 +60,7 @@ int main(){
   EventOutbox outbox(path);OutboxEvent reentrant;reentrant.id={80};reentrant.type="event";reentrant.sequence=4;assert(outbox.Append(reentrant));
   EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(20);policy.maxDelay=std::chrono::milliseconds(20);policy.jitterRatio=0;
   std::shared_ptr<DistributedOutboxRetryWorker> worker;std::atomic_bool callbackMayStop{false};
-  worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,[&](const OutboxEvent&,std::string&error){while(!callbackMayStop.load())std::this_thread::yield();worker->Stop();error="stopped by sender";return false;},policy,std::chrono::milliseconds(10),{},std::chrono::milliseconds(1));
+  worker=std::make_shared<DistributedOutboxRetryWorker>(outbox,[&](const OutboxEvent&,std::string&error){while(!callbackMayStop.load())std::this_thread::yield();worker->Stop();error="stopped by sender";return false;},policy,std::chrono::milliseconds(10),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   callbackMayStop.store(true);
   for(int i=0;i<200&&worker->Snapshot().running;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
   assert(worker->Snapshot().stopping&&!worker->Snapshot().running);worker.reset();assert(outbox.Size()==1);
@@ -70,7 +70,7 @@ int main(){
   EventOutbox outbox(path);OutboxEvent blocked;blocked.id={81};blocked.type="blocked.sender";blocked.sequence=5;assert(outbox.Append(blocked));
   EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
   std::promise<void>enteredPromise,releasePromise;auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();
-  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after stop request";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after stop request";return false;}),policy,std::chrono::seconds(5),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   const auto started=std::chrono::steady_clock::now();assert(!worker.StopFor(std::chrono::milliseconds(25)));
   assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(250));
@@ -80,14 +80,14 @@ int main(){
   EventOutbox outbox(path);OutboxEvent cancellable;cancellable.id={82};cancellable.type="cooperative.sender";cancellable.sequence=6;assert(outbox.Append(cancellable));
   EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
   std::promise<void>enteredPromise;auto entered=enteredPromise.get_future();
-  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){enteredPromise.set_value();while(!stop.stop_requested()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(1));error="cooperative cancellation observed";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline){enteredPromise.set_value();while(!stop.stop_requested()&&std::chrono::steady_clock::now()<deadline)std::this_thread::sleep_for(std::chrono::milliseconds(1));error="cooperative cancellation observed";return false;}),policy,std::chrono::seconds(5),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(worker.StopFor(std::chrono::seconds(1)));assert(!worker.Snapshot().running);
  }
  {
   EventOutbox outbox(path);OutboxEvent blocked;blocked.id={83};blocked.type="eventbus.shutdown.deadline";blocked.sequence=7;assert(outbox.Append(blocked));
   EventBus bus;EventRetryPolicy policy;policy.maxAttempts=2;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
   std::promise<void>enteredPromise,releasePromise;auto entered=enteredPromise.get_future();auto release=releasePromise.get_future().share();
-  auto retry=bus.StartDistributedOutboxRetry(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after bounded bus shutdown";return false;}),policy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  auto retry=bus.StartDistributedOutboxRetry(outbox,DistributedOutboxRetryWorker::LegacySender([&](const OutboxEvent&,std::string&error){enteredPromise.set_value();release.wait();error="released after bounded bus shutdown";return false;}),policy,std::chrono::seconds(5),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(retry&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);
   const auto started=std::chrono::steady_clock::now();assert(bus.ShutdownForStatus(std::chrono::milliseconds(30))==EventShutdownStatus::TimedOut);
   assert(std::chrono::steady_clock::now()-started<std::chrono::milliseconds(300));
@@ -106,7 +106,7 @@ int main(){
   EventOutbox outbox(path);OutboxEvent expiring;expiring.id={84};expiring.type="deadline.sender";expiring.sequence=8;assert(outbox.Append(expiring));
   EventRetryPolicy policy;policy.maxAttempts=1;policy.initialDelay=std::chrono::milliseconds(5);policy.maxDelay=std::chrono::milliseconds(5);policy.jitterRatio=0;
   std::promise<void>cancelledPromise;auto cancelled=cancelledPromise.get_future();
-  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point){while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));error="attempt deadline cancellation observed";cancelledPromise.set_value();return false;}),policy,std::chrono::milliseconds(60),{},std::chrono::milliseconds(1));
+  DistributedOutboxRetryWorker worker(outbox,DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point){while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));error="attempt deadline cancellation observed";cancelledPromise.set_value();return false;}),policy,std::chrono::milliseconds(60),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(cancelled.wait_for(std::chrono::seconds(2))==std::future_status::ready);assert(worker.StopFor(std::chrono::seconds(1)));
  }
 
@@ -116,7 +116,7 @@ int main(){
   auto dependencyOwner=std::make_shared<int>(42);std::weak_ptr<EventOutbox> weakOutbox=ownedOutbox;std::weak_ptr<int> weakDependency=dependencyOwner;
   EventRetryPolicy ownedPolicy;ownedPolicy.maxAttempts=2;ownedPolicy.initialDelay=std::chrono::milliseconds(5);ownedPolicy.maxDelay=std::chrono::milliseconds(5);ownedPolicy.jitterRatio=0;
   std::promise<void> enteredPromise;auto entered=enteredPromise.get_future();
-  auto ownedWorker=std::make_shared<DistributedOutboxRetryWorker>(ownedOutbox,dependencyOwner,DistributedOutboxRetryWorker::Sender([dependencyOwner,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  auto ownedWorker=std::make_shared<DistributedOutboxRetryWorker>(ownedOutbox,dependencyOwner,DistributedOutboxRetryWorker::Sender([dependencyOwner,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);ownedOutbox.reset();dependencyOwner.reset();assert(!weakOutbox.expired()&&!weakDependency.expired());
   assert(ownedWorker->StopFor(std::chrono::seconds(1)));ownedWorker.reset();assert(weakOutbox.expired()&&weakDependency.expired());
  }
@@ -126,7 +126,7 @@ int main(){
   auto dependencies=std::make_shared<int>(7);std::weak_ptr<EventOutbox> weakOutbox=ownedOutbox;std::weak_ptr<int> weakDependencies=dependencies;
   EventRetryPolicy ownedPolicy;ownedPolicy.maxAttempts=2;ownedPolicy.initialDelay=std::chrono::milliseconds(5);ownedPolicy.maxDelay=std::chrono::milliseconds(5);ownedPolicy.jitterRatio=0;
   std::promise<void> enteredPromise;auto entered=enteredPromise.get_future();
-  auto worker=bus.StartDistributedOutboxRetry(ownedOutbox,dependencies,DistributedOutboxRetryWorker::Sender([dependencies,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),{},std::chrono::milliseconds(1));
+  auto worker=bus.StartDistributedOutboxRetry(ownedOutbox,dependencies,DistributedOutboxRetryWorker::Sender([dependencies,&enteredPromise](const OutboxEvent&,std::string&,std::stop_token stop,std::chrono::steady_clock::time_point){enteredPromise.set_value();while(!stop.stop_requested())std::this_thread::sleep_for(std::chrono::milliseconds(1));return false;}),ownedPolicy,std::chrono::seconds(5),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
   assert(worker&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);ownedOutbox.reset();dependencies.reset();worker.reset();assert(!weakOutbox.expired()&&!weakDependencies.expired());
   assert(bus.ShutdownForStatus(std::chrono::seconds(1))==EventShutdownStatus::Stopped);assert(weakOutbox.expired()&&weakDependencies.expired());
  }
