@@ -6,6 +6,7 @@ target_compile_features(GPlatformColorGrading PUBLIC cxx_std_20)
 set_target_properties(GPlatformColorGrading PROPERTIES EXPORT_NAME ColorGrading)
 target_include_directories(GPlatformColorGrading PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/include"
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 target_link_libraries(GPlatformColorGrading PUBLIC GPlatformColorCorrection)

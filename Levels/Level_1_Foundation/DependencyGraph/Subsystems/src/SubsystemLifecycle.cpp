@@ -2,7 +2,7 @@
 #include <charconv>
 #include <exception>
 namespace GPlatform::Subsystems {
-namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i={}){return{c,std::move(m),i.value};} }
+namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i=SubsystemId{}){return{c,std::move(m),i.value};} }
 LifecycleOrchestrator::~LifecycleOrchestrator() noexcept{if(registry_lease_){try{(void)Shutdown();}catch(...){registry_.EndLifecycle();registry_lease_=false;}}}
 void LifecycleOrchestrator::ChangeState(const SubsystemId&i,LifecycleState n){
  auto old=states_[i];if(old==n)return;

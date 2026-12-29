@@ -249,8 +249,6 @@ class ConfigurationProfileStore::Impl {
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Unsupported, "Profile requires a newer configuration schema contract", name);
             std::set<std::string, std::less<>> visiting, completed;
-            if(!profile.secret_keys.empty())return ConfigurationResult<void>::Failure(
-                ConfigurationErrorCode::Security,"Profiles cannot contain secret payloads",name);
             auto resolved = ResolveRecursive(name, candidate, visiting, completed);
             if (!resolved) return resolved.Error();
             for(const auto& rule:schema.Rules()) {

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "GPlatform/Core/Memory.hpp"
+#include "Engine/Memory/LinearArena.hpp"
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/EntityTargetResolver.hpp"
 
@@ -77,7 +77,7 @@ namespace GPlatform::Scene
             Scene& scene,
             EntityId selectedEntity,
             const CommandPermissionContext& permission,
-            Core::LinearArena* scratchMemory = nullptr,
+            Engine::LinearArena* scratchMemory = nullptr,
             const std::atomic_bool* cancellation = nullptr);
 
         // Privileged internal path. User-originated commands must use ApplyAuthorized.

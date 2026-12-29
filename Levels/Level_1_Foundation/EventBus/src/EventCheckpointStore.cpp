@@ -45,7 +45,7 @@ bool EventCheckpointStore::Commit(std::string g,std::uint64_t s){return GetHandl
 std::optional<std::uint64_t>EventCheckpointStore::Get(const std::string&g)const{return GetHandle().Get(g);}
 bool EventCheckpointStore::Commit(const CheckpointKey&k,std::uint64_t s){return GetHandle().Commit(k,s);}
 std::optional<std::uint64_t>EventCheckpointStore::Get(const CheckpointKey&k)const{return GetHandle().Get(k);}
-bool EventCheckpointStore::Compact(const std::filesystem::path&backupPath,std::string&error){
+bool EventCheckpointHandle::Compact(const std::filesystem::path&backupPath,std::string&error){
  if(!state_){error="Checkpoint store is unavailable";return false;}std::scoped_lock lock(state_->mutex);
  if(!state_->journal.BackupTo(backupPath,error))return false;
  std::vector<JournalRecord>snapshot;snapshot.reserve(state_->checkpoints.size());
@@ -56,10 +56,10 @@ bool EventCheckpointStore::Compact(const std::filesystem::path&backupPath,std::s
  }
  return state_->journal.Rewrite(snapshot,error);
 }
-bool EventCheckpointStore::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
+bool EventCheckpointHandle::RestoreBackup(const std::filesystem::path&backupPath,std::string&error){
  if(!state_){error="Checkpoint store is unavailable";return false;}std::scoped_lock lock(state_->mutex);
  if(!state_->journal.RestoreFrom(backupPath,error))return false;
  return state_->Load();
 }
-JournalStorageMetrics EventCheckpointStore::StorageMetrics()const noexcept{return state_?state_->journal.StorageMetrics():JournalStorageMetrics{};}
+JournalStorageMetrics EventCheckpointHandle::StorageMetrics()const noexcept{return state_?state_->journal.StorageMetrics():JournalStorageMetrics{};}
 }

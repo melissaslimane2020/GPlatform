@@ -1,5 +1,6 @@
 #pragma once
 #include "ConfigurationEvents.hpp"
+#include "ConfigurationBackupRepository.hpp"
 #include "ConfigurationContext.hpp"
 #include "ConfigurationAuthorization.hpp"
 #include "ConfigurationAudit.hpp"

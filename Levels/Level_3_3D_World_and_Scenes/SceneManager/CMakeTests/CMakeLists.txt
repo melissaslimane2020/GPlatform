@@ -1,6 +1,10 @@
 # Test targets owned by Level_3_3D_World_and_Scenes / SceneManager; included only by the repository test configuration.
 
     add_executable(GPlatformScenePickingTests ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/tests/ScenePickingTests.cpp)
+    target_include_directories(GPlatformScenePickingTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
+    )
     target_compile_options(GPlatformScenePickingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ScenePicking COMMAND GPlatformScenePickingTests)
 

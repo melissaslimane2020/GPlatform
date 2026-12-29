@@ -1,6 +1,9 @@
 add_library(GPlatformGpuProfiler STATIC GpuProfiler.cpp)
 add_library(GPlatform::GpuProfiler ALIAS GPlatformGpuProfiler)
-target_include_directories(GPlatformGpuProfiler PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+target_include_directories(GPlatformGpuProfiler PUBLIC
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/RenderGraph/include"
+)
 target_compile_features(GPlatformGpuProfiler PUBLIC cxx_std_20)
 target_compile_definitions(GPlatformGpuProfiler PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformGpuProfiler PUBLIC GPlatformD3D11RenderCore d3d11)

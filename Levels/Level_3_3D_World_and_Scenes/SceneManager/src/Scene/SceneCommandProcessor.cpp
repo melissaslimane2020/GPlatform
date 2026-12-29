@@ -56,13 +56,13 @@ namespace GPlatform::Scene
             return value;
         }
 
-        std::string EncodeUtf8(const std::wstring& value, Core::LinearArena& scratch)
+        std::string EncodeUtf8(const std::wstring& value, Engine::LinearArena& scratch)
         {
             if (value.empty()) return {};
             const int required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
                 value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
             if (required <= 0) return {};
-            auto* buffer = static_cast<char*>(scratch.Allocate(
+            auto* buffer = static_cast<char*>(scratch.allocate(
                 static_cast<std::size_t>(required) + 1, alignof(char)));
             if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(),
                 static_cast<int>(value.size()), buffer, required, nullptr, nullptr) != required)

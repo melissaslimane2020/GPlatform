@@ -54,7 +54,7 @@ void MiniaudioTrackedFree(void* pointer) noexcept {
 #define MINIAUDIO_IMPLEMENTATION
 #include <miniaudio.h>
 #include "GPlatform/Audio/AudioEngine.hpp"
-#include "GPlatform/Audio/AudioDspChain.hpp"
+#include "GPlatform/AudioDSP/AudioDspChain.hpp"
 #include "GPlatform/Audio/FixedMemoryPool.hpp"
 #include <algorithm>
 #include <atomic>

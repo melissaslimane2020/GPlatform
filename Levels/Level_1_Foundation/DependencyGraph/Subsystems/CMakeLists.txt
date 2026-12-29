@@ -40,6 +40,7 @@ target_compile_features(GPlatformSubsystems PUBLIC cxx_std_20)
 target_link_libraries(GPlatformSubsystems PUBLIC Threads::Threads)
 target_include_directories(GPlatformSubsystems PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include"
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 set_target_properties(GPlatformSubsystems PROPERTIES

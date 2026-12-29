@@ -236,7 +236,8 @@ namespace GPlatform::Scene
                 std::size_t p = 0;
                 CommandHistoryRecord r;
                 std::uint8_t outcome = 0;
-                std::uint64_t timestamp = 0, count = 0;
+                std::uint64_t timestamp = 0;
+                std::uint32_t count = 0;
                 if (!GetU64(payload, p, r.id) || !GetU64(payload, p, timestamp) ||
                     !GetU8(payload, p, outcome) || outcome < 1 || outcome > 3 ||
                     !GetU64(payload, p, r.parsedCommands) || !GetU64(payload, p, r.appliedCommands) ||

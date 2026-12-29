@@ -35,6 +35,7 @@ public:
     ConfigurationBackupRepository(std::string directory,std::size_t retention_count = 20,
         std::shared_ptr<ConfigurationSecretProtector> secret_protector = {},
         std::shared_ptr<ConfigurationAuthenticator> authenticator = {});
+    ~ConfigurationBackupRepository();
     ConfigurationResult<BackupInfo> CreateSnapshot(const ConfigurationSnapshot& snapshot);
     [[nodiscard]] bool SupportsAuthenticatedIntegrity() const noexcept;
     ConfigurationResult<std::vector<BackupInfo>> ListSnapshots() const;

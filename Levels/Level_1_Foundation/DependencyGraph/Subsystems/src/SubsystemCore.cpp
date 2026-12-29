@@ -3,7 +3,7 @@
 #include <charconv>
 #include <exception>
 namespace GPlatform::Subsystems {
-namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i={}){return{c,std::move(m),i.value};} }
+namespace { SubsystemError err(ErrorCode c,std::string m,const SubsystemId&i=SubsystemId{}){return{c,std::move(m),i.value};} }
 std::optional<SubsystemVersion>SubsystemVersion::Parse(std::string_view s){SubsystemVersion v;std::uint32_t*p[]={&v.major,&v.minor,&v.patch};size_t b=0;for(int n=0;n<3;++n){auto e=s.find('.',b);if((n<2&&e==s.npos)||(n==2&&e!=s.npos))return{};auto t=s.substr(b,e==s.npos?s.size()-b:e-b);if(t.empty())return{};auto r=std::from_chars(t.data(),t.data()+t.size(),*p[n]);if(r.ec!=std::errc{}||r.ptr!=t.data()+t.size())return{};b=e==s.npos?s.size():e+1;}return v;}
 std::string SubsystemVersion::ToString()const{return std::to_string(major)+"."+std::to_string(minor)+"."+std::to_string(patch);}
 bool SubsystemPlatformConstraints::Allows(std::string_view p,const std::set<std::string>&c)const{return(allowed_platforms.empty()||allowed_platforms.contains(std::string(p)))&&std::all_of(required_capabilities.begin(),required_capabilities.end(),[&](auto&x){return c.contains(x);});}

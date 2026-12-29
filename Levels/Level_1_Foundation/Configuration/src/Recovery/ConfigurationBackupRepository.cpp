@@ -28,6 +28,14 @@ bool IsBackupName(const std::string& name){
     }
     return fields==3;
 }
+void WipeSnapshotSecrets(ConfigurationSnapshot& snapshot) noexcept {
+    for (auto& [key, value] : snapshot.values) {
+        (void)key;
+        ConfigurationSecretValue::SecureErase(value);
+    }
+    snapshot.values.clear();
+    snapshot.secret_keys.clear();
+}
 }
 bool ConfigurationBackupRepository::SupportsAuthenticatedIntegrity() const noexcept {
     return authenticator_&&authenticator_->IsInitialized();

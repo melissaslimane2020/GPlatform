@@ -317,11 +317,12 @@ namespace GPlatform::Editor
             }
             switch (message)
             {
-            case WM_MOUSEMOVE:
+            case WM_MOUSEMOVE: {
                 state = WidgetVisualState::Hover;
                 TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
                 (void)TrackMouseEvent(&track);
                 break;
+            }
             case WM_MOUSELEAVE:
                 state = !IsWindowEnabled(window) ? WidgetVisualState::Disabled :
                     GetFocus() == window ? WidgetVisualState::Focus : WidgetVisualState::Normal;

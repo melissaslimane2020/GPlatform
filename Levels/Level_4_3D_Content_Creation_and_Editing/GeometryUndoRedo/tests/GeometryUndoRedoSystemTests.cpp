@@ -112,7 +112,7 @@ int main()
     UndoRedoStack reserveFailure;
     Mesh emptyBefore;
     Mesh emptyAfter;
-    allocationFailed = false;
+    bool allocationFailed = false;
     FailNextAllocation();
     try
     {
@@ -140,7 +140,7 @@ int main()
 
     Mesh replacement = state1;
     replacement.name = "Replacement";
-    bool allocationFailed = false;
+    allocationFailed = false;
     FailNextAllocation();
     try
     {
