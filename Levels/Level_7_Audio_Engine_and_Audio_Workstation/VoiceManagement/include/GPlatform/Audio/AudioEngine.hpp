@@ -563,7 +563,6 @@ public:
     [[nodiscard]] bool SetMetadata(const AudioPlaybackMetadata& metadata);
     // Reopens both playback paths and resumes from the last readable source frame.
     [[nodiscard]] bool RecoverDecoder() noexcept;
-    // History is persisted by the caller to an application-owned file.
     [[nodiscard]] AudioPlaybackError GetLastErrorInfo() const;
     [[nodiscard]] AudioPlaybackState GetPlaybackState() const noexcept;
     [[nodiscard]] bool Play() noexcept;
@@ -657,6 +656,7 @@ public:
     [[nodiscard]] std::uint64_t GetTimeInPcmFrames() const noexcept;
     [[nodiscard]] AudioEngineClockSnapshot GetClockSnapshot() const noexcept;
     [[nodiscard]] AudioVoice PlayFile(const std::filesystem::path& path, const AudioPlaybackOptions& options = {});
+    // Playback history is persisted by the caller to an application-owned file.
     [[nodiscard]] bool RecordPlaybackHistory(const AudioVoice& voice);
     [[nodiscard]] std::vector<AudioPlaybackHistoryEntry> GetPlaybackHistory() const;
     [[nodiscard]] bool SavePlaybackHistory(const std::filesystem::path& file) const;
