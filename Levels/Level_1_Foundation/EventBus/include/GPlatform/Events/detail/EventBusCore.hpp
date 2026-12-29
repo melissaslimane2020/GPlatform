@@ -63,7 +63,7 @@ class EventBusCore {
   EventSchemaRegistry schemas;
   EventMiddlewarePipeline middleware;
   EventHistory history;
-  mutable std::mutex& mutex;
+  std::mutex& mutex;
   std::unordered_map<std::type_index,std::vector<std::shared_ptr<Slot>>>& slots;
   std::unordered_map<std::string,std::weak_ptr<ConsumerBudget>>& consumerBudgets;
   EventQueue& queue;
@@ -146,6 +146,19 @@ public:
   });
  }
  template<class T,class F>EventSubscription Subscribe(F&& fn,EventSubscriptionOptions o={}){return SubscribeImpl<T>(std::forward<F>(fn),std::move(o),[](const void*){return true;});}
+ template<class T,class F>EventSubscription SubscribeRoute(std::string channel,std::string consumerId,F&&fn){
+  if(channel.empty()||channel.size()>256||channel.find(char{})!=std::string::npos)
+   throw std::invalid_argument("Invalid event route channel");
+  state_->router.Add(std::type_index(typeid(T)),channel);
+  EventSubscriptionOptions options;options.channel=std::move(channel);options.consumerId=std::move(consumerId);
+  return Subscribe<T>(std::forward<F>(fn),std::move(options));
+ }
+ template<class T>EventResult PublishRouted(std::string channel,const T&event,EventPrincipal principal={}){
+  if(channel.empty()||channel.size()>256||channel.find(char{})!=std::string::npos)
+   return EventResult::Failure(EventStatus::ValidationFailed,"Invalid event route channel");
+  EventContext context;context.channel=std::move(channel);
+  return Publish<T>(event,std::move(context),std::move(principal));
+ }
  // At-least-once delivery backed by an application-owned atomic transaction.
  // The adapter must atomically commit its side effect and its own durable cursor.
  // This avoids pretending that callback + EventCheckpointStore is exactly-once.

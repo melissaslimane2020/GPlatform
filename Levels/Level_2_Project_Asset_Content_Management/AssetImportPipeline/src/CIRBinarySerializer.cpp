@@ -48,7 +48,7 @@ bool validate(const CIRDocument&d,const ImportLimits&l,std::string&why){
  return true;
 }
 void writeDocument(Writer&w,const CIRDocument&d){
- w.U<std::uint32_t>(CurrentSchemaVersion);w.S(d.sourcePath.generic_string());
+ w.U<std::uint32_t>(CIRBinarySerializer::CurrentSchemaVersion);w.S(d.sourcePath.generic_string());
  w.V(d.nodes,[&](const CIRSceneNode&n){w.S(n.name);w.U<std::uint32_t>(static_cast<std::uint32_t>(n.parent));transform(w,n.localTransform);w.V(n.meshIndices,[&](auto x){w.U<std::uint32_t>(x);});w.V(n.children,[&](auto x){w.U<std::uint32_t>(x);});});
  w.V(d.materials,[&](const CIRPBRMaterial&m){w.S(m.name);for(float x:m.baseColor)w.F(x);vec3(w,m.emissive);w.F(m.metallic);w.F(m.roughness);w.F(m.opacity);w.F(m.alphaCutoff);w.S(m.baseColorTexture);w.S(m.metallicRoughnessTexture);w.S(m.normalTexture);w.S(m.occlusionTexture);w.S(m.emissiveTexture);w.U<std::uint8_t>(m.doubleSided?1:0);});
  w.V(d.meshes,[&](const CIRMesh&m){w.S(m.name);w.U<std::uint32_t>(m.materialIndex);w.V(m.vertices,[&](const CIRVertex&v){vec3(w,v.position);vec3(w,v.normal);vec3(w,v.tangent);for(float x:v.uv0)w.F(x);for(auto x:v.joints)w.U<std::uint32_t>(x);for(float x:v.weights)w.F(x);});w.V(m.indices,[&](auto x){w.U<std::uint32_t>(x);});w.V(m.bones,[&](const CIRBone&b){w.S(b.name);transform(w,b.inverseBind);});w.V(m.morphTargets,[&](const CIRMorphTarget&t){w.S(t.name);w.F(t.initialWeight);w.V(t.positionDeltas,[&](auto x){vec3(w,x);});w.V(t.normalDeltas,[&](auto x){vec3(w,x);});w.V(t.tangentDeltas,[&](auto x){vec3(w,x);});});});
@@ -75,7 +75,7 @@ ImportResult<CIRDocument> CIRBinarySerializer::Deserialize(std::span<const std::
   (std::to_integer<std::uint32_t>(b[schemaOffset+1])<<8)|
   (std::to_integer<std::uint32_t>(b[schemaOffset+2])<<16)|
   (std::to_integer<std::uint32_t>(b[schemaOffset+3])<<24);
- if(encodedSchema!=CurrentSchemaVersion){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR schema version is unsupported."));return out;}
+ if(encodedSchema!=CIRBinarySerializer::CurrentSchemaVersion){out.AddDiagnostic(error(ImportError::InvalidSourceData,"CIR schema version is unsupported."));return out;}
  Reader r{b.subspan(sizeof(Magic)),0,true,l.maxTotalWorkingBytes,0};auto d=readDocument(r);std::string why;if(!r.ok||r.p!=r.b.size()||!validate(d,l,why)){out.AddDiagnostic(error(ImportError::InvalidSourceData,r.ok?(why.empty()?"CIR payload contains trailing bytes.":why.c_str()):"CIR payload is truncated or contains oversized fields."));return out;}out.value=std::move(d);return out;
 }
 }

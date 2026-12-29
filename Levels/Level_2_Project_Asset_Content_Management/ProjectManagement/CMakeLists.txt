@@ -9,6 +9,7 @@ add_library(GPlatformProjectManagementObjects OBJECT
 gplatform_configure_runtime_object(GPlatformProjectManagementObjects)
 target_include_directories(GPlatformProjectManagementObjects PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/CoreEngineRuntime/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_2_Project_Asset_Content_Management/AssetRegistry/include"
 )
 target_sources(GPlatformRuntime PRIVATE $<TARGET_OBJECTS:GPlatformProjectManagementObjects>)

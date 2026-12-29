@@ -21,6 +21,7 @@ public:
   if(stop.stop_requested()||std::chrono::steady_clock::now()>deadline){error="Transport send cancelled or exceeded its deadline";return false;}
   return sent;
  }
+ virtual bool Receive(std::vector<std::byte>&,std::string&)=0;
  virtual void Close()noexcept=0;
 };
 }

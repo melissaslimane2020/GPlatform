@@ -1,6 +1,7 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Scene/SceneIntegrity.hpp"
 #include "GPlatform/Scene/SceneSchemaMigration.hpp"
+#include "GPlatform/Transform/TransformComponent.hpp"
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -198,7 +199,7 @@ namespace GPlatform::Scene
                         for (const auto& source : audio->sources)
                             if (!WriteAssetReference(file, entity.id, "AUDIO", source.sourceId,
                                 source.assetReference, source.assetGuid)) return false;
-                    if (const auto* transform = scene.world.GetComponent<TransformComponent>(entity.id))
+                    if (const auto* transform = scene.world.GetComponent<GPlatform::Transform::TransformComponent>(entity.id))
                     {
                         file << "TRANSFORM " << entity.id;
                         for (float value : transform->position) file << ' ' << value;
@@ -428,7 +429,7 @@ namespace GPlatform::Scene
                 else if (command == "TRANSFORM")
                 {
                     EntityId id = 0;
-                    TransformComponent transform;
+                    GPlatform::Transform::TransformComponent transform;
                     if (!(row >> id)) return false;
                     for (float& value : transform.position) if (!(row >> value)) return false;
                     for (float& value : transform.rotation) if (!(row >> value)) return false;
@@ -440,8 +441,8 @@ namespace GPlatform::Scene
                         if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
                     for (const float value : transform.scale)
                         if (!std::isfinite(value) || std::abs(value) > 1.0e6f) return false;
-                    if (candidate.world.GetComponent<TransformComponent>(id)) return false;
-                    candidate.world.AddComponent<TransformComponent>(id, transform);
+                    if (candidate.world.GetComponent<GPlatform::Transform::TransformComponent>(id)) return false;
+                    candidate.world.AddComponent<GPlatform::Transform::TransformComponent>(id, transform);
                 }
                 else if (command == "PARENT")
                 {

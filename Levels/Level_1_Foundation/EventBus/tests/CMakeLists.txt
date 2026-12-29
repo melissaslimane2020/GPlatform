@@ -6,6 +6,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventMiddlewarePipelineTests
         EventHistoryTests
         EventRoutingContractTests
+        EventBusRouteTests
         EventFailureRecoveryTests
         EventQueueTests
         EventRetrySchedulerTests

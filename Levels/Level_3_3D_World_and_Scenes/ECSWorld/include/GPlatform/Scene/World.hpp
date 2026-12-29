@@ -365,7 +365,7 @@ namespace GPlatform::Scene
         World& operator=(World&& other);
 
         void SetEventBus(Events::EventBus* events) noexcept { m_events = events; }
-        [[nodiscard]] Core::EventBus* GetEventBus() const noexcept { return m_events; }
+        [[nodiscard]] Events::EventBus* GetEventBus() const noexcept { return m_events; }
         template<class Event> void PublishEvent(const Event& event) const { if (m_events) m_events->Publish(event); }
         [[nodiscard]] EntityId CreateEntity(std::string name = "Entity", EntityId requestedId = 0);
         [[nodiscard]] bool DestroyEntity(EntityId id);
@@ -679,7 +679,7 @@ namespace GPlatform::Scene
         using ArchetypeSignature = std::vector<std::type_index>;
         std::map<ArchetypeSignature, std::vector<EntityId>> m_archetypes;
         std::unordered_map<EntityId, ArchetypeSignature> m_entityArchetypes;
-        Core::EventBus* m_events = nullptr;
+        Events::EventBus* m_events = nullptr;
         mutable std::deque<WorldChangeRecord> m_changeJournal;
         mutable std::uint64_t m_nextChangeSequence = 1;
         mutable std::uint64_t m_droppedChangeRecords = 0;

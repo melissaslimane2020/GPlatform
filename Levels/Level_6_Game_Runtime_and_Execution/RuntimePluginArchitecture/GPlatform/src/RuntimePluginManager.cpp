@@ -187,7 +187,8 @@ namespace GPlatform::Runtime
                 const std::string subscribedName(eventName);
                 const auto gate = state->callbackGate;
                 const auto fault = state->faultState;
-                const auto token = state->events->SubscribeRoute<RuntimePluginEventEnvelope>(
+                auto subscription = std::make_shared<Events::EventSubscription>(
+                    state->events->SubscribeRoute<RuntimePluginEventEnvelope>(
                     subscribedName, state->pluginId,
                     [gate, fault, subscribedName, callback, userData](const RuntimePluginEventEnvelope& event)
                     {
@@ -201,17 +202,17 @@ namespace GPlatform::Runtime
                         }
                         catch (const std::exception& exception) { fault->Fail(exception.what()); }
                         catch (...) { fault->Fail("Plugin event callback threw an unknown exception."); }
-                    });
+                    }));
                 try
                 {
-                    state->cleanup.emplace_back([events = state->events, token]
+                    state->cleanup.emplace_back([subscription]
                     {
-                        (void)events->UnsubscribeRoute<RuntimePluginEventEnvelope>(token);
+                        subscription->Reset();
                     });
                 }
                 catch (...)
                 {
-                    (void)state->events->UnsubscribeRoute<RuntimePluginEventEnvelope>(token);
+                    subscription->Reset();
                     return false;
                 }
                 return true;
@@ -443,7 +444,7 @@ namespace GPlatform::Runtime
             candidate.hostState->grantedCapabilities = required;
             candidate.hostState->api = RuntimePluginHostApiV1{
                 RuntimePluginAbiVersion, required, candidate.hostState.get(),
-                &RegisterSystem, &SubscribeEvent, &PublishEvent, &CreateEntity, &EntityCount
+                &RegisterSystem, &SubscribeEvent, &GPlatform::Runtime::PublishEvent, &CreateEntity, &EntityCount
             };
         }
         catch (...)

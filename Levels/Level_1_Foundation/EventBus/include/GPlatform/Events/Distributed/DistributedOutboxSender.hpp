@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 namespace GPlatform::Events::Distributed {
+inline bool SendOutboxEvent(Node&node,const OutboxEvent&event,std::span<const std::byte>proof,std::string&error,std::stop_token stop,std::chrono::steady_clock::time_point deadline,std::size_t maxFrameBytes);
 inline bool SendOutboxEvent(Node&node,const OutboxEvent&event,std::span<const std::byte>proof,std::string&error,std::size_t maxFrameBytes=1024u*1024u){
  return SendOutboxEvent(node,event,proof,error,std::stop_token{},std::chrono::steady_clock::time_point::max(),maxFrameBytes);
 }
