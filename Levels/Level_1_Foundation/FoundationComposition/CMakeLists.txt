@@ -1,6 +1,7 @@
 add_library(GPlatformLevel1FoundationComposition src/FoundationComposition.cpp)
 add_library(GPlatform::FoundationComposition ALIAS GPlatformLevel1FoundationComposition)
 add_library(GPlatform::Level1::FoundationComposition ALIAS GPlatformLevel1FoundationComposition)
+set_target_properties(GPlatformLevel1FoundationComposition PROPERTIES EXPORT_NAME FoundationComposition)
 target_compile_features(GPlatformLevel1FoundationComposition PUBLIC cxx_std_20)
 target_include_directories(GPlatformLevel1FoundationComposition PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

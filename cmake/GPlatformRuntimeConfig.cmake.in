@@ -10,6 +10,7 @@ find_dependency(Engine CONFIG REQUIRED)
 find_dependency(GPlatformAudio CONFIG REQUIRED)
 find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
 find_dependency(GPlatformEvents CONFIG REQUIRED)
+find_dependency(GPlatformSubsystems CONFIG REQUIRED)
 find_dependency(nlohmann_json CONFIG REQUIRED)
 find_dependency(Threads REQUIRED)
 

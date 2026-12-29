@@ -3,6 +3,7 @@ find_package(Threads REQUIRED)
 add_library(GPlatformLevel1FoundationHealth src/HealthRegistry.cpp)
 add_library(GPlatform::FoundationHealth ALIAS GPlatformLevel1FoundationHealth)
 add_library(GPlatform::Level1::FoundationHealth ALIAS GPlatformLevel1FoundationHealth)
+set_target_properties(GPlatformLevel1FoundationHealth PROPERTIES EXPORT_NAME FoundationHealth)
 target_compile_features(GPlatformLevel1FoundationHealth PUBLIC cxx_std_20)
 target_link_libraries(GPlatformLevel1FoundationHealth PUBLIC Threads::Threads)
 target_include_directories(GPlatformLevel1FoundationHealth PUBLIC

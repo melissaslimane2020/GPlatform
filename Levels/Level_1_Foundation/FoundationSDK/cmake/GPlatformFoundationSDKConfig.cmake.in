@@ -3,6 +3,12 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads REQUIRED)
 find_dependency(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+find_dependency(GPlatformRuntime CONFIG REQUIRED)
+find_dependency(GPlatformEvents CONFIG REQUIRED)
+find_dependency(EngineMemory CONFIG REQUIRED)
+find_dependency(GPlatformConfiguration CONFIG REQUIRED)
+find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
+find_dependency(GPlatformSubsystems CONFIG REQUIRED)
 
 include("${CMAKE_CURRENT_LIST_DIR}/GPlatformFoundationSDKTargets.cmake")
 check_required_components(GPlatformFoundationSDK)

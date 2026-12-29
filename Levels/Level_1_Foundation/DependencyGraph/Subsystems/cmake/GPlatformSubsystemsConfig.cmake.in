@@ -1,5 +1,6 @@
 @PACKAGE_INIT@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads REQUIRED)
+include("${CMAKE_CURRENT_LIST_DIR}/GPlatformDependencyGraphTargets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GPlatformSubsystemsTargets.cmake")
 check_required_components(GPlatformSubsystems)

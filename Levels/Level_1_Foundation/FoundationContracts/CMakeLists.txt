@@ -1,5 +1,6 @@
 add_library(GPlatformFoundationContracts INTERFACE)
 add_library(GPlatform::FoundationContracts ALIAS GPlatformFoundationContracts)
+set_target_properties(GPlatformFoundationContracts PROPERTIES EXPORT_NAME FoundationContracts)
 
 target_compile_features(GPlatformFoundationContracts INTERFACE cxx_std_20)
 target_include_directories(GPlatformFoundationContracts INTERFACE

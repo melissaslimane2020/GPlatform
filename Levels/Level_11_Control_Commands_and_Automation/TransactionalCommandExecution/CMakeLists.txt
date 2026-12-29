@@ -1,11 +1,14 @@
+include(GNUInstallDirs)
 add_library(GPlatformTransactionalCommandExecution INTERFACE)
 add_library(GPlatform::TransactionalCommandExecution ALIAS GPlatformTransactionalCommandExecution)
+set_target_properties(GPlatformTransactionalCommandExecution PROPERTIES EXPORT_NAME TransactionalCommandExecution)
 
 target_include_directories(GPlatformTransactionalCommandExecution INTERFACE
-    "${CMAKE_CURRENT_SOURCE_DIR}/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
-    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include>
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include>
+    $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
 if(GPLATFORM_BUILD_TESTS)
@@ -21,3 +24,6 @@ if(GPLATFORM_BUILD_TESTS)
     set_tests_properties(GPlatform.TransactionalCommandExecution PROPERTIES
         LABELS "commands;transactions;rollback;integration" TIMEOUT 60)
 endif()
+
+install(TARGETS GPlatformTransactionalCommandExecution EXPORT GPlatformRuntimeTargets)
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

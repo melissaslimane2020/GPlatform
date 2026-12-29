@@ -26,30 +26,10 @@ target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
     GPlatformLevel1FoundationHealth
     GPlatformLevel1CoreEngineRuntime)
 
-# A single export set makes the full transitive link interface resolvable by a
-# downstream project. Level 1's platform lifecycle host is exported as
-# GPlatform::Level1CoreEngineRuntime; the distinct Level 6 engine-subsystem
-# runtime retains GPlatform::CoreEngineRuntime. The targets remain owned and
-# implemented by their modules.
-install(TARGETS
-    GPlatformLevel1FoundationSDK
-    GPlatformFoundationContracts
-    GPlatformJobSystem
-    GPlatformLevel1EventBus
-    GPlatformLevel1MemoryResources
-    GPlatformConfiguration
-    GPlatformDiagnostics
-    GPlatformLevel1TracingProfiling
-    GPlatformDependencyGraphCore
-    GPlatformSubsystems
-    GPlatformLevel1FoundationComposition
-    GPlatformLevel1FoundationSecurity
-    GPlatformLevel1FoundationHealth
-    GPlatformLevel1CoreEngineRuntime
+# Export only the aggregation target. Every implementation library remains in
+# its owning package export set; the SDK config resolves those packages first.
+install(TARGETS GPlatformLevel1FoundationSDK
     EXPORT GPlatformFoundationSDKTargets
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 
 # Install the complete public header surface from each owning Foundation module.

@@ -8,6 +8,7 @@ add_library(GPlatformLevel1TracingProfiling
     Engine/src/Diagnostics/ContinuousPerformanceIntelligence.cpp
 )
 add_library(GPlatform::Level1::TracingProfiling ALIAS GPlatformLevel1TracingProfiling)
+set_target_properties(GPlatformLevel1TracingProfiling PROPERTIES EXPORT_NAME TracingProfiling)
 target_compile_features(GPlatformLevel1TracingProfiling PUBLIC cxx_std_20)
 target_include_directories(GPlatformLevel1TracingProfiling
     PUBLIC
