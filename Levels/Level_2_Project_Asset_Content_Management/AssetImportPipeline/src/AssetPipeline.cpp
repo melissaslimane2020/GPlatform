@@ -6,7 +6,7 @@
 
 #if GPLATFORM_HAS_ASSIMP
 #include <assimp/Importer.hpp>
-#include <assimp/DefaultIOSystem.h>
+#include <assimp/IOSystem.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/IOStream.hpp>
@@ -215,9 +215,11 @@ namespace GPlatform::Project
             std::stop_token m_token;
         };
 
-        class SandboxedAssimpIOSystem final : public Assimp::DefaultIOSystem
+        class SandboxedAssimpIOSystem final : public Assimp::IOSystem
         {
         public:
+            char getOsSeparator() const override { return '\\'; }
+            void Close(Assimp::IOStream* file) override { delete file; }
             SandboxedAssimpIOSystem(std::filesystem::path projectRoot,
                 std::filesystem::path sourcePath, AssetImport::ImportLimits limits)
                 : m_resolver(projectRoot),m_sourcePath(std::move(sourcePath)),m_limits(limits),

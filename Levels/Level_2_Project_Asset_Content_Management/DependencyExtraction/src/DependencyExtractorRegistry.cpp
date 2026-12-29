@@ -19,7 +19,7 @@
 #include <string_view>
 #include <assimp/Importer.hpp>
 #include <nlohmann/json.hpp>
-#include <assimp/DefaultIOSystem.h>
+#include <assimp/IOSystem.hpp>
 #include <assimp/IOStream.hpp>
 #include <assimp/ProgressHandler.hpp>
 #include <assimp/scene.h>
@@ -215,9 +215,11 @@ namespace GPlatform::Project
             void Flush() override{}
         private:std::vector<std::byte> m_bytes;size_t m_offset=0;
         };
-        class SecureDependencyIOSystem final : public Assimp::DefaultIOSystem
+        class SecureDependencyIOSystem final : public Assimp::IOSystem
         {
         public:
+            char getOsSeparator() const override { return '\\'; }
+            void Close(Assimp::IOStream* file) override { delete file; }
             SecureDependencyIOSystem(std::filesystem::path root,std::filesystem::path owner,
                 DependencyExtractorRegistry::FileReadCallback read,std::stop_token cancellation)
                 :m_root(std::move(root)),m_owner(std::move(owner)),m_read(std::move(read)),

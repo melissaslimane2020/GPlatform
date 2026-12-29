@@ -4,7 +4,7 @@
 #include "GPlatform/Project/AssetImport/DependencyAwareArtifactStore.hpp"
 
 #include <assimp/Importer.hpp>
-#include <assimp/DefaultIOSystem.h>
+#include <assimp/IOSystem.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/material.h>
@@ -73,9 +73,11 @@ namespace
         size_t m_offset=0;
     };
 
-    class CIRSandboxIO final : public Assimp::DefaultIOSystem
+    class CIRSandboxIO final : public Assimp::IOSystem
     {
     public:
+        char getOsSeparator() const override { return '\\'; }
+        void Close(Assimp::IOStream* file) override { delete file; }
         CIRSandboxIO(std::filesystem::path root,std::filesystem::path source,ImportLimits limits)
             : resolver(root), parent(std::move(source)), budgets(limits), reader(std::move(root)) {}
         bool Exists(const char* file) const override
@@ -356,9 +358,15 @@ ImportResult<CIRDocument> CIRInterchangeImporter::ImportAssimp(
     return result;
 }
 
-ImportResult<CIRDocument> AssetPipeline::ImportCIR(const std::filesystem::path& relativePath,
-    const std::filesystem::path& projectRoot,const ImportLimits& limits,std::stop_token cancellation)
+} // namespace GPlatform::Project::AssetImport
+
+namespace GPlatform::Project
 {
-    return CIRInterchangeImporter::ImportAssimp(relativePath,projectRoot,limits,cancellation);
+AssetImport::ImportResult<AssetImport::CIRDocument> AssetPipeline::ImportCIR(
+    const std::filesystem::path& relativePath, const std::filesystem::path& projectRoot,
+    const AssetImport::ImportLimits& limits, std::stop_token cancellation)
+{
+    return AssetImport::CIRInterchangeImporter::ImportAssimp(
+        relativePath, projectRoot, limits, cancellation);
 }
-}
+} // namespace GPlatform::Project

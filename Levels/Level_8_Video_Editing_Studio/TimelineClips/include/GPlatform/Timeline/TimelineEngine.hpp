@@ -1479,7 +1479,7 @@ namespace GPlatform::Timeline
                 const auto* track = FindTrack(state, clip.trackId);
                 if (!track) return false;
                 std::unordered_set<std::uint8_t> properties;
-                for (const auto& lane : clip.automation
+                for (const auto& lane : clip.automation)
                 {
                     const auto property = static_cast<std::uint8_t>(lane.property);
                     if (property > static_cast<std::uint8_t>(ClipProperty::AudioFadeOut) ||
