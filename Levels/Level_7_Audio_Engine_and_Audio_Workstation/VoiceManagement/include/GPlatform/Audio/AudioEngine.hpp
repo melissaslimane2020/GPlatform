@@ -379,6 +379,49 @@ enum class AudioPlaybackRestorePolicy : std::uint8_t {
     ResumePreviouslyPlaying,
     RestoreAllPaused
 };
+struct AudioPlaybackOptions {
+    // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
+    // instead of pre-decoding the complete file. Applies to both spatial and non-spatial render paths.
+    bool stream = false; bool looping = false; bool spatialized = false;
+    std::string bus = "Master";
+    float volume = 1.0f; float pitch = 1.0f;
+    std::array<float, 3> position{0.0f, 0.0f, 0.0f};
+    std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
+    std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
+    float minDistance = 1.0f; float maxDistance = 100.0f;
+    float dopplerFactor = 1.0f;
+    // Normalized [0, 1], higher is more important; stealing requires a strict increase.
+    float priority = 1.0f;
+    float spatialBlend = -1.0f;
+    // Optional absolute engine-clock frame. When set, PlayFile creates a real
+    // scheduled voice and does not emit samples before this frame.
+    std::optional<std::uint64_t> startAtEngineFrame;
+    // Protected voices are never selected as voice-stealing victims.
+    bool stealable = true;
+    // Spatial voices beyond maxDistance are suspended while preserving their PCM cursor.
+    bool virtualizable = true;
+    // Optional concurrency identities; empty values do not participate in that scope.
+    std::string concurrencySource;
+    std::string concurrencyCategory;
+    std::string concurrencyGroup;
+    // Metadata supplied by the media/library layer and attached to this playback instance.
+    AudioPlaybackMetadata metadata{};
+};
+enum class AudioVoiceEnvelopeStage : std::uint8_t { Off, Attack, Decay, Sustain, Release, Finished };
+struct AudioVoiceEnvelopeConfig {
+    float attackSeconds = 0.01f;
+    float decaySeconds = 0.08f;
+    float sustainLevel = 0.75f;
+    float releaseSeconds = 0.2f;
+    bool stopOnReleaseComplete = true;
+};
+struct AudioVoiceEnvelopeState {
+    AudioVoiceEnvelopeStage stage = AudioVoiceEnvelopeStage::Off;
+    float gain = 1.0f;
+    float elapsedSeconds = 0.0f;
+    bool active = false;
+    std::uint64_t revision = 0;
+};
 struct AudioPlaybackStateSnapshot {
     std::string sourcePath;
     AudioPlaybackMetadata metadata{};
@@ -446,49 +489,6 @@ struct AudioVoiceRoutingStats {
     std::uint64_t voicesUnchanged = 0;
     std::uint64_t routingFailures = 0;
     std::uint64_t unmatchedVoices = 0;
-};
-struct AudioPlaybackOptions {
-    // Uses miniaudio's resource-manager streaming decoder (background decode and bounded PCM buffering)
-    // instead of pre-decoding the complete file. Applies to both spatial and non-spatial render paths.
-    bool stream = false; bool looping = false; bool spatialized = false;
-    std::string bus = "Master";
-    float volume = 1.0f; float pitch = 1.0f;
-    std::array<float, 3> position{0.0f, 0.0f, 0.0f};
-    std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
-    std::array<float, 3> velocity{0.0f, 0.0f, 0.0f};
-    float minDistance = 1.0f; float maxDistance = 100.0f;
-    float dopplerFactor = 1.0f;
-    // Normalized [0, 1], higher is more important; stealing requires a strict increase.
-    float priority = 1.0f;
-    float spatialBlend = -1.0f;
-    // Optional absolute engine-clock frame. When set, PlayFile creates a real
-    // scheduled voice and does not emit samples before this frame.
-    std::optional<std::uint64_t> startAtEngineFrame;
-    // Protected voices are never selected as voice-stealing victims.
-    bool stealable = true;
-    // Spatial voices beyond maxDistance are suspended while preserving their PCM cursor.
-    bool virtualizable = true;
-    // Optional concurrency identities; empty values do not participate in that scope.
-    std::string concurrencySource;
-    std::string concurrencyCategory;
-    std::string concurrencyGroup;
-    // Metadata supplied by the media/library layer and attached to this playback instance.
-    AudioPlaybackMetadata metadata{};
-};
-enum class AudioVoiceEnvelopeStage : std::uint8_t { Off, Attack, Decay, Sustain, Release, Finished };
-struct AudioVoiceEnvelopeConfig {
-    float attackSeconds = 0.01f;
-    float decaySeconds = 0.08f;
-    float sustainLevel = 0.75f;
-    float releaseSeconds = 0.2f;
-    bool stopOnReleaseComplete = true;
-};
-struct AudioVoiceEnvelopeState {
-    AudioVoiceEnvelopeStage stage = AudioVoiceEnvelopeStage::Off;
-    float gain = 1.0f;
-    float elapsedSeconds = 0.0f;
-    bool active = false;
-    std::uint64_t revision = 0;
 };
 struct AudioVoiceEnvelopeStats {
     std::uint64_t updatePasses = 0;

@@ -1,4 +1,4 @@
-#include "D3D11SceneRenderer.hpp"
+#include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "PBRVertexShaderSource.hpp"
 #include "GPlatform/Renderer/SkinningPass.hpp"
 #include "GPlatform/Renderer/FrustumCulling.hpp"

@@ -1,4 +1,4 @@
-#include "D3D11SceneRenderer.hpp"
+#include "GPlatform/Renderer/D3D11SceneRenderer.hpp"
 #include "GPlatform/Project/AssetCooker.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/ProjectManifest.hpp"
