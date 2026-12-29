@@ -146,11 +146,6 @@ install(TARGETS GPlatformSubsystems EXPORT GPlatformSubsystemsTargets
 install(DIRECTORY include/GPlatform/Subsystems/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Subsystems
 )
-install(EXPORT GPlatformDependencyGraphTargets
-    FILE GPlatformDependencyGraphTargets.cmake
-    NAMESPACE GPlatform::
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformSubsystems
-)
 install(EXPORT GPlatformSubsystemsTargets
     FILE GPlatformSubsystemsTargets.cmake
     NAMESPACE GPlatform::

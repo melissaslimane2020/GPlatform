@@ -27,7 +27,7 @@ target_link_libraries(GPlatformLevel1FoundationSDK INTERFACE
     $<BUILD_INTERFACE:GPlatformLevel1TracingProfiling>
     $<INSTALL_INTERFACE:GPlatform::TracingProfiling>
     $<BUILD_INTERFACE:GPlatformDependencyGraphCore>
-    $<INSTALL_INTERFACE:GPlatform::DependencyGraphCore>
+    $<INSTALL_INTERFACE:GPlatform::Level1::DependencyGraphCore>
     $<BUILD_INTERFACE:GPlatformSubsystems>
     $<INSTALL_INTERFACE:GPlatform::Subsystems>
     $<BUILD_INTERFACE:GPlatformLevel1FoundationComposition>

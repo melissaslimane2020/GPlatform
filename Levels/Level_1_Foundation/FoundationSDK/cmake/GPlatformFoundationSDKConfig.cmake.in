@@ -9,6 +9,7 @@ find_dependency(EngineMemory CONFIG REQUIRED)
 find_dependency(GPlatformConfiguration CONFIG REQUIRED)
 find_dependency(GPlatformDiagnostics CONFIG REQUIRED)
 find_dependency(GPlatformSubsystems CONFIG REQUIRED)
+find_dependency(GPlatformDependencyGraph CONFIG REQUIRED)
 
 include("${CMAKE_CURRENT_LIST_DIR}/GPlatformFoundationSDKTargets.cmake")
 check_required_components(GPlatformFoundationSDK)
