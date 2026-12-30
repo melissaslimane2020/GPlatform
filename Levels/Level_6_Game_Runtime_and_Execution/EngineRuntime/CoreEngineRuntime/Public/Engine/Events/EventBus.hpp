@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GPlatform/Events/EventBus.hpp"
+#include "GPlatform/Events/EventSubscription.hpp"
 
 #include <memory>
 #include <stdexcept>
