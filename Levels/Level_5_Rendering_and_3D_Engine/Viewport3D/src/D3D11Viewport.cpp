@@ -1,5 +1,6 @@
 #include "GPlatform/Renderer/D3D11Viewport.hpp"
 #include "GPlatform/Scene/RayIntersection.hpp"
+#include "GPlatform/Transform/TransformSystem.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
 
 #include <windowsx.h>
@@ -499,7 +500,7 @@ namespace GPlatform::Renderer
         windowClass.style = CS_HREDRAW | CS_VREDRAW;
         windowClass.lpfnWndProc = D3D11Viewport::WindowProcedure;
         windowClass.hInstance = instance;
-        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         windowClass.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
         windowClass.lpszClassName = ViewportClassName;
         if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
@@ -610,8 +611,9 @@ namespace GPlatform::Renderer
         axis = -1;
         if (!m_sceneForPicking || !m_selectedSceneEntity || !m_hasPickMatrices || !m_sceneForPicking->world.FindEntity(m_selectedSceneEntity))
             return false;
-        Scene::WorldTransform worldTransform{};
-        if (!m_sceneForPicking->world.GetWorldTransform(m_selectedSceneEntity, worldTransform)) return false;
+        Transform::TransformSystem transformSystem(m_sceneForPicking->world);
+        Transform::WorldTransform worldTransform{};
+        if (!transformSystem.GetWorld(m_selectedSceneEntity, worldTransform)) return false;
         const XMMATRIX world = XMMatrixSet(
             worldTransform.matrix[0], worldTransform.matrix[1], worldTransform.matrix[2], worldTransform.matrix[3],
             worldTransform.matrix[4], worldTransform.matrix[5], worldTransform.matrix[6], worldTransform.matrix[7],
@@ -662,11 +664,12 @@ namespace GPlatform::Renderer
         const XMVECTOR rayDirection = XMVector3Normalize(XMVectorSubtract(farPoint, nearPoint));
         float nearestDistance = (std::numeric_limits<float>::max)();
         Scene::EntityId nearestEntity = 0;
+        Transform::TransformSystem transformSystem(m_sceneForPicking->world);
         for (const auto& entity : m_sceneForPicking->world.GetEntities())
         {
             if (!entity.enabled) continue;
-            Scene::WorldTransform transform{};
-            if (!m_sceneForPicking->world.GetWorldTransform(entity.id, transform)) continue;
+            Transform::WorldTransform transform{};
+            if (!transformSystem.GetWorld(entity.id, transform)) continue;
             const auto& m = transform.matrix;
             const float sx = std::sqrt(m[0]*m[0] + m[4]*m[4] + m[8]*m[8]);
             const float sy = std::sqrt(m[1]*m[1] + m[5]*m[5] + m[9]*m[9]);
@@ -1014,8 +1017,9 @@ namespace GPlatform::Renderer
         if (!m_modelingMesh && m_sceneForPicking && m_selectedSceneEntity &&
             m_sceneForPicking->world.FindEntity(m_selectedSceneEntity))
         {
-            Scene::WorldTransform worldTransform{};
-            if (m_sceneForPicking->world.GetWorldTransform(m_selectedSceneEntity, worldTransform))
+            Transform::TransformSystem transformSystem(m_sceneForPicking->world);
+            Transform::WorldTransform worldTransform{};
+            if (transformSystem.GetWorld(m_selectedSceneEntity, worldTransform))
             {
                 const XMMATRIX world = XMMatrixSet(
                     worldTransform.matrix[0], worldTransform.matrix[1], worldTransform.matrix[2], worldTransform.matrix[3],
