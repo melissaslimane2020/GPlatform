@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneProfiler.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Input/InputSystem.hpp"
 #include <cstdlib>
 
 namespace { void Require(bool value) { if (!value) std::abort(); } }
