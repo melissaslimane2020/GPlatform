@@ -314,9 +314,33 @@ jobs:
           path: ${{ runner.temp }}/GPlatform-build/windows-msvc-full
           key: gplatform-build-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
+      - name: Restore successful CTest checkpoint
+        id: restore_test_cache
+        if: steps.validate_build_cache.outputs.valid == 'true' || steps.build.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+          key: gplatform-tests-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
+
+      - name: Validate restored CTest checkpoint
+        id: validate_test_cache
+        if: steps.restore_test_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
+          $marker = Join-Path $dir ".gplatform-test-state.txt"
+          $valid = Test-Path $marker -PathType Leaf
+          if ($valid) {
+            $state = Get-Content $marker
+            foreach ($line in @("commit=$env:GITHUB_SHA", "configuration=${{ inputs.configuration }}", "warnings_as_errors=${{ inputs.warnings_as_errors }}")) {
+              if ($state -notcontains $line) { $valid = $false; break }
+            }
+          }
+          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Run CTest suite
         id: tests
-        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true')
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true') && steps.validate_test_cache.outputs.valid != 'true'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -324,6 +348,9 @@ jobs:
             Tee-Object "$env:RUNNER_TEMP/diagnostics/ctest.log"
           $code = $LASTEXITCODE
           "CTest exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          if ($code -eq 0) {
+            @("commit=$env:GITHUB_SHA", "configuration=${{ inputs.configuration }}", "warnings_as_errors=${{ inputs.warnings_as_errors }}") | Set-Content (Join-Path $buildDir ".gplatform-test-state.txt")
+          }
           if ($code -ne 0) { exit $code }
 
       - name: Save successful CTest checkpoint
@@ -358,7 +385,7 @@ jobs:
 
       - name: Restore successful packaging checkpoint
         id: restore_package_cache
-        if: steps.tests.outcome == 'success'
+        if: steps.tests.outcome == 'success' || steps.validate_test_cache.outputs.valid == 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -381,7 +408,7 @@ jobs:
 
       - name: Create self-contained portable package
         id: package
-        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true') && steps.tests.outcome == 'success' && steps.validate_package_cache.outputs.valid != 'true'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true') && (steps.tests.outcome == 'success' || steps.validate_test_cache.outputs.valid == 'true') && steps.validate_package_cache.outputs.valid != 'true'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -512,7 +539,7 @@ jobs:
           compression-level: 6
 
       - name: Fail visibly if checkout, configure, build, packaging, or upload failed
-        if: always() && (steps.checkout.outcome != 'success' || steps.verify_git_format.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || (steps.configure.outcome != 'success' && steps.validate_configure_cache.outputs.valid != 'true') || steps.build.outcome != 'success' || steps.tests.outcome != 'success' || steps.package.outcome == 'failure' || steps.upload.outcome == 'failure')
+        if: always() && (steps.checkout.outcome != 'success' || steps.verify_git_format.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || (steps.configure.outcome != 'success' && steps.validate_configure_cache.outputs.valid != 'true') || (steps.build.outcome != 'success' && steps.validate_build_cache.outputs.valid != 'true') || (steps.tests.outcome != 'success' && steps.validate_test_cache.outputs.valid != 'true') || (steps.package.outcome == 'failure' && steps.validate_package_cache.outputs.valid != 'true') || steps.upload.outcome == 'failure')
         shell: pwsh
         run: |
           Write-Error "Build pipeline failed. Checkout: ${{ steps.checkout.outcome }}; Visual Studio setup: ${{ steps.setup_msbuild.outcome }}; Configure: ${{ steps.configure.outcome }}; Build: ${{ steps.build.outcome }}; Tests: ${{ steps.tests.outcome }}; Package: ${{ steps.package.outcome }}; Upload: ${{ steps.upload.outcome }}. Download GPlatform-build-diagnostics."
