@@ -1,5 +1,7 @@
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
+#include "GPlatform/Transform/TransformComponent.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
