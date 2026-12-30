@@ -22,7 +22,7 @@ namespace
     std::filesystem::path MakeTargetScene(const char* filename, const wchar_t* name)
     {
         const auto path = std::filesystem::temp_directory_path() / filename;
-        GPlatform::Scene::Scene target;
+        GPlatform::Scene::GPlatform::Scene::Scene target;
         target.id = Core::NewGuid();
         target.name = name;
         Require(SceneSerializer::Save(target, path), "target scene fixture could not be saved");
