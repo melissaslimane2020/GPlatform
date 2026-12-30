@@ -166,12 +166,13 @@ namespace Engine
             }
 
 #ifdef _WIN32
-            const DWORD receiveTimeout = 100;
+            const DWORD receiveTimeout = static_cast<DWORD>(std::clamp<std::int64_t>(config.timeout.count(), 1, 1000));
             (void)setsockopt(created, SOL_SOCKET, SO_RCVTIMEO,
                 reinterpret_cast<const char*>(&receiveTimeout), sizeof(receiveTimeout));
             int addressLength = sizeof(sockaddr_in);
 #else
-            const timeval receiveTimeout{0, 100000};
+            const auto timeoutMs = std::clamp<std::int64_t>(config.timeout.count(), 1, 1000);
+            const timeval receiveTimeout{static_cast<time_t>(timeoutMs / 1000), static_cast<suseconds_t>((timeoutMs % 1000) * 1000)};
             (void)setsockopt(created, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, sizeof(receiveTimeout));
             socklen_t addressLength = sizeof(sockaddr_in);
 #endif
