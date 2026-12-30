@@ -60,7 +60,7 @@ int main()
     custom.uItemState = CDIS_DISABLED;
     custom.hdc = dc;
     if (adapter.HandleCustomDraw(&custom.hdr, ResolveTestWidget) != CDRF_DODEFAULT) return 9;
-    if (custom.clrText != disabled.foreground || custom.clrTextBk != disabled.background) return 10;
+    if (GetTextColor(dc) != disabled.foreground || GetBkColor(dc) != disabled.background) return 10;
     HMENU menu = CreateMenu();
     if (!menu || !AppendMenuW(menu, MF_STRING, 501, L"Menu item")) return 26;
     DRAWITEMSTRUCT menuItem{};
