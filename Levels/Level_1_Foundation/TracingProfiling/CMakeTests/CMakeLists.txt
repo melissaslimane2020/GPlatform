@@ -3,6 +3,8 @@
     add_executable(GPlatformTracingTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
     )
+    target_include_directories(GPlatformTracingTests BEFORE PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include")
     target_compile_definitions(GPlatformTracingTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTracingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTracingTests PRIVATE GPlatformDiagnostics GPlatformLevel1TracingProfiling)
