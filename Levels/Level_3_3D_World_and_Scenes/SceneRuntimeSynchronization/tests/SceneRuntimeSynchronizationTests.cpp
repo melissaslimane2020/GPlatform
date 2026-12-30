@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneRuntimeSynchronization.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <algorithm>
 #include <chrono>
