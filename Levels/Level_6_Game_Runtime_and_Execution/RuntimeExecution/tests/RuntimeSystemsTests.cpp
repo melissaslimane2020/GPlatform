@@ -102,9 +102,9 @@ int main()
     Require(!hierarchy.SetParent(child, child));     // Reject self-parenting.
     Require(!hierarchy.SetParent(child, 999999));    // Reject missing parent.
 
-    auto* rootTransform = hierarchy.GetComponent<TransformComponent>(root);
-    auto* childTransform = hierarchy.GetComponent<TransformComponent>(child);
-    auto* grandchildTransform = hierarchy.GetComponent<TransformComponent>(grandchild);
+    auto* rootTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(root);
+    auto* childTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(child);
+    auto* grandchildTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(grandchild);
     Require(rootTransform && childTransform && grandchildTransform);
     rootTransform->position[0] = 10.0f;
     rootTransform->rotation[2] = 1.57079632679f; // 90 degrees around Z, in radians.
@@ -113,6 +113,8 @@ int main()
     childTransform->position[1] = 2.0f;
     grandchildTransform->position[2] = 3.0f;
     GPlatform::Transform::TransformSystem hierarchyTransforms(hierarchy);
+    Require(hierarchyTransforms.Ensure(root) && hierarchyTransforms.Ensure(child) &&
+        hierarchyTransforms.Ensure(grandchild));
     GPlatform::Transform::WorldTransform worldTransform;
     Require(hierarchyTransforms.GetWorld(grandchild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 8.0f) < 0.0001f);
@@ -134,8 +136,8 @@ int main()
     serialized.name = L"Hierarchy Round Trip";
     const EntityId savedRoot = serialized.world.CreateEntity("Saved Root");
     const EntityId savedChild = serialized.world.CreateEntity("Saved Child");
-    serialized.world.GetComponent<TransformComponent>(savedRoot)->position[0] = 4.0f;
-    serialized.world.GetComponent<TransformComponent>(savedChild)->position[1] = 5.0f;
+    serialized.world.GetComponent<GPlatform::Transform::TransformComponent>(savedRoot)->position[0] = 4.0f;
+    serialized.world.GetComponent<GPlatform::Transform::TransformComponent>(savedChild)->position[1] = 5.0f;
     serialized.world.AddComponent<GPlatform::Scene::ActorKindComponent>(
         savedChild, GPlatform::Scene::ActorKindComponent{GPlatform::Scene::ActorKind::Animal});
     Require(serialized.world.SetParent(savedChild, savedRoot));
@@ -150,6 +152,7 @@ int main()
     const auto* loadedActorKind = loaded.world.GetComponent<GPlatform::Scene::ActorKindComponent>(savedChild);
     Require(loadedActorKind && loadedActorKind->kind == GPlatform::Scene::ActorKind::Animal);
     GPlatform::Transform::TransformSystem loadedTransforms(loaded.world);
+    Require(loadedTransforms.Ensure(savedChild));
     Require(loadedTransforms.GetWorld(savedChild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 4.0f) < 0.0001f);
     Require(std::fabs(worldTransform.matrix[7] - 5.0f) < 0.0001f);
@@ -168,7 +171,7 @@ int main()
     Require(GPlatform::Scene::SceneSerializer::Load(legacyLoaded, legacyPath));
     Require(legacyLoaded.world.EntityCount() == 2);
     Require(legacyLoaded.world.GetParent(42) == 0);
-    Require(legacyLoaded.world.GetComponent<TransformComponent>(42)->position[1] == 2.0f);
+    Require(legacyLoaded.world.GetComponent<GPlatform::Transform::TransformComponent>(42)->position[1] == 2.0f);
     // Version 1 files are also accepted and loaded without implicit parent links.
     const auto legacyV1Path = tempRoot / "legacy-v1.gscene";
     {
@@ -388,7 +391,7 @@ int main()
         GPlatform::Scene::Scene authored;
         authored.id = "gameplay-isolation";
         const auto actor = authored.world.CreateEntity("Authored Actor");
-        auto* authoredTransform = authored.world.GetComponent<TransformComponent>(actor);
+        auto* authoredTransform = authored.world.GetComponent<GPlatform::Transform::TransformComponent>(actor);
         authoredTransform->position[0] = 12.0f;
         authored.dirty = true;
 
@@ -399,7 +402,7 @@ int main()
         Require(gameplaySession.Start(&authored, gameplayInput));
         auto* runtime = gameplaySession.GetRuntimeScene();
         Require(runtime && runtime != &authored);
-        auto* runtimeTransform = runtime->world.GetComponent<TransformComponent>(actor);
+        auto* runtimeTransform = runtime->world.GetComponent<GPlatform::Transform::TransformComponent>(actor);
         Require(runtimeTransform && runtimeTransform->position[0] == 12.0f);
         auto& movement = runtime->world.AddComponent<GPlatform::Runtime::MovementComponent>(actor);
         movement.speed = 2.0f;
@@ -412,12 +415,12 @@ int main()
         Require(runtimeCache && runtimeCache->valid);
 
         const auto cameraParent = runtime->world.CreateEntity("Camera Rig");
-        auto& parentTransform = *runtime->world.GetComponent<TransformComponent>(cameraParent);
+        auto& parentTransform = *runtime->world.GetComponent<GPlatform::Transform::TransformComponent>(cameraParent);
         parentTransform.position[0] = 5.0f;
         parentTransform.position[1] = 2.0f;
         parentTransform.rotation[1] = 1.57079632679f;
         const auto cameraEntity = runtime->world.CreateEntity("Runtime Camera");
-        auto& cameraLocal = *runtime->world.GetComponent<TransformComponent>(cameraEntity);
+        auto& cameraLocal = *runtime->world.GetComponent<GPlatform::Transform::TransformComponent>(cameraEntity);
         cameraLocal.position[2] = 2.0f;
         Require(runtime->world.SetParent(cameraEntity, cameraParent));
         auto& camera = runtime->world.AddComponent<GPlatform::Runtime::CameraComponent>(cameraEntity);
@@ -492,7 +495,7 @@ int main()
         actorMovement.velocity[0] = 2.0f;
         GPlatform::Runtime::MovementSystem movementSystem;
         movementSystem.Update(actorWorld, 0.5f, nullptr);
-        Require(std::fabs(actorWorld.GetComponent<GPlatform::Scene::TransformComponent>(actor)->position[0] - 1.0f) < 0.0001f);
+        Require(std::fabs(actorWorld.GetComponent<GPlatform::Transform::TransformComponent>(actor)->position[0] - 1.0f) < 0.0001f);
         actorMovement.velocity[0] = 0.0f;
         movementSystem.Update(actorWorld, 0.5f, nullptr);
         Require(classified == 1 && movementStarted == 1 && movementStopped == 1);
