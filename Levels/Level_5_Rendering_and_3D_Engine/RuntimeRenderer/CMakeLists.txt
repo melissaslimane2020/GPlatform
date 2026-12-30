@@ -8,6 +8,7 @@ add_library(GPlatformD3D11RuntimeRenderer STATIC
 # Renderer include roots are inherited from the owning public targets below.
 target_include_directories(GPlatformD3D11RuntimeRenderer PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include"
 )
 target_compile_definitions(GPlatformD3D11RuntimeRenderer PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformD3D11RuntimeRenderer PUBLIC
