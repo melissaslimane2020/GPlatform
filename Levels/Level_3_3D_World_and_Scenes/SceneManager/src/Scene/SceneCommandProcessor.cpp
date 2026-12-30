@@ -86,7 +86,7 @@ namespace GPlatform::Scene
                 while (i < text.size() && !std::iswspace(text[i]))
                 {
                     if (text[i] == L'#' && token.value.empty()) break;
-                    if (text[i] != L'"' && text[i] != L'\\'')
+                    if (text[i] != L'"' && text[i] != L'\'')
                     {
                         token.value.push_back(text[i++]);
                         continue;
