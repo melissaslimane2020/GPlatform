@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/EntityTargetResolver.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <cassert>
 #include <string>

@@ -13,6 +13,7 @@ target_include_directories(GPlatformRuntime
 
 target_sources(GPlatformRuntime PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/RenderSnapshotBuilder.cpp
+    ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/src/TransformSystem.cpp
 )
 
 if(GPLATFORM_BUILD_TESTS)

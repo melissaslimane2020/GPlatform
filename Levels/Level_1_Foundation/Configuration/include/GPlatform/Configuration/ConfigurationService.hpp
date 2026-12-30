@@ -48,7 +48,7 @@ class ConfigurationService {
     ConfigurationValidator validator_;
     std::shared_ptr<ConfigurationStore> store_;
     ConfigurationWatcher watcher_;
-    ConfigurationDiagnostics diagnostics_;
+    mutable ConfigurationDiagnostics diagnostics_;
     ConfigurationMigration migrations_;
     ConfigurationProfileManager profiles_;
     std::shared_ptr<ConfigurationProfileStore> profile_store_;

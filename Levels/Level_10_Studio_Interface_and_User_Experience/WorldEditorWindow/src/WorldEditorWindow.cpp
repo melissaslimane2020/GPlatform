@@ -561,7 +561,7 @@ bool ShowWorldEditorWindow(HWND owner, HINSTANCE instance, Scene::SceneManager* 
     g_scenes = scenes;
     g_onSceneApplied = std::move(onSceneApplied);
     WNDCLASSEXW wc{}; wc.cbSize = sizeof(wc); wc.lpfnWndProc = Procedure;
-    wc.hInstance = instance; wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hInstance = instance; wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1); wc.lpszClassName = ClassName;
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName, L"GPlatform — World Editor",

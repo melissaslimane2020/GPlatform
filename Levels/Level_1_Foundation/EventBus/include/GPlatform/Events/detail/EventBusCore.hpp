@@ -437,7 +437,7 @@ public:
   if(!beforeStorage.Accepted())return{};
   if(!state_->metrics.Measure(EventLatencyKind::StorageFlush,[&]{return outbox.Append(std::move(item));}))return{};
   const auto afterStorage=state_->middleware.Execute(EventMiddlewarePhase::AfterStorage,c,[]{return EventResult{};});
-  if(!afterStorage.Accepted())return{c.id,true,EventResult{EventStatus::Stored,0,"Event is durable; post-storage middleware rejected further processing: "+afterStorage.message,c.sequence}};
+  if(!afterStorage.Accepted())return{c.id,true,{}};
   auto payload=std::make_shared<T>(std::move(event));auto delivered=std::make_shared<std::atomic_bool>(false);
   const auto id=c.id;const auto type=c.eventType;auto state=state_;
   auto receipt=executor.Submit(id,type,[state,payload,c,principal,&outbox,delivered](){

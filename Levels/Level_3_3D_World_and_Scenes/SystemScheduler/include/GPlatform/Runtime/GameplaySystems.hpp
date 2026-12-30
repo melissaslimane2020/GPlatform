@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include "GPlatform/Scene/TransformComponent.hpp"
+#include "GPlatform/Transform/TransformSystem.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +23,7 @@ namespace GPlatform::Runtime
 
     struct RuntimeTransformComponent
     {
-        Scene::WorldTransform world;
+        GPlatform::Transform::WorldTransform world;
         bool valid = false;
     };
 
@@ -45,19 +46,20 @@ namespace GPlatform::Runtime
     public:
         void Update(Scene::World& world, float)
         {
+            GPlatform::Transform::TransformSystem transformSystem(world);
             // Adding the derived cache component changes archetype membership.
             // Iterate a stable ID snapshot rather than mutating an active query.
             const auto entities = world.Query().With<Scene::TransformComponent>().ToVector();
             for (const Scene::EntityId id : entities)
             {
-                Scene::WorldTransform composed;
-                if (!world.GetWorldTransform(id, composed)) continue;
+                GPlatform::Transform::WorldTransform composed;
+                if (!transformSystem.GetWorld(id, composed)) continue;
                 auto* cached = world.GetComponent<RuntimeTransformComponent>(id);
                 const bool created = cached == nullptr;
                 if (created) cached = &world.AddComponent<RuntimeTransformComponent>(id);
                 if (!cached) continue;
-                const bool changed = !cached->valid || cached->world.matrix != composed.matrix;
-                cached->world = composed;
+                const bool changed = !cached->valid || !std::equal(cached->world.matrix, cached->world.matrix + 16, composed.matrix);
+                std::copy(composed.matrix, composed.matrix + 16, cached->world.matrix);
                 cached->valid = true;
                 if (changed && !created)
                     world.MarkComponentChanged<RuntimeTransformComponent>(id);
@@ -153,6 +155,7 @@ namespace GPlatform::Runtime
     public:
         void Update(Scene::World& world, float)
         {
+            GPlatform::Transform::TransformSystem transformSystem(world);
             // Camera matrices are derived runtime state. Use a stable ID snapshot
             // and journal only actual matrix/validity changes for downstream consumers.
             const auto entities = world.Query().With<CameraComponent>()
@@ -169,8 +172,8 @@ namespace GPlatform::Runtime
                     camera->verticalFovRadians > 0.0f &&
                     camera->verticalFovRadians < 3.1415926535f;
 
-                Scene::WorldTransform composed;
-                if (valid && !world.GetWorldTransform(id, composed)) valid = false;
+                GPlatform::Transform::WorldTransform composed;
+                if (valid && !transformSystem.GetWorld(id, composed)) valid = false;
                 if (valid)
                 {
                     const auto& m = composed.matrix;
