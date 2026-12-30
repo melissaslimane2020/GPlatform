@@ -310,9 +310,14 @@ namespace Engine
                 if (!ValidText(topic, 256)) continue;
 
                 char host[NI_MAXHOST]{};
-                if (getnameinfo(reinterpret_cast<const sockaddr*>(&remote), remoteLength,
-                    host, static_cast<socklen_t>(sizeof(host)), nullptr, 0, NI_NUMERICHOST) != 0)
-                    continue;
+#ifdef _WIN32
+                const int nameStatus = getnameinfo(reinterpret_cast<const sockaddr*>(&remote), remoteLength,
+                    host, static_cast<DWORD>(sizeof(host)), nullptr, 0, NI_NUMERICHOST);
+#else
+                const int nameStatus = getnameinfo(reinterpret_cast<const sockaddr*>(&remote), remoteLength,
+                    host, static_cast<socklen_t>(sizeof(host)), nullptr, 0, NI_NUMERICHOST);
+#endif
+                if (nameStatus != 0) continue;
                 const std::string peer = std::string(host) + ":" + std::to_string(ntohs(remote.sin_port));
                 const std::string identity = peer + "|" + topic + "|" + std::to_string(id);
                 {
