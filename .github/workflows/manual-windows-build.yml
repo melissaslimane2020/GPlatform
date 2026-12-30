@@ -121,13 +121,11 @@ jobs:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
             ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}/installed
-          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-${{ github.run_id }}
-          restore-keys: |
-            gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-
+          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Validate restored CMake configure state
         id: validate_configure_cache
-        if: steps.restore_configure_cache.outputs.cache-hit == 'true' || steps.restore_configure_cache.outputs.cache-matched-key != ''
+        if: steps.restore_configure_cache.outputs.cache-hit == 'true'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\\windows-msvc-full"
