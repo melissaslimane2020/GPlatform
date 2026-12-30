@@ -30,6 +30,9 @@ install(TARGETS GPlatformCoreEngineRuntime EXPORT GPlatformRuntimeTargets
 install(DIRECTORY Public/Engine/Runtime/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Runtime
 )
+install(DIRECTORY Public/Engine/Events/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/Engine/Events
+)
 
 # Runtime tests are colocated with the implementation. A host can enable them
 # when the separate Engine support library is available.
