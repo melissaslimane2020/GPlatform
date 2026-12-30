@@ -13,6 +13,8 @@
     add_test(NAME GPlatform.AudioScene COMMAND GPlatformAudioSceneTests)
 
     add_executable(GPlatformRuntimeAudioSourceTests ${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Engine/tests/Integration/RuntimeAudioSourceTests.cpp)
+    target_include_directories(GPlatformRuntimeAudioSourceTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Workstation/include")
     target_compile_definitions(GPlatformRuntimeAudioSourceTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeAudioSourceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformRuntimeAudioSourceTests PRIVATE GPlatformRuntime)
