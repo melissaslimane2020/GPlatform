@@ -7,6 +7,8 @@ target_include_directories(GPlatformViewport3D
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/MeshEditing/GeometryCore/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
         # Gameplay camera components are owned by Level 3 SystemScheduler.
         # Consume that lower-level contract directly; Level 5 must not link Level 6 Runtime.
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include"
@@ -18,6 +20,7 @@ target_link_libraries(GPlatformViewport3D
         GPlatformD3D11RenderCore
         GPlatformModelRendering
         GPlatformGeometryUndoRedo
+        GPlatformRuntime
         d3d11 dxgi d3dcompiler windowscodecs user32 gdi32
 )
 
