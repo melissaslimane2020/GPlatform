@@ -90,10 +90,11 @@ add_library(Engine STATIC
  ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginRegistry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/DynamicLibrary.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginSecurity.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginManager.cpp)
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
-target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/TracingProfiling/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads
  $<BUILD_INTERFACE:GPlatformDiagnostics>
  $<INSTALL_INTERFACE:GPlatform::Diagnostics>
+ $<BUILD_INTERFACE:GPlatformLevel1TracingProfiling>
  PRIVATE ${CMAKE_DL_LIBS})
 if(ENGINE_HAS_GPLATFORM_CONFIGURATION)
  target_sources(Engine PRIVATE src/Configuration/GPlatformConfigurationAdapter.cpp)
