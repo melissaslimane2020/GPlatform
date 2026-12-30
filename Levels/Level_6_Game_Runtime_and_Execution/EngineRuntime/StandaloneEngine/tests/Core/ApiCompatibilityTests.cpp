@@ -26,7 +26,7 @@ void integration() {
                                          {provider.major, provider.minor + 1, 0}};
     assert(evaluate_engine_api_compatibility(provider, consumer) == EngineApiCompatibility::Compatible);
 }
-void concurrency() {
+void runConcurrencyTest() {
     std::atomic<std::uint64_t> accepted{0};
     std::vector<std::thread> threads;
     for (int t=0; t<8; ++t) threads.emplace_back([&] {
@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     const std::string mode=argv[1];
     if(mode=="unit") unit();
     else if(mode=="integration") integration();
-    else if(mode=="concurrency") concurrency();
+    else if(mode=="concurrency") runConcurrencyTest();
     else if(mode=="stress") stress();
     else if(mode=="recovery") recovery();
     else if(mode=="security") security();
