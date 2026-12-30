@@ -3,6 +3,7 @@
 #include "GPlatform/Diagnostics/Tracing/Tracer.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <thread>
