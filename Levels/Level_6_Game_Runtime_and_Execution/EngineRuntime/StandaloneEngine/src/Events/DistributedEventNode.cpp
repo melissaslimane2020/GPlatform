@@ -369,27 +369,33 @@ namespace Engine
             if (getaddrinfo(host.c_str(), service.c_str(), &hints, &addresses) != 0) return false;
 
             bool sent = false;
+            const auto attempts = std::min<std::size_t>(config.retry_count, 8) + 1;
+            for (std::size_t attempt = 0; attempt < attempts && !sent; ++attempt)
             {
-                std::scoped_lock lock(socketMutex);
-                if (socket != InvalidSocket)
                 {
-                    for (auto* address = addresses; address; address = address->ai_next)
+                    std::scoped_lock lock(socketMutex);
+                    if (socket != InvalidSocket)
                     {
-#ifdef _WIN32
-                        const int result = sendto(socket, reinterpret_cast<const char*>(packet.data()),
-                            static_cast<int>(packet.size()), 0, address->ai_addr,
-                            static_cast<int>(address->ai_addrlen));
-#else
-                        const auto result = sendto(socket, packet.data(), packet.size(), 0,
-                            address->ai_addr, static_cast<socklen_t>(address->ai_addrlen));
-#endif
-                        if (result == static_cast<decltype(result)>(packet.size()))
+                        for (auto* address = addresses; address; address = address->ai_next)
                         {
-                            sent = true;
-                            break;
+#ifdef _WIN32
+                            const int result = sendto(socket, reinterpret_cast<const char*>(packet.data()),
+                                static_cast<int>(packet.size()), 0, address->ai_addr,
+                                static_cast<int>(address->ai_addrlen));
+#else
+                            const auto result = sendto(socket, packet.data(), packet.size(), 0,
+                                address->ai_addr, static_cast<socklen_t>(address->ai_addrlen));
+#endif
+                            if (result == static_cast<decltype(result)>(packet.size()))
+                            {
+                                sent = true;
+                                break;
+                            }
                         }
                     }
                 }
+                if (!sent && attempt + 1 < attempts)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
             freeaddrinfo(addresses);
             return sent;
