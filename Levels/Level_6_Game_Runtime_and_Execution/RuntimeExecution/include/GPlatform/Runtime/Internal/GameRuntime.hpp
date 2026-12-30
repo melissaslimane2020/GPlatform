@@ -120,7 +120,8 @@ namespace GPlatform::Runtime
             m_audio.StopAll();
             
             ++m_assetRevision;
-            m_assets = std::move(candidateAssets);
+            if (!m_assets.ReplaceContentsFrom(std::move(candidateAssets)))
+                return Fail("Project asset registry could not be committed.");
             m_project = std::move(candidateProject);
             m_loadedScene = std::move(candidateScene);
             m_loadedScene->world.SetEventBus(&m_events);
