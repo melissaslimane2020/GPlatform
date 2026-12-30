@@ -2,7 +2,7 @@
 
 namespace GPlatform::Renderer::Shaders
 {
-inline constexpr char PBRVertexShaderSource[] = R"GPLATFORM_PBR_VERTEX(
-@GPLATFORM_PBR_VERTEX_SHADER_SOURCE@
-)GPLATFORM_PBR_VERTEX";
+inline constexpr char PBRVertexShaderSource[] = R"GP_PBR_VERTEX(
+@GP_PBR_VERTEX_SHADER_SOURCE@
+)GP_PBR_VERTEX";
 }
