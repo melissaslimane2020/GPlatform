@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
 #include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"

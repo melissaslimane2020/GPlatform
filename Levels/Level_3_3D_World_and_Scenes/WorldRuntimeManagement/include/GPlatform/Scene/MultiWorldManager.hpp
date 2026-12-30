@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Scene/WorldLifecycleManager.hpp"
 #include "GPlatform/Scene/WorldRuntimeIsolation.hpp"
 
