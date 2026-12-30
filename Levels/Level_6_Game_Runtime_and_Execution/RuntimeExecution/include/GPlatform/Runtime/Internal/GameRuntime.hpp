@@ -9,6 +9,7 @@
 #include "GPlatform/Project/ProjectManager.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Transform/TransformSystem.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -491,6 +492,7 @@ namespace GPlatform::Runtime
 
         void SynchronizeRuntimeAudioSources(Scene::World& world, double frameDeltaSeconds)
         {
+            Transform::TransformSystem transformSystem(world);
             const float safeDeltaSeconds = std::isfinite(frameDeltaSeconds) &&
                 frameDeltaSeconds > 1.0e-6 ? static_cast<float>(frameDeltaSeconds) : 0.0f;
             if (!m_audio.IsInitialized())
@@ -521,8 +523,8 @@ namespace GPlatform::Runtime
                     const auto handle = world.GetHandle(entityId);
                     if (!handle) return;
 
-                    Scene::WorldTransform worldTransform;
-                    const bool hasTransform = world.GetWorldTransform(entityId, worldTransform);
+                    Transform::WorldTransform worldTransform;
+                    const bool hasTransform = transformSystem.GetWorld(entityId, worldTransform);
                     for (auto sourceIt = component.sources.begin(); sourceIt != component.sources.end(); ++sourceIt)
                     {
                         const auto& source = *sourceIt;
@@ -695,7 +697,7 @@ namespace GPlatform::Runtime
         }
 
         static std::array<float, 3> RuntimeAudioWorldPosition(
-            const Scene::WorldTransform& transform, bool hasTransform,
+            const Transform::WorldTransform& transform, bool hasTransform,
             const std::array<float, 3>& localPosition) noexcept
         {
             if (!hasTransform) return localPosition;
@@ -708,7 +710,7 @@ namespace GPlatform::Runtime
         }
 
         static std::array<float, 3> RuntimeAudioWorldDirection(
-            const Scene::WorldTransform& transform, bool hasTransform) noexcept
+            const Transform::WorldTransform& transform, bool hasTransform) noexcept
         {
             if (!hasTransform) return {0.0f, 0.0f, -1.0f};
             const auto& m = transform.matrix;
