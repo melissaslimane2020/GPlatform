@@ -26,7 +26,6 @@ TraceId TraceId::Generate() {
     out << std::hex << std::setfill('0') << std::setw(16) << (ticks ^ thread) << std::setw(16) << serial;
     return TraceId{out.str()};
 }
-Tracer::Tracer(std::size_t capacity) : capacity_((std::min)((std::max)(std::size_t{1}, capacity), std::size_t{65536})) { spans_.reserve(capacity_); }
 std::shared_ptr<Span> Tracer::StartSpan(std::string name, const TraceContext* parent) {
     auto span = std::make_shared<Span>();
     span->context.traceId = parent && !parent->traceId.Empty() ? parent->traceId : TraceId::Generate();
