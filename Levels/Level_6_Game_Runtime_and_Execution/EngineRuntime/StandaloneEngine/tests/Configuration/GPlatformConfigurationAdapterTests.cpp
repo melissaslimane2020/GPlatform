@@ -3,6 +3,7 @@
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
 #include <filesystem>
+using namespace Engine;
 using namespace GPlatform::Configuration;
 int main(){
  ConfigurationService service;ConfigurationContext context;context.organization="engine-org";context.tenant="engine-tenant";assert(service.SetContext(context));
