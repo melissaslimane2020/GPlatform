@@ -152,7 +152,7 @@ int main()
     const auto* loadedActorKind = loaded.world.GetComponent<GPlatform::Scene::ActorKindComponent>(savedChild);
     Require(loadedActorKind && loadedActorKind->kind == GPlatform::Scene::ActorKind::Animal);
     GPlatform::Transform::TransformSystem loadedTransforms(loaded.world);
-    Require(loadedTransforms.Ensure(savedChild));
+    Require(loadedTransforms.Ensure(savedRoot) && loadedTransforms.Ensure(savedChild));
     Require(loadedTransforms.GetWorld(savedChild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 4.0f) < 0.0001f);
     Require(std::fabs(worldTransform.matrix[7] - 5.0f) < 0.0001f);
