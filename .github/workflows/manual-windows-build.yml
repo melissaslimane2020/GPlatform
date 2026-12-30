@@ -62,7 +62,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
-            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}
+            ${{ runner.temp }}/gplatform-vcpkg
           key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Validate restored CMake configure state
@@ -73,8 +73,7 @@ jobs:
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
           $stateFile = Join-Path $buildDir ".gplatform-configure-state.txt"
           $cacheFile = Join-Path $buildDir "CMakeCache.txt"
-          $configurationHash = (Get-FileHash "vcpkg-configuration.json" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg-$configurationHash"
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg"
           $toolchain = Join-Path $vcpkgRoot "scripts/buildsystems/vcpkg.cmake"
           $configuration = Get-Content "vcpkg-configuration.json" -Raw | ConvertFrom-Json
           $baseline = $configuration.'default-registry'.baseline
@@ -154,8 +153,7 @@ jobs:
           # Do not reuse the runner image's preinstalled C:/vcpkg checkout.
           # It may not contain the exact commit pinned by this repository.
           # Create a clean SHA-1 checkout at the exact manifest baseline.
-          $configurationHash = (Get-FileHash "vcpkg-configuration.json" -Algorithm SHA256).Hash.ToLowerInvariant()
-          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg-$configurationHash"
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg"
           if (Test-Path $vcpkgRoot) {
             Remove-Item -LiteralPath $vcpkgRoot -Recurse -Force
           }
@@ -265,7 +263,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
-            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}
+            ${{ runner.temp }}/gplatform-vcpkg
           key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Build with verbose MSBuild diagnostics
