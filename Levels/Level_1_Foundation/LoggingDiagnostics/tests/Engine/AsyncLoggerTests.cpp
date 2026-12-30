@@ -1,6 +1,7 @@
 #include "GPlatform/Diagnostics/Logging/Logger.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
