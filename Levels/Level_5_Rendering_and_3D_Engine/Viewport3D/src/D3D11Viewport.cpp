@@ -613,7 +613,11 @@ namespace GPlatform::Renderer
             return false;
         Transform::TransformSystem transformSystem(m_sceneForPicking->world);
         Transform::WorldTransform worldTransform{};
-        if (!transformSystem.GetWorld(m_selectedSceneEntity, worldTransform)) return false;
+        try
+        {
+            if (!transformSystem.GetWorld(m_selectedSceneEntity, worldTransform)) return false;
+        }
+        catch (...) { return false; }
         const XMMATRIX world = XMMatrixSet(
             worldTransform.matrix[0], worldTransform.matrix[1], worldTransform.matrix[2], worldTransform.matrix[3],
             worldTransform.matrix[4], worldTransform.matrix[5], worldTransform.matrix[6], worldTransform.matrix[7],
@@ -669,7 +673,11 @@ namespace GPlatform::Renderer
         {
             if (!entity.enabled) continue;
             Transform::WorldTransform transform{};
-            if (!transformSystem.GetWorld(entity.id, transform)) continue;
+            try
+            {
+                if (!transformSystem.GetWorld(entity.id, transform)) continue;
+            }
+            catch (...) { continue; }
             const auto& m = transform.matrix;
             const float sx = std::sqrt(m[0]*m[0] + m[4]*m[4] + m[8]*m[8]);
             const float sy = std::sqrt(m[1]*m[1] + m[5]*m[5] + m[9]*m[9]);
@@ -1019,8 +1027,10 @@ namespace GPlatform::Renderer
         {
             Transform::TransformSystem transformSystem(m_sceneForPicking->world);
             Transform::WorldTransform worldTransform{};
-            if (transformSystem.GetWorld(m_selectedSceneEntity, worldTransform))
+            try
             {
+                if (transformSystem.GetWorld(m_selectedSceneEntity, worldTransform))
+                {
                 const XMMATRIX world = XMMatrixSet(
                     worldTransform.matrix[0], worldTransform.matrix[1], worldTransform.matrix[2], worldTransform.matrix[3],
                     worldTransform.matrix[4], worldTransform.matrix[5], worldTransform.matrix[6], worldTransform.matrix[7],
@@ -1054,7 +1064,9 @@ namespace GPlatform::Renderer
                     m_core.Context()->IASetIndexBuffer(nullptr,DXGI_FORMAT_R16_UINT,0);
                     m_core.Context()->Draw(6,0);
                 }
+                }
             }
+            catch (...) { /* Picking overlay is optional when transform evaluation fails. */ }
         }
     }
 
