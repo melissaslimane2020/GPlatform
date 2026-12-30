@@ -42,7 +42,7 @@ int main()
         theme.Metrics().buttonCornerRadius != 9 ||
         theme.Metrics().borderThickness != 2) return 7;
 
-    ThemeTokenRegistry exportedTokens;
+    GPlatform::Editor::ThemeTokenRegistry exportedTokens;
     if (!theme.ExportTokens(exportedTokens) || !exportedTokens.Validate()) return 53;
     if (!exportedTokens.SetColor("color.accent", RGB(1, 2, 3)) ||
         !exportedTokens.SetMetric("metric.margin", 16) ||
