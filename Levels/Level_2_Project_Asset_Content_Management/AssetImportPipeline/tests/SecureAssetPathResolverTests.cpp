@@ -39,6 +39,7 @@ void WriteFile(const std::filesystem::path& path,const std::string& data){
 }
 int main(){
  using namespace GPlatform::Project::AssetImport;
+ using namespace GPlatform::Project;
  TemporaryDirectory temp; const auto root=temp.Path();
  WriteFile(root/"Assets"/"Models"/"mesh.obj","v 0 0 0\n");
  WriteFile(root/"Assets"/"Models"/"triangle.obj",
