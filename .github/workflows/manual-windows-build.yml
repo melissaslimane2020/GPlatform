@@ -112,6 +112,62 @@ jobs:
           & (Join-Path $vcpkgRoot "vcpkg.exe") version 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/vcpkg-version.txt"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg is not operational." }
 
+      - name: Restore last successful CMake configure state
+        id: restore_configure_cache
+        if: steps.setup_vcpkg.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}/installed
+          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-
+
+      - name: Validate restored CMake configure state
+        id: validate_configure_cache
+        if: steps.restore_configure_cache.outputs.cache-hit == 'true' || steps.restore_configure_cache.outputs.cache-matched-key != ''
+        shell: pwsh
+        run: |
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\\windows-msvc-full"
+          $stateFile = Join-Path $buildDir ".gplatform-configure-state.txt"
+          $cacheFile = Join-Path $buildDir "CMakeCache.txt"
+          $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
+          $expectedWarnings = if ("${{ inputs.warnings_as_errors }}" -eq "true") { "ON" } else { "OFF" }
+          $valid = (Test-Path $stateFile -PathType Leaf) -and (Test-Path $cacheFile -PathType Leaf) -and
+            (Test-Path (Join-Path $env:VCPKG_ROOT "installed/x64-windows-static") -PathType Container)
+          if ($valid) {
+            $state = Get-Content $stateFile
+            $cache = Get-Content $cacheFile -Raw
+            $expected = @(
+              "commit=$env:GITHUB_SHA"
+              "configuration=${{ inputs.configuration }}"
+              "warnings_as_errors=$expectedWarnings"
+              "workspace=$env:GITHUB_WORKSPACE"
+              "toolchain=$toolchain"
+              "triplet=x64-windows-static"
+            )
+            foreach ($line in $expected) {
+              if ($state -notcontains $line) { $valid = $false; break }
+            }
+            foreach ($entry in @(
+              "CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022"
+              "CMAKE_HOME_DIRECTORY:INTERNAL=$env:GITHUB_WORKSPACE"
+              "CMAKE_TOOLCHAIN_FILE:FILEPATH=$toolchain"
+              "VCPKG_TARGET_TRIPLET:STRING=x64-windows-static"
+              "GPLATFORM_BUILD_TESTS:BOOL=ON"
+              "GPLATFORM_ENABLE_WARNINGS_AS_ERRORS:BOOL=$expectedWarnings"
+            )) {
+              if (-not $cache.Contains($entry)) { $valid = $false; break }
+            }
+          }
+          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($valid) {
+            Write-Host "A matching successful CMake configure and its vcpkg installed dependencies were restored. Configure will be skipped."
+          } else {
+            Write-Host "No complete, compatible configure cache was restored. CMake will configure normally."
+          }
+
       - name: Prepare diagnostics
         if: always()
         shell: pwsh
@@ -154,6 +210,7 @@ jobs:
 
       - name: Configure CMake
         id: configure
+        if: steps.validate_configure_cache.outputs.valid != 'true'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -166,6 +223,24 @@ jobs:
           $code = $LASTEXITCODE
           "Configure exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           if ($code -ne 0) { exit $code }
+          @(
+            "commit=$env:GITHUB_SHA"
+            "configuration=${{ inputs.configuration }}"
+            "warnings_as_errors=$warnings"
+            "workspace=$env:GITHUB_WORKSPACE"
+            "toolchain=$toolchain"
+            "triplet=x64-windows-static"
+          ) | Set-Content (Join-Path $buildDir ".gplatform-configure-state.txt")
+
+      - name: Save successful CMake configure state
+        id: save_configure_cache
+        if: steps.configure.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}/installed
+          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-${{ github.run_id }}
 
       - name: Build with verbose MSBuild diagnostics
         id: build
@@ -182,7 +257,7 @@ jobs:
 
       - name: Run CTest suite
         id: tests
-        if: steps.configure.outcome == 'success' && steps.build.outcome == 'success'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && steps.build.outcome == 'success'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -217,7 +292,7 @@ jobs:
 
       - name: Create self-contained portable package
         id: package
-        if: steps.configure.outcome == 'success' && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -338,7 +413,7 @@ jobs:
           compression-level: 6
 
       - name: Fail visibly if checkout, configure, build, packaging, or upload failed
-        if: always() && (steps.checkout.outcome != 'success' || steps.verify_git_format.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || steps.configure.outcome != 'success' || steps.build.outcome != 'success' || steps.tests.outcome != 'success' || steps.package.outcome == 'failure' || steps.upload.outcome == 'failure')
+        if: always() && (steps.checkout.outcome != 'success' || steps.verify_git_format.outcome != 'success' || steps.setup_msbuild.outcome == 'failure' || (steps.configure.outcome != 'success' && steps.validate_configure_cache.outputs.valid != 'true') || steps.build.outcome != 'success' || steps.tests.outcome != 'success' || steps.package.outcome == 'failure' || steps.upload.outcome == 'failure')
         shell: pwsh
         run: |
           Write-Error "Build pipeline failed. Checkout: ${{ steps.checkout.outcome }}; Visual Studio setup: ${{ steps.setup_msbuild.outcome }}; Configure: ${{ steps.configure.outcome }}; Build: ${{ steps.build.outcome }}; Tests: ${{ steps.tests.outcome }}; Package: ${{ steps.package.outcome }}; Upload: ${{ steps.upload.outcome }}. Download GPlatform-build-diagnostics."
