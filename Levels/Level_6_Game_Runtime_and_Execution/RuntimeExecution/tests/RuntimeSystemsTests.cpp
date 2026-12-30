@@ -1,7 +1,6 @@
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include "GPlatform/Scene/SceneSerializer.hpp"
-#include "GPlatform/Scene/TransformComponent.hpp"
-#include "GPlatform/Transform/TransformComponent.hpp"
+#include "GPlatform/Transform/TransformSystem.hpp"
 #include "GPlatform/Input/InputSystem.hpp"
 #include "GPlatform/Runtime/FixedTimestepLoop.hpp"
 #include "GPlatform/Runtime/GameSessionController.hpp"
@@ -113,8 +112,9 @@ int main()
     childTransform->position[0] = 1.0f;
     childTransform->position[1] = 2.0f;
     grandchildTransform->position[2] = 3.0f;
-    WorldTransform worldTransform;
-    Require(hierarchy.GetWorldTransform(grandchild, worldTransform));
+    GPlatform::Transform::TransformSystem hierarchyTransforms(hierarchy);
+    GPlatform::Transform::WorldTransform worldTransform;
+    Require(hierarchyTransforms.GetWorld(grandchild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 8.0f) < 0.0001f);
     Require(std::fabs(worldTransform.matrix[7] - 2.0f) < 0.0001f);
     Require(std::fabs(worldTransform.matrix[11] - 3.0f) < 0.0001f);
@@ -149,7 +149,8 @@ int main()
     Require(loaded.world.GetChildren(savedRoot).size() == 1);
     const auto* loadedActorKind = loaded.world.GetComponent<GPlatform::Scene::ActorKindComponent>(savedChild);
     Require(loadedActorKind && loadedActorKind->kind == GPlatform::Scene::ActorKind::Animal);
-    Require(loaded.world.GetWorldTransform(savedChild, worldTransform));
+    GPlatform::Transform::TransformSystem loadedTransforms(loaded.world);
+    Require(loadedTransforms.GetWorld(savedChild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 4.0f) < 0.0001f);
     Require(std::fabs(worldTransform.matrix[7] - 5.0f) < 0.0001f);
 
