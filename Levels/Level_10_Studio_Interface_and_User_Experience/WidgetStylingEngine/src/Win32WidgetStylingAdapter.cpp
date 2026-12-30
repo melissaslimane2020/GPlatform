@@ -520,10 +520,16 @@ namespace GPlatform::Editor
         else if ((draw->uItemState & CDIS_HOT) != 0) state = WidgetVisualState::Hover;
         else if ((draw->uItemState & CDIS_FOCUS) != 0) state = WidgetVisualState::Focus;
         const auto resolved = Resolve(notification->hwndFrom, resolver, state);
-        auto* mutableDraw = const_cast<NMCUSTOMDRAW*>(draw);
-        mutableDraw->clrText = resolved.foreground != CLR_INVALID ? resolved.foreground : StateForeground(m_palette, state);
-        mutableDraw->clrTextBk = resolved.background != CLR_INVALID ? resolved.background :
-            (state == WidgetVisualState::Selected ? m_palette.selectionBackground : StateBackground(m_palette, state));
+        const COLORREF foreground = resolved.foreground != CLR_INVALID
+            ? resolved.foreground : StateForeground(m_palette, state);
+        const COLORREF background = resolved.background != CLR_INVALID
+            ? resolved.background
+            : (state == WidgetVisualState::Selected
+                ? m_palette.selectionBackground : StateBackground(m_palette, state));
+        // NMCUSTOMDRAW exposes an HDC, not clrText/clrTextBk fields. Apply
+        // the resolved colors to that device context for this paint stage.
+        SetTextColor(draw->hdc, foreground);
+        SetBkColor(draw->hdc, background);
         return CDRF_DODEFAULT;
     }
 }
