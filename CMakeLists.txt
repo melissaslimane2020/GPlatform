@@ -214,6 +214,10 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeBuild)
 # Canonical public runtime and world contracts are provided by their owning levels.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution)
+# Runtime audio spatialization consumes the Level 3 world-transform implementation.
+target_sources(GPlatformRuntime PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/src/TransformSystem.cpp"
+)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution)
 # Localization runtime is shared by games, Studio, and engine tools.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/LocalizationRuntime)
