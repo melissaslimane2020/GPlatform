@@ -101,7 +101,7 @@ namespace Engine
         std::atomic<bool> active{false};
         std::atomic<std::uint16_t> boundPort{0};
         Socket socket = InvalidSocket;
-        std::thread receiver;
+        std::vector<std::thread> receivers;
         std::mutex socketMutex;
         std::mutex handlersMutex;
         std::unordered_map<std::string, std::vector<Handler>> handlers;
@@ -114,7 +114,7 @@ namespace Engine
         {
             if (active.load(std::memory_order_acquire)) return true;
             if (!ValidText(config.node_id, 128) || !ValidText(config.cluster_id, 128) ||
-                !ValidText(config.bind_address, 64) || config.max_peers == 0 ||
+                !ValidText(config.bind_address, 64) || config.worker_count == 0 || config.max_peers == 0 ||
                 config.queue_capacity == 0 || config.max_message_bytes == 0 ||
                 config.timeout.count() <= 0)
                 return false;
@@ -194,7 +194,10 @@ namespace Engine
             active.store(true, std::memory_order_release);
             try
             {
-                receiver = std::thread([this] { ReceiveLoop(); });
+                const auto workerCount = std::min<std::size_t>(config.worker_count, 8);
+                receivers.reserve(workerCount);
+                for (std::size_t worker = 0; worker < workerCount; ++worker)
+                    receivers.emplace_back([this] { ReceiveLoop(); });
             }
             catch (...)
             {
@@ -204,6 +207,9 @@ namespace Engine
                     CloseSocket(socket);
                     socket = InvalidSocket;
                 }
+                for (auto& worker : receivers)
+                    if (worker.joinable()) worker.join();
+                receivers.clear();
                 boundPort.store(0, std::memory_order_release);
 #ifdef _WIN32
                 WSACleanup();
@@ -215,17 +221,29 @@ namespace Engine
 
         void Stop() noexcept
         {
-            if (!active.exchange(false, std::memory_order_acq_rel)) return;
+            const bool wasActive = active.exchange(false, std::memory_order_acq_rel);
+            if (wasActive)
             {
                 std::scoped_lock lock(socketMutex);
                 CloseSocket(socket);
                 socket = InvalidSocket;
             }
-            if (receiver.joinable() && receiver.get_id() != std::this_thread::get_id())
-                receiver.join();
+            bool calledFromWorker = false;
+            for (auto& worker : receivers)
+            {
+                if (!worker.joinable()) continue;
+                if (worker.get_id() == std::this_thread::get_id())
+                {
+                    calledFromWorker = true;
+                    continue;
+                }
+                worker.join();
+            }
+            if (calledFromWorker) return;
+            receivers.clear();
             boundPort.store(0, std::memory_order_release);
 #ifdef _WIN32
-            WSACleanup();
+            if (wasActive) WSACleanup();
 #endif
         }
 
