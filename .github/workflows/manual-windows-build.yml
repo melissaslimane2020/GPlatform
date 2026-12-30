@@ -128,7 +128,7 @@ jobs:
         if: steps.restore_configure_cache.outputs.cache-hit == 'true'
         shell: pwsh
         run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\\windows-msvc-full"
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
           $stateFile = Join-Path $buildDir ".gplatform-configure-state.txt"
           $cacheFile = Join-Path $buildDir "CMakeCache.txt"
           $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
@@ -137,7 +137,7 @@ jobs:
             (Test-Path (Join-Path $env:VCPKG_ROOT "installed/x64-windows-static") -PathType Container)
           if ($valid) {
             $state = Get-Content $stateFile
-            $cache = Get-Content $cacheFile -Raw
+            $cacheLines = Get-Content $cacheFile
             $expected = @(
               "commit=$env:GITHUB_SHA"
               "configuration=${{ inputs.configuration }}"
@@ -155,9 +155,20 @@ jobs:
               "GPLATFORM_BUILD_TESTS:BOOL=ON"
               "GPLATFORM_ENABLE_WARNINGS_AS_ERRORS:BOOL=$expectedWarnings"
             )) {
-              if (-not $cache.Contains($entry)) { $valid = $false; break }
+              if ($cacheLines -notcontains $entry) { $valid = $false; break }
             }
-            $homeMatch = [regex]::Match($cache, '(?m)^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)
+            $homeLine = $cacheLines | Where-Object { $_ -like "CMAKE_HOME_DIRECTORY:*" } | Select-Object -First 1
+            $toolchainLine = $cacheLines | Where-Object { $_ -like "CMAKE_TOOLCHAIN_FILE:*" } | Select-Object -First 1
+            if (-not $homeLine -or -not $toolchainLine) {
+              $valid = $false
+            } else {
+              $cachedHome = ($homeLine -split "=", 2)[1]
+              $cachedToolchain = ($toolchainLine -split "=", 2)[1]
+              if ([IO.Path]::GetFullPath($cachedHome).TrimEnd('\','/') -ine [IO.Path]::GetFullPath($env:GITHUB_WORKSPACE).TrimEnd('\','/') -or
+                  [IO.Path]::GetFullPath($cachedToolchain).TrimEnd('\','/') -ine [IO.Path]::GetFullPath($toolchain).TrimEnd('\','/')) {
+                $valid = $false
+              }
+            }
           }
           "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           if ($valid) {
@@ -238,7 +249,7 @@ jobs:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
             ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}/installed
-          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}-${{ github.run_id }}
+          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Build with verbose MSBuild diagnostics
         id: build
