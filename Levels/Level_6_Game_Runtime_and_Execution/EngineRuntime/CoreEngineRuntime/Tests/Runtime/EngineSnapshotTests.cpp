@@ -45,7 +45,7 @@ void integration(){
  assert(restored->tick_count()==25&&target->value==35);assert(restored->start());assert(restored->tick());assert(target->value==36);
  original->shutdown();restored->shutdown();std::filesystem::remove(path);
 }
-void concurrency(){
+void runConcurrencyTest(){
  std::atomic<int> completed{};std::vector<std::thread> threads;
  for(int i=0;i<8;++i)threads.emplace_back([&,i]{Stateful* p{};auto e=make_runtime(static_cast<std::uint64_t>(i),p);assert(e->start());for(int n=0;n<500;++n)assert(e->tick());auto s=e->capture_snapshot();assert(s&&s.value().tick_count==500);auto b=EngineSnapshotCodec::encode(s.value());assert(b&&EngineSnapshotCodec::decode(b.value()));++completed;e->shutdown();});
  for(auto& t:threads)t.join();assert(completed==8);
@@ -80,4 +80,4 @@ void security(){
  auto future=s;future.version=EngineRuntimeSnapshot::CurrentVersion+1;assert(!EngineSnapshotCodec::encode(future));
  Stateful* p{};auto e=make_runtime(0,p);auto mismatch=s;mismatch.subsystems[0].name="attacker";assert(!e->restore_snapshot(mismatch));e->shutdown();
 }
-int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")concurrency();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine snapshot "<<m<<" passed\n";}
+int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")runConcurrencyTest();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine snapshot "<<m<<" passed\n";}
