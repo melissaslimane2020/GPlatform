@@ -1,5 +1,5 @@
 #pragma once
-#include "GPlatform/Events/EventBus.hpp"
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Project/AssetReference.hpp"
 #include <array>
 #include <algorithm>
