@@ -24,9 +24,10 @@ namespace Engine
         std::chrono::milliseconds timeout{1000};
     };
 
-    // UDP event transport used by the Engine diagnostics compatibility layer.
-    // Messages are cluster-scoped, length-bounded and integrity checked. This
-    // transport does not claim peer authentication; authenticated production
+    // Best-effort UDP transport used by the Engine diagnostics compatibility layer.
+    // Frames are cluster-scoped, length-bounded and carry a non-cryptographic
+    // corruption-detection checksum. Retries cover local send failures only.
+    // This transport does not claim peer authentication; authenticated production
     // delivery is provided by the Level 1 EventBus distributed transport.
     class DistributedEventNode final
     {
