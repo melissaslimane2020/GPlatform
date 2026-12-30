@@ -15,5 +15,7 @@
     target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformDiagnostics)
     target_include_directories(GPlatformRuntimeDiagnosticsTests PRIVATE
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/include>"
+        "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem/Public>"
+        "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include>"
     )
     add_test(NAME GPlatform.RuntimeDiagnostics COMMAND GPlatformRuntimeDiagnosticsTests)
