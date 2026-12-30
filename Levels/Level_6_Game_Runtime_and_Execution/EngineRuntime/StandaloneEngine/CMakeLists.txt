@@ -199,6 +199,8 @@ if(ENGINE_BUILD_TESTS)
  add_test(NAME engine_platform_capabilities_failure_recovery COMMAND engine_platform_capabilities_tests recovery)
  add_test(NAME engine_platform_capabilities_security COMMAND engine_platform_capabilities_tests security)
  add_executable(engine_resource_governance_tests ../../../Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp)
+ target_include_directories(engine_resource_governance_tests PRIVATE
+  "${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime/Public")
  target_link_libraries(engine_resource_governance_tests PRIVATE Engine::Engine)
  add_test(NAME engine_resource_governance_unit COMMAND engine_resource_governance_tests unit)
  add_test(NAME engine_resource_governance_integration COMMAND engine_resource_governance_tests integration)
