@@ -4,7 +4,7 @@
 #include "GPlatform/Renderer/ResourceRuntimeCache.hpp"
 #include "GPlatform/Renderer/SnapshotAssetDependencyGraph.hpp"
 #include "GPlatform/Renderer/SnapshotAssetLoader.hpp"
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 
 #include <algorithm>
 #include <cstdint>
