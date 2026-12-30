@@ -438,7 +438,7 @@ namespace GPlatform::Scene
 
     SceneCommandReport SceneCommandProcessor::ApplyAuthorized(
         const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
-        const CommandPermissionContext& permission, Core::LinearArena* scratchMemory,
+        const CommandPermissionContext& permission, Engine::LinearArena* scratchMemory,
         const std::atomic_bool* cancellation)
     {
         std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
@@ -505,12 +505,12 @@ namespace GPlatform::Scene
 
     SceneCommandReport SceneCommandProcessor::Apply(
         const std::wstring& instructions, Scene& scene, const EntityId selectedEntity,
-        Core::LinearArena* scratchMemory, const std::atomic_bool* cancellation)
+        Engine::LinearArena* scratchMemory, const std::atomic_bool* cancellation)
     {
         std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
-        std::unique_ptr<Core::LinearArena> ownedScratch;
-        if (!scratchMemory) ownedScratch = std::make_unique<Core::LinearArena>(64 * 1024);
-        Core::LinearArena& scratch = scratchMemory ? *scratchMemory : *ownedScratch;
+        std::unique_ptr<Engine::LinearArena> ownedScratch;
+        if (!scratchMemory) ownedScratch = std::make_unique<Engine::LinearArena>(64 * 1024);
+        Engine::LinearArena& scratch = scratchMemory ? *scratchMemory : *ownedScratch;
 
         SceneCommandReport report{};
         report.selectedEntity = selectedEntity;
@@ -706,7 +706,7 @@ namespace GPlatform::Scene
 
     SceneCommandReport SceneCommandProcessor::Apply(
         const std::wstring& instructions, Scene& scene,
-        const EntityTargetQuery& target, Core::LinearArena* scratchMemory,
+        const EntityTargetQuery& target, Engine::LinearArena* scratchMemory,
         const std::atomic_bool* cancellation)
     {
         std::lock_guard<std::recursive_mutex> executionLock(CommandExecutionMutex(scene));
