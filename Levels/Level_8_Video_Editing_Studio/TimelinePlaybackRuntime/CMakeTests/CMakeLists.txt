@@ -12,10 +12,15 @@
         ${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/TimelinePlaybackRuntime/src/TimelinePlaybackRuntime.cpp
         ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/src/D3D11Viewport.cpp
     )
+    target_include_directories(GPlatformTimelinePlaybackIntegrationTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Viewport3D/include"
+    )
     target_compile_definitions(GPlatformTimelinePlaybackIntegrationTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformTimelinePlaybackIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     target_link_libraries(GPlatformTimelinePlaybackIntegrationTests PRIVATE
-        GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering
+        GPlatformRuntime GPlatformD3D11RenderCore GPlatformModelRendering GPlatformGeometryUndoRedo
         d3d11 dxgi d3dcompiler windowscodecs ole32 mfplat mfreadwrite mfuuid
     )
     add_test(NAME GPlatform.TimelinePlaybackIntegration COMMAND GPlatformTimelinePlaybackIntegrationTests)
