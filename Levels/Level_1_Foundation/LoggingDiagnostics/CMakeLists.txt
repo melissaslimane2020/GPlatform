@@ -88,8 +88,11 @@ configure_package_config_file(
     install(DIRECTORY include/GPlatform/Diagnostics DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform)
     install(FILES
         "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include/GPlatform/Diagnostics/Core/TracingProfilingApi.hpp"
-        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include/GPlatform/Diagnostics/Export/ChromeTraceExporter.hpp"
         DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Diagnostics/Core
+    )
+    install(FILES
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include/GPlatform/Diagnostics/Export/ChromeTraceExporter.hpp"
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/GPlatform/Diagnostics/Export
     )
     install(DIRECTORY integrations/include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     install(EXPORT GPlatformDiagnosticsTargets FILE GPlatformDiagnosticsTargets.cmake
