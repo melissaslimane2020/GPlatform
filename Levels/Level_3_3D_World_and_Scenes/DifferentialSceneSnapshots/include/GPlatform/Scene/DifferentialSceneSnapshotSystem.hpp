@@ -2,6 +2,7 @@
 
 #include "GPlatform/Scene/IncrementalWorldSerializer.hpp"
 #include "GPlatform/Scene/Scene.hpp"
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Scene/WorldHierarchyManager.hpp"
 
 #include <algorithm>
