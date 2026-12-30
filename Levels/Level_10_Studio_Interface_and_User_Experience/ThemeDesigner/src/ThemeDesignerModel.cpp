@@ -439,6 +439,18 @@ namespace GPlatform::Editor
             }
             return out.str();
         };
+        const auto describeStateEntry = [](const WidgetStylingEngine::Entry& entry)
+        {
+            std::ostringstream out;
+            out << "active=" << static_cast<unsigned>(entry.active);
+            for (std::size_t i = 0; i < entry.styles.size(); ++i)
+            {
+                const auto& patch = entry.styles[i];
+                out << ";state[" << i << "]=" << patch.background << ',' << patch.foreground
+                    << ',' << patch.border << ',' << patch.borderThickness << ',' << patch.cornerRadius;
+            }
+            return out.str();
+        };
         for (const auto& [key, entry] : current.widgetStates)
         {
             const auto found = m_saved.widgetStates.find(key);
