@@ -10,7 +10,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 #include <cassert>
 #include <cstdint>
 #include <filesystem>
