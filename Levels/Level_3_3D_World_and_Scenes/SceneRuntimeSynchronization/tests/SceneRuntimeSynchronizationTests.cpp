@@ -707,7 +707,7 @@ int main()
         boundaryProviderAttempts != 2 ||
         acceptedBoundary.consumers.size() != 1 ||
         !acceptedBoundary.consumers[0].initialized ||
-        acceptedBoundary.consumers[0].cursor != boundaryScene.world.GetChangeCursor() ||
+        acceptedBoundary.consumers[0].acknowledgedCursor != boundaryScene.world.GetChangeCursor() ||
         boundarySync.Stats().snapshotFailures != 1)
         return 60;
     if (!boundarySync.UnregisterFrom(boundaryScheduler)) return 61;
