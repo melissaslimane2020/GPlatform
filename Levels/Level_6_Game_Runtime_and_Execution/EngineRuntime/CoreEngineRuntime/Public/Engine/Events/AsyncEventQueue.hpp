@@ -27,7 +27,7 @@ namespace Engine
         [[nodiscard]] bool start() noexcept
         {
             std::scoped_lock lock(m_lifecycleMutex);
-            if (m_started) return m_running.load(std::memory_order_acquire);
+            if (m_started || m_stopped) return m_running.load(std::memory_order_acquire);
             m_running.store(true, std::memory_order_release);
             try { m_worker = std::thread([this] { Dispatch(); }); m_started = true; return true; }
             catch (...) { m_running.store(false, std::memory_order_release); (void)m_queue.Close(false); return false; }
@@ -50,6 +50,7 @@ namespace Engine
                 (void)m_queue.Close(true);
                 if (m_worker.joinable()) worker = std::move(m_worker);
                 m_started = false;
+                m_stopped = true;
             }
             if (worker.joinable()) worker.join();
         }
@@ -80,5 +81,6 @@ namespace Engine
         std::thread m_worker;
         std::atomic_bool m_running{false};
         bool m_started = false;
+        bool m_stopped = false;
     };
 }
