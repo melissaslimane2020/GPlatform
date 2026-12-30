@@ -516,7 +516,7 @@ namespace GPlatform::Runtime
             if (m_audioSyncFrame == 0) ++m_audioSyncFrame;
 
             world.ForEach<Scene::AudioSourceComponent>(
-                [this, &world, safeDeltaSeconds](Scene::EntityId entityId, Scene::AudioSourceComponent& component)
+                [this, &world, &transformSystem, safeDeltaSeconds](Scene::EntityId entityId, Scene::AudioSourceComponent& component)
                 {
                     const auto* entity = world.FindEntity(entityId);
                     if (!entity || !entity->enabled) return;
