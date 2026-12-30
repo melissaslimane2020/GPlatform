@@ -461,7 +461,7 @@ namespace GPlatform::Scene
         std::map<std::uint64_t, std::shared_ptr<RequestRecord>> m_requests;
         std::uint64_t m_nextRequestId = 1; // Protected by m_requestsMutex; zero means exhausted.
         bool m_accepting = true; // Protected by m_requestsMutex.
-        std::mutex m_pumpMutex;
+        mutable std::mutex m_pumpMutex;
         std::thread::id m_ownerThread{};
     };
 }
