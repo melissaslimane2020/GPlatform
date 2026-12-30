@@ -1,4 +1,5 @@
 #include "GPlatform/Scene/SceneSerializer.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <string>

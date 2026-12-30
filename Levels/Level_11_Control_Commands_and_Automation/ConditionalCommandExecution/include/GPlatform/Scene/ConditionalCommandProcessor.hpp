@@ -349,7 +349,11 @@ namespace GPlatform::Scene
                 if (end==std::wstring::npos) break;
                 start=end+1; ++line;
             }
-            if (!stack.empty()) fail(L"IF block is missing ENDIF.");
+            if (!stack.empty())
+            {
+                result.succeeded = false;
+                result.diagnostics.push_back({line, 1, L"IF block is missing ENDIF."});
+            }
             if (!result.succeeded) result.instructions.clear();
             return result;
         }

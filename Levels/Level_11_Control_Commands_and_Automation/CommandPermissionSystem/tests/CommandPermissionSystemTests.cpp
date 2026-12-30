@@ -1,6 +1,7 @@
 #include "GPlatform/Scene/CommandPermissionSystem.hpp"
 #include "GPlatform/Scene/DependencyGraphPermissionAdapter.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <cassert>
 #include <string>

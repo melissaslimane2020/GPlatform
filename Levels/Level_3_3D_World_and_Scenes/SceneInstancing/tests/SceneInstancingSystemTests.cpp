@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneInstancingSystem.hpp"
 #include "GPlatform/Scene/SceneManager.hpp"
+#include "GPlatform/Scene/TransformComponent.hpp"
 
 #include <cstdlib>
 #include <iostream>

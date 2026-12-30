@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GPlatform/Core/EventBus.hpp"
 #include "GPlatform/Scene/MultiWorldManager.hpp"
 
 #include <algorithm>
@@ -54,6 +55,7 @@ namespace GPlatform::Scene
     struct WorldTimeAdvanceResult
     {
         std::size_t fixedSteps = 0;
+        double acceptedDeltaSeconds = 0.0;
         double interpolationAlpha = 0.0;
         double droppedSeconds = 0.0;
     };
