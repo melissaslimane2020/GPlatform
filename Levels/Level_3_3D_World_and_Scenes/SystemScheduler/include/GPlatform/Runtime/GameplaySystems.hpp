@@ -3,6 +3,7 @@
 #include "GPlatform/Scene/SystemScheduler.hpp"
 #include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Transform/TransformSystem.hpp"
+#include "GPlatform/Input/InputSystem.hpp"
 
 #include <algorithm>
 #include <array>
