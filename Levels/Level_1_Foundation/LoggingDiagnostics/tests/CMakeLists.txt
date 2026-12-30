@@ -5,6 +5,8 @@ function(gplatform_diagnostics_test target source)
  set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 endfunction()
 gplatform_diagnostics_test(GPlatformDiagnosticsUnitTests Unit/DiagnosticsTests.cpp)
+target_include_directories(GPlatformDiagnosticsUnitTests BEFORE PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include")
 target_link_libraries(GPlatformDiagnosticsUnitTests PRIVATE GPlatformLevel1TracingProfiling)
 gplatform_diagnostics_test(GPlatformDiagnosticsObservabilityTests Unit/ObservabilityTests.cpp)
 target_link_libraries(GPlatformDiagnosticsObservabilityTests PRIVATE GPlatformLevel1TracingProfiling)
