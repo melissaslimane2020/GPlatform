@@ -69,6 +69,9 @@ endif()
 if(NOT TARGET GPlatformLevel1MemoryResources)
  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/MemoryResources" "${CMAKE_CURRENT_BINARY_DIR}/MemoryResources")
 endif()
+if(NOT TARGET GPlatformLevel1EventBus)
+ add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/EventBus" "${CMAKE_CURRENT_BINARY_DIR}/EventBus")
+endif()
 if(WIN32 OR ANDROID)
  if(NOT TARGET GPlatformConfiguration)
   add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../../Level_1_Foundation/Configuration" "${CMAKE_CURRENT_BINARY_DIR}/Configuration")
@@ -86,15 +89,18 @@ add_library(Engine STATIC
  src/Time/Clock.cpp
 
  src/Configuration/ConfigStore.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
+ src/Events/DistributedEventNode.cpp
+ ${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/src/Diagnostics/DistributedDiagnostics.cpp
  src/Serialization/BinaryArchive.cpp src/Serialization/SchemaRegistry.cpp src/Serialization/UniversalSerializer.cpp src/Recovery/CrashRecoveryStore.cpp
  ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginRegistry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/DynamicLibrary.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginSecurity.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginManager.cpp)
 add_library(Engine::Engine ALIAS Engine)
 target_compile_features(Engine PUBLIC cxx_std_20)
-target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/TracingProfiling/Engine/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_include_directories(Engine PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/TracingProfiling/Engine/include> $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/EventBus/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(Engine PUBLIC EngineMemory::EngineMemory Threads::Threads
  $<BUILD_INTERFACE:GPlatformDiagnostics>
  $<INSTALL_INTERFACE:GPlatform::Diagnostics>
  $<BUILD_INTERFACE:GPlatformLevel1TracingProfiling>
+ $<BUILD_INTERFACE:GPlatformLevel1EventBus>
  PRIVATE ${CMAKE_DL_LIBS})
 if(ENGINE_HAS_GPLATFORM_CONFIGURATION)
  target_sources(Engine PRIVATE src/Configuration/GPlatformConfigurationAdapter.cpp)
@@ -115,6 +121,7 @@ if(ENGINE_BUILD_TESTS)
  if(ENGINE_HAS_GPLATFORM_CONFIGURATION)
   add_executable(engine_configuration_adapter_tests tests/Configuration/GPlatformConfigurationAdapterTests.cpp)
   target_link_libraries(engine_configuration_adapter_tests PRIVATE Engine::Engine)
+  target_compile_definitions(engine_configuration_adapter_tests PRIVATE ENGINE_HAS_GPLATFORM_CONFIGURATION=1)
   if(MSVC)
    target_compile_options(engine_configuration_adapter_tests PRIVATE /UNDEBUG)
   else()
