@@ -37,6 +37,28 @@ namespace GPlatform::Editor
         }
 
 
+        std::string DescribeStateEntry(const WidgetStylingEngine::Entry& entry)
+        {
+            const auto color = [](COLORREF value)
+            {
+                return value == CLR_INVALID ? std::string("inherit") :
+                    ValueText(ThemeDesignerValue{value});
+            };
+            std::ostringstream out;
+            out << "active=" << static_cast<unsigned>(entry.active);
+            for (std::size_t i = 0; i < entry.styles.size(); ++i)
+            {
+                const auto& patch = entry.styles[i];
+                if (patch.IsEmpty()) continue;
+                out << ";state[" << i << "]={bg:" << color(patch.background)
+                    << ",fg:" << color(patch.foreground)
+                    << ",border:" << color(patch.border)
+                    << ",borderThickness:" << patch.borderThickness
+                    << ",cornerRadius:" << patch.cornerRadius << "}";
+            }
+            return out.str();
+        }
+
     }
 
     ThemeDesignerModel::ThemeDesignerModel(ThemeManager& manager) noexcept : m_manager(&manager), m_previewSession(manager)
@@ -418,40 +440,7 @@ namespace GPlatform::Editor
             const auto found = m_saved.widgetStyles.find(key);
             if (found == m_saved.widgetStyles.end() || !SameStyle(style, found->second)) return true;
         }
-        const auto describeStateEntry = [](const WidgetStylingEngine::Entry& entry)
-        {
-            const auto color = [](COLORREF value)
-            {
-                return value == CLR_INVALID ? std::string("inherit") :
-                    ValueText(ThemeDesignerValue{value});
-            };
-            std::ostringstream out;
-            out << "active=" << static_cast<unsigned>(entry.active);
-            for (std::size_t i = 0; i < entry.styles.size(); ++i)
-            {
-                const auto& patch = entry.styles[i];
-                if (patch.IsEmpty()) continue;
-                out << ";state[" << i << "]={bg:" << color(patch.background)
-                    << ",fg:" << color(patch.foreground)
-                    << ",border:" << color(patch.border)
-                    << ",borderThickness:" << patch.borderThickness
-                    << ",cornerRadius:" << patch.cornerRadius << "}";
-            }
-            return out.str();
-        };
-        const auto describeStateEntry = [](const WidgetStylingEngine::Entry& entry)
-        {
-            std::ostringstream out;
-            out << "active=" << static_cast<unsigned>(entry.active);
-            for (std::size_t i = 0; i < entry.styles.size(); ++i)
-            {
-                const auto& patch = entry.styles[i];
-                out << ";state[" << i << "]=" << patch.background << ',' << patch.foreground
-                    << ',' << patch.border << ',' << patch.borderThickness << ',' << patch.cornerRadius;
-            }
-            return out.str();
-        };
-        for (const auto& [key, entry] : current.widgetStates)
+        for (const auto& [key, entry] : current.widgetStates
         {
             const auto found = m_saved.widgetStates.find(key);
             if (found == m_saved.widgetStates.end() || entry.active != found->second.active) return true;
@@ -543,13 +532,13 @@ namespace GPlatform::Editor
             }
             if (changed)
                 differences.push_back({"widget_states:" + key, ThemeDesignerCategory::States,
-                    old == m_saved.widgetStates.end() ? "<default>" : describeStateEntry(old->second),
-                    describeStateEntry(entry)});
+                    old == m_saved.widgetStates.end() ? "<default>" : DescribeStateEntry(old->second),
+                    DescribeStateEntry(entry)});
         }
         for (const auto& [key, entry] : m_saved.widgetStates)
             if (!current.widgetStates.contains(key))
                 differences.push_back({"widget_states:" + key, ThemeDesignerCategory::States,
-                    describeStateEntry(entry), "<default>"});
+                    DescribeStateEntry(entry), "<default>"});
         return differences;
     }
 }
