@@ -114,7 +114,11 @@ namespace GPlatform::Diagnostics
     class GPLATFORM_DIAGNOSTICS_API Tracer final
     {
     public:
-        explicit Tracer(std::size_t capacity = 8192);
+        explicit Tracer(std::size_t capacity = 8192)
+            : capacity_((std::min)((std::max)(std::size_t{1}, capacity), std::size_t{65536}))
+        {
+            spans_.reserve(capacity_);
+        }
         [[nodiscard]] std::shared_ptr<Span> StartSpan(std::string name,
             const TraceContext* parent = nullptr);
         bool EndSpan(const std::shared_ptr<Span>& span);
@@ -170,7 +174,9 @@ namespace GPlatform::Diagnostics
     class GPLATFORM_DIAGNOSTICS_API Profiler final
     {
     public:
-        explicit Profiler(std::size_t maximumEntries = 512, std::size_t samplesPerEntry = 2048);
+        explicit Profiler(std::size_t maximumEntries = 512, std::size_t samplesPerEntry = 2048)
+            : maximumEntries_((std::min)((std::max)(std::size_t{1}, maximumEntries), std::size_t{4096})),
+              samplesPerEntry_((std::min)((std::max)(std::size_t{1}, samplesPerEntry), std::size_t{4096})) {}
         void Record(std::string name, double milliseconds);
         [[nodiscard]] ProfileSnapshot Snapshot() const;
         void Reset();
