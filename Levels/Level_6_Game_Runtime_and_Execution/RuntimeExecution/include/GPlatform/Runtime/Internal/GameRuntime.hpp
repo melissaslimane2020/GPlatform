@@ -276,10 +276,6 @@ namespace GPlatform::Runtime
         [[nodiscard]] const std::vector<Project::AssetRecord>& GetAssets() const noexcept { return m_assets.GetAssets(); }
 
         [[nodiscard]] bool IsPlaying() const noexcept { return m_state == GameRuntimeState::Playing; }
-        [[nodiscard]] const std::string& GetLastError() const noexcept { return m_lastError; }
-        [[nodiscard]] const std::filesystem::path& GetLoadedScenePath() const noexcept { return m_loadedScenePath; }
-        [[nodiscard]] const Project::ProjectManager& GetProject() const noexcept { return m_project; }
-        [[nodiscard]] const std::vector<Project::AssetRecord>& GetAssets() const noexcept { return m_assets.GetAssets(); }
         [[nodiscard]] bool InitializeAudio(const Audio::AudioEngineConfig& config = {})
         {
             if (m_state == GameRuntimeState::Uninitialized ||
