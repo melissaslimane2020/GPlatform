@@ -55,9 +55,84 @@ jobs:
           vs-version: '[17.0,18.0)'
           msbuild-architecture: x64
 
+      - name: Restore last successful CMake configure state
+        id: restore_configure_cache
+        if: steps.setup_msbuild.outcome == 'success' && steps.verify_git_format.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}
+          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
+
+      - name: Validate restored CMake configure state
+        id: validate_configure_cache
+        if: steps.restore_configure_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
+          $stateFile = Join-Path $buildDir ".gplatform-configure-state.txt"
+          $cacheFile = Join-Path $buildDir "CMakeCache.txt"
+          $configurationHash = (Get-FileHash "vcpkg-configuration.json" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $vcpkgRoot = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg-$configurationHash"
+          $toolchain = Join-Path $vcpkgRoot "scripts/buildsystems/vcpkg.cmake"
+          $configuration = Get-Content "vcpkg-configuration.json" -Raw | ConvertFrom-Json
+          $baseline = $configuration.'default-registry'.baseline
+          $actualBaseline = if (Test-Path (Join-Path $vcpkgRoot ".git")) { (& git -C $vcpkgRoot rev-parse HEAD).Trim() } else { "" }
+          $expectedWarnings = if ("${{ inputs.warnings_as_errors }}" -eq "true") { "ON" } else { "OFF" }
+          $valid = (Test-Path (Join-Path $vcpkgRoot "vcpkg.exe") -PathType Leaf) -and
+            (Test-Path $toolchain -PathType Leaf) -and
+            ($actualBaseline -eq $baseline) -and
+            (Test-Path $stateFile -PathType Leaf) -and (Test-Path $cacheFile -PathType Leaf) -and
+            (Test-Path (Join-Path $buildDir "vcpkg_installed/x64-windows-static") -PathType Container)
+          if ($valid) {
+            $state = Get-Content $stateFile
+            $cacheLines = Get-Content $cacheFile
+            $expected = @(
+              "commit=$env:GITHUB_SHA"
+              "configuration=${{ inputs.configuration }}"
+              "warnings_as_errors=$expectedWarnings"
+              "workspace=$env:GITHUB_WORKSPACE"
+              "toolchain=$toolchain"
+              "triplet=x64-windows-static"
+            )
+            foreach ($line in $expected) {
+              if ($state -notcontains $line) { $valid = $false; break }
+            }
+            foreach ($entry in @(
+              "CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022"
+              "VCPKG_TARGET_TRIPLET:STRING=x64-windows-static"
+              "GPLATFORM_BUILD_TESTS:BOOL=ON"
+              "GPLATFORM_ENABLE_WARNINGS_AS_ERRORS:BOOL=$expectedWarnings"
+            )) {
+              if ($cacheLines -notcontains $entry) { $valid = $false; break }
+            }
+            $homeLine = $cacheLines | Where-Object { $_ -like "CMAKE_HOME_DIRECTORY:*" } | Select-Object -First 1
+            $toolchainLine = $cacheLines | Where-Object { $_ -like "CMAKE_TOOLCHAIN_FILE:*" } | Select-Object -First 1
+            if (-not $homeLine -or -not $toolchainLine) {
+              $valid = $false
+            } else {
+              $cachedHome = (($homeLine -split "=", 2)[1] -replace '\\', '/').TrimEnd('/')
+              $cachedToolchain = (($toolchainLine -split "=", 2)[1] -replace '\\', '/').TrimEnd('/')
+              $expectedHome = ($env:GITHUB_WORKSPACE -replace '\\', '/').TrimEnd('/')
+              $expectedToolchain = ($toolchain -replace '\\', '/').TrimEnd('/')
+              if ($cachedHome -ine $expectedHome -or $cachedToolchain -ine $expectedToolchain) {
+                $valid = $false
+              }
+            }
+          }
+          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          if ($valid) {
+            "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            Write-Host "A matching successful CMake configure and its pinned vcpkg toolchain/dependencies were restored. vcpkg setup and CMake configure will be skipped."
+          } else {
+            Write-Host "No complete, compatible configure cache was restored. CMake will configure normally."
+          }
+
       - name: Install vcpkg and required native dependencies
         id: setup_vcpkg
-        if: steps.checkout.outcome == 'success' && steps.verify_git_format.outcome == 'success'
+        if: steps.checkout.outcome == 'success' && steps.verify_git_format.outcome == 'success' && steps.validate_configure_cache.outputs.valid != 'true'
         shell: pwsh
         env:
           # The vcpkg registry also uses SHA-1; keep its checkout explicit.
@@ -112,70 +187,6 @@ jobs:
           "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           & (Join-Path $vcpkgRoot "vcpkg.exe") version 2>&1 | Tee-Object "$env:RUNNER_TEMP/diagnostics/vcpkg-version.txt"
           if ($LASTEXITCODE -ne 0) { throw "vcpkg is not operational." }
-
-      - name: Restore last successful CMake configure state
-        id: restore_configure_cache
-        if: steps.setup_vcpkg.outcome == 'success'
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ runner.temp }}/GPlatform-build/windows-msvc-full
-          key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
-
-      - name: Validate restored CMake configure state
-        id: validate_configure_cache
-        if: steps.restore_configure_cache.outputs.cache-hit == 'true'
-        shell: pwsh
-        run: |
-          $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
-          $stateFile = Join-Path $buildDir ".gplatform-configure-state.txt"
-          $cacheFile = Join-Path $buildDir "CMakeCache.txt"
-          $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
-          $expectedWarnings = if ("${{ inputs.warnings_as_errors }}" -eq "true") { "ON" } else { "OFF" }
-          $valid = (Test-Path $stateFile -PathType Leaf) -and (Test-Path $cacheFile -PathType Leaf) -and
-            (Test-Path (Join-Path $buildDir "vcpkg_installed/x64-windows-static") -PathType Container)
-          if ($valid) {
-            $state = Get-Content $stateFile
-            $cacheLines = Get-Content $cacheFile
-            $expected = @(
-              "commit=$env:GITHUB_SHA"
-              "configuration=${{ inputs.configuration }}"
-              "warnings_as_errors=$expectedWarnings"
-              "workspace=$env:GITHUB_WORKSPACE"
-              "toolchain=$toolchain"
-              "triplet=x64-windows-static"
-            )
-            foreach ($line in $expected) {
-              if ($state -notcontains $line) { $valid = $false; break }
-            }
-            foreach ($entry in @(
-              "CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022"
-              "VCPKG_TARGET_TRIPLET:STRING=x64-windows-static"
-              "GPLATFORM_BUILD_TESTS:BOOL=ON"
-              "GPLATFORM_ENABLE_WARNINGS_AS_ERRORS:BOOL=$expectedWarnings"
-            )) {
-              if ($cacheLines -notcontains $entry) { $valid = $false; break }
-            }
-            $homeLine = $cacheLines | Where-Object { $_ -like "CMAKE_HOME_DIRECTORY:*" } | Select-Object -First 1
-            $toolchainLine = $cacheLines | Where-Object { $_ -like "CMAKE_TOOLCHAIN_FILE:*" } | Select-Object -First 1
-            if (-not $homeLine -or -not $toolchainLine) {
-              $valid = $false
-            } else {
-              $cachedHome = (($homeLine -split "=", 2)[1] -replace '\\', '/').TrimEnd('/')
-              $cachedToolchain = (($toolchainLine -split "=", 2)[1] -replace '\\', '/').TrimEnd('/')
-              $expectedHome = ($env:GITHUB_WORKSPACE -replace '\\', '/').TrimEnd('/')
-              $expectedToolchain = ($toolchain -replace '\\', '/').TrimEnd('/')
-              if ($cachedHome -ine $expectedHome -or $cachedToolchain -ine $expectedToolchain) {
-                $valid = $false
-              }
-            }
-          }
-          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          if ($valid) {
-            Write-Host "A matching successful CMake configure and its vcpkg installed dependencies were restored. Configure will be skipped."
-          } else {
-            Write-Host "No complete, compatible configure cache was restored. CMake will configure normally."
-          }
 
       - name: Prepare diagnostics
         if: always()
@@ -248,6 +259,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}
           key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Build with verbose MSBuild diagnostics
