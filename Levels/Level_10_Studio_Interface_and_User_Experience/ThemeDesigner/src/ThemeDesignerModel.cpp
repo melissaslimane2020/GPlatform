@@ -440,7 +440,7 @@ namespace GPlatform::Editor
             const auto found = m_saved.widgetStyles.find(key);
             if (found == m_saved.widgetStyles.end() || !SameStyle(style, found->second)) return true;
         }
-        for (const auto& [key, entry] : current.widgetStates
+        for (const auto& [key, entry] : current.widgetStates)
         {
             const auto found = m_saved.widgetStates.find(key);
             if (found == m_saved.widgetStates.end() || entry.active != found->second.active) return true;
