@@ -102,6 +102,9 @@ int main()
     Require(!hierarchy.SetParent(child, child));     // Reject self-parenting.
     Require(!hierarchy.SetParent(child, 999999));    // Reject missing parent.
 
+    GPlatform::Transform::TransformSystem hierarchyTransforms(hierarchy);
+    Require(hierarchyTransforms.Ensure(root) && hierarchyTransforms.Ensure(child) &&
+        hierarchyTransforms.Ensure(grandchild));
     auto* rootTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(root);
     auto* childTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(child);
     auto* grandchildTransform = hierarchy.GetComponent<GPlatform::Transform::TransformComponent>(grandchild);
@@ -112,9 +115,6 @@ int main()
     childTransform->position[0] = 1.0f;
     childTransform->position[1] = 2.0f;
     grandchildTransform->position[2] = 3.0f;
-    GPlatform::Transform::TransformSystem hierarchyTransforms(hierarchy);
-    Require(hierarchyTransforms.Ensure(root) && hierarchyTransforms.Ensure(child) &&
-        hierarchyTransforms.Ensure(grandchild));
     GPlatform::Transform::WorldTransform worldTransform;
     Require(hierarchyTransforms.GetWorld(grandchild, worldTransform));
     Require(std::fabs(worldTransform.matrix[3] - 8.0f) < 0.0001f);
