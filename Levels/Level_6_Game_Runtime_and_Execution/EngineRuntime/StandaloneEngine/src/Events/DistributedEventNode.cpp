@@ -252,17 +252,19 @@ namespace Engine
         {
             if (!ValidText(topic, 256) || id == 0 ||
                 payload.size() > config.max_message_bytes || payload.size() > 60000 ||
-                config.cluster_id.size() > 128)
+                config.cluster_id.size() > 128 || config.node_id.size() > 128)
                 return false;
             packet.clear();
-            packet.reserve(25 + config.cluster_id.size() + topic.size() + payload.size());
+            packet.reserve(27 + config.cluster_id.size() + config.node_id.size() + topic.size() + payload.size());
             packet.insert(packet.end(), {'G', 'P', 'D', 'N'});
             packet.push_back(1);
             AppendU16(packet, static_cast<std::uint16_t>(config.cluster_id.size()));
+            AppendU16(packet, static_cast<std::uint16_t>(config.node_id.size()));
             AppendU16(packet, static_cast<std::uint16_t>(topic.size()));
             AppendU32(packet, static_cast<std::uint32_t>(payload.size()));
             AppendU64(packet, id);
             packet.insert(packet.end(), config.cluster_id.begin(), config.cluster_id.end());
+            packet.insert(packet.end(), config.node_id.begin(), config.node_id.end());
             packet.insert(packet.end(), topic.begin(), topic.end());
             packet.insert(packet.end(), payload.begin(), payload.end());
             AppendU32(packet, Checksum(packet.data(), packet.size()));
@@ -298,7 +300,7 @@ namespace Engine
                 }
 
                 const auto size = static_cast<std::size_t>(received);
-                if (size < 25 || buffer[0] != 'G' || buffer[1] != 'P' ||
+                if (size < 27 || buffer[0] != 'G' || buffer[1] != 'P' ||
                     buffer[2] != 'D' || buffer[3] != 'N' || buffer[4] != 1)
                     continue;
 
@@ -311,19 +313,23 @@ namespace Engine
                     continue;
 
                 std::size_t offset = 5;
-                std::uint16_t clusterLength = 0, topicLength = 0;
+                std::uint16_t clusterLength = 0, nodeLength = 0, topicLength = 0;
                 std::uint32_t payloadLength = 0;
                 std::uint64_t id = 0;
-                if (!ReadU16(packet, offset, clusterLength) || !ReadU16(packet, offset, topicLength) ||
-                    !ReadU32(packet, offset, payloadLength) || !ReadU64(packet, offset, id) ||
-                    clusterLength == 0 || clusterLength > 128 || topicLength == 0 || topicLength > 256 ||
-                    payloadLength > config.max_message_bytes || offset + clusterLength + topicLength +
-                        payloadLength != checksumOffset || id == 0)
+                if (!ReadU16(packet, offset, clusterLength) || !ReadU16(packet, offset, nodeLength) ||
+                    !ReadU16(packet, offset, topicLength) || !ReadU32(packet, offset, payloadLength) ||
+                    !ReadU64(packet, offset, id) || clusterLength == 0 || clusterLength > 128 ||
+                    nodeLength == 0 || nodeLength > 128 || topicLength == 0 || topicLength > 256 ||
+                    payloadLength > config.max_message_bytes || offset + clusterLength + nodeLength +
+                        topicLength + payloadLength != checksumOffset || id == 0)
                     continue;
 
                 const std::string cluster(reinterpret_cast<const char*>(packet.data() + offset), clusterLength);
                 offset += clusterLength;
                 if (cluster != config.cluster_id) continue;
+                const std::string senderNode(reinterpret_cast<const char*>(packet.data() + offset), nodeLength);
+                offset += nodeLength;
+                if (!ValidText(senderNode, 128)) continue;
                 const std::string topic(reinterpret_cast<const char*>(packet.data() + offset), topicLength);
                 offset += topicLength;
                 if (!ValidText(topic, 256)) continue;
@@ -337,7 +343,7 @@ namespace Engine
                     host, static_cast<socklen_t>(sizeof(host)), nullptr, 0, NI_NUMERICHOST);
 #endif
                 if (nameStatus != 0) continue;
-                const std::string peer = std::string(host) + ":" + std::to_string(ntohs(remote.sin_port));
+                const std::string peer = senderNode + "@" + std::string(host) + ":" + std::to_string(ntohs(remote.sin_port));
                 const std::string identity = peer + "|" + topic + "|" + std::to_string(id);
                 {
                     std::scoped_lock lock(seenMutex);
