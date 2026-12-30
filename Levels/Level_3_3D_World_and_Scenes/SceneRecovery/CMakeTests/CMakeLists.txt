@@ -6,6 +6,7 @@
     target_include_directories(GPlatformSceneRecoveryTests PRIVATE
         
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneRecovery/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/EventBus/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/Hierarchy/include"

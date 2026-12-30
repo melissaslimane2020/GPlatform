@@ -4,6 +4,7 @@
         ${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/DifferentialSceneSnapshots/tests/DifferentialSceneSnapshotSystemTests.cpp
     )
     target_include_directories(GPlatformDifferentialSceneSnapshotTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/DifferentialSceneSnapshots/include"
         
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldPersistence/include"
