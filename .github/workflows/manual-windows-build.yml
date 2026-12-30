@@ -120,7 +120,6 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/GPlatform-build/windows-msvc-full
-            ${{ runner.temp }}/gplatform-vcpkg-${{ hashFiles('vcpkg-configuration.json') }}/installed
           key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Validate restored CMake configure state
@@ -134,7 +133,7 @@ jobs:
           $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
           $expectedWarnings = if ("${{ inputs.warnings_as_errors }}" -eq "true") { "ON" } else { "OFF" }
           $valid = (Test-Path $stateFile -PathType Leaf) -and (Test-Path $cacheFile -PathType Leaf) -and
-            (Test-Path (Join-Path $env:VCPKG_ROOT "installed/x64-windows-static") -PathType Container)
+            (Test-Path (Join-Path $buildDir "vcpkg_installed/x64-windows-static") -PathType Container)
           if ($valid) {
             $state = Get-Content $stateFile
             $cacheLines = Get-Content $cacheFile
