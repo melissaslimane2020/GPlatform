@@ -1021,7 +1021,7 @@ namespace GPlatform::Editor
             type.cbSize = sizeof(type);
             type.lpfnWndProc = procedure;
             type.hInstance = GetModuleHandleW(nullptr);
-            type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            type.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
             type.hbrBackground = background;
             type.lpszClassName = name;
             return RegisterClassExW(&type) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
