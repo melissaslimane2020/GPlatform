@@ -44,6 +44,35 @@ public:
 ConfigurationService::ConfigurationService(std::shared_ptr<ConfigurationStore> store)
     : store_(std::move(store)) {}
 
+ConfigurationResult<void> ConfigurationService::Set(
+    const ConfigurationPath& path, ConfigurationValue value) {
+    if (path.Empty()) {
+        return ConfigurationResult<void>::Failure(
+            ConfigurationErrorCode::InvalidPath, "Empty configuration path");
+    }
+    {
+        std::lock_guard lock(mutex_);
+        if (IsSensitive(path)) {
+            return ConfigurationResult<void>::Failure(
+                ConfigurationErrorCode::Security,
+                "Sensitive values must be written through the authorized secret API",
+                path.ToString());
+        }
+    }
+    auto transaction = BeginTransaction();
+    transaction.Set(Key(path), std::move(value));
+    return Commit(transaction);
+}
+
+ConfigurationTransaction ConfigurationService::BeginTransaction() const {
+    std::lock_guard lock(mutex_);
+    return ConfigurationTransaction(state_.revision);
+}
+
+ConfigurationValue ConfigurationService::Redacted(const ConfigurationValue&) const {
+    return ConfigurationValue(std::string("[REDACTED]"));
+}
+
 bool ConfigurationService::IsSensitive(const ConfigurationPath& path) const noexcept {
     // Callers hold mutex_; schema_ is mutated only while that lock is held.
     const auto* rule = schema_.Find(path);

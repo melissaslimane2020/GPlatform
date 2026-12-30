@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationBackupRepository.hpp"
+#include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/ConfigurationService.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
