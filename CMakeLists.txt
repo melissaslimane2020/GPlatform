@@ -221,7 +221,7 @@ target_sources(GPlatformRuntime PRIVATE
 )
 target_include_directories(GPlatformRuntime BEFORE PUBLIC
     "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include")
-target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution GPlatformLevel1EventBus)
+target_link_libraries(GPlatformRuntime PUBLIC GPlatformRuntimeExecution GPlatformLevel1EventBus GPlatformMeshSerialization)
 # Localization runtime is shared by games, Studio, and engine tools.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/LocalizationRuntime)
 target_link_libraries(GPlatformRuntime PUBLIC GPlatformLocalizationRuntime)
