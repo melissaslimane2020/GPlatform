@@ -1,78 +1,104 @@
-#include "GPlatform/Core/Logger.hpp"
-#include "GPlatform/Core/TraceContext.hpp"
+#include "GPlatform/Diagnostics/Tracing/TraceContext.hpp"
+#include "GPlatform/Diagnostics/Tracing/SpanScope.hpp"
+#include "GPlatform/Diagnostics/Tracing/Tracer.hpp"
 
-#include <Windows.h>
+#include <atomic>
 #include <cstdlib>
 #include <functional>
-#include <memory>
-#include <mutex>
-#include <string>
+#include <thread>
 
 namespace
 {
-    void Require(bool value, const char* message)
+    using namespace GPlatform::Diagnostics;
+
+    void Require(bool condition, const char* message)
     {
-        if (!value) { OutputDebugStringA(message); OutputDebugStringA("\n"); std::abort(); }
-    }
-    class Capture final : public GPlatform::Core::ILogSink
-    {
-    public:
-        bool Write(const GPlatform::Core::LogRecord& record) noexcept override
+        if (!condition)
         {
-            std::lock_guard lock(mutex);
-            captured = record;
-            return true;
+            std::fprintf(stderr, "%s\n", message);
+            std::abort();
         }
-        bool Flush() noexcept override { return true; }
-        std::mutex mutex;
-        GPlatform::Core::LogRecord captured;
-    };
+    }
 }
+
 int main()
 {
-    using namespace GPlatform::Core;
-    const auto empty = TraceContext::Current();
-    Require(!empty.Valid(), "Trace context unexpectedly leaked into the test thread.");
-    TraceContextSnapshot root;
-    std::function<TraceContextSnapshot()> bound;
+    using namespace GPlatform::Diagnostics;
+
+    Tracer tracer(32);
+    Require(!CurrentTraceContext().Valid(),
+        "Trace context unexpectedly leaked into the test thread.");
+
+    TraceContext root;
     {
-        TraceSpan operation("AssetImport", "asset-import-42");
-        bound = BindTraceContext([&] { return TraceContext::Current(); });
-        root = operation.Context();
-        Require(root.Valid() && root.parentSpanId.empty(), "Root span was not initialized correctly.");
+        SpanScope rootScope(tracer, "asset-import");
+        root = rootScope.Context();
+        Require(root.Valid(), "Root span context is invalid.");
+        Require(root.parentSpanId.empty(), "Root span unexpectedly has a parent.");
+
         {
-            TraceSpan child("DecodeMesh");
-            const auto nested = TraceContext::Current();
-            Require(nested.traceId == root.traceId, "Child span changed the trace ID.");
-            Require(nested.correlationId == "asset-import-42", "Child span lost the correlation ID.");
-            Require(nested.parentSpanId == root.spanId, "Child span did not link to its parent.");
-            Require(nested.spanId != root.spanId, "Child span reused its parent's span ID.");
+            SpanScope childScope(tracer, "mesh-decode");
+            const auto child = CurrentTraceContext();
+            Require(child.Valid(), "Child span context is invalid.");
+            Require(child.traceId.value == root.traceId.value,
+                "Child span did not retain the root trace ID.");
+            Require(child.parentSpanId == root.spanId,
+                "Child span did not reference the root span.");
+            Require(child.spanId != root.spanId,
+                "Child span reused the root span ID.");
         }
-        Require(TraceContext::Current().spanId == root.spanId, "Child destruction did not restore parent context.");
-    }
-    Require(!TraceContext::Current().Valid(), "Root destruction did not restore empty context.");
 
-    const auto propagated = bound();
-    Require(propagated.traceId == root.traceId && propagated.correlationId == root.correlationId,
-        "Captured trace context was not propagated to the executing callable.");
+        Require(CurrentTraceContext().spanId == root.spanId,
+            "Destroying the child span did not restore its parent context.");
+    }
 
-    Require(Logger::Initialize(), "Logger initialization failed.");
-    auto sink = std::make_shared<Capture>();
-    const auto sinkId = Logger::AddSink(sink);
-    Require(sinkId != 0, "Could not register trace capture sink.");
+    Require(!CurrentTraceContext().Valid(),
+        "Destroying the root span did not restore the previous context.");
+    const auto completed = tracer.Snapshot();
+    Require(completed.size() == 2, "Tracer did not retain both completed spans.");
+    Require(completed[0].IsEnded() && completed[1].IsEnded(),
+        "Tracer retained a span that was not ended.");
+
+    const auto token = CaptureTraceContext();
+    Require(!token.Valid(), "Empty context capture unexpectedly became valid.");
+    std::atomic<bool> propagated{ false };
     {
-        TraceSpan operation("LogCorrelation", "correlation-log-test");
-        Logger::Write(LogLevel::Info, L"trace-context-record", L"Tests", L"Tracing", L"Core");
-        Require(Logger::Flush(), "Logger failed to flush trace context record.");
+        SpanScope scope(tracer, "worker-propagation");
+        const auto captured = CaptureTraceContext();
+        std::thread worker([captured, &propagated]
+        {
+            ContextScope context(captured);
+            propagated.store(CurrentTraceContext().Valid(), std::memory_order_release);
+        });
+        worker.join();
+        Require(CurrentTraceContext().spanId == scope.Context().spanId,
+            "Worker context installation changed the producer thread context.");
     }
+    Require(propagated.load(std::memory_order_acquire),
+        "Captured trace context was not installed on the worker thread.");
+    Require(!CurrentTraceContext().Valid(),
+        "Worker propagation leaked context into the producer thread.");
+
+    std::function<TraceContext()> bound;
     {
-        std::lock_guard lock(sink->mutex);
-        Require(sink->captured.traceId == root.traceId || !sink->captured.traceId.empty(),
-            "Logger omitted trace ID.");
-        Require(sink->captured.spanId.size() == 32, "Logger omitted span ID.");
-        Require(sink->captured.correlationId == "correlation-log-test", "Logger omitted correlation ID.");
+        SpanScope scope(tracer, "bound-callable");
+        bound = BindTraceContext([] { return CurrentTraceContext(); });
     }
-    Require(Logger::RemoveSink(sinkId), "Could not remove trace capture sink.");
-    Logger::Shutdown();
+    const auto rebound = bound();
+    Require(rebound.Valid(), "BindTraceContext did not restore the captured context.");
+    Require(!CurrentTraceContext().Valid(),
+        "Bound callable leaked its context after returning.");
+
+    Tracer bounded(2);
+    for (int index = 0; index < 5; ++index)
+    {
+        auto span = bounded.StartSpan("bounded-span");
+        Require(bounded.EndSpan(span), "Could not end a bounded test span.");
+    }
+    Require(bounded.Snapshot().size() == 2,
+        "Tracer did not enforce its configured capacity.");
+    Require(bounded.DroppedSpans() == 3,
+        "Tracer dropped-span counter is incorrect.");
+
     return 0;
 }
