@@ -20,6 +20,7 @@ if(GPLATFORM_BUILD_TESTS)
     target_include_directories(GPlatformSceneTransitionFrameworkTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/AsyncSceneLoading/include"
     )
     target_compile_definitions(GPlatformSceneTransitionFrameworkTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneTransitionFrameworkTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)

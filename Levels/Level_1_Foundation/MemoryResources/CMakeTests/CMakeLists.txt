@@ -4,7 +4,7 @@
         ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp
     )
     target_link_libraries(GPlatformEngineResourceGovernanceTests PRIVATE
-        GPlatformRuntime GPlatformLevel1MemoryResources
+        GPlatformRuntime GPlatformLevel1MemoryResources GPlatformCoreEngineRuntime
     )
     target_compile_options(GPlatformEngineResourceGovernanceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     foreach(_memory_governance_case IN ITEMS unit integration concurrency stress recovery security)
