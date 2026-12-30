@@ -266,9 +266,34 @@ jobs:
             ${{ runner.temp }}/gplatform-vcpkg
           key: gplatform-cmake-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
+      - name: Restore successful build checkpoint
+        id: restore_build_cache
+        if: steps.validate_configure_cache.outputs.valid == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+          key: gplatform-build-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
+
+      - name: Validate restored build checkpoint
+        id: validate_build_cache
+        if: steps.restore_build_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "GPlatform-build/windows-msvc-full"
+          $marker = Join-Path $dir ".gplatform-build-state.txt"
+          $valid = (Test-Path $marker -PathType Leaf) -and (Test-Path (Join-Path $dir "CMakeCache.txt") -PathType Leaf)
+          if ($valid) {
+            $state = Get-Content $marker
+            foreach ($line in @("commit=$env:GITHUB_SHA", "configuration=${{ inputs.configuration }}", "warnings_as_errors=${{ inputs.warnings_as_errors }}")) {
+              if ($state -notcontains $line) { $valid = $false; break }
+            }
+            if (@(Get-ChildItem -LiteralPath $dir -Filter GPlatform.exe -File -Recurse -ErrorAction SilentlyContinue).Count -ne 1) { $valid = $false }
+          }
+          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Build with verbose MSBuild diagnostics
         id: build
-        if: steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && steps.validate_build_cache.outputs.valid != 'true'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -277,11 +302,21 @@ jobs:
             Tee-Object "$env:RUNNER_TEMP/diagnostics/cmake-build.log"
           $code = $LASTEXITCODE
           "Build exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          if ($code -eq 0) {
+            @("commit=$env:GITHUB_SHA", "configuration=${{ inputs.configuration }}", "warnings_as_errors=${{ inputs.warnings_as_errors }}") | Set-Content (Join-Path $buildDir ".gplatform-build-state.txt")
+          }
           if ($code -ne 0) { exit $code }
+
+      - name: Save successful build checkpoint
+        if: steps.build.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+          key: gplatform-build-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Run CTest suite
         id: tests
-        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && steps.build.outcome == 'success'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true')
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -290,6 +325,13 @@ jobs:
           $code = $LASTEXITCODE
           "CTest exit code: $code" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           if ($code -ne 0) { exit $code }
+
+      - name: Save successful CTest checkpoint
+        if: steps.tests.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/GPlatform-build/windows-msvc-full
+          key: gplatform-tests-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Collect CMake diagnostic files
         if: always()
@@ -314,9 +356,32 @@ jobs:
               Set-Content "$env:RUNNER_TEMP/diagnostics/build-file-inventory.txt"
           }
 
+      - name: Restore successful packaging checkpoint
+        id: restore_package_cache
+        if: steps.tests.outcome == 'success'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip.sha256
+          key: gplatform-package-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
+
+      - name: Validate restored packaging checkpoint
+        id: validate_package_cache
+        if: steps.restore_package_cache.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $zip = "GPlatform-Portable-x64-${{ inputs.configuration }}.zip"
+          $hashFile = "$zip.sha256"
+          $valid = (Test-Path $zip -PathType Leaf) -and (Test-Path $hashFile -PathType Leaf)
+          if ($valid) {
+            $valid = (Get-Content $hashFile -Raw).Trim() -eq (Get-FileHash $zip -Algorithm SHA256).Hash
+          }
+          "valid=$($valid.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       - name: Create self-contained portable package
         id: package
-        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && steps.build.outcome == 'success' && steps.tests.outcome == 'success'
+        if: (steps.configure.outcome == 'success' || steps.validate_configure_cache.outputs.valid == 'true') && (steps.build.outcome == 'success' || steps.validate_build_cache.outputs.valid == 'true') && steps.tests.outcome == 'success' && steps.validate_package_cache.outputs.valid != 'true'
         shell: pwsh
         run: |
           $buildDir = Join-Path $env:RUNNER_TEMP "GPlatform-build\windows-msvc-full"
@@ -414,10 +479,20 @@ jobs:
           "Configuration profiles source: $profiles" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           "Packaged executable: $exe" | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
           "MSVC runtime: static; dynamic runtime dependency scan passed." | Add-Content "$env:RUNNER_TEMP/diagnostics/result.txt"
+          (Get-FileHash $zip -Algorithm SHA256).Hash | Set-Content "$zip.sha256"
+
+      - name: Save successful packaging checkpoint
+        if: steps.package.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip.sha256
+          key: gplatform-package-${{ runner.os }}-${{ github.sha }}-${{ inputs.configuration }}-${{ inputs.warnings_as_errors }}-${{ hashFiles('CMakeLists.txt', '**/CMakeLists.txt', 'vcpkg.json', 'vcpkg-configuration.json', 'cmake/**', '.github/workflows/manual-windows-build.yml') }}
 
       - name: Upload portable application
         id: upload
-        if: steps.package.outcome == 'success'
+        if: steps.package.outcome == 'success' || steps.validate_package_cache.outputs.valid == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: GPlatform-Portable-x64-${{ inputs.configuration }}
