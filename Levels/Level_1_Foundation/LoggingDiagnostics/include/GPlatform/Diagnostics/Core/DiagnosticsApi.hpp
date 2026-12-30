@@ -1,5 +1,6 @@
 #pragma once
 #include "GPlatform/Diagnostics/Export.hpp"
+#include "GPlatform/Diagnostics/Core/TracingProfilingApi.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -55,15 +56,6 @@ class Histogram{public:explicit Histogram(std::size_t capacity=4096):capacity_(c
 class Timer{public:using Clock=std::chrono::steady_clock;Timer():start_(Clock::now()){}double ElapsedMilliseconds()const{return std::chrono::duration<double,std::milli>(Clock::now()-start_).count();}private:Clock::time_point start_;};
 struct MetricSnapshot{std::map<std::string,double>values;};
 class MetricRegistry{public:std::shared_ptr<Counter>GetCounter(const std::string&);std::shared_ptr<Gauge>GetGauge(const std::string&);std::shared_ptr<Histogram>GetHistogram(const std::string&);MetricSnapshot Snapshot()const;private:mutable std::mutex mutex_;std::unordered_map<std::string,std::shared_ptr<Counter>>counters_;std::unordered_map<std::string,std::shared_ptr<Gauge>>gauges_;std::unordered_map<std::string,std::shared_ptr<Histogram>>histograms_;};
-struct TraceId{std::string value;static TraceId Generate();bool Empty()const{return value.empty();}};
-struct TraceContext{TraceId traceId;std::string spanId,parentSpanId;};
-struct Span{TraceContext context;std::string name;std::chrono::steady_clock::time_point start,end;bool ended{};};
-class Tracer{public:explicit Tracer(std::size_t capacity=100000):capacity_(std::max<std::size_t>(1,capacity)){}std::shared_ptr<Span>StartSpan(std::string,const TraceContext*parent=nullptr);void EndSpan(const std::shared_ptr<Span>&);std::vector<Span>Snapshot()const;void Clear();private:std::size_t capacity_;mutable std::mutex mutex_;std::vector<Span>spans_;};
-class SpanScope{public:SpanScope(Tracer&t,std::string n,const TraceContext*p=nullptr):t_(t),s_(t.StartSpan(std::move(n),p)){}SpanScope(const SpanScope&)=delete;SpanScope&operator=(const SpanScope&)=delete;~SpanScope(){t_.EndSpan(s_);}std::shared_ptr<Span>Get()const{return s_;}private:Tracer&t_;std::shared_ptr<Span>s_;};
-struct ProfileEntry{std::uint64_t calls{};double totalMs{},minMs{},maxMs{};};
-struct ProfileSnapshot{std::map<std::string,ProfileEntry>entries;};
-class Profiler{public:void Record(std::string,double);ProfileSnapshot Snapshot()const;void Reset();private:mutable std::mutex mutex_;ProfileSnapshot data_;};
-class ProfileScope{public:ProfileScope(Profiler&p,std::string n):p_(p),n_(std::move(n)){}ProfileScope(const ProfileScope&)=delete;ProfileScope&operator=(const ProfileScope&)=delete;~ProfileScope(){p_.Record(n_,timer_.ElapsedMilliseconds());}private:Profiler&p_;std::string n_;Timer timer_;};
 struct CrashReport{std::string application,reason,platform;std::vector<std::string>breadcrumbs;};
 class MinidumpWriter{public:static DiagnosticResult<void>Write(const std::filesystem::path&);};
 class CrashReporter{public:explicit CrashReporter(std::filesystem::path p):directory_(std::move(p)){}~CrashReporter();CrashReporter(const CrashReporter&)=delete;CrashReporter&operator=(const CrashReporter&)=delete;DiagnosticResult<std::filesystem::path>Write(const CrashReport&);DiagnosticResult<void>InstallTerminateHandler();private:static void TerminateHandler()noexcept;std::filesystem::path directory_;static std::atomic<CrashReporter*>active_;static std::terminate_handler previousHandler_;};
@@ -81,8 +73,6 @@ class LogRetentionManager{public:static DiagnosticResult<std::size_t>Apply(const
 class MetricExporter{public:static std::string ToPrometheus(const MetricSnapshot&);};
 class JsonExporter{public:static std::string LogRecords(const std::vector<LogRecord>&);static std::string Metrics(const MetricSnapshot&);};
 class CsvExporter{public:static std::string LogRecords(const std::vector<LogRecord>&);};
-class TraceExporter{public:static std::string ToChromeTrace(const std::vector<Span>&);};
-class ChromeTraceExporter{public:static std::string Export(const std::vector<Span>& spans){return TraceExporter::ToChromeTrace(spans);}};
 class PlatformDiagnostics{public:static std::string Name();static std::uint64_t ProcessId();static std::size_t HardwareConcurrency();};
 class PlatformCrashHandler{public:static bool SupportsNativeMinidump();};
 }
