@@ -6,7 +6,9 @@ add_library(GPlatformThemeDesigner STATIC
 add_library(GPlatform::ThemeDesigner ALIAS GPlatformThemeDesigner)
 
 target_include_directories(GPlatformThemeDesigner
-    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/CoreEngineRuntime/include"
 )
 target_compile_definitions(GPlatformThemeDesigner PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformThemeDesigner PUBLIC GPlatformThemeSystem comctl32 comdlg32 user32 gdi32 ole32)
