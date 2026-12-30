@@ -73,10 +73,12 @@ int main()
     scene.id = "runtime-audio-scene";
     const auto parentEntity = scene.world.CreateEntity("Audio Parent");
     Transform::TransformSystem sceneTransforms(scene.world);
+    assert(sceneTransforms.Ensure(parentEntity));
     auto* parentTransform = scene.world.GetComponent<Transform::TransformComponent>(parentEntity);
     assert(parentTransform);
     parentTransform->position[0] = 5.0f;
     const auto entity = scene.world.CreateEntity("Audio Owner");
+    assert(sceneTransforms.Ensure(entity));
     auto* childTransform = scene.world.GetComponent<Transform::TransformComponent>(entity);
     assert(childTransform);
     childTransform->position[0] = 2.0f;
@@ -120,6 +122,8 @@ int main()
     assert(Scene::SceneSerializer::Load(reloadedScene, scenePath));
     assert(reloadedScene.world.GetParent(entity) == parentEntity);
     Transform::TransformSystem reloadedTransforms(reloadedScene.world);
+    assert(reloadedTransforms.Ensure(parentEntity));
+    assert(reloadedTransforms.Ensure(entity));
     Transform::WorldTransform reloadedWorldTransform;
     assert(reloadedTransforms.GetWorld(entity, reloadedWorldTransform));
     assert(std::abs(reloadedWorldTransform.matrix[3] - 7.0f) < 0.0001f);
@@ -256,6 +260,8 @@ int main()
     auto* runtimeScene = runtime.GetRuntimeScene();
     assert(runtimeScene);
     Transform::TransformSystem runtimeTransforms(runtimeScene->world);
+    assert(runtimeTransforms.Ensure(parentEntity));
+    assert(runtimeTransforms.Ensure(entity));
     auto* transform = runtimeScene->world.GetComponent<Transform::TransformComponent>(entity);
     assert(transform);
     transform->position[0] = 2.0f;
