@@ -22,7 +22,7 @@ namespace
     std::filesystem::path MakeTargetScene(const char* filename, const wchar_t* name)
     {
         const auto path = std::filesystem::temp_directory_path() / filename;
-        GPlatform::Scene::GPlatform::Scene::Scene target;
+        GPlatform::Scene::Scene target;
         target.id = Core::NewGuid();
         target.name = name;
         Require(SceneSerializer::Save(target, path), "target scene fixture could not be saved");
@@ -191,7 +191,7 @@ namespace
             SceneManager scenes;
             (void)scenes.NewScene(L"Before");
             const auto targetPath = MakeTargetScene("GPlatform.SceneTransition.target.gscene", L"Target");
-            Scene target;
+            GPlatform::Scene::Scene target;
             Require(SceneSerializer::Load(target, targetPath), "target scene fixture could not be reloaded");
 
             SceneTransitionFramework transitions(jobs);
