@@ -45,6 +45,14 @@ namespace Engine
         }
 
         template<class T>
+        [[nodiscard]] bool unsubscribe(GPlatform::Events::EventSubscription& subscription) noexcept
+        {
+            if (!subscription.IsActive()) return false;
+            subscription.Reset();
+            return true;
+        }
+
+        template<class T>
         [[nodiscard]] auto publish(const T& event,
             GPlatform::Events::EventContext context = {},
             GPlatform::Events::EventPrincipal principal = {})
