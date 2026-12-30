@@ -1,6 +1,7 @@
 #pragma once
 #include "Version.hpp"
 #include "Core/DiagnosticsApi.hpp"
+#include "GPlatform/Diagnostics/Export/ChromeTraceExporter.hpp"
 #include "Integrations.hpp"
 #include "GPlatform/Diagnostics/Telemetry/Telemetry.hpp"
 #include "Sampling/Sampling.hpp"
