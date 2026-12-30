@@ -1,5 +1,6 @@
 #include "GPlatform/Scene/SceneManager.hpp"
 #include "GPlatform/Scene/SystemScheduler.hpp"
+#include "GPlatform/Input/InputSystem.hpp"
 #include <cstdlib>
 #include <string>
 #include <utility>
