@@ -42,3 +42,11 @@
     target_link_libraries(GPlatformJobGroupRuntimeTaskCoordinatorTests PRIVATE GPlatformJobSystem)
     target_compile_options(GPlatformJobGroupRuntimeTaskCoordinatorTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.JobGroupRuntimeTaskCoordinator COMMAND GPlatformJobGroupRuntimeTaskCoordinatorTests)
+
+    add_executable(GPlatformJobSystemShutdownAdmissionRaceTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem/Tests/Concurrency/JobSystemShutdownAdmissionRaceTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemShutdownAdmissionRaceTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemShutdownAdmissionRaceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemShutdownAdmissionRace COMMAND GPlatformJobSystemShutdownAdmissionRaceTests)
+    set_tests_properties(GPlatform.JobSystemShutdownAdmissionRace PROPERTIES LABELS "jobs;concurrency;shutdown" TIMEOUT 60)
