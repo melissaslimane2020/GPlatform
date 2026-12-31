@@ -3,6 +3,7 @@
 #include <cassert>
 #include <memory>
 #include <string>
+#include <stdexcept>
 #include <vector>
 using namespace GPlatform;
 namespace {
