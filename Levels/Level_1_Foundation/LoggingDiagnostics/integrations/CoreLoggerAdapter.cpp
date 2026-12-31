@@ -15,7 +15,7 @@ namespace
 {
     using Diagnostics::DiagnosticResult;
     using Diagnostics::DiagnosticSeverity;
-    using Diagnostics::LogRecord as DiagnosticLogRecord;
+    using DiagnosticLogRecord = Diagnostics::LogRecord;
 
     std::mutex g_sinksMutex;
     std::unordered_map<LogSinkId, std::shared_ptr<ILogSink>> g_sinks;
