@@ -23,7 +23,7 @@ if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 
     add_executable(GPlatformThemeProfilesRepositoryTests tests/ThemeProfileTests.cpp)
-    target_link_libraries(GPlatformThemeProfilesRepositoryTests PRIVATE GPlatformThemeProfilesRepository)
+    target_link_libraries(GPlatformThemeProfilesRepositoryTests PRIVATE GPlatformThemeProfilesRepository ole32)
     target_compile_options(GPlatformThemeProfilesRepositoryTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.ThemeProfilesRepository COMMAND GPlatformThemeProfilesRepositoryTests)
 endif()
