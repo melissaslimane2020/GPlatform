@@ -20,6 +20,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSubscriptionLifecycleTests
         EventSecurityTests
         EventOutboxTests
+        EventOutboxProcessLockOwnershipTests
         EventOutboxRetryStateTests
         EventOutboxRetryStateCompactionTests
         EventOutboxRetryStateConcurrencyTests
