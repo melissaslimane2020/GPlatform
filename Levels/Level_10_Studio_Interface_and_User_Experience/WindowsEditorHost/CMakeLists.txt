@@ -45,7 +45,7 @@ target_include_directories(GPlatform PRIVATE
 target_compile_definitions(GPlatform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX GPLATFORM_VERSION=L"${PROJECT_VERSION}")
 target_link_libraries(GPlatform PRIVATE
     GPlatformWindowsEditorHostEntryPoint
-    GPlatformRuntime GPlatformEditorApplicationComposition GPlatformEditorUI
+    GPlatformRuntime GPlatformDiagnostics GPlatformEditorApplicationComposition GPlatformEditorUI
     GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder
     GPlatformViewport3D GPlatform::ViewportTools GPlatformD3D11RenderCore GPlatformModelRendering
     shell32 user32 gdi32 comctl32 comdlg32 ole32 d3d11 dxgi d3dcompiler
