@@ -597,7 +597,7 @@ namespace
         if (!g_timeline) return 0;
         RECT client{};
         GetClientRect(canvas, &client);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+        const int plotWidth = (std::max)(1, static_cast<int>(client.right) - TimelineLabelWidth() - 8);
         const int relativeX = (std::clamp)(x - TimelineLabelWidth(), 0, plotWidth);
         const auto state = g_timeline->Snapshot();
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
@@ -711,7 +711,12 @@ namespace
         const auto& palette = GPlatform::Editor::ThemeManager::Instance().Palette();
         RECT client{};
         GetClientRect(canvas, &client);
-        HBRUSH canvasBrush = CreateSolidBrush(palette.timelineBackground);\n        FillRect(dc, &client, canvasBrush);\n        DeleteObject(canvasBrush);
+        HBRUSH canvasBrush = CreateSolidBrush(palette.timelineBackground);
+        if (canvasBrush)
+        {
+            FillRect(dc, &client, canvasBrush);
+            DeleteObject(canvasBrush);
+        }
         SetBkMode(dc, TRANSPARENT);
 
         if (!g_timeline)
@@ -727,7 +732,7 @@ namespace
         const int rowCount = static_cast<int>(state.tracks.size());
         const int firstVisibleTrack = (std::clamp)(g_timelineVerticalScrollRows, 0, (std::max)(0, rowCount - 1));
         const int visibleTrackCount = (std::min)(rowCount - firstVisibleTrack,
-            (std::max)(0, (client.bottom - TimelineRulerHeight()) / TimelineTrackRowHeight() + 1));
+            (std::max)(0, (static_cast<int>(client.bottom) - TimelineRulerHeight()) / TimelineTrackRowHeight() + 1));
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
         {
             const auto clamped = (std::clamp)(tick, viewStart, viewEnd);
@@ -792,7 +797,7 @@ namespace
                 const int regionLeft = xForTick(marker.position);
                 const int regionRight = (std::max)(regionLeft + 2, xForTick(markerEnd));
                 const bool selectedRegion = marker.id == g_timelineCanvasSelectedMarker;
-                RECT regionRect{regionLeft, y + 2, (std::min)(regionRight, client.right - 2),
+                RECT regionRect{regionLeft, y + 2, (std::min)(regionRight, static_cast<int>(client.right) - 2),
                     y + TimelineTrackRowHeight() - 2};
                 HBRUSH regionBrush = CreateSolidBrush(selectedRegion
                     ? palette.selectionBackground : palette.panelHeader);
@@ -820,7 +825,7 @@ namespace
                 if (!clipEnd || *clipEnd <= viewStart || clip.timelineStart >= viewEnd) continue;
                 const int left = xForTick(clip.timelineStart);
                 const int right = (std::max)(left + 8, xForTick(*clipEnd));
-                RECT clipRect{left + 1, y + 5, (std::min)(right - 1, client.right - 2),
+                RECT clipRect{left + 1, y + 5, (std::min)(right - 1, static_cast<int>(client.right) - 2),
                     y + TimelineTrackRowHeight() - 5};
                 const bool selected = std::find(g_timelineCanvasSelectedClips.begin(),
                     g_timelineCanvasSelectedClips.end(), clip.id) != g_timelineCanvasSelectedClips.end() ||
@@ -892,6 +897,8 @@ namespace
                 message, static_cast<int>(wcslen(message)));
         }
     }
+
+    void RefreshTimelinePanel();
 
     LRESULT CALLBACK TimelineCanvasWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
@@ -1072,7 +1079,7 @@ namespace
             RECT markerClient{};
             GetClientRect(window, &markerClient);
             const auto [markerViewStart, markerViewEnd] = TimelineCanvasViewRange(state);
-            const int markerPlotWidth = (std::max)(1, markerClient.right - TimelineLabelWidth() - 8);
+            const int markerPlotWidth = (std::max)(1, static_cast<int>(markerClient.right) - TimelineLabelWidth() - 8);
             const auto markerX = [&](GPlatform::Timeline::Tick tick)
             {
                 const auto clamped = (std::clamp)(tick, markerViewStart, markerViewEnd);
@@ -1461,6 +1468,7 @@ namespace
             ShowWindow(window, SW_HIDE);
             return 0;
         case WM_DESTROY:
+        {
             GPlatform::Editor::GetThemeChangeDispatcher().Unsubscribe(window);
             GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             g_timelineWindow = nullptr;
@@ -2361,12 +2369,21 @@ namespace
             return;
         }
 
+        // Transfer candidate contents into the live, synchronized registry. Its
+        // mutexes and snapshot lifetime rules intentionally prohibit assignment.
+        if (!g_assets.ReplaceContentsFrom(std::move(candidateAssets)))
+        {
+            MessageBoxW(window,
+                L"The validated project asset index could not be published. The active project was left unchanged.",
+                WindowTitle, MB_OK | MB_ICONERROR);
+            return;
+        }
+
         // Retire services that hold references to the old project before publishing
         // the fully validated candidate state.
         DestroyTimelineSession();
         ResetAssetPipeline();
         g_project = std::move(candidateProject);
-        g_assets = std::move(candidateAssets);
         g_timeline = std::move(candidateTimeline);
         g_timelinePath = std::move(candidateTimelinePath);
         g_projectAutoSave.MarkSaved(*g_timeline);
@@ -3511,6 +3528,7 @@ namespace
             GPlatform::Core::Logger::Write(GPlatform::Core::LogLevel::Info, L"Editor shutdown requested.");
             PostQuitMessage(0);
             return 0;
+        }
         default:
             return DefWindowProcW(window, message, wParam, lParam);
         }
