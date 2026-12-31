@@ -24,6 +24,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         DistributedEventTests
         DistributedReliabilityTests
         DistributedOutboxRetryWorkerTests
+        DistributedOutboxRetryWorkerValidationTests
         DistributedOutboxSenderTests
         DistributedSecurityProviderTests
         TransactionalConsumerTests
