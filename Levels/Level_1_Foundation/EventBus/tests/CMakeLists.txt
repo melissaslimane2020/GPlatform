@@ -23,6 +23,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventOutboxRetryStateTests
         EventOutboxRetryStateConcurrencyTests
         EventOutboxAckRetryRaceConcurrencyTests
+        EventOutboxConcurrentAppendIdempotencyTests
         EventOutboxRetryAttemptLimitTests
         EventOutboxReplayContractTests
         EventOutboxValidationTests
