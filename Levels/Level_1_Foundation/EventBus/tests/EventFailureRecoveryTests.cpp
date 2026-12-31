@@ -29,6 +29,13 @@ int main()
     assert(published.delivered == 1);
     assert(afterFailure == 1);
 
+    // A listener failure is scoped to one publication. The same bus remains
+    // usable and reports an independent result for the next publication.
+    const auto subsequent = bus.Publish(FaultEvent{});
+    assert(subsequent.status == EventStatus::ListenerFailed);
+    assert(subsequent.delivered == 1);
+    assert(afterFailure == 2);
+
     // The in-memory dead-letter queue enforces its capacity and retains the
     // first failure rather than silently overwriting it.
     DeadLetterQueue queue(1);
@@ -37,6 +44,34 @@ int main()
     assert(!queue.Push(DeadLetter{NextEventId(), "FaultEvent", "capacity", 1}));
     assert(queue.Size() == 1);
     assert(queue.Snapshot().front().id == memoryId);
+
+    // Exercise the public failure-handler path rather than only constructing
+    // dead letters directly. Accepted results and invalid identities must not
+    // be recorded; an empty failure message receives the stable fallback.
+    DeadLetterQueue handledQueue(2);
+    EventFailureHandler memoryHandler(handledQueue);
+    const auto accepted = EventResult{EventStatus::Delivered, 1, {}, 8};
+    assert(!memoryHandler.Handle(NextEventId(), "FaultEvent", accepted, 1));
+    assert(!memoryHandler.Handle(EventId{}, "FaultEvent",
+        EventResult::Failure(EventStatus::ListenerFailed, "invalid id"), 1));
+    assert(!memoryHandler.Handle(NextEventId(), "", published, 1));
+    const auto handledId = NextEventId();
+    const auto emptyDiagnostic = EventResult::Failure(EventStatus::ListenerFailed, "");
+    assert(memoryHandler.Handle(handledId, "FaultEvent", emptyDiagnostic, 2));
+    const auto handled = handledQueue.Snapshot();
+    assert(handled.size() == 1);
+    assert(handled.front().id == handledId);
+    assert(handled.front().type == "FaultEvent");
+    assert(handled.front().reason == "delivery_failed");
+    assert(handled.front().attempts == 2);
+
+    // A full queue must be reported as a failed persistence operation; the
+    // handler must not claim that a rejected record was retained.
+    DeadLetterQueue fullQueue(1);
+    assert(fullQueue.Push(DeadLetter{NextEventId(), "ExistingEvent", "retained", 1}));
+    EventFailureHandler fullHandler(fullQueue);
+    assert(!fullHandler.Handle(NextEventId(), "FaultEvent", published, 1));
+    assert(fullQueue.Size() == 1);
 
     bad.Reset();
     good.Reset();
