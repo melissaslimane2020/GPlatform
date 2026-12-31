@@ -80,6 +80,7 @@ namespace
             LogRecord record;
             record.timestamp = source.timestamp;
             record.level = ToEditorSeverity(source.severity);
+            record.sequence = source.sequence;
             record.subsystem = FromUtf8(source.context.component.empty()
                 ? source.category : source.context.component);
             record.source = FromUtf8(source.file);
@@ -159,13 +160,17 @@ void Logger::Write(LogLevel level, const wchar_t* message)
 
 void Logger::Write(LogLevel level, std::wstring_view message)
 {
-    if (!EnsureCanonicalLogger()) return;
-    DiagnosticLogRecord record;
-    record.severity = ToDiagnosticSeverity(level);
-    record.category = "Editor";
-    record.context.component = "WindowsEditorHost";
-    record.message = ToUtf8(message);
-    (void)Diagnostics::DiagnosticsService::Instance().Logs().Log(std::move(record));
+    try
+    {
+        if (!EnsureCanonicalLogger()) return;
+        DiagnosticLogRecord record;
+        record.severity = ToDiagnosticSeverity(level);
+        record.category = "Editor";
+        record.context.component = "WindowsEditorHost";
+        record.message = ToUtf8(message);
+        (void)Diagnostics::DiagnosticsService::Instance().Logs().Log(std::move(record));
+    }
+    catch (...) { /* Logging must never terminate an editor command path. */ }
 }
 
 LogSinkId Logger::AddSink(std::shared_ptr<ILogSink> sink)
