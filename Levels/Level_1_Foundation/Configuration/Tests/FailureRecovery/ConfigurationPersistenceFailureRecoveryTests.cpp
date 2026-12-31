@@ -19,7 +19,6 @@ ConfigurationSnapshot MakeSnapshot(std::uint64_t revision, std::int64_t workerCo
 {
     ConfigurationSnapshot snapshot;
     snapshot.revision = revision;
-    snapshot.format_version = 3;
     snapshot.values.emplace("jobs.worker_count", ConfigurationValue(workerCount));
     snapshot.values.emplace("renderer.vsync", ConfigurationValue(true));
     return snapshot;
