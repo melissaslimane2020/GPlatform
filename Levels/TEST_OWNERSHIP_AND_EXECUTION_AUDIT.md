@@ -188,3 +188,10 @@ Extended `Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineReso
 The new mode is registered as `GPlatform.MemoryGovernance.cross-category-concurrency` in `MemoryResources/CMakeTests/CMakeLists.txt`; no new source file or CTest target executable was needed. The existing integration source's ownership inventory row was refreshed to blob SHA `fc301fd92b792b2f90d55bdee465a171b530b5e2`. The inventory remains at 335 C/C++ source rows because this extends an existing source.
 
 This is source and CMake-registration evidence only. No configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. The new case remains `not_runtime_verified`; concurrency behavior and cross-platform compilation must be confirmed by a user-initiated test run.
+
+
+## Test expansion — protected quota admission and recovery (2026-12-31)
+
+Extended `Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp` with the separately selectable `reserved-quota-recovery` case. It configures a protected 300-byte quota for the `critical` category inside a 1,000-byte global budget, verifies that an unregistered category and a quota above the category limit are rejected, and proves that `general` can consume only the unprotected 700 bytes while the critical category can still consume its protected share. It checks that quota growth and global-limit reduction are rejected when existing reservations make them unsafe. After releasing both reservations, it increases the protected quota to 500 bytes and verifies that general and critical can each reserve their permitted 500-byte shares, then releases both and checks full accounting recovery.
+
+The mode is registered as `GPlatform.MemoryGovernance.reserved-quota-recovery` in `MemoryResources/CMakeTests/CMakeLists.txt`. The existing source inventory row was refreshed to blob SHA `be67c37a65e3ab634b85394abf10900b7eda1576`; the inventory remains at 335 C/C++ source rows. The case remains `not_runtime_verified`: no configure, compile, CTest, sanitizer, or GitHub Actions workflow was run. Runtime behavior must be confirmed by a user-initiated test run.
