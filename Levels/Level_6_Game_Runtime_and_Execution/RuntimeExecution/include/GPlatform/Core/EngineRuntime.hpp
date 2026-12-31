@@ -15,6 +15,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <limits>
+#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
