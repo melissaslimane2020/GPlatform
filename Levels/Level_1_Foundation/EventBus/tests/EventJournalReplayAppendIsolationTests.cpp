@@ -53,36 +53,78 @@ int main() {
     bool releaseVisitor = false;
     std::atomic<bool> appendAttempted{false};
     std::atomic<bool> appendCompleted{false};
-    std::atomic<bool> appendSucceeded{false};
-
-    std::thread appender;
+    bool appendSucceeded = false;
+    bool replaySucceeded = false;
     std::size_t replayed = 0;
     std::string error;
-    const bool replaySucceeded = journal.Replay([&](const JournalRecord& record) {
+
+    std::thread replayThread([&] {
+        replaySucceeded = journal.Replay([&](const JournalRecord& record) {
+            ++replayed;
+            assert(record.sequence == replayed);
+            if (replayed == 1) {
+                std::unique_lock lock(gateMutex);
+                visitorEntered = true;
+                gate.notify_all();
+                gate.wait(lock, [&] { return releaseVisitor; });
+            }
+            return true;
+        }, error);
+    });
+
+    {
+        std::unique_lock lock(gateMutex);
+        gate.wait(lock, [&] { return visitorEntered; });
+    }
+
+    std::thread appendThread([&] {
+        appendAttempted.store(true, std::memory_order_release);
+        gate.notify_all();
+        appendSucceeded = journal.Append("Third", Bytes("three"));
+        appendCompleted.store(true, std::memory_order_release);
+        gate.notify_all();
+    });
+
+    {
+        std::unique_lock lock(gateMutex);
+        gate.wait(lock, [&] { return appendAttempted.load(std::memory_order_acquire); });
+    }
+
+    // Give the competing append an opportunity to complete. It must remain
+    // blocked until Replay finishes, preserving one consistent replay view.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const bool appendWasIsolated = !appendCompleted.load(std::memory_order_acquire);
+
+    {
+        std::lock_guard lock(gateMutex);
+        releaseVisitor = true;
+    }
+    gate.notify_all();
+
+    replayThread.join();
+    appendThread.join();
+
+    assert(appendWasIsolated);
+    assert(replaySucceeded);
+    assert(error.empty());
+    assert(replayed == 2);
+    assert(appendSucceeded);
+    assert(appendCompleted.load(std::memory_order_acquire));
+    assert(journal.LastSequence() == 3);
+
+    // Once the replay snapshot releases its lock, the appended record must be
+    // visible in the next replay and retain the next monotonic sequence.
+    replayed = 0;
+    assert(journal.Replay([&](const JournalRecord& record) {
         ++replayed;
         assert(record.sequence == replayed);
-        if (replayed == 1) {
-            std::unique_lock lock(gateMutex);
-            visitorEntered = true;
-            gate.notify_one();
-            gate.wait(lock, [&] { return releaseVisitor; });
+        if (record.sequence == 3) {
+            assert(record.type == "Third");
+            assert(record.payload == Bytes("three"));
         }
         return true;
-    }, error);
-
-    // The callback is intentionally blocking, so start the appender from a
-    // separate thread while Replay owns its journal snapshot lock.
-    // (The replay above is run asynchronously below in the actual test.)
-    (void)appender;
-    (void)replaySucceeded;
-    (void)appendAttempted;
-    (void)appendCompleted;
-    (void)appendSucceeded;
-    (void)visitorEntered;
-    (void)releaseVisitor;
-    (void)gate;
-    (void)gateMutex;
-    (void)error;
-    (void)replayed;
+    }, error));
+    assert(error.empty());
+    assert(replayed == 3);
     return 0;
 }
