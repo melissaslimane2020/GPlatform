@@ -27,6 +27,18 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.CoreEngineRuntime.Lifecycle COMMAND GPlatformCoreEngineRuntimeTests)
     set_tests_properties(GPlatform.CoreEngineRuntime.Lifecycle PROPERTIES
         LABELS "foundation;runtime;lifecycle;integration;health;failure-recovery" TIMEOUT 60)
+
+    add_executable(GPlatformCoreEngineRuntimeStartFailureTests tests/RuntimeStartFailureRecoveryTests.cpp)
+    target_link_libraries(GPlatformCoreEngineRuntimeStartFailureTests PRIVATE GPlatform::Level1CoreEngineRuntime)
+    target_compile_features(GPlatformCoreEngineRuntimeStartFailureTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformCoreEngineRuntimeStartFailureTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformCoreEngineRuntimeStartFailureTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.CoreEngineRuntime.StartFailureRecovery COMMAND GPlatformCoreEngineRuntimeStartFailureTests)
+    set_tests_properties(GPlatform.CoreEngineRuntime.StartFailureRecovery PROPERTIES
+        LABELS "foundation;runtime;lifecycle;failure-recovery;rollback" TIMEOUT 60)
 endif()
 
 install(TARGETS GPlatformLevel1CoreEngineRuntime EXPORT GPlatformRuntimeTargets)
