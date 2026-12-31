@@ -21,6 +21,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSecurityTests
         EventOutboxTests
         EventOutboxRetryStateTests
+        EventOutboxRetryStateCompactionTests
         EventOutboxRetryStateConcurrencyTests
         EventOutboxAckRetryRaceConcurrencyTests
         EventOutboxConcurrentAppendIdempotencyTests
