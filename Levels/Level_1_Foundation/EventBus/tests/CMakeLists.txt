@@ -41,6 +41,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSchemaRegistryPersistenceTests
         EventBinaryPropertyTests
         PeerStateStorePersistenceTests
+        PeerStateStoreRetentionTests
     )
         add_executable(${test_name} ${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE GPlatform::Events)
