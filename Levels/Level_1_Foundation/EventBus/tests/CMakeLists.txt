@@ -24,6 +24,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalFaultInjectorExceptionTests
         EventJournalReplayVisitorExceptionTests
         EventJournalReplayErrorStateTests
+        EventJournalReplayEarlyStopTests
         EventAuditStoreTests
         EventDeadLetterStoreTests
         EventSubscriptionLifecycleTests
