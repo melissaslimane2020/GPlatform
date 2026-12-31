@@ -60,6 +60,7 @@ set(_allowed_root_files
     ".github/workflows/manual-windows-build.yml"
     ".github/scripts/gplatform_ai_repair.py"
     ".github/workflows/manual-windows-build-ai-repair.yml"
+    ".github/workflows/manual-gplatform-runtime-build.yml"
 
     # Repository-wide CMake policy and installed-package templates.
     "cmake/GPlatformAudioConfig.cmake.in"
