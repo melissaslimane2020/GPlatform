@@ -1,0 +1,98 @@
+name: Manual Windows Build with OpenAI Repair
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Windows build configuration
+        required: true
+        type: choice
+        options: [Release, Debug]
+        default: Release
+      warnings_as_errors:
+        description: Treat compiler warnings as errors
+        required: true
+        type: boolean
+        default: false
+      model:
+        description: OpenAI API model ID
+        required: true
+        type: string
+        default: gpt-6.2-sol
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gplatform-manual-windows-ai-repair-main
+  cancel-in-progress: false
+
+jobs:
+  build-test-repair:
+    name: Windows x64 build, tests, and bounded AI repair
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - name: Checkout latest main only
+        uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Verify manual main-only execution
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+            throw "This workflow may run only from refs/heads/main. Actual ref: $env:GITHUB_REF"
+          }
+          $format = (git rev-parse --show-object-format).Trim()
+          if ($LASTEXITCODE -ne 0 -or $format -ne 'sha1') {
+            throw "Expected the GPlatform SHA-1 Git object format; received '$format'."
+          }
+          Write-Host "Verified manual main-only execution at $env:GITHUB_SHA."
+
+      - name: Locate Visual Studio MSBuild
+        uses: microsoft/setup-msbuild@v2
+        with:
+          vs-version: '[17.0,18.0)'
+          msbuild-architecture: x64
+
+      - name: Set up Python for the repair controller
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Configure Git identity for direct main commits
+        shell: pwsh
+        run: |
+          git config user.name "GPlatform AI Repair"
+          git config user.email "actions@users.noreply.github.com"
+
+      - name: Run Windows build, CTest, and up to four OpenAI repairs
+        shell: pwsh
+        env:
+          OPENAI_API_KEY_1: ${{ secrets.OPENAI_API_KEY_1 }}
+          OPENAI_API_KEY_2: ${{ secrets.OPENAI_API_KEY_2 }}
+          OPENAI_API_KEY_3: ${{ secrets.OPENAI_API_KEY_3 }}
+          OPENAI_API_KEY_4: ${{ secrets.OPENAI_API_KEY_4 }}
+          OPENAI_MODEL: ${{ inputs.model }}
+          BUILD_CONFIGURATION: ${{ inputs.configuration }}
+          WARNINGS_AS_ERRORS: ${{ inputs.warnings_as_errors }}
+        run: |
+          python .github/scripts/gplatform_ai_repair.py
+          if ($LASTEXITCODE -ne 0) {
+            throw "The build/repair controller ended without a verified SUCCESS. Download the diagnostic artifact."
+          }
+
+      - name: Upload build, test, API-budget, and repair diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPlatform-Windows-AI-Repair-Diagnostics
+          path: ${{ runner.temp }}/gplatform-ai-repair/
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 6
