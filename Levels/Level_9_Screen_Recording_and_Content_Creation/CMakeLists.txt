@@ -55,6 +55,22 @@ if(GPLATFORM_BUILD_TESTS)
         LABELS "unit;contract;screen-recording"
     )
 
+    add_executable(GPlatformScreenRecorderCaptureRegionPropertyTests
+        tests/Property/ScreenRecorderCaptureRegionPropertyTests.cpp
+    )
+    target_link_libraries(GPlatformScreenRecorderCaptureRegionPropertyTests
+        PRIVATE GPlatform::ScreenRecorder
+    )
+    target_compile_options(GPlatformScreenRecorderCaptureRegionPropertyTests
+        PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.ScreenRecorderCaptureRegionProperty
+        COMMAND GPlatformScreenRecorderCaptureRegionPropertyTests
+    )
+    set_tests_properties(GPlatform.ScreenRecorderCaptureRegionProperty PROPERTIES
+        LABELS "property;unit;screen-recording"
+    )
+
     add_executable(GPlatformScreenRecorderAudioCaptureIntegrationTests
         tests/Integration/ScreenRecorderAudioCaptureIntegrationTests.cpp
     )
