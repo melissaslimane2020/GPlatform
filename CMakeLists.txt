@@ -188,6 +188,23 @@ add_subdirectory(Levels/Level_1_Foundation)
 # before CoreEngineRuntime, then expose the canonical engine lifecycle target.
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/StandaloneEngine)
 add_subdirectory(Levels/Level_6_Game_Runtime_and_Execution/EngineRuntime/CoreEngineRuntime)
+# Standalone Engine tests exercise the canonical CoreEngineRuntime implementation;
+# attach the runtime library after both targets have been declared.
+foreach(_engine_runtime_test IN ITEMS
+    engine_resource_governance_tests
+    engine_tests
+    engine_production_integration_tests
+    engine_concurrency_tests
+    engine_recovery_tests
+    engine_fault_isolation_tests
+    engine_deterministic_runtime_tests
+    engine_snapshot_tests
+    engine_runtime_observability_tests
+    engine_lifecycle_orchestration_tests)
+    if(TARGET ${_engine_runtime_test})
+        target_link_libraries(${_engine_runtime_test} PRIVATE GPlatformCoreEngineRuntime)
+    endif()
+endforeach()
 if(GPLATFORM_BUILD_TESTS)
     enable_testing()
 endif()
