@@ -90,6 +90,7 @@ add_library(Engine STATIC
 
  src/Configuration/ConfigStore.cpp src/Configuration/LayeredConfig.cpp src/Configuration/ConfigWatcher.cpp src/Configuration/ConfigIntelligence.cpp src/Configuration/ConfigTransactions.cpp
  src/Events/DistributedEventNode.cpp
+ ${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/src/Diagnostics/Metrics.cpp
  ${CMAKE_CURRENT_SOURCE_DIR}/../../../Level_1_Foundation/LoggingDiagnostics/Engine/src/Diagnostics/DistributedDiagnostics.cpp
  src/Serialization/BinaryArchive.cpp src/Serialization/SchemaRegistry.cpp src/Serialization/UniversalSerializer.cpp src/Recovery/CrashRecoveryStore.cpp
  ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginRegistry.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/DynamicLibrary.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginSecurity.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../../RuntimePluginArchitecture/StandaloneEngine/src/Plugins/PluginManager.cpp)
