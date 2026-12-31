@@ -478,3 +478,22 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - C++ compilation and execution of `PeerStateStorePersistenceTests`: NOT RUN.
 - Full Windows/MSVC build and CTest: NOT RUN. No test pass is claimed.
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+
+## 2026-12-31 — EventBus atomic processed-and-received persistence coverage
+
+### Baseline and scope
+- Re-read remote `main` at `7bb2610443b19b68a335e53f4c73e2647d226fac`.
+- Extended only `Levels/Level_1_Foundation/EventBus/tests/PeerStateStorePersistenceTests.cpp`; no production implementation, build registration, or workflow file was changed.
+
+### Test expansion
+- Added a dedicated third peer exercising `CommitProcessedAndReceived` with a processed-event identity, partition/consumer scope, and transport topic.
+- Asserted duplicate inspection, persisted receive and processed high-watermarks, idempotent replay, and rejection of the same event identity with a conflicting sequence.
+- Asserted the third peer's retention metrics before recovery and after journal recovery.
+- Asserted the peer's state survives forgetting a different peer and a subsequent restart/recovery.
+
+### Verification limits
+- Test source was accepted by GitHub on `main` in commit `78c96d9d5894316fe6573c7958c7753a4b5dea53`.
+- C++ compilation and execution of `PeerStateStorePersistenceTests`: NOT RUN.
+- Full Windows/MSVC build and CTest: NOT RUN. No test pass is claimed.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
