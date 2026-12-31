@@ -458,3 +458,23 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - EventBus C++ build and `PeerStateStorePersistenceTests` execution: NOT RUN in this session. No pass is claimed.
 - Windows/MSVC full build and CTest: NOT RUN.
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+
+## 2026-12-31 — EventBus peer-state idempotency and retention-metric coverage
+
+### Baseline and scope
+- Re-read remote `main` after the preceding peer-isolation coverage; updated only `Levels/Level_1_Foundation/EventBus/tests/PeerStateStorePersistenceTests.cpp` and this ledger.
+- Test-source commit: `da5f8190e2c3e606cb74594339c48edbc21ab0b6`.
+
+### Test expansion
+- Added direct regression assertions for idempotent replay of an already committed processed event.
+- Added rejection assertions for reusing the same event identity with a conflicting sequence and for submitting a stale sequence under a different event identity.
+- Added per-peer retention-metric assertions for processed scopes, topics, retained event identities, and nonzero retained-byte accounting.
+- Repeated the scope/topic/event-identity checks after journal recovery, guarding the reported retention view across persistence replay.
+- Kept the test isolated to the existing EventBus persistence test source; no production code, CMake registration, or workflow was changed.
+
+### Verification limits
+- The test-source write was accepted by GitHub on `main`; remote content still requires a post-write fetch confirmation.
+- C++ compilation and execution of `PeerStateStorePersistenceTests`: NOT RUN.
+- Full Windows/MSVC build and CTest: NOT RUN. No test pass is claimed.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
