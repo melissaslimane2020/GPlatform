@@ -4,6 +4,8 @@
 #include <chrono>
 #include <filesystem>
 #include <system_error>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace GPlatform::Events;
