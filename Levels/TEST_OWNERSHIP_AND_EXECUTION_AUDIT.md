@@ -216,3 +216,10 @@ The case is registered as `GPlatform.MemoryGovernance.concurrent-limit-mutation`
 Extended `Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp` with the separately selectable `reservation-lifecycle` case. It verifies move construction clears the source reservation, move assignment releases the destination's prior reservation exactly once before taking ownership, self-move assignment preserves the active reservation, and repeated `reset()` is idempotent. It checks cumulative versus active reservation counters after release. A final scope test retains a reservation beyond the lifetime of its `EngineResourceGovernor` owner and then releases it, exercising the shared-state lifetime contract without accessing destroyed owner state.
 
 The case is registered as `GPlatform.MemoryGovernance.reservation-lifecycle` in `MemoryResources/CMakeTests/CMakeLists.txt`; the existing inventory row was refreshed to source blob SHA `f96417f30d3f8399159c97cf761753d2a51eeeb1`. This is source-level evidence only. No configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. Runtime behavior remains `not_runtime_verified`.
+
+
+## Test expansion — reservation rejection accounting (2026-12-31)
+
+Added the separately selectable `rejection-accounting` case to `Levels/Level_1_Foundation/MemoryResources/Tests/Integration/EngineResourceGovernanceTests.cpp`. It exercises empty category, zero-byte request, unknown category, category-limit exhaustion, and global-budget exhaustion. Assertions distinguish total rejection accounting from per-category rejection accounting, verify failed requests do not create successful reservations, and confirm releasing the final valid reservation returns usage and active-reservation counts to zero.
+
+Registered `GPlatform.MemoryGovernance.rejection-accounting` in the owning MemoryResources CMake test list and refreshed the inventory source SHA to `bebfeaf6541ead1faa2138bc1b120049f71432bb`. No configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed; runtime status remains `not_runtime_verified`.
