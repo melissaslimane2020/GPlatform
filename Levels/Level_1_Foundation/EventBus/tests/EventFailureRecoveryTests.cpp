@@ -1,4 +1,5 @@
 #include <GPlatform/Events/Events.hpp>
+#include <algorithm>
 #include <GPlatform/Events/EventFailureHandler.hpp>
 #include <cassert>
 #include <chrono>
@@ -168,6 +169,16 @@ int main()
         assert(restored.front().attempts == 4);
         assert(restored.front().payload == replacementPayload);
         assert(recovered.Metrics().retainedPayloadBytes == replacementPayload.size());
+
+        // Redrive audit entries survive reopening independently of active letters.
+        const auto redriveHistory = recovered.RedriveHistory(retryId);
+        assert(redriveHistory.size() == 6);
+        assert(redriveHistory[0].action == "redrive_started");
+        assert(redriveHistory[1].action == "redrive_failed");
+        assert(redriveHistory[2].action == "redrive_started");
+        assert(redriveHistory[3].action == "redrive_failed");
+        assert(redriveHistory[4].action == "redrive_started");
+        assert(redriveHistory[5].action == "redrive_succeeded");
     }
 
     std::error_code ignored;
