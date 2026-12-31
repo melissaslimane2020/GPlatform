@@ -16,6 +16,54 @@ int main() {
 
     {
         EventOutbox outbox(path);
+
+        // Admission validation must reject invalid envelopes before changing
+        // either the durable journal or the in-memory pending index.
+        OutboxEvent invalid;
+        invalid.id = EventId{900};
+        invalid.type = "validation.admission";
+        invalid.sequence = 1;
+
+        const auto rejectsWithoutMutation = [&](OutboxEvent candidate) {
+            bool inserted = true;
+            assert(!outbox.Append(candidate, &inserted));
+            assert(!inserted);
+            assert(outbox.Size() == 0);
+            assert(outbox.Pending().empty());
+        };
+
+        auto candidate = invalid;
+        candidate.id = EventId{};
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.type.clear();
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.schemaVersion = 0;
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.createdAtUnixMs = -1;
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.publishedAtUnixMs = -1;
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.expiresAtUnixMs = -1;
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.priority = 5;
+        rejectsWithoutMutation(candidate);
+
+        candidate = invalid;
+        candidate.classification = 4;
+        rejectsWithoutMutation(candidate);
+
         OutboxEvent event;
         event.id = EventId{901};
         event.type = "validation.boundaries";
@@ -26,9 +74,23 @@ int main() {
         bool inserted = false;
         assert(outbox.Append(event, &inserted));
         assert(inserted);
-        assert(!outbox.Append(event, &inserted));
+
+        // Re-appending an identical pending event is an idempotent success,
+        // and must not create another durable or in-memory entry.
+        inserted = true;
+        assert(outbox.Append(event, &inserted));
         assert(!inserted);
         assert(outbox.Size() == 1);
+
+        // Reusing a pending identity with different immutable content is a
+        // conflict and must leave the original event untouched.
+        auto conflicting = event;
+        conflicting.type = "validation.conflicting";
+        inserted = true;
+        assert(!outbox.Append(conflicting, &inserted));
+        assert(!inserted);
+        assert(outbox.Size() == 1);
+        assert(outbox.Pending().front().type == event.type);
 
         // Reject invalid retry timelines without mutating durable or in-memory state.
         assert(!outbox.RecordAttempt(event.id, -1, 10, 10));
