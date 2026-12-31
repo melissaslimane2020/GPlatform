@@ -50,6 +50,41 @@ int main() {
         assert(state.LastSequence("peer-duplicate", "partition", "consumer") == 41);
         assert(state.LastReceivedSequence("peer-duplicate", "topic") == 41);
 
+        // The same event identity cannot be committed with competing sequence
+        // numbers. Exactly one racing value may establish the identity; every
+        // later conflicting value must be rejected without changing either
+        // durable watermark.
+        constexpr std::size_t conflictingWriters = 32;
+        std::atomic_size_t conflictAccepted{0};
+        std::atomic_uint64_t winningSequence{0};
+        workers.clear();
+        workers.reserve(conflictingWriters);
+        for (std::uint64_t sequence = 100; sequence < 100 + conflictingWriters; ++sequence) {
+            workers.emplace_back([&, sequence] {
+                if (state.CommitProcessedAndReceived(
+                        "peer-conflict", "partition", "consumer", "topic",
+                        EventId{9001}, sequence)) {
+                    winningSequence.store(sequence, std::memory_order_relaxed);
+                    conflictAccepted.fetch_add(1, std::memory_order_relaxed);
+                }
+            });
+        }
+        for (auto& worker : workers) worker.join();
+
+        assert(conflictAccepted.load(std::memory_order_relaxed) == 1);
+        const auto winner = winningSequence.load(std::memory_order_relaxed);
+        assert(winner >= 100 && winner < 100 + conflictingWriters);
+        assert(state.Inspect("peer-conflict", "partition", "consumer",
+                             EventId{9001}, winner) == PeerEventDecision::Duplicate);
+        assert(state.LastSequence("peer-conflict", "partition", "consumer") == winner);
+        assert(state.LastReceivedSequence("peer-conflict", "topic") == winner);
+        for (std::uint64_t sequence = 100; sequence < 100 + conflictingWriters; ++sequence) {
+            if (sequence != winner) {
+                assert(state.Inspect("peer-conflict", "partition", "consumer",
+                                     EventId{9001}, sequence) == PeerEventDecision::Conflict);
+            }
+        }
+
         // Competing monotonic high-watermark updates are serialized. Regardless
         // of scheduling, the largest sequence must be the final durable value.
         constexpr std::uint64_t writers = 64;
