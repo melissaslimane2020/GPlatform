@@ -126,6 +126,21 @@ if(GPLATFORM_BUILD_TESTS)
     add_test(NAME GPlatform.BudgetAllocator COMMAND GPlatformBudgetAllocatorTests)
     set_tests_properties(GPlatform.BudgetAllocator PROPERTIES LABELS "memory;allocator;unit;concurrency")
 
+    add_executable(GPlatformMemoryManagerShutdownConcurrencyTests
+        Tests/Concurrency/MemoryManagerShutdownConcurrencyTests.cpp)
+    target_link_libraries(GPlatformMemoryManagerShutdownConcurrencyTests PRIVATE
+        GPlatformLevel1MemoryResources Threads::Threads)
+    target_compile_features(GPlatformMemoryManagerShutdownConcurrencyTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(GPlatformMemoryManagerShutdownConcurrencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(GPlatformMemoryManagerShutdownConcurrencyTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    add_test(NAME GPlatform.MemoryManagerShutdownConcurrency
+        COMMAND GPlatformMemoryManagerShutdownConcurrencyTests)
+    set_tests_properties(GPlatform.MemoryManagerShutdownConcurrency PROPERTIES
+        LABELS "memory;concurrency;shutdown;failure-recovery" TIMEOUT 30)
+
     add_executable(GPlatformMemoryIntegrationTests Tests/Integration/MemoryIntegrationTests.cpp)
     target_link_libraries(GPlatformMemoryIntegrationTests PRIVATE GPlatformLevel1MemoryResources)
     target_compile_features(GPlatformMemoryIntegrationTests PRIVATE cxx_std_20)
