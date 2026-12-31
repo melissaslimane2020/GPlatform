@@ -93,7 +93,7 @@ The normal suite should maintain explicit coverage for the following contracts. 
 | `EventDeadLetterStoreTests` | Dead-letter persistence, bounded behavior, and replay/removal semantics. |
 | `EventSubscriptionLifecycleTests` | Subscription ownership, cancellation, teardown, and safe concurrent lifecycle. |
 | `EventSecurityTests` | Authentication, authorization, tenant/topic boundaries, and rejection behavior. |
-| `EventOutboxTests` | Durable outbox records, acknowledgements, retry state, and restart recovery. |
+| `EventOutboxTests` | Durable outbox records, acknowledgements, retry state, and restart recovery. |\n| `EventOutboxRetryStateConcurrencyTests` | Concurrent retry-attempt increments, atomic retry scheduling state, rejection of invalid racing updates, and exact journal replay. |
 | `EventCheckpointStoreTests` | Checkpoint persistence, validation, and recovery semantics. |
 | `EventDurabilityTests` | End-to-end durable publication and restart-safe delivery behavior. |
 | `DistributedEventTests` | Distributed event contracts and node-level behavior. |
@@ -108,7 +108,7 @@ The normal suite should maintain explicit coverage for the following contracts. 
 | `DistributedTcpTransportTests` | TCP framing and transport behavior on platforms supported by its socket test implementation. |
 | `DistributedProcessIntegrationTests` | Cross-process integration, process boundaries, and real transport lifecycle. |
 
-The normal suite's inventory is a contract, not a reason to combine unrelated scenarios into one giant executable. Each target should remain focused enough that a failure points developers toward one subsystem.
+The normal suite's inventory is a contract, not a reason to combine unrelated scenarios into one giant executable. Each target should remain focused enough that a failure points developers toward one subsystem. `EventOutboxRetryStateConcurrencyTests` is part of the normal suite and is labelled `events;concurrency` with a 60-second timeout; it synchronizes concurrent callers with latches rather than timing sleeps.
 
 ### 4.1 Concurrency and stress profile
 
