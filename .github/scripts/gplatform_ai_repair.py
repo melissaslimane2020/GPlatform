@@ -39,13 +39,22 @@ def report(status, reason, calls, commits, stages):
         f"Published commits: {', '.join(commits) if commits else 'none'}\n", encoding="utf-8")
 
 def setup_vcpkg():
+    """Prepare the pinned toolchain; report every failure to the repair loop."""
+    summary = DIAG / "vcpkg-setup-summary.txt"
+    def failed(message):
+        summary.write_text(message + "\\n", encoding="utf-8")
+        return None, message
     try:
         baseline = json.loads((ROOT / "vcpkg-configuration.json").read_text(encoding="utf-8-sig"))["default-registry"]["baseline"]
-    except Exception as e: return None, f"Cannot read pinned vcpkg baseline: {e}"
+    except Exception as e:
+        return failed(f"Cannot read pinned vcpkg baseline: {type(e).__name__}: {e}")
     if not isinstance(baseline, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", baseline):
-        return None, "Pinned vcpkg baseline is not a 40-character SHA-1 commit."
-    if VCPKG.exists(): shutil.rmtree(VCPKG)
-    VCPKG.mkdir(parents=True)
+        return failed("Pinned vcpkg baseline is not a 40-character SHA-1 commit.")
+    if VCPKG.exists():
+        try: shutil.rmtree(VCPKG)
+        except Exception as e: return failed(f"Cannot clear previous vcpkg directory: {type(e).__name__}: {e}")
+    try: VCPKG.mkdir(parents=True)
+    except Exception as e: return failed(f"Cannot create vcpkg directory: {type(e).__name__}: {e}")
     cmds = [
         (["git", "init", "--object-format=sha1", VCPKG], "vcpkg-init.log"),
         (["git", "-C", VCPKG, "remote", "add", "origin", "https://github.com/microsoft/vcpkg"], "vcpkg-remote.log"),
@@ -53,15 +62,17 @@ def setup_vcpkg():
         (["git", "-C", VCPKG, "checkout", "--detach", "FETCH_HEAD"], "vcpkg-checkout.log"),
     ]
     for args, name in cmds:
-        if run(args, name) != 0: return None, f"Pinned vcpkg setup failed ({name})."
+        if run(args, name) != 0: return failed(f"Pinned vcpkg setup failed at {name}.")
     actual = subprocess.run(["git", "-C", str(VCPKG), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    if actual.lower() != baseline.lower(): return None, "Pinned vcpkg commit verification failed."
+    if actual.lower() != baseline.lower(): return failed("Pinned vcpkg commit verification failed.")
     bootstrap = VCPKG / "bootstrap-vcpkg.bat"
-    if not bootstrap.is_file() or run(["cmd.exe", "/d", "/c", "call", "bootstrap-vcpkg.bat", "-disableMetrics"], "vcpkg-bootstrap.log", cwd=VCPKG) != 0:
-        return None, "vcpkg bootstrap failed."
+    if not bootstrap.is_file(): return failed("vcpkg bootstrap-vcpkg.bat is missing after checkout.")
+    if run(["cmd.exe", "/d", "/c", "call", "bootstrap-vcpkg.bat", "-disableMetrics"], "vcpkg-bootstrap.log", cwd=VCPKG) != 0:
+        return failed("vcpkg bootstrap failed; inspect vcpkg-bootstrap.log.")
     toolchain = VCPKG / "scripts" / "buildsystems" / "vcpkg.cmake"
-    if not (VCPKG / "vcpkg.exe").is_file() or not toolchain.is_file(): return None, "vcpkg bootstrap outputs are incomplete."
+    if not (VCPKG / "vcpkg.exe").is_file() or not toolchain.is_file(): return failed("vcpkg bootstrap outputs are incomplete.")
     os.environ["VCPKG_ROOT"], os.environ["VCPKG_DEFAULT_TRIPLET"] = str(VCPKG), "x64-windows-static"
+    summary.write_text(f"vcpkg setup succeeded at pinned baseline {baseline}.\\n", encoding="utf-8")
     return str(toolchain), None
 
 def build_test(round_no, toolchain):
@@ -191,35 +202,39 @@ def main():
         if os.environ.get("GITHUB_REF", "refs/heads/main") != "refs/heads/main": raise RuntimeError("Only refs/heads/main is permitted.")
         fmt = subprocess.run(["git", "rev-parse", "--show-object-format"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
         if fmt != "sha1": raise RuntimeError(f"Expected SHA-1 Git object format, got {fmt}.")
-        if git("fetch", "origin", "main", name="initial-fetch-main.log") != 0 or git("checkout", "-B", "main", "origin/main", name="initial-checkout-main.log") != 0:
-            raise RuntimeError("Could not checkout latest origin/main.")
+        if git("fetch", "origin", "main", name="initial-fetch-main.log") != 0 or git("checkout", "--detach", "origin/main", name="initial-checkout-main.log") != 0:
+            raise RuntimeError("Could not checkout latest origin/main in detached mode.")
         log("Starting from main " + subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip())
-        toolchain, error = setup_vcpkg()
-        if error: raise RuntimeError(error)
         for round_no in range(1, MAX_CALLS + 2):
             if round_no > 1:
                 if git("fetch", "origin", "main", name=f"round-{round_no}-fetch-main.log") != 0 or git("reset", "--hard", "origin/main", name=f"round-{round_no}-reset-main.log") != 0:
-                    raise RuntimeError("Could not synchronize latest main before next build.")
-            passed, stage, logfile = build_test(round_no, toolchain)
+                    raise RuntimeError("Could not synchronize latest main before automatic retry.")
+            toolchain, setup_error = setup_vcpkg()
+            if setup_error:
+                passed, stage, logfile = False, "vcpkg environment setup", "vcpkg-setup-summary.txt"
+            else:
+                passed, stage, logfile = build_test(round_no, toolchain)
             stages.append({"round": round_no, "stage": stage, "success": passed, "log": logfile})
             if passed:
-                status, reason = "SUCCESS", "CMake configure, full MSVC build, GPlatform.exe verification, and CTest passed on current main."
+                status, reason = "SUCCESS", "vcpkg setup, CMake configure, full MSVC build, GPlatform.exe verification, and CTest passed on current main."
                 break
             if calls == MAX_CALLS:
                 status, reason = "INCOMPLETE", "Four API requests were used; the latest main still has a failing stage."
                 break
             next_key = f"OPENAI_API_KEY_{calls + 1}"
             if not os.environ.get(next_key, "").strip():
-                raise RuntimeError(f"GitHub secret {next_key} is missing or empty; no API request was sent.")
+                status, reason = "INCOMPLETE", f"GitHub secret {next_key} is missing or empty; no API request was sent."
+                break
             calls += 1
-            log(f"OpenAI repair request {calls}/{MAX_CALLS} via OPENAI_API_KEY_{calls}")
+            log(f"OpenAI repair request {calls}/{MAX_CALLS} via OPENAI_API_KEY_{calls}; stage={stage}")
             answer = ask_model(calls, stage, logfile)
             patch = patch_text(answer)
             if patch == "NO_SAFE_PATCH":
                 status, reason = "INCOMPLETE", f"Model found no safe evidence-based patch for {stage}."
                 break
             publish_patch(patch, calls, commits)
-            stages.append({"round": round_no, "stage": "AI patch published", "success": True, "api_request": calls, "commit": commits[-1]})
+            stages.append({"round": round_no, "stage": "AI patch validated and published to main", "success": True, "api_request": calls, "commit": commits[-1]})
+            log("Automatically starting the next complete build/test round in this same manually initiated workflow run.")
         else:
             status, reason = "INCOMPLETE", "Repair loop ended without verified build/test success."
     except Exception as e:
