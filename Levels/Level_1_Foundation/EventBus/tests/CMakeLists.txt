@@ -23,6 +23,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventCheckpointStoreTests
         EventDurabilityTests
         DistributedEventTests
+        DistributedEventEnvelopeValidationTests
         DistributedReliabilityTests
         DistributedOutboxRetryWorkerTests
         DistributedOutboxRetryWorkerValidationTests
