@@ -5,13 +5,11 @@
 #include <string>
 
 int main() {
-    const auto configPath = std::filesystem::temp_directory_path() /
-        "gplatform-editor-runtime-compatibility-test.cfg";
+    const auto testDirectory = std::filesystem::temp_directory_path() /
+        "gplatform-editor-runtime-compatibility-test";
+    const auto configPath = testDirectory / "Editor.cfg";
     std::error_code ignored;
-    std::filesystem::remove(configPath, ignored);
-    auto backupPath = configPath;
-    backupPath += ".bak";
-    std::filesystem::remove(backupPath, ignored);
+    std::filesystem::remove_all(testDirectory, ignored);
 
     GPlatform::Core::EngineRuntime runtime;
     assert(runtime.Initialize(configPath));
@@ -31,7 +29,6 @@ int main() {
     assert(!runtime.IsInitialized());
     assert(!runtime.Jobs().IsRunning());
 
-    std::filesystem::remove(configPath, ignored);
-    std::filesystem::remove(backupPath, ignored);
+    std::filesystem::remove_all(testDirectory, ignored);
     return 0;
 }
