@@ -11,6 +11,7 @@ option(GPLATFORM_DIAGNOSTICS_BUILD_EXAMPLES "Build diagnostics examples" OFF)
 add_library(GPlatformDiagnostics
     src/Core/DiagnosticsService.cpp
     src/Logging/Logger.cpp
+    integrations/CoreLoggerAdapter.cpp
     src/Sinks/Sinks.cpp
     src/Storage/Storage.cpp
     src/Metrics/Metrics.cpp
