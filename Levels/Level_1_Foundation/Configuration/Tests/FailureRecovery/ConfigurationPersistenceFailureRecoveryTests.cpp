@@ -3,6 +3,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 
@@ -93,7 +94,7 @@ void VerifyCorruptPrimaryFallsBackToBackupAndCanBeHealed(const std::filesystem::
     Require(static_cast<bool>(store->Save(MakeSnapshot(2, 8))), "second recovery save failed");
     {
         std::ofstream corrupt(file, std::ios::binary | std::ios::trunc);
-        corrupt << "GPCS3\\ntruncated-primary";
+        corrupt << "GPCS3\ntruncated-primary";
     }
     auto recoveryStore = CreateFileConfigurationStore(file.string());
     const auto report = recoveryStore->LoadWithReport();
