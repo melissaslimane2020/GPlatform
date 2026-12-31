@@ -45,7 +45,7 @@ namespace GPlatform::Editor
         enum class Operation
         {
             None, Devices, Device, Deploy, Doctor, Begin, Launch, Complete,
-            CompareMetricsControlId, CaptureBaselineControlId, CaptureCandidateControlId, CompareVisualControlId,
+            CompareMetrics, CaptureBaseline, CaptureCandidate, CompareVisual,
             ValidationBegin, ValidationEnd, OpenStudio, StudioPrepare, StudioComplete
         };
 
@@ -670,14 +670,14 @@ namespace GPlatform::Editor
                 }
                 case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
                 case OpenAndroidStudio: LaunchAndroidStudio(*state); return 0;
-                case PrepareStudioProfilerControlId: PrepareStudioProfilerControlId(*state); return 0;
-                case CompleteStudioProfilerControlId: CompleteStudioProfilerControlId(*state); return 0;
-                case RefreshDevicesControlId: RefreshDevicesControlId(*state); return 0;
-                case InspectDeviceControlId: InspectDeviceControlId(*state); return 0;
-                case DeployProfileControlId: DeployProfileControlId(*state); return 0;
+                case PrepareStudioProfilerControlId: PrepareStudioProfiler(*state); return 0;
+                case CompleteStudioProfilerControlId: CompleteStudioProfiler(*state); return 0;
+                case RefreshDevicesControlId: RefreshDevices(*state); return 0;
+                case InspectDeviceControlId: InspectDevice(*state); return 0;
+                case DeployProfileControlId: DeployProfile(*state); return 0;
                 case ApaDoctor: RunApaDoctor(*state); return 0;
                 case BeginApaSession: BeginApa(*state); return 0;
-                case LaunchApaControlId: LaunchApaControlId(*state); return 0;
+                case LaunchApaControlId: LaunchApa(*state); return 0;
                 case SessionBrowse:
                     BrowsePath(window, SessionEdit, false, L"Select Android Studio Profiler or APA session JSON", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case TraceBrowse:
@@ -689,7 +689,7 @@ namespace GPlatform::Editor
                     BrowsePath(window, BaselineMetricsEdit, false, L"Select baseline APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case CandidateMetricsBrowse:
                     BrowsePath(window, CandidateMetricsEdit, false, L"Select candidate APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
-                case CompareMetricsControlId: CompareMetricsControlId(*state); return 0;
+                case CompareMetricsControlId: CompareMetrics(*state); return 0;
                 case VisualBaselineBrowse:
                     BrowsePath(window, VisualBaselineEdit, false, L"Select approved visual baseline PNG",
                         L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png"); return 0;
@@ -701,7 +701,7 @@ namespace GPlatform::Editor
                     return 0;
                 }
                 case CaptureCandidateControlId: CaptureScreenshot(*state, false); return 0;
-                case CompareVisualControlId: CompareVisualControlId(*state); return 0;
+                case CompareVisualControlId: CompareVisual(*state); return 0;
                 case ValidationLockBrowse:
                     BrowsePath(window, ValidationLockEdit, false, L"Select reviewed Vulkan validation lock JSON",
                         L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
