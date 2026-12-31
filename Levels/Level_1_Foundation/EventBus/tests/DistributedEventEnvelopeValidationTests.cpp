@@ -131,7 +131,6 @@ void EnforcesStringAndFrameSizeLimits() {
 
     event = MakeEnvelope();
     assert(EncodeEventEnvelope(event, encoded, 16 * 1024));
-    assert(!DecodeEventEnvelope(encoded, EventEnvelope{}, encoded.size() - 1));
     assert(!DecodeEventEnvelope(encoded, decoded, encoded.size() - 1));
 
     event = MakeEnvelope();
