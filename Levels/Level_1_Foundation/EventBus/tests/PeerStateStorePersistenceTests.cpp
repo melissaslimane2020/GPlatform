@@ -24,12 +24,7 @@ int main() {
 
     {
         PeerStateStore state(journalPath);
-        assert(state.PeerCount() == 1);
-        // Forgetting peer-A must not delete peer-B's durable state.
-        assert(state.ContainsPeer("peer-B"));
-        assert(state.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
-        assert(state.LastSentSequence("peer-B", "topic-A") == 3);
-        assert(state.LastReceivedSequence("peer-B", "topic-A") == 2);
+        assert(state.PeerCount() == 0);
         assert(!state.ContainsPeer("peer-A"));
 
         assert(state.CommitProcessed("peer-A", "partition-1", "consumer-1", EventId{11}, 4));
@@ -96,9 +91,14 @@ int main() {
         PeerStateStore state(journalPath);
         assert(state.ForgetPeer("peer-A"));
         assert(!state.ContainsPeer("peer-A"));
-        assert(state.PeerCount() == 0);
+        assert(state.PeerCount() == 1);
         assert(state.LastSentSequence("peer-A", "topic-A") == 0);
         assert(state.LastReceivedSequence("peer-A", "topic-A") == 0);
+        // Forgetting peer-A must not delete peer-B's durable state.
+        assert(state.ContainsPeer("peer-B"));
+        assert(state.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
+        assert(state.LastSentSequence("peer-B", "topic-A") == 3);
+        assert(state.LastReceivedSequence("peer-B", "topic-A") == 2);
     }
 
     {
