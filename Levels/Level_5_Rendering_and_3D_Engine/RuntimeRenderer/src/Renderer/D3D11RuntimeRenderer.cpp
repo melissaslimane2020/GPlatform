@@ -1,6 +1,6 @@
 #include "GPlatform/Renderer/D3D11RuntimeRenderer.hpp"
 #include "GPlatform/Runtime/GameplaySystems.hpp"
-#include "GPlatform/Runtime/GameRuntime.hpp"
+#include "GPlatform/Runtime/Internal/GameRuntime.hpp"
 
 #include <DirectXMath.h>
 
