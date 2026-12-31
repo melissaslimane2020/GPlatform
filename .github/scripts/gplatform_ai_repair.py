@@ -150,8 +150,11 @@ def patch_text(answer):
 def publish_patch(patch, call_no, commits):
     paths = re.findall(r"^\+\+\+ b/(.+)$", patch, re.M)
     if not paths: raise RuntimeError("Patch has no target paths (deletions are not accepted).")
+    if re.search(r"^(?:new file mode|old mode|new mode) (?:120000|160000)$", patch, re.M):
+        raise RuntimeError("Symlink and submodule mode changes are forbidden.")
     for raw in paths:
         p = PurePosixPath(raw); low = raw.lower()
+        if raw == ".gitmodules": raise RuntimeError("Submodule configuration changes are forbidden.")
         if p.is_absolute() or ".." in p.parts or not p.parts: raise RuntimeError(f"Unsafe path: {raw}")
         if p.parts[0] in (".git", ".github"): raise RuntimeError(f"Protected automation path: {raw}")
         if any(x.lower() in ("secrets", "credentials", "keys", "private") for x in p.parts) or re.search(r"secret|credential|private.?key|\.(pem|p12|pfx|key)$", low):
@@ -205,6 +208,9 @@ def main():
             if calls == MAX_CALLS:
                 status, reason = "INCOMPLETE", "Four API requests were used; the latest main still has a failing stage."
                 break
+            next_key = f"OPENAI_API_KEY_{calls + 1}"
+            if not os.environ.get(next_key, "").strip():
+                raise RuntimeError(f"GitHub secret {next_key} is missing or empty; no API request was sent.")
             calls += 1
             log(f"OpenAI repair request {calls}/{MAX_CALLS} via OPENAI_API_KEY_{calls}")
             answer = ask_model(calls, stage, logfile)
