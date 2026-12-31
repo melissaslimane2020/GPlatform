@@ -24,6 +24,11 @@ namespace GPlatform::Transform
     {
     public:
         explicit TransformSystem(Scene::World& world) noexcept
+            : m_world(&world), m_mutableWorld(&world), m_changeCursor(world.GetChangeCursor()) {}
+
+        // Read-only construction supports editor inspection paths that receive a
+        // const Scene without granting mutation access to its World.
+        explicit TransformSystem(const Scene::World& world) noexcept
             : m_world(&world), m_changeCursor(world.GetChangeCursor()) {}
 
         // Local transforms are parent-relative. Scene::World is the sole owner of
@@ -50,7 +55,8 @@ namespace GPlatform::Transform
             float worldMatrix[16]{};
         };
 
-        Scene::World* m_world = nullptr;
+        const Scene::World* m_world = nullptr;
+        Scene::World* m_mutableWorld = nullptr;
         mutable std::unordered_map<Scene::EntityId, CacheEntry> m_worldCache;
         mutable std::uint64_t m_changeCursor = 0;
         mutable TransformCacheStatistics m_statistics{};
