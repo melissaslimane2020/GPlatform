@@ -17,3 +17,15 @@
     target_link_libraries(GPlatformSceneProfilerTests PRIVATE GPlatformRuntime GPlatformLevel1TracingProfiling)
     add_test(NAME GPlatform.SceneProfiler COMMAND GPlatformSceneProfilerTests)
     set_tests_properties(GPlatform.SceneProfiler PROPERTIES LABELS "scene;profiling;diagnostics;integration" TIMEOUT 60)
+
+    add_executable(GPlatformTracerConcurrencyTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/tests/TracerConcurrencyTests.cpp
+    )
+    target_include_directories(GPlatformTracerConcurrencyTests BEFORE PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include")
+    target_compile_definitions(GPlatformTracerConcurrencyTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformTracerConcurrencyTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformTracerConcurrencyTests PRIVATE GPlatformDiagnostics GPlatformLevel1TracingProfiling Threads::Threads)
+    add_test(NAME GPlatform.TracerConcurrency COMMAND GPlatformTracerConcurrencyTests)
+    set_tests_properties(GPlatform.TracerConcurrency PROPERTIES
+        LABELS "tracing;concurrency;capacity;thread-safety" TIMEOUT 60)
