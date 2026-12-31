@@ -56,8 +56,10 @@ target_include_directories(GPlatformRuntimeExecution INTERFACE
 target_link_libraries(GPlatformRuntimeExecution INTERFACE
     GPlatformLevel1EventBus
     GPlatformJobSystem
-    GPlatformConfiguration
-    GPlatformLevel1MemoryResources
+    $<BUILD_INTERFACE:GPlatformConfiguration>
+    $<INSTALL_INTERFACE:GPlatform::Configuration>
+    $<BUILD_INTERFACE:GPlatformLevel1MemoryResources>
+    $<INSTALL_INTERFACE:EngineMemory::EngineMemory>
 )
 install(TARGETS GPlatformRuntimeExecution EXPORT GPlatformRuntimeTargets)
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/GPlatform/"
