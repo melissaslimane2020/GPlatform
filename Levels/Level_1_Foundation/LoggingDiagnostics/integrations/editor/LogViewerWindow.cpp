@@ -206,7 +206,7 @@ namespace
         {
             SetCell(row, 0, Timestamp(record));
             SetCell(row, 1, LevelName(record.level));
-            SetCell(row, 2, std::to_wstring(record.threadId));
+            SetCell(row, 2, std::to_wstring(record.sequence));
             SetCell(row, 3, record.subsystem);
             SetCell(row, 4, record.source);
             SetCell(row, 5, record.category);
@@ -297,7 +297,7 @@ namespace
             ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
             AddColumn(L"Timestamp", 155, 0);
             AddColumn(L"Level", 75, 1);
-            AddColumn(L"Thread ID", 85, 2);
+            AddColumn(L"Sequence", 85, 2);
             AddColumn(L"Subsystem", 120, 3);
             AddColumn(L"Source", 150, 4);
             AddColumn(L"Category", 120, 5);
