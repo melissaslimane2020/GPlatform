@@ -35,3 +35,10 @@
     target_compile_options(GPlatformJobSystemStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.JobSystemStress COMMAND GPlatformJobSystemStressTests)
     set_tests_properties(GPlatform.JobSystemStress PROPERTIES LABELS "jobs;stress;concurrency" TIMEOUT 120)
+
+    add_executable(GPlatformJobGroupRuntimeTaskCoordinatorTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobGroupRuntimeTaskCoordinatorTests.cpp
+    )
+    target_link_libraries(GPlatformJobGroupRuntimeTaskCoordinatorTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobGroupRuntimeTaskCoordinatorTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobGroupRuntimeTaskCoordinator COMMAND GPlatformJobGroupRuntimeTaskCoordinatorTests)
