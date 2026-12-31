@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <future>
 #include <thread>
 #include <vector>
 
