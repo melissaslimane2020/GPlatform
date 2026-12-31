@@ -50,3 +50,11 @@
     target_compile_options(GPlatformJobSystemShutdownAdmissionRaceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.JobSystemShutdownAdmissionRace COMMAND GPlatformJobSystemShutdownAdmissionRaceTests)
     set_tests_properties(GPlatform.JobSystemShutdownAdmissionRace PROPERTIES LABELS "jobs;concurrency;shutdown" TIMEOUT 60)
+
+    add_executable(GPlatformJobSystemFailureHandlerIsolationTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/JobSystem/Tests/FailureRecovery/JobSystemFailureHandlerIsolationTests.cpp
+    )
+    target_link_libraries(GPlatformJobSystemFailureHandlerIsolationTests PRIVATE GPlatformJobSystem)
+    target_compile_options(GPlatformJobSystemFailureHandlerIsolationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    add_test(NAME GPlatform.JobSystemFailureHandlerIsolation COMMAND GPlatformJobSystemFailureHandlerIsolationTests)
+    set_tests_properties(GPlatform.JobSystemFailureHandlerIsolation PROPERTIES LABELS "jobs;failure-recovery;shutdown" TIMEOUT 30)
