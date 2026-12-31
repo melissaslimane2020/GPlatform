@@ -3,6 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -95,6 +96,55 @@ int main() {
         }, error));
         assert(error.empty());
         assert(visited == 3);
+    }
+
+    // An intentional stop before a damaged later record succeeds, while a
+    // complete replay must continue far enough to detect that record's CRC.
+    {
+        const auto damagedPath = temporary.path / "early-stop-before-corruption.journal";
+        {
+            EventJournal journal(damagedPath);
+            assert(journal.Append("First", Bytes("a")));
+            assert(journal.Append("Second", Bytes("payload")));
+        }
+
+        // The second payload begins after the first 24-byte header, its type
+        // and payload, then the second 24-byte header and type.
+        constexpr std::streamoff secondPayloadOffset =
+            24 + 5 + 1 + 24 + 6;
+        {
+            std::fstream file(damagedPath, std::ios::binary | std::ios::in | std::ios::out);
+            assert(file.is_open());
+            file.seekg(secondPayloadOffset);
+            char byte = 0;
+            file.read(&byte, 1);
+            assert(file.gcount() == 1);
+            byte = static_cast<char>(byte ^ 0x01);
+            file.seekp(secondPayloadOffset);
+            file.write(&byte, 1);
+            file.flush();
+            assert(static_cast<bool>(file));
+        }
+
+        EventJournal journal(damagedPath);
+        std::string error;
+        std::size_t visited = 0;
+        assert(journal.Replay([&](const JournalRecord& record) {
+            ++visited;
+            assert(record.sequence == 1);
+            assert(record.type == "First");
+            return false;
+        }, error));
+        assert(error.empty());
+        assert(visited == 1);
+
+        visited = 0;
+        assert(!journal.Replay([&](const JournalRecord&) {
+            ++visited;
+            return true;
+        }, error));
+        assert(error == "Journal checksum mismatch (corruption is not auto-repaired)");
+        assert(visited == 1);
     }
 
     return 0;
