@@ -7,7 +7,7 @@
         GPlatformRuntime GPlatformLevel1MemoryResources GPlatformCoreEngineRuntime
     )
     target_compile_options(GPlatformEngineResourceGovernanceTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    foreach(_memory_governance_case IN ITEMS unit integration concurrency cross-category-concurrency reserved-quota-recovery snapshot-consistency-concurrency concurrent-limit-mutation reservation-lifecycle rejection-accounting protected-quota-boundaries protected-quota-contention stress recovery security)
+    foreach(_memory_governance_case IN ITEMS unit integration concurrency cross-category-concurrency reserved-quota-recovery snapshot-consistency-concurrency concurrent-limit-mutation reservation-lifecycle rejection-accounting protected-quota-boundaries protected-quota-contention categorized-allocation-contention stress recovery security)
         add_test(NAME GPlatform.MemoryGovernance.${_memory_governance_case}
             COMMAND GPlatformEngineResourceGovernanceTests ${_memory_governance_case})
     endforeach()
