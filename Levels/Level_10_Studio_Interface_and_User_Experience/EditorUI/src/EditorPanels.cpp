@@ -2,6 +2,7 @@
 #include "GPlatform/Editor/Theme.hpp"
 #include "GPlatform/Editor/ThemeLayout.hpp"
 #include "GPlatform/Scene/SceneCommandProcessor.hpp"
+#include "GPlatform/Transform/TransformSystem.hpp"
 #include "GPlatform/Modeling/Geometry/MeshSerializer.hpp"
 #include <commdlg.h>
 #include <shellapi.h>
@@ -907,7 +908,7 @@ namespace GPlatform::Editor
                 item.pszText = sourceName.data();
                 item.lParam = static_cast<LPARAM>(index);
                 const int row = ListView_InsertItem(m_audioSourceList, &item);
-                if (row >= 0) ListView_SetItemText(m_audioSourceList, row, 1, clipName.data());
+                if (row >= 0) ListView_SetItemTextW(m_audioSourceList, row, 1, clipName.data());
             }
             ListView_SetItemState(m_audioSourceList, static_cast<int>(m_selectedAudioSourceIndex),
                 LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
@@ -989,8 +990,9 @@ namespace GPlatform::Editor
         options.position = source.localPosition;
         if (source.spatialBlend > 0.0f)
         {
-            Scene::WorldTransform transform{};
-            if (scene->world.GetWorldTransform(m_selectedEntity, transform))
+            Transform::WorldTransform transform{};
+            Transform::TransformSystem transforms(scene->world);
+            if (transforms.GetWorld(m_selectedEntity, transform))
             {
                 const auto& m = transform.matrix; const auto& p = source.localPosition;
                 options.position = {
@@ -1048,8 +1050,9 @@ namespace GPlatform::Editor
                 if (key.empty()) continue;
                 std::array<float, 3> position = source.localPosition;
                 std::array<float, 3> direction{0.0f, 0.0f, -1.0f};
-                Scene::WorldTransform transform{};
-                if (scene->world.GetWorldTransform(m_selectedEntity, transform))
+                Transform::WorldTransform transform{};
+                Transform::TransformSystem transforms(scene->world);
+                if (transforms.GetWorld(m_selectedEntity, transform))
                 {
                     const auto& m = transform.matrix;
                     const auto& p = source.localPosition;
@@ -1150,9 +1153,9 @@ namespace GPlatform::Editor
             const int row = ListView_InsertItem(m_assetBrowser, &item);
             if (row >= 0)
             {
-                ListView_SetItemText(m_assetBrowser, row, 1, const_cast<wchar_t*>(m_showingTrash ? L"Trash" : AssetTypeName(asset.type)));
+                ListView_SetItemTextW(m_assetBrowser, row, 1, const_cast<wchar_t*>(m_showingTrash ? L"Trash" : AssetTypeName(asset.type)));
                 const std::wstring size = std::to_wstring(asset.sizeBytes);
-                ListView_SetItemText(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
+                ListView_SetItemTextW(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
                 std::wstring duration = L"—";
                 if (asset.metadata.duration100ns)
                 {
@@ -1160,11 +1163,11 @@ namespace GPlatform::Editor
                     duration = std::to_wstring(seconds / 60) + L":" +
                         (seconds % 60 < 10 ? L"0" : L"") + std::to_wstring(seconds % 60);
                 }
-                ListView_SetItemText(m_assetBrowser, row, 3, const_cast<wchar_t*>(duration.c_str()));
+                ListView_SetItemTextW(m_assetBrowser, row, 3, const_cast<wchar_t*>(duration.c_str()));
                 std::wstring dimensions = L"—";
                 if (asset.metadata.width && asset.metadata.height)
                     dimensions = std::to_wstring(asset.metadata.width) + L"x" + std::to_wstring(asset.metadata.height);
-                ListView_SetItemText(m_assetBrowser, row, 4, const_cast<wchar_t*>(dimensions.c_str()));
+                ListView_SetItemTextW(m_assetBrowser, row, 4, const_cast<wchar_t*>(dimensions.c_str()));
             }
         }
     }
