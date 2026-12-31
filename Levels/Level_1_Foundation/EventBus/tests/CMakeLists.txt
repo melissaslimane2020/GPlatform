@@ -13,6 +13,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventRetrySchedulerShutdownRaceTests
         EventRetryPolicyValidationTests
         EventDeliveryExecutorTests
+        EventDeliveryExecutorShutdownRaceTests
         EventJournalTests
         EventAuditStoreTests
         EventDeadLetterStoreTests
