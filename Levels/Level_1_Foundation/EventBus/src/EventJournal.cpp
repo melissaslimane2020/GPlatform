@@ -203,6 +203,7 @@ if(durable){
 JournalAppendStatus EventJournal::LastAppendStatus()const noexcept{std::scoped_lock lock(mutex_);return lastAppendStatus_;}
 JournalRecoveryReport EventJournal::LastRecoveryReport()const{std::scoped_lock lock(mutex_);return recoveryReport_;}
 bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visitor,std::string& error)const{
+ lastReplayPeakBufferedBytes_.store(0,std::memory_order_relaxed);
  if(!visitor){error="Replay visitor is empty";return false;}error.clear();std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);lastReplayPeakBufferedBytes_.store(scan.peakBufferedBytes,std::memory_order_relaxed);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
 }
 
