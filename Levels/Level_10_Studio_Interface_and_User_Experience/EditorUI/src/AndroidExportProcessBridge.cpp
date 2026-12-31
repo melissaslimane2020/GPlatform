@@ -12,6 +12,15 @@ namespace GPlatform::Editor
         constexpr wchar_t GeneratorRelativePath[] =
             L"Levels\\Level_2_Project_Asset_Content_Management\\AssetCooking\\Platforms\\Android\\Exporter\\python\\gplatform_android_exporter.py";
 
+        std::filesystem::path ResolveExporterScript(const std::filesystem::path& root,
+            const wchar_t* relativePath, const wchar_t* fallbackName)
+        {
+            const auto canonical = root / relativePath;
+            std::error_code error;
+            if (std::filesystem::is_regular_file(canonical, error) && !error) return canonical;
+            return root / L"GPlatform/AndroidExporter" / fallbackName;
+        }
+
         bool IsFile(const std::filesystem::path& path)
         {
             std::error_code error;
