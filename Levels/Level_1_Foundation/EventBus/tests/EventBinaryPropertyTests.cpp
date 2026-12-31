@@ -144,10 +144,25 @@ void TestEnvelopeAndAcknowledgementProperties(Generator& random) {
         source.id = EventId{iteration};
         source.sequence = iteration;
         source.schemaVersion = static_cast<std::uint32_t>(1 + random.Bounded(8));
+        source.correlationId = random.Next();
+        source.causationId = random.Next();
+        source.createdAtUnixMs = static_cast<std::int64_t>(random.Next());
+        source.publishedAtUnixMs = static_cast<std::int64_t>(random.Next());
+        source.traceFlags = static_cast<std::uint8_t>(random.Next());
+        source.priority = static_cast<std::uint8_t>(random.Bounded(4));
+        source.classification = static_cast<std::uint8_t>(random.Bounded(3));
         source.type = random.Text(1 + random.Bounded(64));
         source.source = random.Text(random.Bounded(48));
+        source.producerId = random.Text(random.Bounded(48));
+        source.tenantId = random.Text(random.Bounded(48));
+        source.workspaceId = random.Text(random.Bounded(48));
         source.projectId = random.Text(random.Bounded(48));
+        source.channel = random.Text(random.Bounded(48));
         source.partitionKey = random.Text(random.Bounded(32));
+        source.idempotencyKey = random.Text(random.Bounded(48));
+        source.traceIdHex = random.Text(random.Bounded(48));
+        source.spanId = random.Text(random.Bounded(32));
+        source.parentSpanId = random.Text(random.Bounded(32));
         source.payload = random.Bytes(random.Bounded(2048));
 
         std::vector<std::byte> encoded;
@@ -156,8 +171,17 @@ void TestEnvelopeAndAcknowledgementProperties(Generator& random) {
         assert(DecodeEventEnvelope(encoded, decoded, 8192));
         assert(decoded.id == source.id && decoded.sequence == source.sequence);
         assert(decoded.schemaVersion == source.schemaVersion && decoded.type == source.type);
-        assert(decoded.source == source.source && decoded.projectId == source.projectId);
-        assert(decoded.partitionKey == source.partitionKey && decoded.payload == source.payload);
+        assert(decoded.correlationId == source.correlationId && decoded.causationId == source.causationId);
+        assert(decoded.createdAtUnixMs == source.createdAtUnixMs);
+        assert(decoded.publishedAtUnixMs == source.publishedAtUnixMs);
+        assert(decoded.traceFlags == source.traceFlags && decoded.priority == source.priority);
+        assert(decoded.classification == source.classification);
+        assert(decoded.source == source.source && decoded.producerId == source.producerId);
+        assert(decoded.tenantId == source.tenantId && decoded.workspaceId == source.workspaceId);
+        assert(decoded.projectId == source.projectId && decoded.channel == source.channel);
+        assert(decoded.partitionKey == source.partitionKey && decoded.idempotencyKey == source.idempotencyKey);
+        assert(decoded.traceIdHex == source.traceIdHex && decoded.spanId == source.spanId);
+        assert(decoded.parentSpanId == source.parentSpanId && decoded.payload == source.payload);
 
         for (std::size_t cut = 0; cut < encoded.size(); ++cut) {
             EventEnvelope truncated;
@@ -200,6 +224,20 @@ void TestEnvelopeAndAcknowledgementProperties(Generator& random) {
     maximumEnvelope.type.push_back('x');
     assert(!EncodeEventEnvelope(maximumEnvelope, maximumEnvelopeBytes, 65536));
 
+    EventEnvelope invalidEnvelope;
+    invalidEnvelope.id = EventId{1};
+    invalidEnvelope.sequence = 1;
+    invalidEnvelope.type = "property.invalid";
+    invalidEnvelope.priority = 5;
+    std::vector<std::byte> invalidBytes;
+    assert(EncodeEventEnvelope(invalidEnvelope, invalidBytes, 8192));
+    EventEnvelope rejectedEnvelope;
+    assert(!DecodeEventEnvelope(invalidBytes, rejectedEnvelope, 8192));
+    invalidEnvelope.priority = 0;
+    invalidEnvelope.classification = 4;
+    assert(EncodeEventEnvelope(invalidEnvelope, invalidBytes, 8192));
+    assert(!DecodeEventEnvelope(invalidBytes, rejectedEnvelope, 8192));
+
     ProcessingAcknowledgement maximumAck;
     maximumAck.eventId = EventId{900002};
     maximumAck.sequence = 1;
@@ -210,6 +248,20 @@ void TestEnvelopeAndAcknowledgementProperties(Generator& random) {
     assert(EncodeAcknowledgement(maximumAck, maximumAckBytes, 65536));
     maximumAck.consumerId.push_back('x');
     assert(!EncodeAcknowledgement(maximumAck, maximumAckBytes, 65536));
+
+    ProcessingAcknowledgement invalidAck;
+    invalidAck.eventId = EventId{1};
+    invalidAck.sequence = 1;
+    invalidAck.peerId = "peer";
+    invalidAck.consumerId = "consumer";
+    invalidAck.kind = static_cast<AcknowledgementKind>(0xff);
+    assert(!EncodeAcknowledgement(invalidAck, maximumAckBytes, 65536));
+    invalidAck.kind = AcknowledgementKind::Processed;
+    assert(EncodeAcknowledgement(invalidAck, maximumAckBytes, 65536));
+    auto invalidAckBytes = maximumAckBytes;
+    invalidAckBytes[22] = std::byte{0xff};
+    ProcessingAcknowledgement rejectedAck;
+    assert(!DecodeAcknowledgement(invalidAckBytes, rejectedAck, 65536));
 }
 
 void TestJournalTruncationAndChecksum() {
