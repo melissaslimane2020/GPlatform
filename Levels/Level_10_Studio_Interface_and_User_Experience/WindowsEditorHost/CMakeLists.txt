@@ -2,6 +2,10 @@
 add_subdirectory(../WorldEditorWindow "${CMAKE_CURRENT_BINARY_DIR}/WorldEditorWindow")
 add_subdirectory(../ThemeSystem "${CMAKE_CURRENT_BINARY_DIR}/ThemeSystem")
 add_subdirectory(../ThemeDesigner "${CMAKE_CURRENT_BINARY_DIR}/ThemeDesigner")
+# ThemeSystem's integration test exercises the ThemeDesigner entry point.
+if(TARGET GPlatformThemeTests)
+    target_link_libraries(GPlatformThemeTests PRIVATE GPlatformThemeDesigner)
+endif()
 add_subdirectory(../ThemeProfilesRepository "${CMAKE_CURRENT_BINARY_DIR}/ThemeProfilesRepository")
 add_subdirectory(../EditorUI "${CMAKE_CURRENT_BINARY_DIR}/EditorUI")
 add_subdirectory(../ApplicationComposition "${CMAKE_CURRENT_BINARY_DIR}/ApplicationComposition")
