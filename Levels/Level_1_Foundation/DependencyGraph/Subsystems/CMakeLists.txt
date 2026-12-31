@@ -82,7 +82,7 @@ if(GPLATFORM_SUBSYSTEMS_BUILD_TESTS)
     endif()
     add_test(NAME GPlatform.DependencyGraph.AtomicSnapshots COMMAND gplatform_dependency_graph_tests)
 
-    foreach(_case IN ITEMS GraphAnalysis CycleAnalyzer DependencyResolver GraphConstraint SnapshotRepository IncrementalAnalyzer GraphIngestion GraphEvents Provenance GraphFingerprint GraphProperty AnalysisLimits GraphSchema GraphAudit GraphExplorer)
+    foreach(_case IN ITEMS GraphAnalysis CycleAnalyzer DependencyResolver GraphConstraint SnapshotRepository IncrementalAnalyzer GraphIngestion GraphEvents Provenance GraphFingerprint GraphProperty AnalysisLimits GraphSchema GraphAudit GraphAuditLoadFailure GraphExplorer)
         add_executable(gplatform_dependency_graph_${_case}_tests tests/${_case}Tests.cpp)
         target_link_libraries(gplatform_dependency_graph_${_case}_tests PRIVATE GPlatformDependencyGraphCore)
         if(MSVC)
