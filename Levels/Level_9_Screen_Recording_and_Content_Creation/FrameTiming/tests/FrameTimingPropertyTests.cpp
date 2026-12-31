@@ -59,6 +59,65 @@ namespace
         }
     }
 
+    void CheckCounterConversionProperties()
+    {
+        using GPlatform::Timing::MonotonicFrameClock;
+
+        constexpr std::array<std::uint64_t, 6> frequencies{
+            1, 3, 10, 10'000, 10'000'000, 4'294'967'296ULL
+        };
+
+        for (const auto frequency : frequencies)
+        {
+            std::uint64_t previous = 0;
+            for (std::uint64_t i = 0; i <= 2'000; ++i)
+            {
+                const std::uint64_t counter = i * frequency / 997;
+                std::uint64_t converted = (std::numeric_limits<std::uint64_t>::max)();
+                assert(MonotonicFrameClock::TryConvertCounterTo100ns(
+                    counter, frequency, converted));
+
+                const std::uint64_t wholeSeconds = counter / frequency;
+                const std::uint64_t remainder = counter % frequency;
+                const std::uint64_t expected =
+                    wholeSeconds * TimeUnitsPerSecond +
+                    (remainder * TimeUnitsPerSecond) / frequency;
+
+                assert(converted == expected);
+                assert(converted >= previous);
+                previous = converted;
+            }
+        }
+
+        // Force the overflow-avoiding fractional branch. These exact rational
+        // inputs have an independently calculable result without wide integers.
+        constexpr std::uint64_t largeFrequency = std::uint64_t{1} << 63;
+        for (std::uint64_t tenth = 0; tenth <= 10; ++tenth)
+        {
+            std::uint64_t converted = 99;
+            assert(MonotonicFrameClock::TryConvertCounterTo100ns(
+                (largeFrequency / 10) * tenth, largeFrequency, converted));
+            assert(converted == 1'000'000ULL * tenth);
+        }
+
+        // A full counter/frequency ratio of one second remains representable
+        // even when both operands are at the uint64_t limit.
+        std::uint64_t converted = 0;
+        const auto maximum = (std::numeric_limits<std::uint64_t>::max)();
+        assert(MonotonicFrameClock::TryConvertCounterTo100ns(
+            maximum, maximum, converted));
+        assert(converted == TimeUnitsPerSecond);
+
+        // Failed conversions must leave the caller's output untouched.
+        converted = 0xA5A5A5A5A5A5A5A5ULL;
+        const auto unchanged = converted;
+        assert(!MonotonicFrameClock::TryConvertCounterTo100ns(1, 0, converted));
+        assert(converted == unchanged);
+        assert(!MonotonicFrameClock::TryConvertCounterTo100ns(
+            maximum, 1, converted));
+        assert(converted == unchanged);
+    }
+
     void CheckFailureDoesNotMutateOutput()
     {
         VideoFrameTiming result{17, 19, 23};
@@ -88,6 +147,7 @@ namespace
 int main()
 {
     CheckTimingProperties();
+    CheckCounterConversionProperties();
     CheckFailureDoesNotMutateOutput();
     return 0;
 }
