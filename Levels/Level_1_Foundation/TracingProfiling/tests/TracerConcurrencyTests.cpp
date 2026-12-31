@@ -97,7 +97,8 @@ int main()
     assert(singleEndTracer.Snapshot().empty());
     assert(singleEndTracer.DroppedSpans() == 0);
     auto afterClear = singleEndTracer.StartSpan("after-clear");
-    assert(singleEndTracer.EndSpan(afterClear));
+    const bool afterClearEnded = singleEndTracer.EndSpan(afterClear);
+    assert(afterClearEnded);
     assert(singleEndTracer.Snapshot().size() == 1);
     assert(singleEndTracer.DroppedSpans() == 0);
 
@@ -106,7 +107,8 @@ int main()
     Tracer minimumCapacityTracer(0);
     assert(minimumCapacityTracer.Capacity() == 1);
     auto minimumCapacitySpan = minimumCapacityTracer.StartSpan("minimum-capacity");
-    assert(minimumCapacityTracer.EndSpan(minimumCapacitySpan));
+    const bool minimumCapacityEnded = minimumCapacityTracer.EndSpan(minimumCapacitySpan);
+    assert(minimumCapacityEnded);
     assert(minimumCapacityTracer.Snapshot().size() == 1);
 
     return 0;
