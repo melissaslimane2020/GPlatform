@@ -104,6 +104,7 @@ The normal suite should maintain explicit coverage for the following contracts. 
 | `TransactionalConsumerTests` | Consumer transaction boundaries and acknowledgement consistency. |
 | `EventSchemaRegistryPersistenceTests` | Schema registry persistence, compatibility, and reload behavior. |
 | `EventBinaryPropertyTests` | Binary codec invariants, malformed input handling, and deterministic property cases. |
+| `PeerStateStoreTopicCapacityTests` | Shared per-peer topic-capacity boundary across sent and received watermarks, including restart reconstruction and rejection without state mutation. |
 | `DistributedTcpTransportTests` | TCP framing and transport behavior on platforms supported by its socket test implementation. |
 | `DistributedProcessIntegrationTests` | Cross-process integration, process boundaries, and real transport lifecycle. |
 
