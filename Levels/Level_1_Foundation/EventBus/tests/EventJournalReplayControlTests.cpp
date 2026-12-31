@@ -102,11 +102,9 @@ int main() {
     // complete replay must continue far enough to detect that record's CRC.
     {
         const auto damagedPath = temporary.path / "early-stop-before-corruption.journal";
-        {
-            EventJournal journal(damagedPath);
-            assert(journal.Append("First", Bytes("a")));
-            assert(journal.Append("Second", Bytes("payload")));
-        }
+        EventJournal journal(damagedPath);
+        assert(journal.Append("First", Bytes("a")));
+        assert(journal.Append("Second", Bytes("payload")));
 
         // The second payload begins after the first 24-byte header, its type
         // and payload, then the second 24-byte header and type.
@@ -126,7 +124,6 @@ int main() {
             assert(static_cast<bool>(file));
         }
 
-        EventJournal journal(damagedPath);
         std::string error;
         std::size_t visited = 0;
         assert(journal.Replay([&](const JournalRecord& record) {
