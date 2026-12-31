@@ -251,7 +251,7 @@ namespace GPlatform::Editor
                 cls.cbSize = sizeof(cls);
                 cls.lpfnWndProc = DialogProc;
                 cls.hInstance = GetModuleHandleW(nullptr);
-                cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+                cls.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
                 cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
                 cls.lpszClassName = WindowClass;
                 const ATOM atom = RegisterClassExW(&cls);
