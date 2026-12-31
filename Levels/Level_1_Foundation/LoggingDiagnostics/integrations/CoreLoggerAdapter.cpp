@@ -86,7 +86,7 @@ namespace
             record.source = FromUtf8(source.file);
             record.category = FromUtf8(source.category);
             record.message = FromUtf8(source.message);
-            record.formattedMessage = L"[" + record.subsystem + L"] [" +
+            // The viewer export path formats timestamp and severity from the original record.
                 LevelName(record.level) + L"] " + record.message + L"\r\n";
 
             std::vector<std::shared_ptr<ILogSink>> sinks;
