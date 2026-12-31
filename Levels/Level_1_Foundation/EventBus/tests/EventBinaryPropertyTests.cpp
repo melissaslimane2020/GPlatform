@@ -114,6 +114,18 @@ void TestFrameProperties(Generator& random) {
             std::span<const std::byte> ignoredPayload;
             assert(!DecodeFrame(corrupted, ignoredHeader, ignoredPayload, FrameHeaderSize + 4096));
         }
+
+        // The frame checksum covers the payload. Flip one bit at every payload
+        // offset so corruption detection is not accidentally tested only at the
+        // final byte of a record.
+        for (std::size_t offset = FrameHeaderSize; offset < encoded.size(); ++offset) {
+            auto mutatedPayload = encoded;
+            mutatedPayload[offset] ^= std::byte{0x01};
+            FrameHeader mutatedHeader;
+            std::span<const std::byte> mutatedBytes;
+            assert(!DecodeFrame(mutatedPayload, mutatedHeader, mutatedBytes,
+                                FrameHeaderSize + 4096));
+        }
         FrameHeader ignoredHeader;
         std::span<const std::byte> ignoredPayload;
         assert(!DecodeFrame(encoded, ignoredHeader, ignoredPayload, encoded.size() - 1));
