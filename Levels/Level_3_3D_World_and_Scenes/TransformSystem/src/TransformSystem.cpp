@@ -52,16 +52,16 @@ namespace GPlatform::Transform
 {
     bool TransformSystem::Ensure(const Scene::EntityId entity)
     {
-        if (!m_world || !m_world->FindEntity(entity)) return false;
-        if (!m_world->HasComponent<TransformComponent>(entity))
-            m_world->AddComponent<TransformComponent>(entity);
+        if (!m_mutableWorld || !m_mutableWorld->FindEntity(entity)) return false;
+        if (!m_mutableWorld->HasComponent<TransformComponent>(entity))
+            m_mutableWorld->AddComponent<TransformComponent>(entity);
         return true;
     }
 
     bool TransformSystem::SetLocal(const Scene::EntityId entity, const TransformComponent& transform)
     {
         if (!Ensure(entity)) return false;
-        return m_world->UpdateComponent<TransformComponent>(entity,
+        return m_mutableWorld && m_mutableWorld->UpdateComponent<TransformComponent>(entity,
             [&transform](TransformComponent& current) { current = transform; });
     }
 
