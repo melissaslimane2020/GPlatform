@@ -2,7 +2,6 @@
 # This module owns all renderer/player-specific implementation and target wiring.
 add_library(GPlatformD3D11RuntimeRenderer STATIC
     src/Renderer/D3D11RuntimeRenderer.cpp
-    ${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/src/Renderer/D3D11VideoFramePresenter.cpp
     src/Renderer/RuntimeAssetResolver.cpp
 )
 # Renderer include roots are inherited from the owning public targets below.
