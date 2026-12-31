@@ -70,6 +70,18 @@ namespace GPlatform::Runtime
     // Application-facing host facade: session and frame execution are delegated
     // to GameSessionController and FrameExecutionPipeline; this is not an EngineRuntime
     // implementation or a second frame loop.
+    struct RuntimeAssetSnapshot final
+    {
+        std::shared_ptr<const Project::AssetRegistrySnapshot> registry;
+        std::filesystem::path projectRoot;
+        std::uint64_t runtimeRevision = 0;
+
+        [[nodiscard]] bool Valid() const noexcept
+        {
+            return registry != nullptr && !projectRoot.empty();
+        }
+    };
+
     class GameRuntime final
     {
     public:
@@ -415,6 +427,13 @@ namespace GPlatform::Runtime
             return m_audio.PlayFile(m_project.GetRootDirectory() / asset->relativePath, options);
         }
         [[nodiscard]] std::uint64_t GetAssetRevision() const noexcept { return m_assetRevision; }
+        [[nodiscard]] RuntimeAssetSnapshot CaptureAssetSnapshot() const
+        {
+            if (!m_project.IsOpen()) return {};
+            auto registry = m_assets.CaptureSnapshot();
+            if (!registry) return {};
+            return RuntimeAssetSnapshot{ std::move(registry), m_project.GetRootDirectory(), m_assetRevision };
+        }
 
         [[nodiscard]] Scene::Scene* GetCurrentScene() noexcept
         {
