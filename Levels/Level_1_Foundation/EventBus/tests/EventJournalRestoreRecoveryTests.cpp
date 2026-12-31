@@ -3,6 +3,8 @@
 #include <cassert>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -33,12 +35,25 @@ std::vector<std::byte> Bytes(std::string_view value) {
     }
     return result;
 }
+
+std::vector<std::byte> ReadBytes(const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    assert(input.good());
+    std::vector<std::byte> result;
+    char value = 0;
+    while (input.get(value)) {
+        result.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
+    }
+    assert(input.eof());
+    return result;
+}
 }
 
 int main() {
     TemporaryDirectory temporary;
     const auto journalPath = temporary.path / "events.journal";
     const auto backupPath = temporary.path / "known-good.backup";
+    std::vector<std::byte> knownGoodBackup;
 
     // Establish a durable recovery point containing exactly one record.
     {
@@ -49,6 +64,8 @@ int main() {
         std::string error;
         assert(journal.BackupTo(backupPath, error));
         assert(error.empty());
+        knownGoodBackup = ReadBytes(backupPath);
+        assert(!knownGoodBackup.empty());
     }
 
     // Force an uncertain append, which poisons this journal instance and
@@ -120,16 +137,9 @@ int main() {
         assert(visited == 2);
     }
 
-    // Recovery must not mutate the separately published known-good backup.
-    {
-        EventJournal backup(journalPath);
-        std::string error;
-        const auto secondBackup = temporary.path / "verification.backup";
-        assert(backup.BackupTo(secondBackup, error));
-        assert(error.empty());
-        assert(std::filesystem::file_size(backupPath) <
-            std::filesystem::file_size(secondBackup));
-    }
+    // Recovery must leave the separately published known-good backup byte
+    // for byte unchanged, not merely preserve its file size.
+    assert(ReadBytes(backupPath) == knownGoodBackup);
 
     return 0;
 }
