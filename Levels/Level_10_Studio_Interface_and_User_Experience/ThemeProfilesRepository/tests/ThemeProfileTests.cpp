@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include <Windows.h>
+#include <objbase.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
