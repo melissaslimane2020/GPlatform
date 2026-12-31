@@ -10,6 +10,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventFailureRecoveryTests
         EventQueueTests
         EventRetrySchedulerTests
+        EventRetryPolicyValidationTests
         EventDeliveryExecutorTests
         EventJournalTests
         EventAuditStoreTests
