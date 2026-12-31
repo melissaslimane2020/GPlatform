@@ -76,13 +76,13 @@ int main() {
                 start.arrive_and_wait();
                 if (state.CommitProcessedAndReceived(
                         "peer-race", "partition", "consumer", "topic",
-                        EventId{51001}, 71)) {
+                        EventId{51001}, 89)) {
                     successful.fetch_add(1, std::memory_order_relaxed);
                 }
             });
             workers.emplace_back([&] {
                 start.arrive_and_wait();
-                if (state.CommitSent("peer-race", "topic", 83)) {
+                if (state.CommitSent("peer-race", "topic", 89)) {
                     successful.fetch_add(1, std::memory_order_relaxed);
                 }
             });
