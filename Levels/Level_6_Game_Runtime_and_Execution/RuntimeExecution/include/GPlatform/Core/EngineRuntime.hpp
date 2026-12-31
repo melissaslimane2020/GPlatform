@@ -11,6 +11,7 @@
 #include "GPlatform/Configuration/ConfigurationStore.hpp"
 #include "Engine/Memory/LinearArena.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -79,8 +80,26 @@ public:
         }
 
         try {
+            std::error_code pathError;
+            const bool configurationExists = std::filesystem::exists(configurationPath, pathError);
+            if (pathError) {
+                lastError_ = "The editor configuration path could not be inspected.";
+                return false;
+            }
+            auto store = Configuration::CreateFileConfigurationStore(configurationPath.string());
+            if (!store) {
+                lastError_ = "The canonical configuration store could not be created.";
+                return false;
+            }
+            // A first launch starts from a real, versioned canonical snapshot;
+            // existing invalid files are never silently replaced.
+            if (!configurationExists &&
+                !store->Save(Configuration::ConfigurationSnapshot{})) {
+                lastError_ = "The initial editor configuration snapshot could not be created.";
+                return false;
+            }
             auto candidateConfiguration = std::make_unique<Configuration::ConfigurationService>(
-                Configuration::CreateFileConfigurationStore(configurationPath.string()));
+                std::move(store));
             if (!candidateConfiguration->Load()) {
                 lastError_ = "The canonical configuration service could not load the editor configuration.";
                 return false;
@@ -95,18 +114,26 @@ public:
                     Configuration::ConfigurationValue(candidateView.GetInt(
                         "editor.auto_save_interval_seconds", 120))) ||
                 !candidateView.Set("jobs.worker_count",
-                    Configuration::ConfigurationValue(candidateView.GetInt("jobs.worker_count", 0)))) {
+                    Configuration::ConfigurationValue(candidateView.GetInt("jobs.worker_count", 0))) ||
+                !candidateView.Set("memory.frame_arena_bytes",
+                    Configuration::ConfigurationValue(candidateView.GetInt(
+                        "memory.frame_arena_bytes", 1024 * 1024)))) {
                 lastError_ = "Default editor configuration could not be committed.";
                 return false;
             }
 
-            if (!jobs_.Start()) {
+            const auto configuredWorkers = static_cast<std::size_t>(
+                (std::max)(0, candidateView.GetInt("jobs.worker_count", 0)));
+            if (!jobs_.Start(configuredWorkers)) {
                 lastError_ = "The Level 1 JobSystem could not be started.";
                 return false;
             }
 
+            const auto configuredArenaBytes = static_cast<std::size_t>(
+                (std::clamp)(candidateView.GetInt("memory.frame_arena_bytes", 1024 * 1024),
+                    64 * 1024, 64 * 1024 * 1024));
             try {
-                frameMemory_ = std::make_unique<Engine::LinearArena>(1024u * 1024u);
+                frameMemory_ = std::make_unique<Engine::LinearArena>(configuredArenaBytes);
             } catch (...) {
                 (void)jobs_.Shutdown();
                 lastError_ = "The Level 1 frame-memory arena could not be created.";
