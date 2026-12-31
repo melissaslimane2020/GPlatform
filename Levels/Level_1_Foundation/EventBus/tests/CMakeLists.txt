@@ -22,6 +22,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventOutboxTests
         EventOutboxRetryStateTests
         EventOutboxRetryStateConcurrencyTests
+        EventOutboxAckRetryRaceConcurrencyTests
         EventOutboxRetryAttemptLimitTests
         EventOutboxReplayContractTests
         EventOutboxValidationTests
@@ -74,6 +75,10 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
 
     set_tests_properties(GPlatform.Events.EventOutboxRetryStateConcurrencyTests PROPERTIES
         LABELS "events;concurrency"
+        TIMEOUT 60
+    )
+    set_tests_properties(GPlatform.Events.EventOutboxAckRetryRaceConcurrencyTests PROPERTIES
+        LABELS "events;concurrency;failure-recovery"
         TIMEOUT 60
     )
 
