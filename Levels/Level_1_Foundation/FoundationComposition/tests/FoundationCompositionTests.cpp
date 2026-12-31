@@ -99,5 +99,58 @@ void rejectsInvalidAndDuplicateServices() {
     auto null=c.RegisterService(Subsystems::SubsystemId{"null"},std::shared_ptr<Probe>{},std::move(l));
     assert(!null&&null.Error().code==Subsystems::ErrorCode::InvalidArgument);
 }
+
+void observerSubscriptionsAreMovableAndScoped() {
+    std::vector<std::string> events;
+    Foundation::FoundationComposition c;
+    auto service=std::make_shared<Probe>(Probe{"observer", &events});
+    assert(c.RegisterService(Subsystems::SubsystemId{"observer"},service,makeLifecycle(service)));
+    int replacedObserverCalls=0;
+    int activeObserverCalls=0;
+    auto replaced=c.Subscribe({[&](const auto&,auto,auto){++replacedObserverCalls;},{}});
+    auto active=c.Subscribe({[&](const auto& id,auto,auto){
+        ++activeObserverCalls;
+        (void)c.State(id);
+        (void)c.Snapshot();
+    },{}});
+    assert(replaced && active);
+    replaced=std::move(active);
+    assert(replaced && !active);
+    assert(c.Initialize());
+    assert(activeObserverCalls==1);
+    assert(replacedObserverCalls==0);
+    replaced.Reset();
+    assert(!replaced);
+    assert(c.Start());
+    assert(c.Shutdown());
+    assert(activeObserverCalls==1);
 }
-int main(){dependencyOrderAndOwnership();rollbackPreservesCleanupErrors();shutdownAggregatesFailures();destructorPerformsBestEffortShutdown();rejectsInvalidAndDuplicateServices();}
+void observerExceptionsAreContainedAndDiagnosed() {
+    std::vector<std::string> events;
+    Foundation::FoundationComposition c;
+    auto service=std::make_shared<Probe>(Probe{"throwing-observer", &events});
+    assert(c.RegisterService(Subsystems::SubsystemId{"throwing-observer"},service,makeLifecycle(service)));
+    auto subscription=c.Subscribe({[](const auto&,auto,auto){throw std::runtime_error("observer fault");},{}});
+    assert(subscription);
+    assert(c.Initialize());
+    const auto failures=c.Diagnostics().Failures();
+    assert(std::any_of(failures.begin(),failures.end(),[](const auto& failure){
+        return failure.error.code==Subsystems::ErrorCode::CallbackFailed &&
+               failure.error.message.find("Observer state callback threw")!=std::string::npos;
+    }));
+}
+void initializationIsOneShotAfterFailureOrSuccess() {
+    std::vector<std::string> events;
+    Foundation::FoundationComposition c;
+    auto service=std::make_shared<Probe>(Probe{"one-shot", &events});
+    assert(c.RegisterService(Subsystems::SubsystemId{"one-shot"},service,makeLifecycle(service)));
+    assert(c.Initialize());
+    auto second=c.Initialize();
+    assert(!second && second.Error().code==Subsystems::ErrorCode::InvalidState);
+    auto late=std::make_shared<Probe>(Probe{"late-after-second-init", &events});
+    auto registration=c.RegisterService(Subsystems::SubsystemId{"late-after-second-init"},late,makeLifecycle(late));
+    assert(!registration && registration.Error().code==Subsystems::ErrorCode::InvalidState);
+    assert(c.Shutdown());
+}
+}
+int main(){dependencyOrderAndOwnership();rollbackPreservesCleanupErrors();shutdownAggregatesFailures();destructorPerformsBestEffortShutdown();rejectsInvalidAndDuplicateServices();observerSubscriptionsAreMovableAndScoped();observerExceptionsAreContainedAndDiagnosed();initializationIsOneShotAfterFailureOrSuccess();}
