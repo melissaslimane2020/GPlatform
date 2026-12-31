@@ -83,3 +83,31 @@ To close the phase, configure each supported profile with tests enabled, build i
 - nearest_candidate_cmake: nearest existing CMakeLists candidate; not proof of registration.
 - blob_sha: source identity at the audited commit.
 - registration_execution_status: not_runtime_verified until configure/build/CTest evidence is captured.
+
+## Current-main refresh — 2026-12-31
+
+The historical audit above describes commit `0ab6459143c1bec1a77c9d7f27a9156e76bacb3e`; its counts must not be interpreted as the current tree. A read-only refresh was performed against `main` at `d65efd84d6bd85313757a8769af10a9aa7013490`.
+
+| Measure | Current tree |
+|---|---:|
+| Recursive tree entries | 3,961 |
+| C/C++ source paths under `tests/` or `Tests/` | 327 |
+| `CMakeLists.txt` paths | 178 |
+| Rows in refreshed ownership CSV | 327 |
+| Exact-content duplicate groups among those source paths | 1 |
+
+The inventory CSV was refreshed to the current source blob SHA values and the three previously unlisted source paths were added:
+- `Level_1_Foundation/EventBus/tests/EventBusRouteTests.cpp`
+- `Level_1_Foundation/LoggingDiagnostics/tests/Integration/EditorLoggerBridgeTests.cpp`
+- `Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/EditorRuntimeCompatibilityTests.cpp`
+
+The three sources are visibly referenced by their owner CMake files: EventBus' `tests/CMakeLists.txt`, LoggingDiagnostics' `tests/CMakeLists.txt`, and RuntimeExecution's `CMakeTests/CMakeLists.txt`. This is source-level registration evidence only; no configure, build, or CTest execution was performed.
+
+One byte-identical source pair remains:
+- `EngineRuntime/StandaloneEngine/tests/Integration/ProductionIntegrationTests.cpp`
+- `EngineRuntime/StandaloneEngine/tests/Packaging/ConsumerSmoke/main.cpp`
+
+The second file is compiled by a standalone consumer project that uses `find_package(Engine ... CONFIG REQUIRED)` and `Engine::Engine`. Although the source bytes are identical, the packaging fixture exercises a distinct installed-package build context. It is therefore retained pending a proper consumer-specific smoke test rather than deleted as redundant.
+
+The inventory refresh does not prove that all 327 sources are registered, built, or executed. In particular, the CSV's `not_runtime_verified` status is intentionally preserved for every row. The next audit step is to trace each source to its owning target and `add_test` registration, then configure and execute supported profiles using user-initiated runs only.
+
