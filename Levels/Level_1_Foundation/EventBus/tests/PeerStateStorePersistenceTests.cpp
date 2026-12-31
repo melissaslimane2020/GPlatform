@@ -36,6 +36,9 @@ int main() {
                PeerEventDecision::Stale);
         assert(!state.CommitProcessed("peer-A", "partition-1", "consumer-1", EventId{12}, 4));
         assert(state.LastSequence("peer-A", "partition-1", "consumer-1") == 4);
+        assert(state.CommitProcessed("peer-A", "partition-1", "consumer-1", EventId{11}, 4)); // idempotent replay
+        assert(!state.CommitProcessed("peer-A", "partition-1", "consumer-1", EventId{11}, 5)); // identity conflict
+        assert(!state.CommitProcessed("peer-A", "partition-1", "consumer-1", EventId{13}, 4)); // stale sequence
 
         // Peer state must be isolated by peer identity even when topic and
         // sequence values overlap. A peer's progress cannot advance or erase
@@ -58,6 +61,16 @@ int main() {
         assert(!state.CommitReceived("peer-A", "topic-A", 6));
         assert(state.ContainsPeer("peer-A"));
         assert(state.PeerCount() == 2);
+        const auto peerAMetrics = state.RetentionMetrics("peer-A");
+        assert(peerAMetrics.processedScopes == 1);
+        assert(peerAMetrics.topics == 1);
+        assert(peerAMetrics.eventIdentities == 1);
+        assert(peerAMetrics.retainedBytes > 0);
+        const auto peerBMetrics = state.RetentionMetrics("peer-B");
+        assert(peerBMetrics.processedScopes == 1);
+        assert(peerBMetrics.topics == 1);
+        assert(peerBMetrics.eventIdentities == 1);
+        assert(peerBMetrics.retainedBytes > 0);
 
         std::string error;
         assert(state.Compact(backupPath, error));
@@ -79,6 +92,14 @@ int main() {
         assert(recovered.LastSentSequence("peer-A", "topic-A") == 9);
         assert(recovered.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
         assert(recovered.LastReceivedSequence("peer-A", "topic-A") == 7);
+        const auto recoveredAMetrics = recovered.RetentionMetrics("peer-A");
+        assert(recoveredAMetrics.processedScopes == 1);
+        assert(recoveredAMetrics.topics == 1);
+        assert(recoveredAMetrics.eventIdentities == 1);
+        const auto recoveredBMetrics = recovered.RetentionMetrics("peer-B");
+        assert(recoveredBMetrics.processedScopes == 1);
+        assert(recoveredBMetrics.topics == 1);
+        assert(recoveredBMetrics.eventIdentities == 1);
 
         std::string error;
         assert(recovered.RestoreBackup(backupPath, error));
