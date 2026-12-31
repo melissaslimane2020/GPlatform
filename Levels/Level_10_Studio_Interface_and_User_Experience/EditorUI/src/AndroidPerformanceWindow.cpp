@@ -29,14 +29,14 @@ namespace GPlatform::Editor
         {
             ProjectEdit = 5101, ProjectBrowse, PackageEdit, ApaEdit, ApaBrowse,
             BuildReportEdit, BuildReportBrowse, DeploymentReportEdit, DeploymentReportBrowse,
-            WorkspaceEdit, WorkspaceBrowse, DeviceCombo, RefreshDevices, InspectDevice,
-            ScenarioEdit, GraphicsCombo, ResolutionEdit, DeployProfile, ApaDoctor,
-            BeginApaSession, LaunchApa, SessionEdit, SessionBrowse, TraceEdit, TraceBrowse,
+            WorkspaceEdit, WorkspaceBrowse, DeviceCombo, RefreshDevicesControlId, InspectDeviceControlId,
+            ScenarioEdit, GraphicsCombo, ResolutionEdit, DeployProfileControlId, ApaDoctor,
+            BeginApaSession, LaunchApaControlId, SessionEdit, SessionBrowse, TraceEdit, TraceBrowse,
             MetricsEdit, MetricsBrowse, CompleteApaSession, BaselineMetricsEdit,
             BaselineMetricsBrowse, CandidateMetricsEdit, CandidateMetricsBrowse,
-            CompareMetrics, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaseline,
-            VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidate, CompareVisual,
-            OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio, PrepareStudioProfiler, CompleteStudioProfiler,
+            CompareMetricsControlId, VisualBaselineEdit, VisualBaselineBrowse, CaptureBaselineControlId,
+            VisualCandidateEdit, VisualCandidateBrowse, CaptureCandidateControlId, CompareVisualControlId,
+            OpenOperationLog, CancelOperation, StatusText, OpenAndroidStudio, PrepareStudioProfilerControlId, CompleteStudioProfilerControlId,
             ValidationLockEdit, ValidationLockBrowse, ValidationArchiveEdit, ValidationArchiveBrowse,
             ValidationLicenseEdit, ValidationLicenseBrowse, ValidationSessionEdit, ValidationSessionBrowse,
             BeginValidationSession, EndValidationSession, OpenShaderCompiler
@@ -45,7 +45,7 @@ namespace GPlatform::Editor
         enum class Operation
         {
             None, Devices, Device, Deploy, Doctor, Begin, Launch, Complete,
-            CompareMetrics, CaptureBaseline, CaptureCandidate, CompareVisual,
+            CompareMetricsControlId, CaptureBaselineControlId, CaptureCandidateControlId, CompareVisualControlId,
             ValidationBegin, ValidationEnd, OpenStudio, StudioPrepare, StudioComplete
         };
 
@@ -555,9 +555,9 @@ namespace GPlatform::Editor
             AddLabel(window, L"Android device", 18, 180, 145);
             state.deviceCombo = AddControl(window, L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
                 165, 177, 510, 260, DeviceCombo);
-            AddButton(window, RefreshDevices, L"Refresh", 685, 176, 90);
-            AddButton(window, InspectDevice, L"Inspect", 780, 176, 90);
-            AddButton(window, DeployProfile, L"Deploy verified Profile", 875, 176, 125);
+            AddButton(window, RefreshDevicesControlId, L"Refresh", 685, 176, 90);
+            AddButton(window, InspectDeviceControlId, L"Inspect", 780, 176, 90);
+            AddButton(window, DeployProfileControlId, L"Deploy verified Profile", 875, 176, 125);
 
             AddLabel(window, L"Scenario ID", 18, 213, 145);
             AddEdit(window, ScenarioEdit, L"main-menu", 165, 210, 250);
@@ -571,11 +571,11 @@ namespace GPlatform::Editor
             AddEdit(window, ResolutionEdit, L"1920x1080", 775, 210, 180);
 
             AddButton(window, OpenAndroidStudio, L"Open in Android Studio", 18, 247, 140);
-            AddButton(window, PrepareStudioProfiler, L"Prepare Profiler", 165, 247, 125);
-            AddButton(window, CompleteStudioProfiler, L"Import Profiler Trace", 296, 247, 145);
+            AddButton(window, PrepareStudioProfilerControlId, L"Prepare Profiler", 165, 247, 125);
+            AddButton(window, CompleteStudioProfilerControlId, L"Import Profiler Trace", 296, 247, 145);
             AddButton(window, ApaDoctor, L"APA Preflight", 447, 247, 115);
             AddButton(window, BeginApaSession, L"Prepare APA Session", 568, 247, 140);
-            AddButton(window, LaunchApa, L"Launch APA", 714, 247, 105);
+            AddButton(window, LaunchApaControlId, L"Launch APA", 714, 247, 105);
             AddButton(window, CompleteApaSession, L"Complete APA", 825, 247, 125);
 
             AddLabel(window, L"Profiler / APA session JSON", 18, 283, 145);
@@ -596,17 +596,17 @@ namespace GPlatform::Editor
             AddLabel(window, L"Candidate metrics", 18, 415, 145);
             AddEdit(window, CandidateMetricsEdit, L"", 165, 412, 680);
             AddButton(window, CandidateMetricsBrowse, L"Browse...", 855, 411, 100);
-            AddButton(window, CompareMetrics, L"Compare performance baseline", 18, 445, 230);
+            AddButton(window, CompareMetricsControlId, L"Compare performance baseline", 18, 445, 230);
 
             AddLabel(window, L"Visual baseline PNG", 18, 480, 145);
             AddEdit(window, VisualBaselineEdit, L"", 165, 477, 680);
             AddButton(window, VisualBaselineBrowse, L"Browse...", 855, 476, 100);
-            AddButton(window, CaptureBaseline, L"Capture baseline", 18, 510, 150);
+            AddButton(window, CaptureBaselineControlId, L"Capture baseline", 18, 510, 150);
             AddLabel(window, L"Candidate PNG", 185, 513, 110);
             AddEdit(window, VisualCandidateEdit, L"", 295, 510, 550);
             AddButton(window, VisualCandidateBrowse, L"Browse...", 855, 509, 100);
-            AddButton(window, CaptureCandidate, L"Capture candidate", 18, 543, 150);
-            AddButton(window, CompareVisual, L"Compare visual baseline", 185, 543, 190);
+            AddButton(window, CaptureCandidateControlId, L"Capture candidate", 18, 543, 150);
+            AddButton(window, CompareVisualControlId, L"Compare visual baseline", 185, 543, 190);
 
             AddLabel(window, L"Vulkan validation lock", 18, 579, 145);
             AddEdit(window, ValidationLockEdit, L"", 165, 576, 680);
@@ -670,14 +670,14 @@ namespace GPlatform::Editor
                 }
                 case WorkspaceBrowse: BrowsePath(window, WorkspaceEdit, true, L"Select APA session and capture workspace"); return 0;
                 case OpenAndroidStudio: LaunchAndroidStudio(*state); return 0;
-                case PrepareStudioProfiler: PrepareStudioProfiler(*state); return 0;
-                case CompleteStudioProfiler: CompleteStudioProfiler(*state); return 0;
-                case RefreshDevices: RefreshDevices(*state); return 0;
-                case InspectDevice: InspectDevice(*state); return 0;
-                case DeployProfile: DeployProfile(*state); return 0;
+                case PrepareStudioProfilerControlId: PrepareStudioProfilerControlId(*state); return 0;
+                case CompleteStudioProfilerControlId: CompleteStudioProfilerControlId(*state); return 0;
+                case RefreshDevicesControlId: RefreshDevicesControlId(*state); return 0;
+                case InspectDeviceControlId: InspectDeviceControlId(*state); return 0;
+                case DeployProfileControlId: DeployProfileControlId(*state); return 0;
                 case ApaDoctor: RunApaDoctor(*state); return 0;
                 case BeginApaSession: BeginApa(*state); return 0;
-                case LaunchApa: LaunchApa(*state); return 0;
+                case LaunchApaControlId: LaunchApaControlId(*state); return 0;
                 case SessionBrowse:
                     BrowsePath(window, SessionEdit, false, L"Select Android Studio Profiler or APA session JSON", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case TraceBrowse:
@@ -689,19 +689,19 @@ namespace GPlatform::Editor
                     BrowsePath(window, BaselineMetricsEdit, false, L"Select baseline APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
                 case CandidateMetricsBrowse:
                     BrowsePath(window, CandidateMetricsEdit, false, L"Select candidate APA metrics", L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
-                case CompareMetrics: CompareMetrics(*state); return 0;
+                case CompareMetricsControlId: CompareMetricsControlId(*state); return 0;
                 case VisualBaselineBrowse:
                     BrowsePath(window, VisualBaselineEdit, false, L"Select approved visual baseline PNG",
                         L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png"); return 0;
-                case CaptureBaseline: CaptureScreenshot(*state, true); return 0;
+                case CaptureBaselineControlId: CaptureScreenshot(*state, true); return 0;
                 case VisualCandidateBrowse:
                 {
                     const auto path = PickFile(window, L"PNG images (*.png)\0*.png\0All files (*.*)\0*.*\0\0", L"png", true);
                     if (!path.empty()) WriteText(window, VisualCandidateEdit, path.wstring());
                     return 0;
                 }
-                case CaptureCandidate: CaptureScreenshot(*state, false); return 0;
-                case CompareVisual: CompareVisual(*state); return 0;
+                case CaptureCandidateControlId: CaptureScreenshot(*state, false); return 0;
+                case CompareVisualControlId: CompareVisualControlId(*state); return 0;
                 case ValidationLockBrowse:
                     BrowsePath(window, ValidationLockEdit, false, L"Select reviewed Vulkan validation lock JSON",
                         L"JSON files (*.json)\0*.json\0All files (*.*)\0*.*\0\0", L"json"); return 0;
@@ -721,12 +721,14 @@ namespace GPlatform::Editor
                 case EndValidationSession: EndVulkanValidation(*state); return 0;
                 case OpenShaderCompiler: ShowAndroidShaderCompilerWindow(window, state->root, state->python); return 0;
                 case OpenOperationLog:
+                {
                     std::error_code logError;
                     if (!state->logPath.empty() && std::filesystem::is_regular_file(state->logPath, logError) && !logError)
                         (void)ShellExecuteW(window, L"open", state->logPath.c_str(), nullptr,
                             state->logPath.parent_path().c_str(), SW_SHOWNORMAL);
                     else SetStatus(*state, L"No operation log exists yet.");
                     return 0;
+                }
                 case CancelOperation:
                 {
                     std::wstring error;
@@ -791,7 +793,7 @@ namespace GPlatform::Editor
         windowClass.cbSize = sizeof(windowClass);
         windowClass.lpfnWndProc = WindowProcedure;
         windowClass.hInstance = GetModuleHandleW(nullptr);
-        windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        windowClass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         windowClass.lpszClassName = WindowClass;
         if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
