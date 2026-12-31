@@ -47,6 +47,21 @@ add_test(NAME GPlatformConfigurationInstalledPackageConsumer
         "-DGPLATFORM_CONFIG=$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/PackageConsumer/RunInstalledPackageConsumer.cmake")
 
+add_executable(GPlatformConfigurationConcurrencyTests
+    Concurrency/ConfigurationServiceConcurrencyTests.cpp)
+target_link_libraries(GPlatformConfigurationConcurrencyTests
+    PRIVATE GPlatform::Configuration)
+if(MSVC)
+    target_compile_options(GPlatformConfigurationConcurrencyTests PRIVATE /W4 /permissive- /UNDEBUG)
+else()
+    target_compile_options(GPlatformConfigurationConcurrencyTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+endif()
+add_test(NAME GPlatformConfigurationConcurrencyTests
+    COMMAND GPlatformConfigurationConcurrencyTests)
+set_tests_properties(GPlatformConfigurationConcurrencyTests PROPERTIES
+    LABELS "configuration;concurrency;snapshot"
+    TIMEOUT 30)
+
 add_executable(GPlatformConfigurationApplyCancellationTests Unit/ConfigurationApplyCancellationTests.cpp)
 target_link_libraries(GPlatformConfigurationApplyCancellationTests PRIVATE GPlatform::Configuration)
 if(MSVC)
