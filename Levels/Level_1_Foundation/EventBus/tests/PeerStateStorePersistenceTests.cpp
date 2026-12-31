@@ -60,7 +60,7 @@ int main() {
         assert(state.CommitReceived("peer-A", "topic-A", 7)); // idempotent replay
         assert(!state.CommitReceived("peer-A", "topic-A", 6));
         assert(state.ContainsPeer("peer-A"));
-        assert(state.PeerCount() == 2);
+        assert(state.PeerCount() == 3);
         const auto peerAMetrics = state.RetentionMetrics("peer-A");
         assert(peerAMetrics.processedScopes == 1);
         assert(peerAMetrics.topics == 1);
@@ -72,6 +72,29 @@ int main() {
         assert(peerBMetrics.eventIdentities == 1);
         assert(peerBMetrics.retainedBytes > 0);
 
+        // The combined operation must durably advance the processed-event
+        // barrier and the transport receive watermark as one journal record.
+        assert(state.CommitProcessedAndReceived(
+            "peer-C", "partition-atomic", "consumer-atomic", "topic-atomic",
+            EventId{31}, 6));
+        assert(state.Inspect("peer-C", "partition-atomic", "consumer-atomic",
+                             EventId{31}, 6) == PeerEventDecision::Duplicate);
+        assert(state.LastSequence("peer-C", "partition-atomic", "consumer-atomic") == 6);
+        assert(state.LastReceivedSequence("peer-C", "topic-atomic") == 6);
+        assert(state.CommitProcessedAndReceived(
+            "peer-C", "partition-atomic", "consumer-atomic", "topic-atomic",
+            EventId{31}, 6)); // idempotent replay
+        assert(!state.CommitProcessedAndReceived(
+            "peer-C", "partition-atomic", "consumer-atomic", "topic-atomic",
+            EventId{31}, 7)); // same identity, conflicting sequence
+        assert(state.LastSequence("peer-C", "partition-atomic", "consumer-atomic") == 6);
+        assert(state.LastReceivedSequence("peer-C", "topic-atomic") == 6);
+        const auto peerCMetrics = state.RetentionMetrics("peer-C");
+        assert(peerCMetrics.processedScopes == 1);
+        assert(peerCMetrics.topics == 1);
+        assert(peerCMetrics.eventIdentities == 1);
+        assert(peerCMetrics.retainedBytes > 0);
+
         std::string error;
         assert(state.Compact(backupPath, error));
         assert(std::filesystem::exists(backupPath));
@@ -80,7 +103,15 @@ int main() {
     {
         PeerStateStore recovered(journalPath);
         assert(recovered.ContainsPeer("peer-A"));
-        assert(recovered.PeerCount() == 2);
+        assert(recovered.PeerCount() == 3);
+        assert(recovered.Inspect("peer-C", "partition-atomic", "consumer-atomic",
+                                 EventId{31}, 6) == PeerEventDecision::Duplicate);
+        assert(recovered.LastSequence("peer-C", "partition-atomic", "consumer-atomic") == 6);
+        assert(recovered.LastReceivedSequence("peer-C", "topic-atomic") == 6);
+        const auto recoveredCMetrics = recovered.RetentionMetrics("peer-C");
+        assert(recoveredCMetrics.processedScopes == 1);
+        assert(recoveredCMetrics.topics == 1);
+        assert(recoveredCMetrics.eventIdentities == 1);
         assert(recovered.Inspect("peer-B", "partition-1", "consumer-1", EventId{21}, 2) ==
                PeerEventDecision::Duplicate);
         assert(recovered.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
@@ -112,7 +143,7 @@ int main() {
         PeerStateStore state(journalPath);
         assert(state.ForgetPeer("peer-A"));
         assert(!state.ContainsPeer("peer-A"));
-        assert(state.PeerCount() == 1);
+        assert(state.PeerCount() == 2);
         assert(state.LastSentSequence("peer-A", "topic-A") == 0);
         assert(state.LastReceivedSequence("peer-A", "topic-A") == 0);
         // Forgetting peer-A must not delete peer-B's durable state.
@@ -120,13 +151,19 @@ int main() {
         assert(state.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
         assert(state.LastSentSequence("peer-B", "topic-A") == 3);
         assert(state.LastReceivedSequence("peer-B", "topic-A") == 2);
+        assert(state.ContainsPeer("peer-C"));
+        assert(state.LastSequence("peer-C", "partition-atomic", "consumer-atomic") == 6);
+        assert(state.LastReceivedSequence("peer-C", "topic-atomic") == 6);
     }
 
     {
         PeerStateStore recovered(journalPath);
         assert(!recovered.ContainsPeer("peer-A"));
         assert(recovered.ContainsPeer("peer-B"));
-        assert(recovered.PeerCount() == 1);
+        assert(recovered.PeerCount() == 2);
+        assert(recovered.ContainsPeer("peer-C"));
+        assert(recovered.LastSequence("peer-C", "partition-atomic", "consumer-atomic") == 6);
+        assert(recovered.LastReceivedSequence("peer-C", "topic-atomic") == 6);
         assert(recovered.LastSequence("peer-B", "partition-1", "consumer-1") == 2);
         assert(recovered.LastSentSequence("peer-B", "topic-A") == 3);
         assert(recovered.LastReceivedSequence("peer-B", "topic-A") == 2);
