@@ -1162,9 +1162,9 @@ namespace GPlatform::Editor
             const int row = ListView_InsertItem(m_assetBrowser, &item);
             if (row >= 0)
             {
-                ListView_SetItemTextW(m_assetBrowser, row, 1, const_cast<wchar_t*>(m_showingTrash ? L"Trash" : AssetTypeName(asset.type)));
+                SetListViewItemTextW(m_assetBrowser, row, 1, const_cast<wchar_t*>(m_showingTrash ? L"Trash" : AssetTypeName(asset.type)));
                 const std::wstring size = std::to_wstring(asset.sizeBytes);
-                ListView_SetItemTextW(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
+                SetListViewItemTextW(m_assetBrowser, row, 2, const_cast<wchar_t*>(size.c_str()));
                 std::wstring duration = L"—";
                 if (asset.metadata.duration100ns)
                 {
@@ -1172,11 +1172,11 @@ namespace GPlatform::Editor
                     duration = std::to_wstring(seconds / 60) + L":" +
                         (seconds % 60 < 10 ? L"0" : L"") + std::to_wstring(seconds % 60);
                 }
-                ListView_SetItemTextW(m_assetBrowser, row, 3, const_cast<wchar_t*>(duration.c_str()));
+                SetListViewItemTextW(m_assetBrowser, row, 3, const_cast<wchar_t*>(duration.c_str()));
                 std::wstring dimensions = L"—";
                 if (asset.metadata.width && asset.metadata.height)
                     dimensions = std::to_wstring(asset.metadata.width) + L"x" + std::to_wstring(asset.metadata.height);
-                ListView_SetItemTextW(m_assetBrowser, row, 4, const_cast<wchar_t*>(dimensions.c_str()));
+                SetListViewItemTextW(m_assetBrowser, row, 4, const_cast<wchar_t*>(dimensions.c_str()));
             }
         }
     }
