@@ -43,6 +43,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         PeerStateStorePersistenceTests
         PeerStateStoreRetentionTests
         PeerStateStoreConcurrencyTests
+        PeerStateStoreConcurrentCompactionTests
         PeerStateStoreCrossTopicConcurrencyTests
         PeerStateStoreCrossTopicConflictConcurrencyTests
         PeerStateStoreReceivedWatermarkConcurrencyTests
