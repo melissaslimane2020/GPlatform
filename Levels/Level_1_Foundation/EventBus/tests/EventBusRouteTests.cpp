@@ -38,7 +38,8 @@ int main()
 
     // Removing one route subscription must not disturb other subscribers or
     // change the routing of subsequent events.
-    assert(pluginSubscription.ResetAndWait());
+    const bool pluginReset = pluginSubscription.ResetAndWait();
+    assert(pluginReset);
     assert(!pluginSubscription.IsActive());
 
     const auto second = bus.PublishRouted("runtime.plugins", RoutedEvent{7});
@@ -53,7 +54,9 @@ int main()
     assert(editor.delivered == 1);
     assert(editorObserved == 9);
 
-    assert(secondPluginSubscription.ResetAndWait());
-    assert(editorSubscription.ResetAndWait());
+    const bool secondPluginReset = secondPluginSubscription.ResetAndWait();
+    const bool editorReset = editorSubscription.ResetAndWait();
+    assert(secondPluginReset);
+    assert(editorReset);
     bus.Shutdown();
 }
