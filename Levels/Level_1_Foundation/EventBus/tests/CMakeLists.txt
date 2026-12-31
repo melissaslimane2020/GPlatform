@@ -54,6 +54,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         PeerStateStoreForgetPeerCommitRaceTests
         PeerStateStoreTopicCapacityTests
         PeerStateStorePeerCapacityTests
+        PeerStateStorePeerCapacityConcurrencyTests
     )
         add_executable(${test_name} ${test_name}.cpp)
         target_link_libraries(${test_name} PRIVATE GPlatform::Events)
