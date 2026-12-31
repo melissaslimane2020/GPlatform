@@ -79,7 +79,9 @@ int main() {
         assert(scopeMetrics.topics == 0);
         assert(scopeMetrics.retainedBytes > 0);
 
-        assert(state.Compact(backupPath, *new std::string{} ) == false);
+        std::string compactError;
+        assert(state.Compact(backupPath, compactError));
+        assert(std::filesystem::exists(backupPath));
     }
 
     {
