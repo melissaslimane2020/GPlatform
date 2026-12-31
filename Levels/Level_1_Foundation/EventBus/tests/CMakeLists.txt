@@ -17,6 +17,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalTests
         EventJournalMaintenanceTests
         EventJournalTailTruncationMatrixTests
+        EventJournalReplayControlTests
         EventAuditStoreTests
         EventDeadLetterStoreTests
         EventSubscriptionLifecycleTests
