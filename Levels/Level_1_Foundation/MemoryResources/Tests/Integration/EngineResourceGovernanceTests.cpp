@@ -563,7 +563,63 @@ static void runCategorizedAllocationContentionTest(){
  assert(recovered.categories.at("textures").active_reservations==0);
  assert(recovered.categories.at("geometry").active_reservations==0);
 }
+static void runConcurrentDiagnosticsAccountingTest(){
+ constexpr std::size_t worker_count=8;
+ constexpr std::size_t iterations=512;
+ Engine::MemoryManager memory(4096);
+ // Disabled diagnostics must not record latency samples.
+ void* unmeasured=memory.allocate(32);
+ assert(unmeasured);
+ memory.deallocate(unmeasured);
+ auto before=memory.diagnostics_snapshot();
+ assert(before.allocation_latency.samples==0);
+ assert(before.deallocation_latency.samples==0);
+
+ memory.set_diagnostics_enabled(true);
+ assert(memory.diagnostics_enabled());
+ std::atomic<std::size_t> completed_allocations{0};
+ std::atomic<bool> payload_corruption{false};
+ std::vector<std::thread> workers;
+ for(std::size_t worker=0;worker<worker_count;++worker){
+  workers.emplace_back([&,worker]{
+   for(std::size_t iteration=0;iteration<iterations;++iteration){
+    const std::size_t bytes=32+((worker+iteration)%5)*16;
+    void* allocation=memory.allocate(bytes,64);
+    if(!allocation) continue;
+    if(reinterpret_cast<std::uintptr_t>(allocation)%64!=0)
+     payload_corruption.store(true,std::memory_order_relaxed);
+    static_cast<std::byte*>(allocation)[0]=static_cast<std::byte>((worker+iteration)&0xff);
+    memory.deallocate(allocation);
+    ++completed_allocations;
+   }
+  });
+ }
+ for(auto& worker:workers) worker.join();
+ assert(completed_allocations==worker_count*iterations);
+ assert(memory.allocate(8192)==nullptr);
+ const auto measured=memory.diagnostics_snapshot();
+ assert(!payload_corruption.load(std::memory_order_relaxed));
+ assert(measured.allocation_latency.samples==worker_count*iterations+1);
+ assert(measured.deallocation_latency.samples==worker_count*iterations);
+ assert(measured.allocation_failures>=1);
+ assert(measured.live_allocations==0&&measured.live_bytes==0);
+ assert(measured.resources.global_used==0);
+ assert(measured.allocation_latency.p50_nanoseconds<=measured.allocation_latency.p95_nanoseconds);
+ assert(measured.allocation_latency.p95_nanoseconds<=measured.allocation_latency.p99_nanoseconds);
+ assert(measured.deallocation_latency.p50_nanoseconds<=measured.deallocation_latency.p95_nanoseconds);
+ assert(measured.deallocation_latency.p95_nanoseconds<=measured.deallocation_latency.p99_nanoseconds);
+
+ memory.set_diagnostics_enabled(false);
+ assert(!memory.diagnostics_enabled());
+ void* unmeasured_after_disable=memory.allocate(48);
+ assert(unmeasured_after_disable);
+ memory.deallocate(unmeasured_after_disable);
+ const auto after_disable=memory.diagnostics_snapshot();
+ assert(after_disable.allocation_latency.samples==measured.allocation_latency.samples);
+ assert(after_disable.deallocation_latency.samples==measured.deallocation_latency.samples);
+ assert(after_disable.live_allocations==0&&after_disable.live_bytes==0);
+}
 static void stress(){Engine::MemoryManager memory(8u*1024u*1024u);assert(memory.set_category_limit("general",8u*1024u*1024u));std::atomic<std::uint64_t> completed{0};auto begin=std::chrono::steady_clock::now();std::vector<std::thread> workers;for(int w=0;w<8;++w)workers.emplace_back([&]{for(int i=0;i<25000;++i){const std::size_t bytes=32+(i%2048);void* p=memory.allocate(bytes,alignof(std::max_align_t));if(!p)continue;static_cast<std::byte*>(p)[0]=std::byte{0x5a};memory.deallocate(p);++completed;}});for(auto& w:workers)w.join();auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();auto s=memory.resource_snapshot();assert(completed==200000&&memory.live_bytes()==0&&s.global_used==0);std::cout<<"allocations="<<completed<<" elapsed_ns="<<ns<<" peak_bytes="<<s.global_peak<<" rejected="<<s.total_rejections<<std::endl;}
 static void recovery(){Engine::MemoryManager memory(128);assert(memory.set_category_limit("general",128));void* held=memory.allocate(128);assert(held);assert(memory.allocate(1)==nullptr);memory.deallocate(held);void* recovered=memory.allocate(128);assert(recovered);memory.deallocate(recovered);assert(memory.resource_snapshot().global_used==0);EngineResourceGovernor g(128);assert(g.set_category_limit("gpu",128));auto r=g.try_reserve("gpu",128);assert(r);assert(!g.set_global_limit(64));assert(!g.set_category_limit("gpu",64));r.reset();assert(g.set_global_limit(64));assert(g.set_category_limit("gpu",64));auto retry=g.try_reserve("gpu",64);assert(retry);}
 static void security(){Engine::HeapAllocator heap;Engine::GuardedAllocator guarded(heap,4096);auto* damaged=static_cast<std::byte*>(guarded.allocate(32,32));assert(damaged);damaged[-1]=std::byte{0};assert(!guarded.validate()&&guarded.stats().buffer_underflows==1);guarded.deallocate(damaged);guarded.deallocate(damaged);assert(guarded.stats().double_frees==1);auto* freed=static_cast<std::byte*>(guarded.allocate(16));assert(freed);guarded.deallocate(freed);freed[0]=std::byte{0};assert(!guarded.validate()&&guarded.stats().use_after_free==1);guarded.drain_quarantine();EngineResourceGovernor g(std::numeric_limits<std::size_t>::max());assert(!g.set_category_limit("",100));assert(g.set_category_limit("bounded",std::numeric_limits<std::size_t>::max()));auto r=g.try_reserve("bounded",std::numeric_limits<std::size_t>::max());assert(r);assert(!g.try_reserve("bounded",1));auto s=g.snapshot();assert(s.global_used==std::numeric_limits<std::size_t>::max());assert(s.total_rejections==1);}
-int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")runConcurrencyTest();else if(m=="cross-category-concurrency")runCrossCategoryConcurrencyTest();else if(m=="reserved-quota-recovery")runReservedQuotaRecoveryTest();else if(m=="snapshot-consistency-concurrency")runSnapshotConsistencyConcurrencyTest();else if(m=="concurrent-limit-mutation")runConcurrentLimitMutationTest();else if(m=="reservation-lifecycle")runReservationLifecycleTest();else if(m=="rejection-accounting")runRejectionAccountingTest();else if(m=="protected-quota-boundaries")runProtectedQuotaBoundaryTest();else if(m=="protected-quota-contention")runProtectedQuotaContentionTest();else if(m=="categorized-allocation-contention")runCategorizedAllocationContentionTest();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine resource governance "<<m<<" passed"<<std::endl;}
+int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")runConcurrencyTest();else if(m=="cross-category-concurrency")runCrossCategoryConcurrencyTest();else if(m=="reserved-quota-recovery")runReservedQuotaRecoveryTest();else if(m=="snapshot-consistency-concurrency")runSnapshotConsistencyConcurrencyTest();else if(m=="concurrent-limit-mutation")runConcurrentLimitMutationTest();else if(m=="reservation-lifecycle")runReservationLifecycleTest();else if(m=="rejection-accounting")runRejectionAccountingTest();else if(m=="protected-quota-boundaries")runProtectedQuotaBoundaryTest();else if(m=="protected-quota-contention")runProtectedQuotaContentionTest();else if(m=="categorized-allocation-contention")runCategorizedAllocationContentionTest();else if(m=="concurrent-diagnostics-accounting")runConcurrentDiagnosticsAccountingTest();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine resource governance "<<m<<" passed"<<std::endl;}
