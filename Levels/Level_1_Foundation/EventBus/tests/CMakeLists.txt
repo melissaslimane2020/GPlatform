@@ -21,6 +21,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSecurityTests
         EventOutboxTests
         EventOutboxRetryStateTests
+        EventOutboxRetryStateConcurrencyTests
         EventOutboxRetryAttemptLimitTests
         EventOutboxReplayContractTests
         EventOutboxValidationTests
@@ -70,6 +71,11 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         gplatform_events_apply_sanitizer(${test_name})
         add_test(NAME GPlatform.Events.${test_name} COMMAND ${test_name})
     endforeach()
+
+    set_tests_properties(GPlatform.Events.EventOutboxRetryStateConcurrencyTests PROPERTIES
+        LABELS "events;concurrency"
+        TIMEOUT 60
+    )
 
     if(NOT WIN32)
         add_executable(DistributedTcpTransportTests DistributedTcpTransportTests.cpp)
