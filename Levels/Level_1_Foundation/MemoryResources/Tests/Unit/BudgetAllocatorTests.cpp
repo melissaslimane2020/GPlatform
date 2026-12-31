@@ -72,5 +72,55 @@ int main() {
         assert(budget.live_allocations() == 0);
         assert(budget.peak_bytes() <= limit);
     }
+    {
+        // Keep successful allocations live until every worker has attempted
+        // admission. This forces real overlap at the budget boundary instead
+        // of testing only allocate/free pairs that rarely contend.
+        constexpr std::size_t limit = 1024;
+        constexpr std::size_t allocation_size = 64;
+        constexpr std::size_t worker_count = 32;
+        Engine::BudgetAllocator contended_budget(heap, limit);
+        std::atomic<std::size_t> ready{0};
+        std::atomic<bool> release_workers{false};
+        std::atomic<std::size_t> admitted{0};
+        std::vector<std::thread> workers;
+        workers.reserve(worker_count);
+
+        for (std::size_t worker = 0; worker < worker_count; ++worker) {
+            workers.emplace_back([&] {
+                void* allocation = contended_budget.allocate(allocation_size);
+                if (allocation) {
+                    admitted.fetch_add(1, std::memory_order_relaxed);
+                }
+                ready.fetch_add(1, std::memory_order_release);
+                while (!release_workers.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                if (allocation) {
+                    contended_budget.deallocate(allocation);
+                }
+            });
+        }
+
+        while (ready.load(std::memory_order_acquire) != worker_count) {
+            std::this_thread::yield();
+        }
+
+        // Exactly limit / allocation_size simultaneous reservations fit.
+        assert(admitted.load(std::memory_order_relaxed) == limit / allocation_size);
+        assert(contended_budget.live_bytes() == limit);
+        assert(contended_budget.live_allocations() == limit / allocation_size);
+        assert(contended_budget.peak_bytes() == limit);
+
+        release_workers.store(true, std::memory_order_release);
+        for (auto& worker : workers) {
+            worker.join();
+        }
+
+        assert(contended_budget.live_bytes() == 0);
+        assert(contended_budget.live_allocations() == 0);
+        assert(contended_budget.peak_bytes() == limit);
+    }
+
     return 0;
 }
