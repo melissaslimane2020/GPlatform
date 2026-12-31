@@ -133,8 +133,8 @@ int main() {
             assert(record.payload == Bytes("stable"));
         } else {
             assert(observed.insert(record.type).second);
-            const auto suffix = record.type.substr(std::string("Concurrent-").size());
             assert(record.type.starts_with("Concurrent-"));
+            const auto suffix = record.type.substr(std::string("Concurrent-").size());
             assert(record.payload == Bytes("payload-" + suffix));
         }
         return true;
