@@ -51,6 +51,17 @@ namespace
     constexpr int AutomationAddKeyId=8160,AutomationClearId=8161;
     constexpr int WaveSplitId=8152;
 
+    // Use the explicit Unicode list-view message because this target does not
+    // define UNICODE globally and the generic ListView_SetItemText macro is ANSI.
+    void SetListViewItemTextW(HWND list, int row, int subItem, const wchar_t* text)
+    {
+        LVITEMW item{};
+        item.iSubItem = subItem;
+        item.pszText = const_cast<wchar_t*>(text);
+        SendMessageW(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row),
+            reinterpret_cast<LPARAM>(&item));
+    }
+
     // These helpers are defined below their first call sites.
     void StopPreviewInternal() noexcept;
     void SetStatus(const std::wstring& value);
@@ -771,9 +782,9 @@ namespace
             ListView_InsertItem(g_list, &item);
 
             const std::wstring extension = asset.relativePath.extension().wstring();
-            ListView_SetItemText(g_list, index, 1, const_cast<wchar_t*>(extension.c_str()));
+            SetListViewItemTextW(g_list, index, 1, extension.c_str());
             const std::wstring size = std::to_wstring(asset.sizeBytes) + L" bytes";
-            ListView_SetItemText(g_list, index, 2, const_cast<wchar_t*>(size.c_str()));
+            SetListViewItemTextW(g_list, index, 2, size.c_str());
         }
         SetStatus(L"Select an audio asset. Waveform preview currently supports integer PCM WAV files.");
     }
@@ -842,7 +853,7 @@ namespace
             if (row >= 0)
             {
                 const std::wstring clip(source.assetGuid.begin(), source.assetGuid.end());
-                ListView_SetItemText(g_creatorSources, row, 1, const_cast<wchar_t*>(clip.c_str()));
+                SetListViewItemTextW(g_creatorSources, row, 1, clip.c_str());
             }
             if (source.sourceId == g_creatorSourceId)
                 ListView_SetItemState(g_creatorSources, static_cast<int>(i),
@@ -1454,7 +1465,7 @@ bool ShowAudioEditorWindow(HWND owner, HINSTANCE instance, Runtime::GameRuntime&
         cls.cbSize = sizeof(cls);
         cls.lpfnWndProc = AudioEditorProcedure;
         cls.hInstance = instance;
-        cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        cls.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
         cls.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
         cls.lpszClassName = WindowClassName;
         if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
