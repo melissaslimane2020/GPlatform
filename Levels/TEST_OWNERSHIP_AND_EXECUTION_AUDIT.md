@@ -125,3 +125,9 @@ The source is registered as `GPlatform.JobGroupRuntimeTaskCoordinator` in `JobSy
 Added `Levels/Level_1_Foundation/Configuration/Tests/FailureRecovery/ConfigurationPersistenceFailureRecoveryTests.cpp`. The test seeds a committed configuration snapshot, injects a failure at each pre-publication persistence checkpoint (temporary creation, write, flush, backup copy, backup flush, backup publication, and backup-directory flush), reopens the store, and verifies that the previously committed revision and typed values remain recoverable. The test is registered as `GPlatformConfigurationPersistenceFailureRecoveryTests` with failure/recovery/persistence labels and is recorded in the ownership CSV.
 
 The inventory now contains 329 C/C++ test-source rows. The new test remains `not_runtime_verified`: no configure, compilation, or CTest execution was performed, and its cross-platform filesystem behavior must be confirmed by the user's manual test run.
+
+## Test expansion — DependencyGraph audit persistence failures (2026-12-31)
+
+Added `Levels/Level_1_Foundation/DependencyGraph/Subsystems/tests/GraphAuditLoadFailureTests.cpp` and registered it through the existing DependencyGraph test-target loop as `GPlatform.DependencyGraph.GraphAuditLoadFailure`. The cases cover an empty audit trail save/load round trip, invalid stream magic, an oversized entry count, a truncated entry, and a malformed serialized vector. The test belongs to the DependencyGraph subsystem and is recorded in the ownership inventory with its current source blob SHA.
+
+The inventory now contains 330 C/C++ test-source rows. This is source-level evidence only: no CMake configure, compilation, CTest execution, or workflow run was performed. The new row remains `not_runtime_verified`.
