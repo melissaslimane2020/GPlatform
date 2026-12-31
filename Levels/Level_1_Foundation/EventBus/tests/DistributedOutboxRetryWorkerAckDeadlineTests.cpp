@@ -58,7 +58,7 @@ int main() {
                                  std::stop_token,
                                  std::chrono::steady_clock::time_point) {
                         sendCalls.fetch_add(1, std::memory_order_release);
-                        return true; // Transport accepted the event; ACK is separate.
+                        return true;
                     }),
                 policy,
                 300ms,
@@ -172,6 +172,76 @@ int main() {
             assert(worker.StopFor(2s));
             assert(!worker.Snapshot().running);
         }
+
+        outbox.reset();
+        senderLifetime.reset();
+        RemoveJournal(path);
+    }
+
+    // Stopping the worker while a sender is blocked must request cooperative
+    // cancellation, wait for the sender to return, and leave the durable event
+    // available for a later worker instance rather than acknowledging it.
+    {
+        const auto path = MakeJournalPath("stop-cancels-inflight-send");
+        auto outbox = std::make_shared<EventOutbox>(path);
+
+        OutboxEvent event;
+        event.id = EventId{91003};
+        event.type = "distributed.retry.cancel-inflight";
+        event.sequence = 3;
+        event.destinationPeer = "cancel-test-peer";
+        event.destinationTopic = "cancel-test-topic";
+        assert(outbox->Append(event));
+
+        EventRetryPolicy policy;
+        policy.maxAttempts = 3;
+        policy.initialDelay = 10ms;
+        policy.maxDelay = 10ms;
+        policy.jitterRatio = 0.0;
+
+        auto senderLifetime = std::make_shared<int>(3);
+        std::atomic_bool senderEntered{false};
+        std::atomic_bool cancellationObserved{false};
+        {
+            DistributedOutboxRetryWorker worker(
+                outbox,
+                senderLifetime,
+                DistributedOutboxRetryWorker::Sender(
+                    [&senderEntered, &cancellationObserved](
+                        const OutboxEvent&, std::string&,
+                        std::stop_token stop,
+                        std::chrono::steady_clock::time_point) {
+                        senderEntered.store(true, std::memory_order_release);
+                        while (!stop.stop_requested()) {
+                            std::this_thread::sleep_for(1ms);
+                        }
+                        cancellationObserved.store(true, std::memory_order_release);
+                        return false;
+                    }),
+                policy,
+                5s,
+                DistributedOutboxRetryWorker::Exhausted{},
+                1ms);
+
+            const auto enteredDeadline = std::chrono::steady_clock::now() + 2s;
+            while (!senderEntered.load(std::memory_order_acquire) &&
+                   std::chrono::steady_clock::now() < enteredDeadline) {
+                std::this_thread::sleep_for(1ms);
+            }
+            assert(senderEntered.load(std::memory_order_acquire));
+
+            assert(worker.StopFor(2s));
+            assert(cancellationObserved.load(std::memory_order_acquire));
+            const auto snapshot = worker.Snapshot();
+            assert(!snapshot.running);
+            assert(snapshot.attempts == 1);
+        }
+
+        // Cancellation is not an ACK: the event remains pending and durable.
+        const auto pending = outbox->Pending();
+        assert(pending.size() == 1);
+        assert(pending.front().id == event.id);
+        assert(outbox->Size() == 1);
 
         outbox.reset();
         senderLifetime.reset();
