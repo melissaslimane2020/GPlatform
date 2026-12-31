@@ -12,7 +12,7 @@
     add_executable(GPlatformRuntimeDiagnosticsTests ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/tests/Runtime/RuntimeDiagnosticsTests.cpp)
     target_compile_definitions(GPlatformRuntimeDiagnosticsTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformRuntimeDiagnosticsTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformDiagnostics)
+    target_link_libraries(GPlatformRuntimeDiagnosticsTests PRIVATE GPlatformDiagnostics GPlatformRuntime)
     target_include_directories(GPlatformRuntimeDiagnosticsTests BEFORE PRIVATE
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/include>"
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SystemScheduler/include>"
