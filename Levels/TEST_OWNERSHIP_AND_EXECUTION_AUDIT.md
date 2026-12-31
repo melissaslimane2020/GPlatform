@@ -155,3 +155,15 @@ The new source is included in the ownership inventory with its current blob SHA.
 Added `Levels/Level_1_Foundation/CoreEngineRuntime/tests/RuntimeStopFailureRecoveryTests.cpp` and registered it as `GPlatform.CoreEngineRuntime.StopFailureRecovery` in the owning CoreEngineRuntime CMake file. The test injects a service stop callback failure after successful initialization and startup, checks that the runtime surfaces the original `Busy` error and transitions to `Failed`, rejects a subsequent restart, and still permits terminal shutdown cleanup.
 
 The source SHA is recorded in the ownership inventory. The inventory now contains 334 C/C++ test-source rows. The CMake target and CTest registration were inspected from `main`; no configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. The suite also injects a shutdown callback failure and checks that the runtime snapshot reports the failed lifecycle as unhealthy. Runtime callback behavior remains `not_runtime_verified` until a user-initiated test run.
+
+## Test expansion — FoundationComposition observer and initialization contracts (2026-12-31)
+
+Extended the existing owning test source `Levels/Level_1_Foundation/FoundationComposition/tests/FoundationCompositionTests.cpp` with three focused cases:
+
+- Observer subscription move-assignment unregisters the replaced subscription, transfers the active registration, and `Reset()` prevents later lifecycle notifications. The active observer also calls `State()` and `Snapshot()` from its callback to exercise the documented post-lock dispatch behavior.
+- An observer callback exception is contained by the orchestrator and recorded as a `CallbackFailed` diagnostic rather than escaping the lifecycle operation.
+- Initialization is one-shot: a second `Initialize()` call and service registration after that attempt are both rejected with `InvalidState`.
+
+The existing test source remains registered as `GPlatform.FoundationComposition.Lifecycle` by `FoundationComposition/CMakeLists.txt`; no additional CMake target was necessary. Its ownership inventory row was refreshed to source blob SHA `1d043736f866f08c8bc59edc3f25b9a67cb1cf09`. The inventory row count is unchanged because this extends an existing source.
+
+This is source-level change and registration evidence only. No configure, compilation, CTest execution, sanitizer, or GitHub Actions workflow was run. The new cases remain `not_runtime_verified` pending a user-initiated test run.
