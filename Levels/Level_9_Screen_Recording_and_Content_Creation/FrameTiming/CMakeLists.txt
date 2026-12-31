@@ -23,4 +23,16 @@ if(GPLATFORM_BUILD_TESTS)
     target_link_libraries(GPlatformFrameTimingTests PRIVATE GPlatformFrameTiming)
     target_compile_options(GPlatformFrameTimingTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
     add_test(NAME GPlatform.FrameTiming COMMAND GPlatformFrameTimingTests)
+
+    add_executable(GPlatformFrameTimingPropertyTests
+        tests/FrameTimingPropertyTests.cpp
+    )
+    target_link_libraries(GPlatformFrameTimingPropertyTests PRIVATE GPlatform::FrameTiming)
+    target_compile_options(GPlatformFrameTimingPropertyTests
+        PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG
+    )
+    add_test(NAME GPlatform.FrameTimingProperty COMMAND GPlatformFrameTimingPropertyTests)
+    set_tests_properties(GPlatform.FrameTimingProperty PROPERTIES
+        LABELS "property;unit;timing;screen-recording"
+    )
 endif()
