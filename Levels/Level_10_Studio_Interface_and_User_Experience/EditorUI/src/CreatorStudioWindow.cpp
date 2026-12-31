@@ -258,7 +258,7 @@ namespace
     void LayoutControls(HWND window)
     {
         RECT client{}; GetClientRect(window, &client);
-        const int width = (std::max)(client.right - client.left, 480);
+        const int width = (std::max)(static_cast<int>(client.right - client.left), 480);
         if (g_status) MoveWindow(g_status, 24, 24, width - 48, 36, TRUE);
         if (g_frameRate) MoveWindow(g_frameRate, 24, 82, 120, 280, TRUE);
         if (g_encoderPreference) MoveWindow(g_encoderPreference, 24, 390, 220, 180, TRUE);
@@ -413,7 +413,7 @@ bool ShowCreatorStudioWindow(HWND owner, HINSTANCE instance,
     windowClass.cbSize = sizeof(windowClass);
     windowClass.lpfnWndProc = WindowProcedure;
     windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    windowClass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     windowClass.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     windowClass.lpszClassName = WindowClassName;
     if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
