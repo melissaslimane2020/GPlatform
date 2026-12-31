@@ -19,6 +19,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSecurityTests
         EventOutboxTests
         EventOutboxRetryStateTests
+        EventOutboxRetryAttemptLimitTests
         EventOutboxValidationTests
         EventOutboxMaintenanceMetricsTests
         EventCheckpointStoreTests
