@@ -58,4 +58,48 @@ int main() {
     for(auto& caller:shutdownCallers)caller.join();
     assert(concurrentShutdown.Snapshot().stopping);
     assert(concurrentShutdown.Snapshot().pending==0);
+
+
+    // Invalid scheduling requests must not enter the queue.
+    EventRetryScheduler validation;
+    assert(validation.Schedule(-1ms, [] {}) == 0);
+    assert(validation.Schedule(0ms, {}) == 0);
+    assert(validation.Snapshot().pending == 0);
+    validation.Shutdown(false);
+
+    // Cancel must report false once the worker has claimed a task, even while
+    // the callback is still running.
+    EventRetryScheduler inFlight;
+    std::promise<void> enteredPromise;
+    std::promise<void> releasePromise;
+    auto entered = enteredPromise.get_future();
+    auto release = releasePromise.get_future().share();
+    const auto inFlightId = inFlight.Schedule(0ms, [&] {
+        enteredPromise.set_value();
+        release.wait();
+    });
+    assert(inFlightId != 0);
+    assert(entered.wait_for(2s) == std::future_status::ready);
+    assert(!inFlight.Cancel(inFlightId));
+    assert(inFlight.Snapshot().pending == 0);
+    releasePromise.set_value();
+    inFlight.Shutdown(false);
+    assert(inFlight.Snapshot().executed == 1);
+
+    // Shutdown(true) drains every accepted task immediately, rather than
+    // waiting for the original retry delays to elapse.
+    EventRetryScheduler draining;
+    std::atomic<int> drainedCount{0};
+    for (int i = 0; i < 32; ++i) {
+        assert(draining.Schedule(5s, [&] {
+            drainedCount.fetch_add(1, std::memory_order_relaxed);
+        }) != 0);
+    }
+    draining.Shutdown(true);
+    const auto drainedSnapshot = draining.Snapshot();
+    assert(drainedCount.load(std::memory_order_relaxed) == 32);
+    assert(drainedSnapshot.executed == 32);
+    assert(drainedSnapshot.failed == 0);
+    assert(drainedSnapshot.pending == 0);
+    assert(drainedSnapshot.stopping);
 }
