@@ -137,3 +137,9 @@ The inventory now contains 330 C/C++ test-source rows. This is source-level evid
 Added `Levels/Level_1_Foundation/LoggingDiagnostics/tests/Concurrency/SinkRemovalConcurrencyTests.cpp`. The test blocks a sink during an in-flight write, removes that sink concurrently with the worker's delivery lifecycle, submits a subsequent record, then releases and flushes. It asserts that the in-flight call completes safely through the worker's shared sink snapshot, the removed sink receives no later record, queue accounting reaches a drained state, and repeated removal is rejected. The test is registered as `GPlatformDiagnosticsSinkRemovalConcurrencyTests` and its source SHA is recorded in the ownership inventory.
 
 The inventory now contains 331 C/C++ test-source rows. This remains source-level evidence only: no CMake configure, compilation, CTest execution, or workflow run was performed. The new test remains `not_runtime_verified`.
+
+## Test expansion — TracingProfiling concurrent tracer retention (2026-12-31)
+
+Added `Levels/Level_1_Foundation/TracingProfiling/tests/TracerConcurrencyTests.cpp` and registered it as `GPlatform.TracerConcurrency` in the owning `TracingProfiling/CMakeTests/CMakeLists.txt`. The test drives concurrent span creation and completion from eight workers, checks bounded ring retention and dropped-span accounting, races multiple callers to end the same span and requires exactly one successful transition, then verifies that `Clear()` resets retained data and drop accounting. It also covers the documented minimum capacity clamp for a zero-capacity constructor argument.
+
+The ownership inventory now contains 332 C/C++ test-source rows. The new source is recorded with its current blob SHA and status `not_runtime_verified`. CMake source-level registration was inspected; no configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. Runtime and race-detector behavior remain unverified.
