@@ -501,22 +501,59 @@ namespace
         if (window) InvalidateRect(window, nullptr, TRUE);
     }
 
-    std::filesystem::path GetEngineConfigPath()
+    std::filesystem::path GetExecutableDirectory()
     {
-        std::array<wchar_t, MAX_PATH> localAppData{};
+        std::array<wchar_t, 32768> executable{};
+        const DWORD length = GetModuleFileNameW(nullptr, executable.data(),
+            static_cast<DWORD>(executable.size()));
+        if (length == 0 || length >= executable.size()) return {};
+        return std::filesystem::path(executable.data()).parent_path();
+    }
+
+    std::filesystem::path EnsureDirectory(const std::filesystem::path& directory)
+    {
+        if (directory.empty()) return {};
+        std::error_code error;
+        std::filesystem::create_directories(directory, error);
+        if (error || !std::filesystem::is_directory(directory, error) || error) return {};
+        return directory;
+    }
+
+    std::filesystem::path GetPortableConfigDirectory()
+    {
+        const auto executableDirectory = GetExecutableDirectory();
+        if (executableDirectory.empty()) return {};
+        const auto configDirectory = executableDirectory / L"Config";
+        std::error_code error;
+        const bool portableMarker = std::filesystem::is_regular_file(
+            configDirectory / L"portable.mode", error);
+        if (error || !portableMarker) return {};
+        return EnsureDirectory(configDirectory);
+    }
+
+    std::filesystem::path GetLocalAppDataGPlatformDirectory()
+    {
+        std::array<wchar_t, 32768> localAppData{};
         const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
             static_cast<DWORD>(localAppData.size()));
         if (length == 0 || length >= localAppData.size()) return {};
-        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"editor.cfg";
+        return EnsureDirectory(std::filesystem::path(localAppData.data()) / L"GPlatform");
+    }
+
+    std::filesystem::path GetEngineConfigPath()
+    {
+        const auto portableConfig = GetPortableConfigDirectory();
+        if (!portableConfig.empty()) return portableConfig / L"editor.cfg";
+        const auto userConfig = GetLocalAppDataGPlatformDirectory();
+        return userConfig.empty() ? std::filesystem::path{} : userConfig / L"editor.cfg";
     }
 
     std::filesystem::path GetThemeRepositoryPath()
     {
-        std::array<wchar_t, MAX_PATH> localAppData{};
-        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
-            static_cast<DWORD>(localAppData.size()));
-        if (length == 0 || length >= localAppData.size()) return {};
-        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"Themes";
+        const auto portableConfig = GetPortableConfigDirectory();
+        if (!portableConfig.empty()) return EnsureDirectory(portableConfig / L"Themes");
+        const auto userConfig = GetLocalAppDataGPlatformDirectory();
+        return userConfig.empty() ? std::filesystem::path{} : EnsureDirectory(userConfig / L"Themes");
     }
 
     std::filesystem::path GetThemeConfigPath()
@@ -526,11 +563,10 @@ namespace
             const auto activePath = g_themeRepository->ActiveProfilePath();
             if (!activePath.empty()) return activePath;
         }
-        std::array<wchar_t, MAX_PATH> localAppData{};
-        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData.data(),
-            static_cast<DWORD>(localAppData.size()));
-        if (length == 0 || length >= localAppData.size()) return {};
-        return std::filesystem::path(localAppData.data()) / L"GPlatform" / L"theme.cfg";
+        const auto portableConfig = GetPortableConfigDirectory();
+        if (!portableConfig.empty()) return portableConfig / L"theme.cfg";
+        const auto userConfig = GetLocalAppDataGPlatformDirectory();
+        return userConfig.empty() ? std::filesystem::path{} : userConfig / L"theme.cfg";
     }
 
     void UpdateWindowTitle(HWND window);
