@@ -92,12 +92,13 @@ namespace
         // Force the overflow-avoiding fractional branch. These exact rational
         // inputs have an independently calculable result without wide integers.
         constexpr std::uint64_t largeFrequency = std::uint64_t{1} << 63;
-        for (std::uint64_t tenth = 0; tenth <= 10; ++tenth)
+        constexpr std::array<std::uint64_t, 7> divisors{1, 2, 4, 8, 16, 32, 64};
+        for (const auto divisor : divisors)
         {
             std::uint64_t converted = 99;
             assert(MonotonicFrameClock::TryConvertCounterTo100ns(
-                (largeFrequency / 10) * tenth, largeFrequency, converted));
-            assert(converted == 1'000'000ULL * tenth);
+                largeFrequency / divisor, largeFrequency, converted));
+            assert(converted == TimeUnitsPerSecond / divisor);
         }
 
         // A full counter/frequency ratio of one second remains representable
