@@ -637,7 +637,7 @@ namespace
         if (!trackId) return hit;
         RECT client{};
         GetClientRect(canvas, &client);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+        const int plotWidth = (std::max)(1, static_cast<int>(client.right) - TimelineLabelWidth() - 8);
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
         if (viewEnd <= viewStart) return hit;
         const auto xForTick = [&](GPlatform::Timeline::Tick tick)
@@ -728,7 +728,7 @@ namespace
 
         const auto state = g_timeline->Snapshot();
         const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
-        const int plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+        const int plotWidth = (std::max)(1, static_cast<int>(client.right) - TimelineLabelWidth() - 8);
         const int rowCount = static_cast<int>(state.tracks.size());
         const int firstVisibleTrack = (std::clamp)(g_timelineVerticalScrollRows, 0, (std::max)(0, rowCount - 1));
         const int visibleTrackCount = (std::min)(rowCount - firstVisibleTrack,
@@ -942,7 +942,7 @@ namespace
                         });
                     RECT client{}; GetClientRect(window, &client);
                     const auto [viewStart, viewEnd] = TimelineCanvasViewRange(state);
-                    const auto plotWidth = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+                    const auto plotWidth = (std::max)(1, static_cast<int>(client.right) - TimelineLabelWidth() - 8);
                     const auto hitTolerance = (std::max)(GPlatform::Timeline::Tick{1},
                         static_cast<GPlatform::Timeline::Tick>(static_cast<long double>(viewEnd - viewStart) * 8.0L / plotWidth));
                     if (nearest != state.markers.end())
@@ -1037,7 +1037,7 @@ namespace
                 const double factor = std::pow(1.2, static_cast<double>(delta) / WHEEL_DELTA);
                 g_timelineZoom = (std::clamp)(g_timelineZoom * factor, 1.0, 64.0);
                 RECT client{}; GetClientRect(window, &client);
-                const int width = (std::max)(1, client.right - TimelineLabelWidth() - 8);
+                const int width = (std::max)(1, static_cast<int>(client.right) - TimelineLabelWidth() - 8);
                 const int relative = (std::clamp)(x - TimelineLabelWidth(), 0, width);
                 const auto state = g_timeline->Snapshot();
                 using Tick = GPlatform::Timeline::Tick;
@@ -1058,7 +1058,7 @@ namespace
             {
                 RECT client{}; GetClientRect(window, &client);
                 const int rowCount = static_cast<int>(g_timeline->Snapshot().tracks.size());
-                const int visible = (std::max)(1, (client.bottom - TimelineRulerHeight()) / TimelineTrackRowHeight());
+                const int visible = (std::max)(1, (static_cast<int>(client.bottom) - TimelineRulerHeight()) / TimelineTrackRowHeight());
                 g_timelineVerticalScrollRows = (std::clamp)(g_timelineVerticalScrollRows - delta / WHEEL_DELTA,
                     0, (std::max)(0, rowCount - visible));
             }
@@ -3498,6 +3498,7 @@ namespace
             }
             break;
         case WM_DESTROY:
+        {
             GPlatform::Editor::GetThemeChangeDispatcher().Unsubscribe(window);
             GPlatform::Editor::ThemeManager::Instance().ClearRootIdentity(window);
             if (g_themeRepository && !g_themeRepository->SaveActiveProfile())
