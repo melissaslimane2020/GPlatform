@@ -130,5 +130,40 @@ int main(){
   assert(worker&&entered.wait_for(std::chrono::seconds(2))==std::future_status::ready);ownedOutbox.reset();dependencies.reset();worker.reset();assert(!weakOutbox.expired()&&!weakDependencies.expired());
   assert(bus.ShutdownForStatus(std::chrono::seconds(1))==EventShutdownStatus::Stopped);assert(weakOutbox.expired()&&weakDependencies.expired());
  }
+
+ // A successful transport send is not an acknowledgement. If the peer ACK is
+ // lost, the durable Outbox must retry after the persisted ACK deadline.
+ {
+  const auto ackPath=std::filesystem::temp_directory_path()/"gplatform-distributed-outbox-lost-ack.journal";
+  std::error_code ackEc;std::filesystem::remove(ackPath,ackEc);
+  auto ackOutbox=std::make_shared<EventOutbox>(ackPath);
+  OutboxEvent unacked;unacked.id={87};unacked.type="lost.ack";unacked.sequence=11;
+  assert(ackOutbox->Append(unacked));
+  EventRetryPolicy ackPolicy;ackPolicy.maxAttempts=3;ackPolicy.initialDelay=std::chrono::milliseconds(5);
+  ackPolicy.maxDelay=std::chrono::milliseconds(5);ackPolicy.jitterRatio=0;
+  auto senderLifetime=std::make_shared<int>(1);
+  std::atomic_int sends{0};
+  {
+   DistributedOutboxRetryWorker worker(ackOutbox,senderLifetime,
+    DistributedOutboxRetryWorker::Sender([&](const OutboxEvent&,std::string&error,std::stop_token,std::chrono::steady_clock::time_point){
+     const auto call=++sends;
+     if(call==1)return true; // Transport accepted; the peer ACK is deliberately lost.
+     error="ACK deadline elapsed after first send";
+     return false;
+    }),ackPolicy,std::chrono::milliseconds(20),DistributedOutboxRetryWorker::Exhausted{},std::chrono::milliseconds(1));
+   for(int i=0;i<500&&sends.load()<2;++i)std::this_thread::sleep_for(std::chrono::milliseconds(2));
+   assert(sends.load()>=2);
+   const auto snapshot=worker.Snapshot();
+   assert(snapshot.attempts>=2&&snapshot.sent==1&&snapshot.sendFailures>=1);
+   worker.Stop();
+  }
+  const auto durable=ackOutbox->Pending();
+  assert(durable.size()==1&&durable.front().id==unacked.id);
+  assert(durable.front().retryAttempts>=2);
+  assert(durable.front().lastError=="ACK deadline elapsed after first send");
+  assert(ackOutbox->Acknowledge(unacked.id));
+  ackOutbox.reset();senderLifetime.reset();
+  std::filesystem::remove(ackPath,ackEc);
+ }
  std::filesystem::remove(path,ec);
 }
