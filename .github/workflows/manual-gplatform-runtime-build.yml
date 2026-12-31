@@ -1,0 +1,235 @@
+name: Manual GPlatform Runtime Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Windows build configuration
+        required: true
+        type: choice
+        options: [Release, Debug]
+        default: Release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gplatform-manual-runtime-build-main
+  cancel-in-progress: false
+
+jobs:
+  runtime:
+    name: Build only the real GPlatform application
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout latest main only
+        id: checkout
+        uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha1
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Verify main-only checkout and repository object format
+        id: verify
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF -ne 'refs/heads/main') {
+            throw "This workflow is restricted to refs/heads/main. Actual ref: $env:GITHUB_REF"
+          }
+          $format = (git rev-parse --show-object-format).Trim()
+          if ($LASTEXITCODE -ne 0 -or $format -ne 'sha1') {
+            throw "Expected the repository's SHA-1 Git object format; received '$format'."
+          }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics" | Out-Null
+          "Commit: $env:GITHUB_SHA" | Set-Content "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics/environment.txt"
+          "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH" | Add-Content "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics/environment.txt"
+          "Build mode: application target only; repository tests are not built or run." | Add-Content "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics/environment.txt"
+
+      - name: Locate Visual Studio MSBuild
+        id: msbuild
+        if: steps.verify.outcome == 'success'
+        uses: microsoft/setup-msbuild@v2
+        with:
+          vs-version: '[17.0,18.0)'
+          msbuild-architecture: x64
+
+      - name: Install the repository-pinned vcpkg toolchain
+        id: vcpkg
+        if: steps.msbuild.outcome == 'success'
+        shell: pwsh
+        env:
+          GIT_DEFAULT_HASH: sha1
+        run: |
+          $diag = "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics"
+          $configuration = Get-Content "vcpkg-configuration.json" -Raw | ConvertFrom-Json
+          $baseline = $configuration.'default-registry'.baseline
+          if ($baseline -notmatch '^[0-9a-fA-F]{40}$') {
+            throw "Invalid pinned vcpkg baseline in vcpkg-configuration.json: '$baseline'."
+          }
+
+          $root = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg-runtime"
+          if (Test-Path $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          New-Item -ItemType Directory -Force $root | Out-Null
+          git init --object-format=sha1 $root
+          if ($LASTEXITCODE -ne 0) { throw "Could not initialize the pinned vcpkg checkout." }
+          git -C $root remote add origin https://github.com/microsoft/vcpkg
+          if ($LASTEXITCODE -ne 0) { throw "Could not configure the vcpkg remote." }
+          git -C $root fetch --depth 1 origin $baseline
+          if ($LASTEXITCODE -ne 0) { throw "Could not fetch vcpkg baseline $baseline." }
+          git -C $root checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Could not check out vcpkg baseline $baseline." }
+          $actual = (git -C $root rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $baseline) {
+            throw "vcpkg baseline mismatch: expected $baseline, received $actual."
+          }
+
+          & (Join-Path $root "bootstrap-vcpkg.bat") -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "Pinned vcpkg bootstrap failed." }
+          $toolchain = Join-Path $root "scripts/buildsystems/vcpkg.cmake"
+          if (-not (Test-Path $toolchain -PathType Leaf) -or
+              -not (Test-Path (Join-Path $root "vcpkg.exe") -PathType Leaf)) {
+            throw "Pinned vcpkg toolchain or executable is missing."
+          }
+          "VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "Pinned vcpkg baseline: $baseline" | Set-Content "$diag/vcpkg.txt"
+
+      - name: Configure the real application without test targets
+        id: configure
+        if: steps.vcpkg.outcome == 'success'
+        shell: pwsh
+        run: |
+          $diag = "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics"
+          $build = Join-Path $env:RUNNER_TEMP "GPlatform-runtime-build"
+          $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
+          & cmake -S . -B $build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=OFF" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=OFF" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1 |
+            Tee-Object "$diag/cmake-configure.log"
+          $code = $LASTEXITCODE
+          "Configure exit code: $code" | Add-Content "$diag/result.txt"
+          if ($code -ne 0) { exit $code }
+
+      - name: Build only the GPlatform executable target
+        id: build
+        if: steps.configure.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $diag = "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics"
+          $build = Join-Path $env:RUNNER_TEMP "GPlatform-runtime-build"
+          & cmake --build $build --config "${{ inputs.configuration }}" --target GPlatform --parallel --verbose 2>&1 |
+            Tee-Object "$diag/application-build.log"
+          $code = $LASTEXITCODE
+          "GPlatform target build exit code: $code" | Add-Content "$diag/result.txt"
+          if ($code -ne 0) { exit $code }
+
+      - name: Package the verified application executable
+        id: package
+        if: steps.build.outcome == 'success'
+        shell: pwsh
+        run: |
+          $diag = "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics"
+          $build = Join-Path $env:RUNNER_TEMP "GPlatform-runtime-build"
+          $matches = @(Get-ChildItem -LiteralPath $build -Filter GPlatform.exe -File -Recurse -ErrorAction SilentlyContinue)
+          if ($matches.Count -ne 1) {
+            "Expected exactly one GPlatform.exe; found $($matches.Count)." | Set-Content "$diag/package-error.txt"
+            $matches | Select-Object -ExpandProperty FullName | Add-Content "$diag/package-error.txt"
+            throw "The real GPlatform executable was not produced uniquely."
+          }
+
+          $profiles = "Levels/Level_1_Foundation/Configuration/Profiles"
+          if (-not (Test-Path $profiles -PathType Container)) {
+            throw "Official configuration profiles are missing: $profiles"
+          }
+
+          $exe = $matches[0].FullName
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe is unavailable for runtime dependency verification." }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio C++ tools were not found." }
+          $dumpbin = Get-ChildItem (Join-Path $vsPath "VC/Tools/MSVC") -Filter dumpbin.exe -File -Recurse |
+            Where-Object { $_.FullName.Contains("\bin\Hostx64\x64\dumpbin.exe") } |
+            Select-Object -First 1
+          if (-not $dumpbin) { throw "x64 dumpbin.exe was not found." }
+          $deps = & $dumpbin.FullName /dependents $exe 2>&1
+          $dumpbinCode = $LASTEXITCODE
+          $deps | Set-Content "$diag/executable-dependencies.txt"
+          if ($dumpbinCode -ne 0) { throw "Could not inspect executable dependencies." }
+          if (($deps -join "`n") -match '(?i)\b(?:VCRUNTIME|MSVCP|CONCRT|VCOMP)\d*(?:_\d+)?D?\.dll\b') {
+            throw "The executable imports a dynamic Visual C++ runtime; refusing to label the package portable."
+          }
+
+          $folder = "GPlatform-Portable-x64"
+          if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
+          New-Item -ItemType Directory -Force "$folder/Config" | Out-Null
+          Copy-Item $exe "$folder/GPlatform.exe" -Force
+          Copy-Item $profiles "$folder/Config/Profiles" -Recurse -Force
+          @'
+          @echo off
+          setlocal
+          cd /d "%~dp0"
+          start "" "%~dp0GPlatform.exe"
+          endlocal
+          '@ | Set-Content "$folder/Launch-GPlatform.cmd" -Encoding ASCII
+          @'
+          GPlatform - Portable Windows x64
+
+          Extract this folder and run Launch-GPlatform.cmd or GPlatform.exe.
+          Requires 64-bit Windows 10 or Windows 11.
+          Configuration profiles are stored under Config/Profiles.
+          This package contains the real GPlatform executable built from the
+          repository commit recorded in the workflow run.
+          '@ | Set-Content "$folder/README.txt" -Encoding UTF8
+
+          $zip = "GPlatform-Portable-x64-${{ inputs.configuration }}.zip"
+          Compress-Archive -Path $folder -DestinationPath $zip -Force
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
+          try {
+            $entries = @($archive.Entries | ForEach-Object FullName)
+            foreach ($required in @(
+              "GPlatform-Portable-x64/GPlatform.exe",
+              "GPlatform-Portable-x64/Launch-GPlatform.cmd",
+              "GPlatform-Portable-x64/README.txt",
+              "GPlatform-Portable-x64/Config/Profiles/Development.cfg",
+              "GPlatform-Portable-x64/Config/Profiles/Production.cfg",
+              "GPlatform-Portable-x64/Config/Profiles/Editor.cfg",
+              "GPlatform-Portable-x64/Config/Profiles/Player.cfg"
+            )) {
+              if ($required -notin $entries) { throw "Portable package is missing $required." }
+            }
+          } finally { $archive.Dispose() }
+
+          (Get-FileHash $zip -Algorithm SHA256).Hash | Set-Content "$zip.sha256"
+          "Packaged executable: $exe" | Add-Content "$diag/result.txt"
+          "Package SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash)" | Add-Content "$diag/result.txt"
+
+      - name: Upload the real portable application
+        id: upload
+        if: steps.package.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPlatform-Portable-x64-${{ inputs.configuration }}
+          path: |
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip
+            GPlatform-Portable-x64-${{ inputs.configuration }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+      - name: Upload diagnostics even when the application build fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPlatform-Runtime-Build-Diagnostics
+          path: ${{ runner.temp }}/GPlatform-runtime-diagnostics/
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 6
+
+      - name: Report that no runnable package was produced
+        if: always() && (steps.checkout.outcome != 'success' || steps.verify.outcome != 'success' || steps.msbuild.outcome != 'success' || steps.vcpkg.outcome != 'success' || steps.configure.outcome != 'success' || steps.build.outcome != 'success' || steps.package.outcome != 'success' || steps.upload.outcome != 'success')
+        shell: pwsh
+        run: |
+          Write-Error "No verified GPlatform portable executable was published. Review the GPlatform-Runtime-Build-Diagnostics artifact. No placeholder executable is generated."
