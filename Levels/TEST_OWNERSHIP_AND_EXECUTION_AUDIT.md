@@ -149,3 +149,9 @@ The ownership inventory now contains 332 C/C++ test-source rows. The new source 
 Added `Levels/Level_1_Foundation/CoreEngineRuntime/tests/RuntimeStartFailureRecoveryTests.cpp` and registered it as `GPlatform.CoreEngineRuntime.StartFailureRecovery` in the owning Level 1 CoreEngineRuntime CMake file. The suite injects a start callback failure after a required provider has started, verifies reverse-order rollback of the previously started provider, checks that the runtime enters its failed terminal state and rejects restart/late registration, and verifies shutdown callbacks still run in dependency-safe reverse order.
 
 The new source is included in the ownership inventory with its current blob SHA. The inventory now contains 333 C/C++ test-source rows. The CMake target and test registration were inspected from `main`; no configure, compilation, CTest execution, or GitHub Actions workflow was performed. The expected callback ordering and runtime behavior remain unverified until a user-initiated test run.
+
+## Test expansion — CoreEngineRuntime stop failure recovery (2026-12-31)
+
+Added `Levels/Level_1_Foundation/CoreEngineRuntime/tests/RuntimeStopFailureRecoveryTests.cpp` and registered it as `GPlatform.CoreEngineRuntime.StopFailureRecovery` in the owning CoreEngineRuntime CMake file. The test injects a service stop callback failure after successful initialization and startup, checks that the runtime surfaces the original `Busy` error and transitions to `Failed`, rejects a subsequent restart, and still permits terminal shutdown cleanup.
+
+The source SHA is recorded in the ownership inventory. The inventory now contains 334 C/C++ test-source rows. The CMake target and CTest registration were inspected from `main`; no configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. Runtime callback behavior remains `not_runtime_verified` until a user-initiated test run.
