@@ -17,12 +17,13 @@ target_include_directories(GPlatformEditorUI
         "${PROJECT_SOURCE_DIR}/Levels/Level_9_Screen_Recording_and_Content_Creation/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/MemoryResources/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/GeometryUndoRedo/include"
+        "${PROJECT_SOURCE_DIR}/Levels/Level_4_3D_Content_Creation_and_Editing/MeshOperations/include"
 )
 
 target_compile_definitions(GPlatformEditorUI PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 
 target_link_libraries(GPlatformEditorUI
-    PUBLIC GPlatformRuntime GPlatform::LocalizationEditor GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration GPlatform::Subsystems
+    PUBLIC GPlatformRuntime GPlatform::LocalizationEditor GPlatformCommandScheduling GPlatformThemeSystem GPlatformThemeDesigner GPlatformThemeProfilesRepository GPlatform::Configuration GPlatform::Subsystems GPlatform::MeshOperations
     PRIVATE comctl32 comdlg32 user32 gdi32 ole32 shell32
 )
 
