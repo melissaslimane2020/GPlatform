@@ -438,3 +438,23 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - Windows/MSVC configure/build, install, Engine installed consumer, Android NDK, audio-only, full CTest, Failure Recovery, and Security tests remain unexecuted in this phase.
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
 - Phase 7 guard implementation is delivered, but execution of the guard and product test matrix remains open. No test pass is claimed.
+
+
+## 2026-12-31 — EventBus peer-state isolation regression coverage
+
+### Baseline and scope
+- Re-read remote `main` before editing; baseline tree commit: `f60075ab33d1ce76690cf2622bcc3ef5589951a1`.
+- Scope limited to the existing test source `Levels/Level_1_Foundation/EventBus/tests/PeerStateStorePersistenceTests.cpp`; no production implementation, CMake target, workflow, or other product file was changed.
+
+### Test expansion
+- Extended the persistence test to maintain two independent peer identities using the same partition, consumer, and topic names with different sequence watermarks.
+- Added assertions that one peer's processed sequence, sent watermark, and received watermark do not affect the other peer.
+- Verified both peers' state is observable after journal recovery and backup restoration.
+- Added deletion-isolation assertions: forgetting peer-A must retain peer-B's processed/sent/received state, including after a second recovery from the journal.
+
+### Delivery and verification limits
+- The test-source update was committed directly to `main`; an immediate follow-up correction fixed the initial empty-store and post-forget peer-count assertions. Final correction commit: `c99bbac70af068ed75cbd1cedc773213ce617e94`.
+- The resulting test source was fetched again from remote `main` and inspected. This confirms remote file content, not compilation or test execution.
+- EventBus C++ build and `PeerStateStorePersistenceTests` execution: NOT RUN in this session. No pass is claimed.
+- Windows/MSVC full build and CTest: NOT RUN.
+- No GitHub Actions workflow was run, dispatched, rerun, or triggered.
