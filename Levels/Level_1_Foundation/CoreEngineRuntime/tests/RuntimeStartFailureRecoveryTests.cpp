@@ -75,8 +75,6 @@ void failedStartRollsBackEarlierServices()
     assert(started.Error().code == Subsystems::ErrorCode::CallbackFailed);
     assert(runtime.State() == CoreEngineRuntime::RuntimeState::Failed);
 
-    const auto providerState = runtime.Diagnostics().Snapshot();
-    (void)providerState;
     const std::vector<std::string> expectedBeforeShutdown{
         "provider:initialize",
         "consumer:initialize",
