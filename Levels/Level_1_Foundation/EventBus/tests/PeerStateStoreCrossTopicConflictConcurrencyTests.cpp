@@ -1,6 +1,7 @@
 #include <GPlatform/Events/Distributed/PeerStateStore.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <barrier>
 #include <cassert>
 #include <chrono>
