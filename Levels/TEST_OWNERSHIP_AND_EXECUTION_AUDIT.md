@@ -167,3 +167,9 @@ Extended the existing owning test source `Levels/Level_1_Foundation/FoundationCo
 The existing test source remains registered as `GPlatform.FoundationComposition.Lifecycle` by `FoundationComposition/CMakeLists.txt`; no additional CMake target was necessary. Its ownership inventory row was refreshed to source blob SHA `cd9d03578c48ade54cbe4e7d063d3822229c70d5`. The inventory row count is unchanged because this extends an existing source.
 
 This is source-level change and registration evidence only. No configure, compilation, CTest execution, sanitizer, or GitHub Actions workflow was run. The new cases remain `not_runtime_verified` pending a user-initiated test run.
+
+## Test expansion — MemoryManager concurrent shutdown barrier (2026-12-31)
+
+Added `Levels/Level_1_Foundation/MemoryResources/Tests/Concurrency/MemoryManagerShutdownConcurrencyTests.cpp` and registered it as `GPlatform.MemoryManagerShutdownConcurrency` in the owning MemoryResources CMake file. The test holds an arena lease while four threads concurrently call `Shutdown()`, verifies that all callers remain blocked in the `Stopping` state, confirms new allocations are rejected while a pre-existing allocation can still be deallocated, then releases the lease and checks that all shutdown callers complete and the manager remains idempotently stopped.
+
+The source blob SHA is `d4c23b9450a666312bcb072f76e8b35d8ade9728`. The ownership inventory now contains 0 C/C++ test-source rows. CMake target and CTest registration are recorded at source level; no configure, compilation, CTest execution, sanitizer run, or GitHub Actions workflow was performed. The new test remains `not_runtime_verified` until a user-initiated test run provides evidence.
