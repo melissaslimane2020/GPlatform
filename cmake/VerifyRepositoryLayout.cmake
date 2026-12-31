@@ -58,6 +58,8 @@ set(_allowed_root_files
     ".github/workflows/manual-level-1-missing-files-inventory.yml"
     ".github/workflows/manual-missing-files-inventory.yml"
     ".github/workflows/manual-windows-build.yml"
+    ".github/scripts/gplatform_ai_repair.py"
+    ".github/workflows/manual-windows-build-ai-repair.yml"
 
     # Repository-wide CMake policy and installed-package templates.
     "cmake/GPlatformAudioConfig.cmake.in"
