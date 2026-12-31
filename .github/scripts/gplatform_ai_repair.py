@@ -57,7 +57,7 @@ def setup_vcpkg():
     actual = subprocess.run(["git", "-C", str(VCPKG), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     if actual.lower() != baseline.lower(): return None, "Pinned vcpkg commit verification failed."
     bootstrap = VCPKG / "bootstrap-vcpkg.bat"
-    if not bootstrap.is_file() or run(["cmd.exe", "/d", "/c", f'"{bootstrap}" -disableMetrics'], "vcpkg-bootstrap.log") != 0:
+    if not bootstrap.is_file() or run(["cmd.exe", "/d", "/c", f'call "{bootstrap}" -disableMetrics'], "vcpkg-bootstrap.log") != 0:
         return None, "vcpkg bootstrap failed."
     toolchain = VCPKG / "scripts" / "buildsystems" / "vcpkg.cmake"
     if not (VCPKG / "vcpkg.exe").is_file() or not toolchain.is_file(): return None, "vcpkg bootstrap outputs are incomplete."
