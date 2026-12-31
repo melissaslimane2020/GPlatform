@@ -111,3 +111,11 @@ The second file is compiled by a standalone consumer project that uses `find_pac
 
 The inventory refresh does not prove that all 327 sources are registered, built, or executed. In particular, the CSV's `not_runtime_verified` status is intentionally preserved for every row. The next audit step is to trace each source to its owning target and `add_test` registration, then configure and execute supported profiles using user-initiated runs only.
 
+## Test expansion — JobSystem foundation (2026-12-31)
+
+A new integration test source was added under the owning Level 1 system:
+- `Levels/Level_1_Foundation/JobSystem/Tests/Integration/JobGroupRuntimeTaskCoordinatorTests.cpp`
+
+The test exercises JobGroup successful completion accounting, close-and-reject behavior, batch submission, cooperative stop-token cancellation, and the prohibition on blocking a JobSystem worker while its group still has outstanding work. It also exercises RuntimeTaskCoordinator dependency batching, execution wrapping, duplicate/invalid registration rejection, read/write resource hazard ordering, unknown dependencies, dependency cycles, exception propagation, and execution-state restoration after failures.
+
+The source is registered as `GPlatform.JobGroupRuntimeTaskCoordinator` in `JobSystem/CMakeTests/CMakeLists.txt` and added to the ownership inventory. The inventory now contains 328 C/C++ test-source rows. Its status remains `not_runtime_verified`: the source and CMake registration were inspected, but no configure, compilation, or CTest execution was performed. The test's runtime behavior therefore remains unverified until a user-initiated test workflow produces logs.
