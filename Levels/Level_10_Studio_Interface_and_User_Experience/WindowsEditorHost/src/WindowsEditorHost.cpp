@@ -1484,7 +1484,9 @@ namespace
             g_timelineCanvasDrag = {};
             return 0;
         }
-        return DefWindowProcW(window, message, wParam, lParam);
+        default:
+            return DefWindowProcW(window, message, wParam, lParam);
+        }
     }
 
     void ShowTimelinePanel(HWND owner)
