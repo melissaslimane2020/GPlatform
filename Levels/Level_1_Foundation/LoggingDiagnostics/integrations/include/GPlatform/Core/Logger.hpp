@@ -1,5 +1,7 @@
 #pragma once
 
+#include "GPlatform/Diagnostics/Export.hpp"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +22,7 @@ namespace GPlatform::Core
     {
         std::chrono::system_clock::time_point timestamp{};
         LogLevel level{LogLevel::Info};
-        std::uint64_t threadId{};
+        std::uint64_t sequence{};
         std::wstring subsystem;
         std::wstring source;
         std::wstring category;
@@ -46,7 +48,7 @@ namespace GPlatform::Core
         std::size_t capacity{};
     };
 
-    class Logger final
+    class GPLATFORM_DIAGNOSTICS_API Logger final
     {
     public:
         static void Write(LogLevel level, const wchar_t* message);
