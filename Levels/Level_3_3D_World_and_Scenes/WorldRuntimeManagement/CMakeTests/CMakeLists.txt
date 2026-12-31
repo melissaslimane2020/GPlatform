@@ -30,7 +30,7 @@
     )
     target_compile_definitions(GPlatformWorldIntegrationStressTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformWorldIntegrationStressTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
-    target_link_libraries(GPlatformWorldIntegrationStressTests PRIVATE GPlatformRuntime)
+    target_link_libraries(GPlatformWorldIntegrationStressTests PRIVATE GPlatformRuntime GPlatformWorldStreaming)
     target_include_directories(GPlatformWorldIntegrationStressTests PRIVATE
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/WorldStreaming/SpatialIndex/include"
