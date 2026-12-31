@@ -35,6 +35,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         DistributedOutboxRetryWorkerAckDeadlineTests
         DistributedOutboxRetryWorkerDeadlineCancellationTests
         DistributedOutboxRetryWorkerInFlightAckRaceTests
+        DistributedOutboxRetryWorkerRestartAfterSendTests
         DistributedOutboxConcurrentAcknowledgementTests
         DistributedOutboxSenderTests
         DistributedSecurityProviderTests
