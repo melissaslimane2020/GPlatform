@@ -355,7 +355,79 @@ static void runRejectionAccountingTest(){
  assert(recovered.categories.at("wide").used==0);
  assert(recovered.categories.at("wide").active_reservations==0);
 }
+static void runProtectedQuotaBoundaryTest(){
+ EngineResourceGovernor governor(100);
+ assert(governor.set_category_limit("critical-a",100));
+ assert(governor.set_category_limit("critical-b",100));
+ assert(governor.set_category_limit("general",100));
+ assert(governor.set_category_reserved_quota("critical-a",40));
+ assert(governor.set_category_reserved_quota("critical-b",30));
+
+ const auto configured=governor.snapshot();
+ assert(configured.global_limit==100&&configured.global_used==0);
+ assert(configured.categories.at("critical-a").reserved==40);
+ assert(configured.categories.at("critical-b").reserved==30);
+ assert(!governor.set_category_reserved_quota("critical-a",101));
+ assert(!governor.set_category_reserved_quota("missing",1));
+ const auto after_failed_mutations=governor.snapshot();
+ assert(after_failed_mutations.global_limit==configured.global_limit);
+ assert(after_failed_mutations.global_used==configured.global_used);
+ assert(after_failed_mutations.categories.at("critical-a").reserved==40);
+ assert(after_failed_mutations.categories.at("critical-b").reserved==30);
+
+ // The general category cannot consume either category's protected share.
+ assert(!governor.try_reserve("general",31));
+ auto general=governor.try_reserve("general",30);
+ assert(general&&general.bytes()==30);
+ // Each protected category can still consume its own exact quota.
+ auto critical_a=governor.try_reserve("critical-a",40);
+ assert(critical_a&&critical_a.bytes()==40);
+ auto critical_b=governor.try_reserve("critical-b",30);
+ assert(critical_b&&critical_b.bytes()==30);
+ auto saturated=governor.snapshot();
+ assert(saturated.global_used==100&&saturated.active_reservations==3);
+ assert(saturated.categories.at("general").used==30);
+ assert(saturated.categories.at("critical-a").used==40);
+ assert(saturated.categories.at("critical-b").used==30);
+ assert(saturated.total_rejections==1);
+
+ // Reducing A's quota below its current usage is valid: already-used bytes
+ // are not unconsumed protected capacity. B's unconsumed quota remains protected.
+ assert(governor.set_category_reserved_quota("critical-a",20));
+ auto reduced=governor.snapshot();
+ assert(reduced.categories.at("critical-a").used==40);
+ assert(reduced.categories.at("critical-a").reserved==20);
+ assert(reduced.categories.at("critical-b").reserved==30);
+
+ general.reset();
+ critical_a.reset();
+ critical_b.reset();
+ const auto recovered=governor.snapshot();
+ assert(recovered.global_used==0&&recovered.active_reservations==0);
+ // With A's quota reduced to 20 and B's retained at 30, general may use
+ // exactly the remaining 50 bytes, but no more.
+ auto exact_general=governor.try_reserve("general",50);
+ assert(exact_general&&exact_general.bytes()==50);
+ assert(!governor.try_reserve("general",1));
+ auto exact_a=governor.try_reserve("critical-a",20);
+ auto exact_b=governor.try_reserve("critical-b",30);
+ assert(exact_a&&exact_b);
+ const auto exact=governor.snapshot();
+ assert(exact.global_used==100&&exact.active_reservations==3);
+ assert(exact.categories.at("general").used==50);
+ assert(exact.categories.at("critical-a").used==20);
+ assert(exact.categories.at("critical-b").used==30);
+ exact_general.reset();
+ exact_a.reset();
+ exact_b.reset();
+ const auto final_state=governor.snapshot();
+ assert(final_state.global_used==0&&final_state.active_reservations==0);
+ assert(final_state.categories.at("general").used==0);
+ assert(final_state.categories.at("critical-a").used==0);
+ assert(final_state.categories.at("critical-b").used==0);
+ assert(final_state.total_rejections==2);
+}
 static void stress(){Engine::MemoryManager memory(8u*1024u*1024u);assert(memory.set_category_limit("general",8u*1024u*1024u));std::atomic<std::uint64_t> completed{0};auto begin=std::chrono::steady_clock::now();std::vector<std::thread> workers;for(int w=0;w<8;++w)workers.emplace_back([&]{for(int i=0;i<25000;++i){const std::size_t bytes=32+(i%2048);void* p=memory.allocate(bytes,alignof(std::max_align_t));if(!p)continue;static_cast<std::byte*>(p)[0]=std::byte{0x5a};memory.deallocate(p);++completed;}});for(auto& w:workers)w.join();auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();auto s=memory.resource_snapshot();assert(completed==200000&&memory.live_bytes()==0&&s.global_used==0);std::cout<<"allocations="<<completed<<" elapsed_ns="<<ns<<" peak_bytes="<<s.global_peak<<" rejected="<<s.total_rejections<<std::endl;}
 static void recovery(){Engine::MemoryManager memory(128);assert(memory.set_category_limit("general",128));void* held=memory.allocate(128);assert(held);assert(memory.allocate(1)==nullptr);memory.deallocate(held);void* recovered=memory.allocate(128);assert(recovered);memory.deallocate(recovered);assert(memory.resource_snapshot().global_used==0);EngineResourceGovernor g(128);assert(g.set_category_limit("gpu",128));auto r=g.try_reserve("gpu",128);assert(r);assert(!g.set_global_limit(64));assert(!g.set_category_limit("gpu",64));r.reset();assert(g.set_global_limit(64));assert(g.set_category_limit("gpu",64));auto retry=g.try_reserve("gpu",64);assert(retry);}
 static void security(){Engine::HeapAllocator heap;Engine::GuardedAllocator guarded(heap,4096);auto* damaged=static_cast<std::byte*>(guarded.allocate(32,32));assert(damaged);damaged[-1]=std::byte{0};assert(!guarded.validate()&&guarded.stats().buffer_underflows==1);guarded.deallocate(damaged);guarded.deallocate(damaged);assert(guarded.stats().double_frees==1);auto* freed=static_cast<std::byte*>(guarded.allocate(16));assert(freed);guarded.deallocate(freed);freed[0]=std::byte{0};assert(!guarded.validate()&&guarded.stats().use_after_free==1);guarded.drain_quarantine();EngineResourceGovernor g(std::numeric_limits<std::size_t>::max());assert(!g.set_category_limit("",100));assert(g.set_category_limit("bounded",std::numeric_limits<std::size_t>::max()));auto r=g.try_reserve("bounded",std::numeric_limits<std::size_t>::max());assert(r);assert(!g.try_reserve("bounded",1));auto s=g.snapshot();assert(s.global_used==std::numeric_limits<std::size_t>::max());assert(s.total_rejections==1);}
-int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")runConcurrencyTest();else if(m=="cross-category-concurrency")runCrossCategoryConcurrencyTest();else if(m=="reserved-quota-recovery")runReservedQuotaRecoveryTest();else if(m=="snapshot-consistency-concurrency")runSnapshotConsistencyConcurrencyTest();else if(m=="concurrent-limit-mutation")runConcurrentLimitMutationTest();else if(m=="reservation-lifecycle")runReservationLifecycleTest();else if(m=="rejection-accounting")runRejectionAccountingTest();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine resource governance "<<m<<" passed"<<std::endl;}
+int main(int argc,char**argv){assert(argc==2);std::string m=argv[1];if(m=="unit")unit();else if(m=="integration")integration();else if(m=="concurrency")runConcurrencyTest();else if(m=="cross-category-concurrency")runCrossCategoryConcurrencyTest();else if(m=="reserved-quota-recovery")runReservedQuotaRecoveryTest();else if(m=="snapshot-consistency-concurrency")runSnapshotConsistencyConcurrencyTest();else if(m=="concurrent-limit-mutation")runConcurrentLimitMutationTest();else if(m=="reservation-lifecycle")runReservationLifecycleTest();else if(m=="rejection-accounting")runRejectionAccountingTest();else if(m=="protected-quota-boundaries")runProtectedQuotaBoundaryTest();else if(m=="stress")stress();else if(m=="recovery")recovery();else if(m=="security")security();else assert(false);std::cout<<"engine resource governance "<<m<<" passed"<<std::endl;}
