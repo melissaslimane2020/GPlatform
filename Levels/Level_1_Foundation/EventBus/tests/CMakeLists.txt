@@ -22,6 +22,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventOutboxTests
         EventOutboxProcessLockOwnershipTests
         EventOutboxFailedRecoveryLockReleaseTests
+        EventOutboxFailedRetryRecoveryLockReleaseTests
         EventOutboxRetryStateTests
         EventOutboxRetryStateCompactionTests
         EventOutboxRetryStateConcurrencyTests
