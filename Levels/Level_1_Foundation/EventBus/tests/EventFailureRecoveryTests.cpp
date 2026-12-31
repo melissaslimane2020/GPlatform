@@ -51,6 +51,8 @@ int main()
     const auto storePath = root / "deadletters.journal";
     const auto persistentId = NextEventId();
     const std::vector<std::byte> payload{std::byte{0x11}, std::byte{0x22}, std::byte{0x33}};
+    const std::vector<std::byte> replacementPayload{
+        std::byte{0x44}, std::byte{0x55}, std::byte{0x66}, std::byte{0x77}};
 
     {
         EventDeadLetterStore store(storePath);
@@ -65,18 +67,23 @@ int main()
         const auto failure = EventResult::Failure(
             EventStatus::ListenerFailed, "listener failed during dispatch");
         assert(handler.Handle(persistentId, "FaultEvent", failure, 3, payload));
-        // Put is an upsert for an existing dead-letter identity; it must not
-        // create a second active record for the same event.
-        assert(handler.Handle(persistentId, "FaultEvent", failure, 3, payload));
+
+        // Repeated delivery of the same event identity is an upsert, not a
+        // second active record. The newest failure metadata and payload win.
+        const auto replacementFailure = EventResult::Failure(
+            EventStatus::ListenerFailed, "listener failed after retry");
+        assert(handler.Handle(
+            persistentId, "FaultEvent", replacementFailure, 4, replacementPayload));
         assert(store.Size() == 1);
 
         const auto stored = store.Snapshot();
         assert(stored.size() == 1);
         assert(stored.front().id == persistentId);
         assert(stored.front().type == "FaultEvent");
-        assert(stored.front().reason == "listener failed during dispatch");
-        assert(stored.front().attempts == 3);
-        assert(stored.front().payload == payload);
+        assert(stored.front().reason == "listener failed after retry");
+        assert(stored.front().attempts == 4);
+        assert(stored.front().payload == replacementPayload);
+        assert(store.Metrics().retainedPayloadBytes == replacementPayload.size());
     }
 
     {
@@ -85,9 +92,10 @@ int main()
         assert(restored.size() == 1);
         assert(restored.front().id == persistentId);
         assert(restored.front().type == "FaultEvent");
-        assert(restored.front().reason == "listener failed during dispatch");
-        assert(restored.front().attempts == 3);
-        assert(restored.front().payload == payload);
+        assert(restored.front().reason == "listener failed after retry");
+        assert(restored.front().attempts == 4);
+        assert(restored.front().payload == replacementPayload);
+        assert(recovered.Metrics().retainedPayloadBytes == replacementPayload.size());
     }
 
     std::error_code ignored;
