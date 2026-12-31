@@ -82,6 +82,41 @@ void VerifyPostPublicationFailure(ConfigurationSaveStage stage, const std::files
     Require(std::get<std::int64_t>(workerCount->second.Data()) == 8,
             "recovery returned values from the previous revision");
 }
+
+void VerifyCorruptPrimaryFallsBackToBackupAndCanBeHealed(const std::filesystem::path& root)
+{
+    const auto directory = root / "corrupt-primary-fallback";
+    std::filesystem::create_directories(directory);
+    const auto file = directory / "settings.gpc";
+    auto store = CreateFileConfigurationStore(file.string());
+    Require(static_cast<bool>(store->Save(MakeSnapshot(1, 4))), "initial recovery save failed");
+    Require(static_cast<bool>(store->Save(MakeSnapshot(2, 8))), "second recovery save failed");
+    {
+        std::ofstream corrupt(file, std::ios::binary | std::ios::trunc);
+        corrupt << "GPCS3\\ntruncated-primary";
+    }
+    auto recoveryStore = CreateFileConfigurationStore(file.string());
+    const auto report = recoveryStore->LoadWithReport();
+    Require(static_cast<bool>(report), "valid backup was not used after primary corruption");
+    Require(report.Value().selected_candidate == "backup", "backup was not selected");
+    Require(report.Value().snapshot.revision == 1, "unexpected recovered backup revision");
+    Require(report.Value().candidates.size() == 2, "both candidates were not reported");
+    Require(!report.Value().candidates[0].accepted &&
+            report.Value().candidates[0].candidate == "primary", "corrupt primary was not rejected");
+    Require(report.Value().candidates[1].accepted &&
+            report.Value().candidates[1].candidate == "backup" &&
+            report.Value().candidates[1].revision == 1, "backup report metadata is incorrect");
+    Require(static_cast<bool>(recoveryStore->Save(report.Value().snapshot)),
+            "saving recovered snapshot did not heal the primary");
+    const auto healed = CreateFileConfigurationStore(file.string())->LoadWithReport();
+    Require(static_cast<bool>(healed), "healed primary could not be reopened");
+    Require(healed.Value().selected_candidate == "primary", "healed primary was not selected");
+    Require(healed.Value().snapshot.revision == 1, "healing changed the recovered revision");
+    const auto value = healed.Value().snapshot.values.find("jobs.worker_count");
+    Require(value != healed.Value().snapshot.values.end() &&
+            std::get<std::int64_t>(value->second.Data()) == 4,
+            "healed primary lost the recovered typed value");
+}
 }
 
 int main()
@@ -111,6 +146,8 @@ int main()
         };
         for (const auto stage : postPublicationStages)
             VerifyPostPublicationFailure(stage, root);
+
+        VerifyCorruptPrimaryFallsBackToBackupAndCanBeHealed(root);
 
         std::filesystem::remove_all(root);
         return 0;
