@@ -131,3 +131,9 @@ The inventory now contains 329 C/C++ test-source rows. The new test remains `not
 Added `Levels/Level_1_Foundation/DependencyGraph/Subsystems/tests/GraphAuditLoadFailureTests.cpp` and registered it through the existing DependencyGraph test-target loop as `GPlatform.DependencyGraph.GraphAuditLoadFailure`. The cases cover an empty audit trail save/load round trip, invalid stream magic, an oversized entry count, a truncated entry, and a malformed serialized vector. The test belongs to the DependencyGraph subsystem and is recorded in the ownership inventory with its current source blob SHA.
 
 The inventory now contains 330 C/C++ test-source rows. This is source-level evidence only: no CMake configure, compilation, CTest execution, or workflow run was performed. The new row remains `not_runtime_verified`.
+
+## Test expansion — LoggingDiagnostics sink-removal concurrency (2026-12-31)
+
+Added `Levels/Level_1_Foundation/LoggingDiagnostics/tests/Concurrency/SinkRemovalConcurrencyTests.cpp`. The test blocks a sink during an in-flight write, removes that sink concurrently with the worker's delivery lifecycle, submits a subsequent record, then releases and flushes. It asserts that the in-flight call completes safely through the worker's shared sink snapshot, the removed sink receives no later record, queue accounting reaches a drained state, and repeated removal is rejected. The test is registered as `GPlatformDiagnosticsSinkRemovalConcurrencyTests` and its source SHA is recorded in the ownership inventory.
+
+The inventory now contains 331 C/C++ test-source rows. This remains source-level evidence only: no CMake configure, compilation, CTest execution, or workflow run was performed. The new test remains `not_runtime_verified`.
