@@ -19,3 +19,11 @@
     target_compile_options(GPlatformRuntimeApiTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8)
     target_link_libraries(GPlatformRuntimeApiTests PRIVATE GPlatformRuntime)
     add_test(NAME GPlatform.RuntimeApi COMMAND GPlatformRuntimeApiTests)
+
+    add_executable(GPlatformEditorRuntimeCompatibilityTests
+        ${PROJECT_SOURCE_DIR}/Levels/Level_6_Game_Runtime_and_Execution/RuntimeExecution/tests/EditorRuntimeCompatibilityTests.cpp
+    )
+    target_compile_definitions(GPlatformEditorRuntimeCompatibilityTests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(GPlatformEditorRuntimeCompatibilityTests PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
+    target_link_libraries(GPlatformEditorRuntimeCompatibilityTests PRIVATE GPlatformRuntime)
+    add_test(NAME GPlatform.EditorRuntimeCompatibility COMMAND GPlatformEditorRuntimeCompatibilityTests)
