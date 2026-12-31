@@ -34,7 +34,12 @@
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/ECSWorld/include"
         "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/TransformSystem/include"
     )
-    target_link_libraries(GPlatformSceneCommandProcessorTestSupport PUBLIC GPlatformConditionalCommandExecution)
+    target_link_libraries(GPlatformSceneCommandProcessorTestSupport PUBLIC
+        GPlatformConditionalCommandExecution
+        GPlatformRuntime
+        GPlatformLevel1EventBus
+        EngineMemory::EngineMemory
+    )
     target_compile_definitions(GPlatformSceneCommandProcessorTestSupport PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(GPlatformSceneCommandProcessorTestSupport PRIVATE /W4 /permissive- /Zc:__cplusplus /utf-8 /UNDEBUG)
 
