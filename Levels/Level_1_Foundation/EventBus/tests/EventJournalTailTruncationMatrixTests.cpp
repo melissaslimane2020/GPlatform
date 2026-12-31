@@ -1,6 +1,7 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
 #include <cassert>
+#include <cstddef>
 #include <chrono>
 #include <filesystem>
 #include <string>
