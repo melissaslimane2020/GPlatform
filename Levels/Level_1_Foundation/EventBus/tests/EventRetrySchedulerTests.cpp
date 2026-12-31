@@ -103,4 +103,35 @@ int main() {
     assert(drainedSnapshot.failed == 0);
     assert(drainedSnapshot.pending == 0);
     assert(drainedSnapshot.stopping);
+
+    // A failed callback must not terminate the worker or discard tasks that
+    // were accepted while that callback was in flight.
+    EventRetryScheduler failureIsolation;
+    std::promise<void> failureEnteredPromise;
+    std::promise<void> allowFailurePromise;
+    auto failureEntered = failureEnteredPromise.get_future();
+    auto allowFailure = allowFailurePromise.get_future().share();
+    std::atomic<int> laterCalls{0};
+    assert(failureIsolation.Schedule(0ms, [&] {
+        failureEnteredPromise.set_value();
+        allowFailure.wait();
+        throw std::runtime_error("expected callback failure");
+    }) != 0);
+    assert(failureEntered.wait_for(2s) == std::future_status::ready);
+    assert(failureIsolation.Schedule(0ms, [&] {
+        laterCalls.fetch_add(1, std::memory_order_relaxed);
+    }) != 0);
+    allowFailurePromise.set_value();
+    for (int i = 0; i < 200 &&
+         (failureIsolation.Snapshot().failed != 1 ||
+          failureIsolation.Snapshot().executed != 1); ++i) {
+        std::this_thread::sleep_for(2ms);
+    }
+    const auto failureSnapshot = failureIsolation.Snapshot();
+    assert(laterCalls.load(std::memory_order_relaxed) == 1);
+    assert(failureSnapshot.failed == 1);
+    assert(failureSnapshot.executed == 1);
+    assert(failureSnapshot.pending == 0);
+    failureIsolation.Shutdown(false);
+
 }
