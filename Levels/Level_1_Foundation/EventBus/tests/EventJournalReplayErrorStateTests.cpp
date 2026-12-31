@@ -55,6 +55,7 @@ int main() {
         }, error));
         assert(error.empty());
         assert(visited == 2);
+        assert(journal.LastReplayPeakBufferedBytes() > 0);
 
         // Intentional early termination is also a successful replay and must
         // not leak a previous diagnostic into the caller's result.
@@ -72,6 +73,9 @@ int main() {
         error = "stale diagnostic";
         assert(!journal.Replay({}, error));
         assert(error == "Replay visitor is empty");
+        // A rejected replay is still the most recent attempt: do not expose
+        // the previous successful replay's peak-buffer metric as its result.
+        assert(journal.LastReplayPeakBufferedBytes() == 0);
     }
 
     {
