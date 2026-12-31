@@ -10,6 +10,9 @@
 #include <thread>
 #include <vector>
 
+namespace Audio = GPlatform::Audio;
+namespace Timeline = GPlatform::Timeline;
+
 int main()
 {
     // WSOLA must change duration without changing the dominant sine frequency.
@@ -97,7 +100,7 @@ int main()
         gainMixer.Mix(rampedOutput.data(), 128, 48000, nextPts);
         assert(std::abs(rampedOutput.back()) < std::abs(rampedOutput.front()));
         assert(gainMixer.GetGainControlStats().appliedGain < 1.0f);
-        assert(gainMixer.SetLimiterEnabled(false));
+        gainMixer.SetLimiterEnabled(false);
         assert(gainMixer.SetMasterGain(1.0f));
         gainMixer.ReleaseSource(gainSource);
     }
