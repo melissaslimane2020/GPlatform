@@ -3,6 +3,9 @@
 #include <cassert>
 #include <filesystem>
 #include <string>
+#include <atomic>
+#include <thread>
+#include <vector>
 
 using namespace GPlatform::Events;
 
@@ -91,6 +94,84 @@ int main() {
         assert(!recovered.Append(duplicatePending));
         assert(!recovered.Append(duplicateAcknowledged));
     }
+
+
+    // Concurrent maintenance readers must observe internally consistent snapshots
+    // while independent producers append and acknowledge durable records.
+    const auto concurrentPath = std::filesystem::temp_directory_path() /
+        "gplatform-event-outbox-maintenance-metrics-concurrent.journal";
+    std::filesystem::remove(concurrentPath, ec);
+    {
+        EventOutbox concurrent(concurrentPath);
+        constexpr std::uint64_t producerCount = 4;
+        constexpr std::uint64_t eventsPerProducer = 32;
+        std::atomic_bool start{false};
+        std::atomic_bool finished{false};
+        std::atomic_uint64_t observations{0};
+        std::thread observer([&] {
+            while (!start.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            do {
+                const auto metrics = concurrent.MaintenanceMetrics();
+                assert(metrics.compactions == 0);
+                assert(metrics.acknowledgementsSinceCompaction <=
+                       producerCount * eventsPerProducer);
+                assert(metrics.retainedEventIdentities <=
+                       producerCount * eventsPerProducer);
+                ++observations;
+            } while (!finished.load(std::memory_order_acquire));
+        });
+
+        std::vector<std::thread> producers;
+        for (std::uint64_t producer = 0; producer < producerCount; ++producer) {
+            producers.emplace_back([&, producer] {
+                while (!start.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                for (std::uint64_t index = 0; index < eventsPerProducer; ++index) {
+                    OutboxEvent item;
+                    item.id = EventId{9500 + producer * eventsPerProducer + index};
+                    item.type = "maintenance.concurrent";
+                    item.producerId = "producer-" + std::to_string(producer);
+                    assert(concurrent.Append(item));
+                    assert(concurrent.Acknowledge(item.id));
+                }
+            });
+        }
+
+        start.store(true, std::memory_order_release);
+        for (auto& producer : producers) {
+            producer.join();
+        }
+        finished.store(true, std::memory_order_release);
+        observer.join();
+
+        const auto metrics = concurrent.MaintenanceMetrics();
+        assert(observations.load() > 0);
+        assert(concurrent.Size() == 0);
+        assert(metrics.compactions == 0);
+        assert(metrics.acknowledgementsSinceCompaction ==
+               producerCount * eventsPerProducer);
+        assert(metrics.retainedEventIdentities ==
+               producerCount * eventsPerProducer);
+        assert(metrics.journalBytes > 0);
+        assert(concurrent.RetentionCompactionHealthy());
+    }
+    {
+        EventOutbox recovered(concurrentPath);
+        assert(recovered.Size() == 0);
+        const auto metrics = recovered.MaintenanceMetrics();
+        assert(metrics.retainedEventIdentities ==
+               4u * 32u);
+        for (std::uint64_t id = 9500; id < 9500 + 4u * 32u; ++id) {
+            OutboxEvent duplicate;
+            duplicate.id = EventId{id};
+            duplicate.type = "maintenance.concurrent";
+            assert(!recovered.Append(duplicate));
+        }
+    }
+    std::filesystem::remove(concurrentPath, ec);
 
     std::filesystem::remove(path, ec);
     return 0;
