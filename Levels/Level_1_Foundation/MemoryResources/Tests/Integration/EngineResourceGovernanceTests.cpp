@@ -206,6 +206,91 @@ static void runSnapshotConsistencyConcurrencyTest(){
   assert(category.active_reservations==0);
  }
 }
+
+static void runConcurrentLimitMutationTest(){
+ EngineResourceGovernor governor(1024);
+ assert(governor.set_category_limit("textures",512));
+ assert(governor.set_category_limit("geometry",512));
+ assert(governor.set_category_limit("audio",512));
+ assert(governor.set_category_reserved_quota("textures",64));
+ assert(governor.set_category_reserved_quota("geometry",64));
+ assert(governor.set_category_reserved_quota("audio",64));
+ std::atomic<bool> workers_done{false};
+ std::atomic<bool> mutation_failed{false};
+ std::atomic<bool> snapshot_failed{false};
+ std::atomic<std::uint64_t> attempts{0};
+ std::thread mutator([&]{
+  for(int i=0;i<12000;++i){
+   const std::size_t global_limit=(i%2)==0?1024:768;
+   const std::size_t category_limit=(i%2)==0?512:384;
+   const std::size_t quota=(i%2)==0?64:32;
+   if(!governor.set_global_limit(global_limit))
+    mutation_failed.store(true,std::memory_order_relaxed);
+   if(!governor.set_category_limit("textures",category_limit) ||
+      !governor.set_category_limit("geometry",category_limit) ||
+      !governor.set_category_limit("audio",category_limit))
+    mutation_failed.store(true,std::memory_order_relaxed);
+   if(!governor.set_category_reserved_quota("textures",quota) ||
+      !governor.set_category_reserved_quota("geometry",quota) ||
+      !governor.set_category_reserved_quota("audio",quota))
+    mutation_failed.store(true,std::memory_order_relaxed);
+  }
+ });
+ std::thread observer([&]{
+  do{
+   const auto snapshot=governor.snapshot();
+   std::size_t total_used=0;
+   std::uint64_t total_active=0;
+   for(const auto& [name,category]:snapshot.categories){
+    (void)name;
+    if(category.used>category.limit || category.reserved>category.limit ||
+       category.active_reservations>category.reservations)
+     snapshot_failed.store(true,std::memory_order_relaxed);
+    total_used+=category.used;
+    total_active+=category.active_reservations;
+   }
+   if(snapshot.global_used>snapshot.global_limit ||
+      total_used!=snapshot.global_used ||
+      total_active!=snapshot.active_reservations)
+    snapshot_failed.store(true,std::memory_order_relaxed);
+  }while(!workers_done.load(std::memory_order_acquire));
+ });
+ std::vector<std::thread> workers;
+ for(int worker=0;worker<8;++worker){
+  workers.emplace_back([&,worker]{
+   const char* category=(worker%3==0)?"textures":((worker%3==1)?"geometry":"audio");
+   for(int i=0;i<12000;++i){
+    const std::size_t bytes=1u+static_cast<std::size_t>((worker+i)%16);
+    auto reservation=governor.try_reserve(category,bytes);
+    if(reservation){
+     if(reservation.bytes()!=bytes || reservation.category()!=category)
+      snapshot_failed.store(true,std::memory_order_relaxed);
+     if((i%5)==0) std::this_thread::yield();
+     reservation.reset();
+    }
+    ++attempts;
+   }
+  });
+ }
+ for(auto& worker:workers) worker.join();
+ mutator.join();
+ workers_done.store(true,std::memory_order_release);
+ observer.join();
+ const auto final_snapshot=governor.snapshot();
+ assert(!mutation_failed.load(std::memory_order_relaxed));
+ assert(!snapshot_failed.load(std::memory_order_relaxed));
+ assert(attempts==96000);
+ assert(final_snapshot.global_used==0);
+ assert(final_snapshot.active_reservations==0);
+ assert(final_snapshot.global_limit==768);
+ for(const auto& [name,category]:final_snapshot.categories){
+  (void)name;
+  assert(category.used==0);
+  assert(category.active_reservations==0);
+  assert(category.limit==384);
+  assert(category.reserved==32);
+ }
+}
 static void stress(){Engine::MemoryManager memory(8u*1024u*1024u);assert(memory.set_category_limit("general",8u*1024u*1024u));std::atomic<std::uint64_t> completed{0};auto begin=std::chrono::steady_clock::now();std::vector<std::thread> workers;for(int w=0;w<8;++w)workers.emplace_back([&]{for(int i=0;i<25000;++i){const std::size_t bytes=32+(i%2048);void* p=memory.allocate(bytes,alignof(std::max_align_t));if(!p)continue;static_cast<std::byte*>(p)[0]=std::byte{0x5a};memory.deallocate(p);++completed;}});for(auto& w:workers)w.join();auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-begin).count();auto s=memory.resource_snapshot();assert(completed==200000&&memory.live_bytes()==0&&s.global_used==0);std::cout<<"allocations="<<completed<<" elapsed_ns="<<ns<<" peak_bytes="<<s.global_peak<<" rejected="<<s.total_rejections<<std::endl;}
 static void recovery(){Engine::MemoryManager memory(128);assert(memory.set_category_limit("general",128));void* held=memory.allocate(128);assert(held);assert(memory.allocate(1)==nullptr);memory.deallocate(held);void* recovered=memory.allocate(128);assert(recovered);memory.deallocate(recovered);assert(memory.resource_snapshot().global_used==0);EngineResourceGovernor g(128);assert(g.set_category_limit("gpu",128));auto r=g.try_reserve("gpu",128);assert(r);assert(!g.set_global_limit(64));assert(!g.set_category_limit("gpu",64));r.reset();assert(g.set_global_limit(64));assert(g.set_category_limit("gpu",64));auto retry=g.try_reserve("gpu",64);assert(retry);}
 static void security(){Engine::HeapAllocator heap;Engine::GuardedAllocator guarded(heap,4096);auto* damaged=static_cast<std::byte*>(guarded.allocate(32,32));assert(damaged);damaged[-1]=std::byte{0};assert(!guarded.validate()&&guarded.stats().buffer_underflows==1);guarded.deallocate(damaged);guarded.deallocate(damaged);assert(guarded.stats().double_frees==1);auto* freed=static_cast<std::byte*>(guarded.allocate(16));assert(freed);guarded.deallocate(freed);freed[0]=std::byte{0};assert(!guarded.validate()&&guarded.stats().use_after_free==1);guarded.drain_quarantine();EngineResourceGovernor g(std::numeric_limits<std::size_t>::max());assert(!g.set_category_limit("",100));assert(g.set_category_limit("bounded",std::numeric_limits<std::size_t>::max()));auto r=g.try_reserve("bounded",std::numeric_limits<std::size_t>::max());assert(r);assert(!g.try_reserve("bounded",1));auto s=g.snapshot();assert(s.global_used==std::numeric_limits<std::size_t>::max());assert(s.total_rejections==1);}
