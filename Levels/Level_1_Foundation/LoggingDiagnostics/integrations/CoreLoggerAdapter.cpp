@@ -87,9 +87,8 @@ namespace
             record.category = FromUtf8(source.category);
             record.message = FromUtf8(source.message);
             // The viewer export path formats timestamp and severity from the original record.
-                LevelName(record.level) + L"] " + record.message + L"\r\n";
 
-            std::vector<std::shared_ptr<ILogSink>> sinks;
+            std::vector<std::shared_ptr<GPlatform::Core::ILogSink>> sinks;
             {
                 std::lock_guard lock(g_sinksMutex);
                 sinks.reserve(g_sinks.size());
@@ -105,7 +104,7 @@ namespace
 
         DiagnosticResult<void> Flush() override
         {
-            std::vector<std::shared_ptr<ILogSink>> sinks;
+            std::vector<std::shared_ptr<GPlatform::Core::ILogSink>> sinks;
             {
                 std::lock_guard lock(g_sinksMutex);
                 sinks.reserve(g_sinks.size());
