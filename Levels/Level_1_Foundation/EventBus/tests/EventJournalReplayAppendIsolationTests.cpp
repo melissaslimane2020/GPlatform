@@ -78,7 +78,10 @@ int main() {
     }
 
     std::thread appendThread([&] {
-        appendAttempted.store(true, std::memory_order_release);
+        {
+            std::lock_guard lock(gateMutex);
+            appendAttempted.store(true, std::memory_order_release);
+        }
         gate.notify_all();
         appendSucceeded = journal.Append("Third", Bytes("three"));
         appendCompleted.store(true, std::memory_order_release);
