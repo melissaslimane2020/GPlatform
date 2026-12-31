@@ -33,6 +33,9 @@ add_executable(GPlatform WIN32
 add_executable(GPlatform::Editor ALIAS GPlatform)
 target_include_directories(GPlatform PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    # AsyncSceneLoader is owned by Level 3; expose its canonical public include root
+    # to the editor host without duplicating the scene-loading contract in Level 10.
+    "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/AsyncSceneLoading/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_10_Studio_Interface_and_User_Experience/EditorUI/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D11RenderCore/include"
     "${PROJECT_SOURCE_DIR}/Levels/Level_5_Rendering_and_3D_Engine/Direct3D12Backend/include"
