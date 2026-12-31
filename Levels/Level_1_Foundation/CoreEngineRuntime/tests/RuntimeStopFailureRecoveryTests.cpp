@@ -43,6 +43,41 @@ GPlatform::Foundation::FoundationServiceLifecycle<Probe> MakeLifecycle()
     return lifecycle;
 }
 
+void shutdownFailureIsVisibleInHealthSnapshot()
+{
+    using namespace GPlatform;
+    CoreEngineRuntime::Engine runtime;
+    std::vector<std::string> events;
+    auto service = std::make_shared<Probe>(Probe{&events});
+    auto lifecycle = MakeLifecycle();
+    lifecycle.shutdown = [](Probe& value)
+    {
+        value.events->push_back("shutdown");
+        return Subsystems::Result<void>::Failure({
+            Subsystems::ErrorCode::CallbackFailed,
+            "injected shutdown failure",
+            "shutdown-failing-service"
+        });
+    };
+
+    const auto registered = runtime.RegisterService(
+        Subsystems::SubsystemId{"shutdown-failing-service"},
+        service,
+        std::move(lifecycle));
+    assert(registered);
+    assert(runtime.Initialize("desktop"));
+
+    const auto shutdown = runtime.Shutdown();
+    assert(!shutdown);
+    assert(shutdown.Error().code == Subsystems::ErrorCode::CallbackFailed);
+    assert(runtime.State() == CoreEngineRuntime::RuntimeState::Failed);
+
+    const auto snapshot = runtime.CaptureSnapshot();
+    assert(snapshot.state == CoreEngineRuntime::RuntimeState::Failed);
+    assert(snapshot.health.state == FoundationHealth::HealthState::Unhealthy);
+    assert((events == std::vector<std::string>{"initialize", "shutdown"}));
+}
+
 void stopFailureIsSurfacedAsTerminalRuntimeFailure()
 {
     using namespace GPlatform;
@@ -86,4 +121,5 @@ void stopFailureIsSurfacedAsTerminalRuntimeFailure()
 int main()
 {
     stopFailureIsSurfacedAsTerminalRuntimeFailure();
+    shutdownFailureIsVisibleInHealthSnapshot();
 }
