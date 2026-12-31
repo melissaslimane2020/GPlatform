@@ -4,7 +4,7 @@
 #include "GPlatform/Scene/Scene.hpp"
 #include "GPlatform/Scene/TransformComponent.hpp"
 #include "GPlatform/Scene/SceneCommandScheduler.hpp"
-#include "GPlatform/Editor/AudioPreviewController.hpp"
+#include "GPlatform/Audio/AudioPreviewController.hpp"
 #include "GPlatform/Core/Memory.hpp"
 #include "GPlatform/Project/AssetPipeline.hpp"
 #include "GPlatform/Project/AssetRegistry.hpp"
