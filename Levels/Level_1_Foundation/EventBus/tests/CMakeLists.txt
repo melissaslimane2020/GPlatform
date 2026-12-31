@@ -18,6 +18,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalMaintenanceTests
         EventJournalTailTruncationMatrixTests
         EventJournalReplayControlTests
+        EventJournalReplayAppendIsolationTests
         EventJournalFaultInjectorExceptionTests
         EventJournalReplayVisitorExceptionTests
         EventJournalReplayErrorStateTests
