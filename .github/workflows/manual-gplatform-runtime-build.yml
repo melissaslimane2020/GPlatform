@@ -125,11 +125,12 @@ jobs:
           "GPlatform target build exit code: $code" | Add-Content "$diag/result.txt"
           if ($code -ne 0) { exit $code }
 
-      - name: Package the verified application executable
+      - name: Package and verify the relocatable portable application
         id: package
         if: steps.build.outcome == 'success'
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $diag = "$env:RUNNER_TEMP/GPlatform-runtime-diagnostics"
           $build = Join-Path $env:RUNNER_TEMP "GPlatform-runtime-build"
           $matches = @(Get-ChildItem -LiteralPath $build -Filter GPlatform.exe -File -Recurse -ErrorAction SilentlyContinue)
@@ -140,50 +141,114 @@ jobs:
           }
 
           $profiles = "Levels/Level_1_Foundation/Configuration/Profiles"
-          if (-not (Test-Path $profiles -PathType Container)) {
-            throw "Official configuration profiles are missing: $profiles"
+          $requiredProfiles = @("Development.cfg", "Editor.cfg", "Player.cfg", "Production.cfg")
+          foreach ($profile in $requiredProfiles) {
+            if (-not (Test-Path (Join-Path $profiles $profile) -PathType Leaf)) {
+              throw "The official configuration profile is missing: $profiles/$profile"
+            }
           }
 
           $exe = $matches[0].FullName
+          $exeDirectory = Split-Path -Parent $exe
           $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio/Installer/vswhere.exe"
-          if (-not (Test-Path $vswhere)) { throw "vswhere.exe is unavailable for runtime dependency verification." }
+          if (-not (Test-Path $vswhere -PathType Leaf)) { throw "vswhere.exe is unavailable for runtime dependency verification." }
           $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vsPath) { throw "Visual Studio C++ tools were not found." }
           $dumpbin = Get-ChildItem (Join-Path $vsPath "VC/Tools/MSVC") -Filter dumpbin.exe -File -Recurse |
             Where-Object { $_.FullName.Contains("\bin\Hostx64\x64\dumpbin.exe") } |
             Select-Object -First 1
           if (-not $dumpbin) { throw "x64 dumpbin.exe was not found." }
-          $deps = & $dumpbin.FullName /dependents $exe 2>&1
-          $dumpbinCode = $LASTEXITCODE
-          $deps | Set-Content "$diag/executable-dependencies.txt"
-          if ($dumpbinCode -ne 0) { throw "Could not inspect executable dependencies." }
-          if (($deps -join "`n") -match '(?i)\b(?:VCRUNTIME|MSVCP|CONCRT|VCOMP)\d*(?:_\d+)?D?\.dll\b') {
-            throw "The executable imports a dynamic Visual C++ runtime; refusing to label the package portable."
+
+          # Build an index of app-local runtime DLLs that can be staged beside the executable.
+          $searchRoots = @(
+            $exeDirectory,
+            $build,
+            (Join-Path $env:VCPKG_ROOT "installed/x64-windows-static/bin")
+          ) | Where-Object { Test-Path $_ -PathType Container } | Select-Object -Unique
+          $dllIndex = @{}
+          foreach ($root in $searchRoots) {
+            Get-ChildItem -LiteralPath $root -Filter "*.dll" -File -Recurse -ErrorAction SilentlyContinue |
+              ForEach-Object {
+                $key = $_.Name.ToLowerInvariant()
+                if (-not $dllIndex.ContainsKey($key)) { $dllIndex[$key] = $_.FullName }
+              }
           }
 
           $folder = "GPlatform-Portable-x64"
           if (Test-Path $folder) { Remove-Item -LiteralPath $folder -Recurse -Force }
-          New-Item -ItemType Directory -Force "$folder/Config" | Out-Null
+          New-Item -ItemType Directory -Force "$folder/Config/Profiles", "$folder/Config/Themes" | Out-Null
           Copy-Item $exe "$folder/GPlatform.exe" -Force
-          Copy-Item $profiles "$folder/Config/Profiles" -Recurse -Force
+          Copy-Item "$profiles/*.cfg" "$folder/Config/Profiles/" -Force
+          @'
+          GPlatform portable mode marker.
+          All user configuration and theme data are stored in this folder.
+          '@ | Set-Content "$folder/Config/portable.mode" -Encoding ASCII
+
+          # Walk the complete non-system DLL dependency graph. OS API-set contracts and
+          # DLLs supplied by Windows are not copied; every other imported DLL must be
+          # found in the build/vcpkg outputs and staged app-locally or packaging fails.
+          $pending = [System.Collections.Generic.Queue[string]]::new()
+          $pending.Enqueue((Join-Path (Resolve-Path $folder) "GPlatform.exe"))
+          $scanned = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          $copiedDlls = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          while ($pending.Count -gt 0) {
+            $binary = $pending.Dequeue()
+            if (-not $scanned.Add($binary)) { continue }
+            $imports = & $dumpbin.FullName /nologo /dependents $binary 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin dependency inspection failed for $binary." }
+            foreach ($line in $imports) {
+              if ("$line" -notmatch '^\s+([A-Za-z0-9_.+-]+\.dll)\s*$') { continue }
+              $name = $Matches[1]
+              if ($name -match '^(?i:api-ms-win-|ext-ms-win-)') { continue }
+              if ($name -match '^(?i:VCRUNTIME|MSVCP|CONCRT|VCOMP)\d*(?:_\d+)?D?\.dll$') {
+                throw "A dynamic Visual C++ runtime dependency was found ($name); the portable build must use the static CRT."
+              }
+              $systemDll = Join-Path "$env:WINDIR\System32" $name
+              if (Test-Path $systemDll -PathType Leaf) { continue }
+
+              $stagedDll = Join-Path (Resolve-Path $folder) $name
+              if (Test-Path $stagedDll -PathType Leaf) {
+                $pending.Enqueue($stagedDll)
+                continue
+              }
+              $key = $name.ToLowerInvariant()
+              if (-not $dllIndex.ContainsKey($key)) {
+                throw "Unresolved non-Windows runtime dependency '$name' imported by '$binary'."
+              }
+              Copy-Item -LiteralPath $dllIndex[$key] -Destination $stagedDll -Force
+              [void]$copiedDlls.Add($name)
+              $pending.Enqueue($stagedDll)
+            }
+          }
+
           @'
           @echo off
           setlocal
           cd /d "%~dp0"
+          if not exist "%~dp0GPlatform.exe" (
+            echo GPlatform.exe is missing from this portable folder.
+            exit /b 2
+          )
           start "" "%~dp0GPlatform.exe"
-          endlocal
+          exit /b 0
           '@ | Set-Content "$folder/Launch-GPlatform.cmd" -Encoding ASCII
           @'
           GPlatform - Portable Windows x64
 
-          Extract this folder and run Launch-GPlatform.cmd or GPlatform.exe.
-          Requires 64-bit Windows 10 or Windows 11.
-          Configuration profiles are stored under Config/Profiles.
-          This package contains the real GPlatform executable built from the
-          repository commit recorded in the workflow run.
+          No installer is required.
+          1. Extract the complete GPlatform-Portable-x64 folder.
+          2. Keep the Config folder beside GPlatform.exe.
+          3. Run Launch-GPlatform.cmd or GPlatform.exe.
+
+          The application stores editor.cfg, theme.cfg and Themes data in Config.
+          The portable folder must be writable by the current Windows user.
+          The package includes the application-local runtime DLL dependencies
+          discovered from the executable and its dependent DLLs. Windows system
+          components remain supplied by Windows 10/11 x64.
           '@ | Set-Content "$folder/README.txt" -Encoding UTF8
 
           $zip = "GPlatform-Portable-x64-${{ inputs.configuration }}.zip"
+          if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
           Compress-Archive -Path $folder -DestinationPath $zip -Force
           $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip))
           try {
@@ -192,18 +257,28 @@ jobs:
               "GPlatform-Portable-x64/GPlatform.exe",
               "GPlatform-Portable-x64/Launch-GPlatform.cmd",
               "GPlatform-Portable-x64/README.txt",
+              "GPlatform-Portable-x64/Config/portable.mode",
               "GPlatform-Portable-x64/Config/Profiles/Development.cfg",
               "GPlatform-Portable-x64/Config/Profiles/Production.cfg",
               "GPlatform-Portable-x64/Config/Profiles/Editor.cfg",
               "GPlatform-Portable-x64/Config/Profiles/Player.cfg"
             )) {
-              if ($required -notin $entries) { throw "Portable package is missing $required." }
+              if ($required -notin $entries) { throw "Portable archive is missing $required." }
+            }
+            foreach ($dll in $copiedDlls) {
+              if ("GPlatform-Portable-x64/$dll" -notin $entries) {
+                throw "Portable archive is missing staged runtime dependency $dll."
+              }
             }
           } finally { $archive.Dispose() }
 
-          (Get-FileHash $zip -Algorithm SHA256).Hash | Set-Content "$zip.sha256"
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "$hash  $zip" | Set-Content "$zip.sha256" -Encoding ASCII
           "Packaged executable: $exe" | Add-Content "$diag/result.txt"
-          "Package SHA-256: $((Get-FileHash $zip -Algorithm SHA256).Hash)" | Add-Content "$diag/result.txt"
+          "App-local runtime DLLs: $($copiedDlls.Count)" | Add-Content "$diag/result.txt"
+          "Portable package SHA-256: $hash" | Add-Content "$diag/result.txt"
+          Get-ChildItem $folder -File -Recurse | Select-Object FullName, Length |
+            Format-Table -AutoSize | Out-String | Add-Content "$diag/result.txt"
 
       - name: Upload the real portable application
         id: upload
