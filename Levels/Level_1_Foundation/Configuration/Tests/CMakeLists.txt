@@ -86,3 +86,18 @@ foreach(_configuration_assert_test IN ITEMS
         target_compile_options(${_configuration_assert_test} PRIVATE -UNDEBUG)
     endif()
 endforeach()
+
+add_executable(GPlatformConfigurationPersistenceFailureRecoveryTests
+    FailureRecovery/ConfigurationPersistenceFailureRecoveryTests.cpp)
+target_link_libraries(GPlatformConfigurationPersistenceFailureRecoveryTests
+    PRIVATE GPlatform::Configuration)
+if(MSVC)
+    target_compile_options(GPlatformConfigurationPersistenceFailureRecoveryTests PRIVATE /W4 /permissive- /UNDEBUG)
+else()
+    target_compile_options(GPlatformConfigurationPersistenceFailureRecoveryTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+endif()
+add_test(NAME GPlatformConfigurationPersistenceFailureRecoveryTests
+    COMMAND GPlatformConfigurationPersistenceFailureRecoveryTests)
+set_tests_properties(GPlatformConfigurationPersistenceFailureRecoveryTests PROPERTIES
+    LABELS "configuration;failure;recovery;persistence"
+    TIMEOUT 60)
