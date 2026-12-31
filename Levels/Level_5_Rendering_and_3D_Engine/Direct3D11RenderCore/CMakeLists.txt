@@ -1,9 +1,13 @@
 add_library(GPlatformD3D11RenderCore STATIC
     src/Renderer/D3D11RenderCore.cpp
     src/Renderer/D3D11GpuLifetime.cpp
+    src/Renderer/D3D11VideoFramePresenter.cpp
 )
 target_include_directories(GPlatformD3D11RenderCore PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_include_directories(GPlatformD3D11RenderCore PRIVATE
+    "${PROJECT_SOURCE_DIR}/Levels/Level_8_Video_Editing_Studio/MediaFoundationDecoder/include"
 )
 target_compile_definitions(GPlatformD3D11RenderCore PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(GPlatformD3D11RenderCore PUBLIC d3d11 dxgi d3dcompiler)
