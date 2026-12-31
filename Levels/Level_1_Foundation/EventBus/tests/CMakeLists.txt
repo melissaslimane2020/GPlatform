@@ -43,6 +43,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventSchemaRegistryPersistenceTests
         EventBinaryPropertyTests
         PeerStateStorePersistenceTests
+        PeerStateStoreIdentityWindowTests
         PeerStateStoreRetentionTests
         PeerStateStoreConcurrencyTests
         PeerStateStoreConcurrentCompactionTests
