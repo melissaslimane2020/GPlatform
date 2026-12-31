@@ -91,6 +91,15 @@ namespace GPlatform::Editor
             return result;
         }
 
+        void SetListViewItemTextW(HWND list, int row, int subItem, wchar_t* text)
+        {
+            LVITEMW item{};
+            item.iSubItem = subItem;
+            item.pszText = text;
+            SendMessageW(list, LVM_SETITEMTEXTW, static_cast<WPARAM>(row),
+                reinterpret_cast<LPARAM>(&item));
+        }
+
         HWND MakeControl(DWORD exStyle, const wchar_t* className, const wchar_t* text,
             DWORD style, int x, int y, int width, int height, HWND parent, int id, HINSTANCE instance)
         {
@@ -908,7 +917,7 @@ namespace GPlatform::Editor
                 item.pszText = sourceName.data();
                 item.lParam = static_cast<LPARAM>(index);
                 const int row = ListView_InsertItem(m_audioSourceList, &item);
-                if (row >= 0) ListView_SetItemTextW(m_audioSourceList, row, 1, clipName.data());
+                if (row >= 0) SetListViewItemTextW(m_audioSourceList, row, 1, clipName.data());
             }
             ListView_SetItemState(m_audioSourceList, static_cast<int>(m_selectedAudioSourceIndex),
                 LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
