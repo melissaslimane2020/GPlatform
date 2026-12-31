@@ -119,6 +119,43 @@ int main()
         assert(stored.front().attempts == 4);
         assert(stored.front().payload == replacementPayload);
         assert(store.Metrics().retainedPayloadBytes == replacementPayload.size());
+
+        // Redrive callbacks execute without holding the store mutex: a callback
+        // can inspect the store, and a failed attempt must leave the letter intact.
+        const auto retryId = NextEventId();
+        DeadLetter retryLetter;
+        retryLetter.id = retryId;
+        retryLetter.type = "RetryEvent";
+        retryLetter.reason = "initial delivery failure";
+        retryLetter.attempts = 1;
+        assert(store.Put(retryLetter));
+
+        bool callbackObservedRecord = false;
+        assert(!store.Retry(retryId, [&](const DeadLetter& candidate) {
+            const auto duringRetry = store.Snapshot();
+            callbackObservedRecord = candidate.id == retryId &&
+                std::any_of(duringRetry.begin(), duringRetry.end(),
+                    [&](const DeadLetter& item) { return item.id == retryId; });
+            return false;
+        }));
+        assert(callbackObservedRecord);
+        assert(store.Size() == 2);
+
+        // Exceptions from a redrive callback are converted into a failed
+        // attempt, preserving the original durable record for later retry.
+        assert(!store.Retry(retryId, [](const DeadLetter&) -> bool {
+            throw std::runtime_error("injected redrive exception");
+        }));
+        assert(store.Size() == 2);
+
+        // A successful redrive removes only its matching unchanged record.
+        assert(store.Retry(retryId, [&](const DeadLetter& candidate) {
+            return candidate.id == retryId &&
+                candidate.reason == "initial delivery failure";
+        }));
+        assert(store.Size() == 1);
+        assert(store.RedriveHistory(retryId).size() == 6);
+        assert(store.RedriveHistory(retryId).back().action == "redrive_succeeded");
     }
 
     {
