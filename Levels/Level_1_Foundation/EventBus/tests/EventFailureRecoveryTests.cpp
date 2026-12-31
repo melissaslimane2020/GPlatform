@@ -65,7 +65,7 @@ int main()
         const auto failure = EventResult::Failure(
             EventStatus::ListenerFailed, "listener failed during dispatch");
         assert(handler.Handle(persistentId, "FaultEvent", failure, 3, payload));
-        assert(!handler.Handle(persistentId, "FaultEvent", failure, 3, payload));
+        // Put is an upsert for an existing dead-letter identity; it must not\n        // create a second active record for the same event.\n        assert(handler.Handle(persistentId, "FaultEvent", failure, 3, payload));
         assert(store.Size() == 1);
 
         const auto stored = store.Snapshot();
