@@ -149,7 +149,9 @@ jobs:
             "[$index/$($tests.Count)] PASSED $name" | Add-Content "$diag/result.txt"
           }
           if ($failedName) {
-            @("## Test sequence stopped", "", "- **Failed test:** $failedName", "- **CTest exit code:** $failedCode", "- **Passed before failure:** $passed", "- **Not executed:** $($tests.Count - $index)", "", "Download the diagnostic artifact for the complete output.") | Add-Content $env:GITHUB_STEP_SUMMARY
+            @("## Test sequence stopped", "", "- **Failed test:** $failedName", "- **CTest exit code:** $failedCode", "- **Passed before failure:** $passed", "- **Not executed:** $($tests.Count - $index)", "", "### Failure output (last 80 lines)", "", "```text") | Add-Content $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath $log -Tail 80 -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+            @("```", "", "The full log is included in the diagnostic artifact.") | Add-Content $env:GITHUB_STEP_SUMMARY
             exit 1
           }
           "All $passed registered CTest tests passed sequentially." | Add-Content "$diag/result.txt"
