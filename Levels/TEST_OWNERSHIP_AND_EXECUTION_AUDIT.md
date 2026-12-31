@@ -164,6 +164,6 @@ Extended the existing owning test source `Levels/Level_1_Foundation/FoundationCo
 - An observer callback exception is contained by the orchestrator and recorded as a `CallbackFailed` diagnostic rather than escaping the lifecycle operation.
 - Initialization is one-shot: a second `Initialize()` call and service registration after that attempt are both rejected with `InvalidState`.
 
-The existing test source remains registered as `GPlatform.FoundationComposition.Lifecycle` by `FoundationComposition/CMakeLists.txt`; no additional CMake target was necessary. Its ownership inventory row was refreshed to source blob SHA `1d043736f866f08c8bc59edc3f25b9a67cb1cf09`. The inventory row count is unchanged because this extends an existing source.
+The existing test source remains registered as `GPlatform.FoundationComposition.Lifecycle` by `FoundationComposition/CMakeLists.txt`; no additional CMake target was necessary. Its ownership inventory row was refreshed to source blob SHA `cd9d03578c48ade54cbe4e7d063d3822229c70d5`. The inventory row count is unchanged because this extends an existing source.
 
 This is source-level change and registration evidence only. No configure, compilation, CTest execution, sanitizer, or GitHub Actions workflow was run. The new cases remain `not_runtime_verified` pending a user-initiated test run.
