@@ -27,7 +27,7 @@ const wchar_t* TrustName(GPlatform::DependencyGraph::SourceTrust trust){
 }
 bool GraphExplorerPanel::Create(HWND owner,HINSTANCE instance){
  instance_=instance;INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES|ICC_LISTVIEW_CLASSES};if(!InitCommonControlsEx(&controls))return false;
- WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=&GraphExplorerPanel::WindowProc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);wc.lpszClassName=WindowClassName;
+ WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=&GraphExplorerPanel::WindowProc;wc.hInstance=instance;wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);wc.lpszClassName=WindowClassName;
  if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
  window_=CreateWindowExW(WS_EX_TOOLWINDOW,WindowClassName,L"Dependency Graph Explorer",WS_OVERLAPPEDWINDOW,
   CW_USEDEFAULT,CW_USEDEFAULT,980,640,owner,nullptr,instance,this);
