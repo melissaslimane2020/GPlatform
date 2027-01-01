@@ -68,7 +68,9 @@ int main() {
 
     // A valid empty restore must also recover an instance whose append
     // durability became uncertain, not only a healthy populated instance.
-    bool injectUncertainDurability = true;
+    // Keep the fault disabled while establishing the durable baseline.
+    // Arm it only for the following append whose durability is under test.
+    bool injectUncertainDurability = false;
     {
         EventJournal journal(activePath, [&](JournalFaultPoint point) {
             if (point == JournalFaultPoint::AfterWriteBeforeFlush &&
@@ -82,6 +84,7 @@ int main() {
         assert(journal.Append("BeforeUncertainAppend", Bytes("baseline")));
         assert(journal.LastSequence() == 1);
 
+        injectUncertainDurability = true;
         assert(journal.AppendDetailed("UncertainAppend", Bytes("untrusted")) ==
             JournalAppendStatus::DurabilityUncertain);
         assert(journal.LastSequence() == 2);
