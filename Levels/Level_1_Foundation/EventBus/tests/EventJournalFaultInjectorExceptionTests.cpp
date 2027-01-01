@@ -65,29 +65,30 @@ int main() {
         std::uint64_t sequence = 91;
         CHECK(journal.AppendDetailed("NotCommitted", Bytes("payload"), &sequence) ==
             JournalAppendStatus::NotCommitted);
-        assert(journal.LastAppendStatus() == JournalAppendStatus::NotCommitted);
-        assert(journal.LastSequence() == 0);
-        assert(sequence == 91);
-        assert(!std::filesystem::exists(beforeWritePath));
-        assert(journal.Append("Committed", Bytes("after-failure"), &sequence));
-        assert(sequence == 1);
-        assert(journal.LastSequence() == 1);
+        CHECK(journal.LastAppendStatus() == JournalAppendStatus::NotCommitted);
+        CHECK(journal.LastSequence() == 0);
+        CHECK(sequence == 91);
+        CHECK(std::filesystem::exists(beforeWritePath));
+        CHECK(std::filesystem::file_size(beforeWritePath) == 0);
+        CHECK(journal.Append("Committed", Bytes("after-failure"), &sequence));
+        CHECK(sequence == 1);
+        CHECK(journal.LastSequence() == 1);
     }
 
     {
         EventJournal reopened(beforeWritePath);
-        assert(reopened.LastSequence() == 1);
+        CHECK(reopened.LastSequence() == 1);
         std::string error;
         std::size_t records = 0;
-        assert(reopened.Replay([&](const JournalRecord& record) {
+        CHECK(reopened.Replay([&](const JournalRecord& record) {
             ++records;
-            assert(record.sequence == 1);
-            assert(record.type == "Committed");
-            assert(record.payload == Bytes("after-failure"));
+            CHECK(record.sequence == 1);
+            CHECK(record.type == "Committed");
+            CHECK(record.payload == Bytes("after-failure"));
             return true;
         }, error));
-        assert(error.empty());
-        assert(records == 1);
+        CHECK(error.empty());
+        CHECK(records == 1);
     }
 
     const auto afterWritePath = temporary.path / "after-write.journal";
@@ -104,32 +105,32 @@ int main() {
         });
 
         std::uint64_t sequence = 0;
-        assert(journal.AppendDetailed("Uncertain", Bytes("persisted-candidate"), &sequence) ==
+        CHECK(journal.AppendDetailed("Uncertain", Bytes("persisted-candidate"), &sequence) ==
             JournalAppendStatus::DurabilityUncertain);
-        assert(journal.LastAppendStatus() == JournalAppendStatus::DurabilityUncertain);
-        assert(journal.LastSequence() == 1);
-        assert(sequence == 0);
-        assert(journal.AppendDetailed("MustNotAppend", Bytes("blocked")) ==
+        CHECK(journal.LastAppendStatus() == JournalAppendStatus::DurabilityUncertain);
+        CHECK(journal.LastSequence() == 1);
+        CHECK(sequence == 0);
+        CHECK(journal.AppendDetailed("MustNotAppend", Bytes("blocked")) ==
             JournalAppendStatus::DurabilityUncertain);
-        assert(journal.LastSequence() == 1);
+        CHECK(journal.LastSequence() == 1);
     }
 
     {
         EventJournal reopened(afterWritePath);
-        assert(reopened.LastSequence() == 1);
+        CHECK(reopened.LastSequence() == 1);
         std::string error;
         std::size_t records = 0;
-        assert(reopened.Replay([&](const JournalRecord& record) {
+        CHECK(reopened.Replay([&](const JournalRecord& record) {
             ++records;
-            assert(record.sequence == 1);
-            assert(record.type == "Uncertain");
-            assert(record.payload == Bytes("persisted-candidate"));
+            CHECK(record.sequence == 1);
+            CHECK(record.type == "Uncertain");
+            CHECK(record.payload == Bytes("persisted-candidate"));
             return true;
         }, error));
-        assert(error.empty());
-        assert(records == 1);
-        assert(reopened.Append("AfterRecovery", Bytes("next")));
-        assert(reopened.LastSequence() == 2);
+        CHECK(error.empty());
+        CHECK(records == 1);
+        CHECK(reopened.Append("AfterRecovery", Bytes("next")));
+        CHECK(reopened.LastSequence() == 2);
     }
 
     return 0;
