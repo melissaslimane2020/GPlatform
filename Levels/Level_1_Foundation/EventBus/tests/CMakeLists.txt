@@ -29,6 +29,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalGoldenFormatTests
         EventJournalMultiRecordBinaryGoldenTests
         EventJournalAppendSequencePublicationTests
+        EventJournalAppendBinaryPayloadBoundaryTests
         EventJournalAppendPreflightFailureTests
         EventJournalAppendPostOpenPathTypeChangeTests
         EventJournalAppendPayloadLimitTests
