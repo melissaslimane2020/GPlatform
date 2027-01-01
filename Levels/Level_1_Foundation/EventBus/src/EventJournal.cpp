@@ -114,6 +114,17 @@ EventJournal::EventJournal(std::filesystem::path file,FaultInjector faultInjecto
  // Acquire the OS-level lease before recovery, scanning, or any other file access.
  // The sidecar inode remains stable across Rewrite/Restore atomic replacements.
  processLock_=std::make_unique<EventJournalProcessLock>(file_);
+ // A newly opened journal is a valid empty journal. Materialize its backing
+ // file while holding the process lease so Replay observes the same empty
+ // state that the constructor accepted, rather than treating it as missing.
+ {
+  std::ofstream ensureFile(file_,std::ios::binary|std::ios::app);
+  if(!ensureFile)throw std::runtime_error("Cannot create or open event journal backing file");
+  ensureFile.flush();
+  if(!ensureFile)throw std::runtime_error("Cannot initialize empty event journal backing file");
+  ensureFile.close();
+  if(!ensureFile)throw std::runtime_error("Cannot close initialized event journal backing file");
+ }
  recoveryReport_=RecoverIncompleteTail();
  std::string error;
  auto scan=Scan(file_,[this](const JournalRecord& record){lastSequence_=record.sequence;return true;});
