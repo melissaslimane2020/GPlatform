@@ -58,6 +58,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalEmptyReplayContractTests
         EventJournalReplayPostOpenCorruptionTests
         EventJournalReplayPostOpenTailTruncationTests
+        EventJournalReplayPostOpenHeaderValidationTests
         EventJournalReplayEarlyStopTests
         EventAuditStoreTests
         EventDeadLetterStoreTests
