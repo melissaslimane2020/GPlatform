@@ -1,7 +1,8 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
 #include <algorithm>
-#include <cassert>
+#include <iostream>
+#include <stdexcept>
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -35,9 +36,18 @@ std::vector<std::byte> Bytes(std::string_view value) {
     }
     return result;
 }
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        throw std::runtime_error(
+            "EventJournalReplayPeakBufferAccountingTests failed at line " + std::to_string(line) + ": " + expression);
+    }
+}
+#define CHECK(condition) Check(static_cast<bool>(condition), #condition, __LINE__)
+
 }
 
 int main() {
+    try {
     TemporaryDirectory temporary;
     const auto journalPath = temporary.path / "peak-buffer.journal";
 
@@ -47,43 +57,43 @@ int main() {
         std::size_t visited = 0;
 
         // An empty journal has no parser-owned record buffers.
-        assert(journal.Replay([](const JournalRecord&) { return true; }, error));
-        assert(error.empty());
-        assert(journal.LastReplayPeakBufferedBytes() == 0);
+        CHECK(journal.Replay([](const JournalRecord&) { return true; }, error));
+        CHECK(error.empty());
+        CHECK(journal.LastReplayPeakBufferedBytes() == 0);
 
-        assert(journal.Append("A", Bytes("x")));       // 1 + 1 bytes
-        assert(journal.Append("Medium", Bytes("123"))); // 6 + 3 bytes
-        assert(journal.Append("Max", Bytes("123456789"))); // 3 + 9 bytes
+        CHECK(journal.Append("A", Bytes("x")));       // 1 + 1 bytes
+        CHECK(journal.Append("Medium", Bytes("123"))); // 6 + 3 bytes
+        CHECK(journal.Append("Max", Bytes("123456789"))); // 3 + 9 bytes
 
         // The metric is the maximum type+payload buffer for one record,
         // not the sum of all records and not the largest payload alone.
         visited = 0;
-        assert(journal.Replay([&](const JournalRecord& record) {
+        CHECK(journal.Replay([&](const JournalRecord& record) {
             ++visited;
-            assert(record.sequence == visited);
+            CHECK(record.sequence == visited);
             return true;
         }, error));
-        assert(error.empty());
-        assert(visited == 3);
-        assert(journal.LastReplayPeakBufferedBytes() == 12);
+        CHECK(error.empty());
+        CHECK(visited == 3);
+        CHECK(journal.LastReplayPeakBufferedBytes() == 12);
 
         // A deliberate early stop accounts only for records actually visited.
         visited = 0;
-        assert(journal.Replay([&](const JournalRecord& record) {
+        CHECK(journal.Replay([&](const JournalRecord& record) {
             ++visited;
-            assert(record.sequence == 1);
+            CHECK(record.sequence == 1);
             return false;
         }, error));
-        assert(error.empty());
-        assert(visited == 1);
-        assert(journal.LastReplayPeakBufferedBytes() == 2);
+        CHECK(error.empty());
+        CHECK(visited == 1);
+        CHECK(journal.LastReplayPeakBufferedBytes() == 2);
 
         // A subsequent empty visitor is a failed call and must reset the
         // previous non-zero peak rather than exposing stale metrics.
-        assert(!journal.Replay({}, error));
-        assert(error == "Replay visitor is empty");
-        assert(journal.LastReplayPeakBufferedBytes() == 0);
-        assert(journal.LastSequence() == 3);
+        CHECK(!journal.Replay({}, error));
+        CHECK(error == "Replay visitor is empty");
+        CHECK(journal.LastReplayPeakBufferedBytes() == 0);
+        CHECK(journal.LastSequence() == 3);
     }
 
     // Reopening and replaying must reproduce the same peak from durable data.
@@ -91,14 +101,18 @@ int main() {
         EventJournal reopened(journalPath);
         std::string error;
         std::size_t visited = 0;
-        assert(reopened.Replay([&](const JournalRecord&) {
+        CHECK(reopened.Replay([&](const JournalRecord&) {
             ++visited;
             return true;
         }, error));
-        assert(error.empty());
-        assert(visited == 3);
-        assert(reopened.LastReplayPeakBufferedBytes() == 12);
+        CHECK(error.empty());
+        CHECK(visited == 3);
+        CHECK(reopened.LastReplayPeakBufferedBytes() == 12);
     }
 
     return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
