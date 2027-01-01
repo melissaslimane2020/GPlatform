@@ -1,6 +1,7 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
-#include <cassert>
+#include <iostream>
+#include <stdexcept>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -9,6 +10,17 @@
 #include <vector>
 
 using namespace GPlatform::Events;
+
+namespace {
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        throw std::runtime_error("EventJournalStorageMetricsModificationTimeTests failed at line " +
+            std::to_string(line) + ": " + expression);
+    }
+}
+}
+
+#define CHECK(condition) Check(static_cast<bool>(condition), #condition, __LINE__)
 
 namespace {
 struct TemporaryDirectory {
@@ -40,22 +52,23 @@ void AssertMetricsMatchFile(const EventJournal& journal) {
     const auto metrics = journal.StorageMetrics();
     std::error_code error;
     const auto actualBytes = std::filesystem::file_size(journal.Path(), error);
-    assert(!error);
-    assert(metrics.fileBytes == actualBytes);
+    CHECK(!error);
+    CHECK(metrics.fileBytes == actualBytes);
 
     const auto actualModified = std::filesystem::last_write_time(journal.Path(), error);
-    assert(!error);
+    CHECK(!error);
     const auto expectedUnixMs = std::chrono::time_point_cast<std::chrono::milliseconds>(
         actualModified - std::filesystem::file_time_type::clock::now() +
         std::chrono::system_clock::now()).time_since_epoch().count();
     // Filesystem clock conversion is sampled independently; allow a small
     // scheduling/clock-sampling tolerance while still validating the metric.
     const auto delta = metrics.fileModifiedAtUnixMs - expectedUnixMs;
-    assert(delta >= -1000 && delta <= 1000);
+    CHECK(delta >= -1000 && delta <= 1000);
 }
 }
 
 int main() {
+    try {
     TemporaryDirectory temporary;
     const auto journalPath = temporary.path / "mtime.journal";
     const auto failBeforeWrite = std::make_shared<bool>(false);
@@ -65,41 +78,45 @@ int main() {
     });
 
     const auto emptyMetrics = journal.StorageMetrics();
-    assert(emptyMetrics.fileBytes == 0);
-    assert(emptyMetrics.fileModifiedAtUnixMs == 0);
+    CHECK(emptyMetrics.fileBytes == 0);
+    CHECK(emptyMetrics.fileModifiedAtUnixMs == 0);
 
-    assert(journal.Append("Initial", Bytes("payload")));
+    CHECK(journal.Append("Initial", Bytes("payload")));
     const auto committedMetrics = journal.StorageMetrics();
-    assert(committedMetrics.fileBytes > 0);
-    assert(committedMetrics.fileModifiedAtUnixMs > 0);
+    CHECK(committedMetrics.fileBytes > 0);
+    CHECK(committedMetrics.fileModifiedAtUnixMs > 0);
     AssertMetricsMatchFile(journal);
 
     // A pre-write rejection must not publish a new modification timestamp.
     *failBeforeWrite = true;
-    assert(journal.AppendDetailed("Rejected", Bytes("not-written")) ==
+    CHECK(journal.AppendDetailed("Rejected", Bytes("not-written")) ==
         JournalAppendStatus::NotCommitted);
     const auto rejectedMetrics = journal.StorageMetrics();
-    assert(rejectedMetrics.fileBytes == committedMetrics.fileBytes);
-    assert(rejectedMetrics.fileModifiedAtUnixMs == committedMetrics.fileModifiedAtUnixMs);
+    CHECK(rejectedMetrics.fileBytes == committedMetrics.fileBytes);
+    CHECK(rejectedMetrics.fileModifiedAtUnixMs == committedMetrics.fileModifiedAtUnixMs);
     AssertMetricsMatchFile(journal);
 
     // A later successful append must refresh the reported physical metadata.
     *failBeforeWrite = false;
-    assert(journal.Append("Second", Bytes("second-payload")));
+    CHECK(journal.Append("Second", Bytes("second-payload")));
     const auto secondMetrics = journal.StorageMetrics();
-    assert(secondMetrics.fileBytes > committedMetrics.fileBytes);
-    assert(secondMetrics.fileModifiedAtUnixMs > 0);
+    CHECK(secondMetrics.fileBytes > committedMetrics.fileBytes);
+    CHECK(secondMetrics.fileModifiedAtUnixMs > 0);
     AssertMetricsMatchFile(journal);
 
     // Reopen must reconstruct both storage metrics from the persisted file.
     {
         EventJournal reopened(journalPath);
         const auto reopenedMetrics = reopened.StorageMetrics();
-        assert(reopenedMetrics.fileBytes == secondMetrics.fileBytes);
-        assert(reopenedMetrics.fileModifiedAtUnixMs > 0);
+        CHECK(reopenedMetrics.fileBytes == secondMetrics.fileBytes);
+        CHECK(reopenedMetrics.fileModifiedAtUnixMs > 0);
         AssertMetricsMatchFile(reopened);
-        assert(reopened.LastSequence() == 2);
+        CHECK(reopened.LastSequence() == 2);
     }
 
     return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
