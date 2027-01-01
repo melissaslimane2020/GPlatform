@@ -67,27 +67,62 @@ void VerifyUncertainDurabilityIsRecovered(const std::filesystem::path& journalPa
             JournalAppendStatus::DurabilityUncertain);
     }
 
+    const auto uncertainFileBytes = std::filesystem::file_size(journalPath);
+
     // A fresh owner must validate the on-disk record instead of blindly
     // duplicating it or reusing its sequence after the uncertain result.
-    EventJournal reopened(journalPath);
-    assert(!reopened.LastRecoveryReport().repaired);
-    assert(reopened.LastSequence() == 1);
+    {
+        EventJournal reopened(journalPath);
+        const auto recovery = reopened.LastRecoveryReport();
+        assert(!recovery.repaired);
+        assert(recovery.originalBytes == uncertainFileBytes);
+        assert(recovery.recoveredBytes == uncertainFileBytes);
+        assert(recovery.lastValidSequence == 1);
+        assert(recovery.backupPath.empty());
+        assert(reopened.LastSequence() == 1);
 
-    std::string error;
-    std::size_t visited = 0;
-    assert(reopened.Replay([&](const JournalRecord& record) {
-        ++visited;
-        assert(record.sequence == 1);
-        assert(record.type == "WrittenButUncertain");
-        assert(record.payload == Bytes("recover-me"));
-        return true;
-    }, error));
-    assert(error.empty());
-    assert(visited == 1);
+        std::string error;
+        std::size_t visited = 0;
+        assert(reopened.Replay([&](const JournalRecord& record) {
+            ++visited;
+            assert(record.sequence == 1);
+            assert(record.type == "WrittenButUncertain");
+            assert(record.payload == Bytes("recover-me"));
+            return true;
+        }, error));
+        assert(error.empty());
+        assert(visited == 1);
 
-    std::uint64_t nextSequence = 0;
-    assert(reopened.Append("AfterUncertainRestart", Bytes("next"), &nextSequence));
-    assert(nextSequence == 2);
+        std::uint64_t nextSequence = 0;
+        assert(reopened.Append("AfterUncertainRestart", Bytes("next"), &nextSequence));
+        assert(nextSequence == 2);
+    }
+
+    // A second restart proves that the post-recovery append is also durable
+    // and that recovery does not duplicate or renumber the uncertain record.
+    {
+        EventJournal reopenedAgain(journalPath);
+        assert(!reopenedAgain.LastRecoveryReport().repaired);
+        assert(reopenedAgain.LastSequence() == 2);
+
+        std::string error;
+        std::size_t visited = 0;
+        assert(reopenedAgain.Replay([&](const JournalRecord& record) {
+            ++visited;
+            if (visited == 1) {
+                assert(record.sequence == 1);
+                assert(record.type == "WrittenButUncertain");
+                assert(record.payload == Bytes("recover-me"));
+            } else {
+                assert(record.sequence == 2);
+                assert(record.type == "AfterUncertainRestart");
+                assert(record.payload == Bytes("next"));
+            }
+            return true;
+        }, error));
+        assert(error.empty());
+        assert(visited == 2);
+    }
 }
 }
 
