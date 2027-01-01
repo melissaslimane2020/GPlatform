@@ -197,6 +197,27 @@ if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
         LABELS "events;failure-recovery;process;windows"
         TIMEOUT 45
     )
+
+    # TerminateProcess bypasses all C++ cleanup and exercises kernel lock
+    # release independently of the graceful ExitProcess crash simulation.
+    add_executable(EventJournalWindowsForcedTerminationTests
+        EventJournalWindowsForcedTerminationTests.cpp)
+    target_link_libraries(EventJournalWindowsForcedTerminationTests PRIVATE GPlatform::Events)
+    target_compile_features(EventJournalWindowsForcedTerminationTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(EventJournalWindowsForcedTerminationTests PRIVATE
+            /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(EventJournalWindowsForcedTerminationTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    gplatform_events_apply_sanitizer(EventJournalWindowsForcedTerminationTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsForcedTerminationTests
+        COMMAND EventJournalWindowsForcedTerminationTests)
+    set_tests_properties(GPlatform.Events.EventJournalWindowsForcedTerminationTests PROPERTIES
+        LABELS "events;failure-recovery;process;windows"
+        TIMEOUT 60
+    )
 endif()
 
 # Keep concurrency coverage in the regular suite, while also allowing it to be
