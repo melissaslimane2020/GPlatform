@@ -54,6 +54,27 @@ target_link_libraries(GPlatform PRIVATE
     shell32 user32 gdi32 comctl32 comdlg32 ole32 d3d11 dxgi d3dcompiler
     windowscodecs mfplat mfreadwrite mfuuid uuid propsys
 )
+
+# The canonical product executable name is also the portable payload name.
+# The portable install component owns a complete application directory and
+# gathers non-system runtime DLL dependencies beside GPlatform.exe. It does
+# not consume either installer package or any source/build-tree path.
+set_target_properties(GPlatform PROPERTIES OUTPUT_NAME "GPlatform")
+install(TARGETS GPlatform
+    RUNTIME_DEPENDENCY_SET GPlatformPortableRuntimeDependencies
+    RUNTIME DESTINATION "GPlatform"
+    COMPONENT Portable
+)
+install(RUNTIME_DEPENDENCY_SET GPlatformPortableRuntimeDependencies
+    DESTINATION "GPlatform"
+    COMPONENT Portable
+    PRE_EXCLUDE_REGEXES
+        "api-ms-.*"
+        "ext-ms-.*"
+    POST_EXCLUDE_REGEXES
+        ".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/[Ss][Yy][Ss][Tt][Ee][Mm]32/.*"
+        ".*[Ww][Ii][Nn][Dd][Oo][Ww][Ss]/[Ss][Yy][Ss][Ww][Oo][Ww]64/.*"
+)
 if(MSVC)
     foreach(target IN ITEMS GPlatform GPlatformWindowsEditorHostEntryPoint)
         set_property(TARGET ${target} PROPERTY MSVC_RUNTIME_LIBRARY "${GPLATFORM_MSVC_RUNTIME_LIBRARY}")
