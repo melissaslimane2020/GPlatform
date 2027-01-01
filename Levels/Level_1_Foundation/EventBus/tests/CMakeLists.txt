@@ -31,6 +31,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalRewriteValidationIsolationTests
         EventJournalRestoreRecoveryTests
         EventJournalRestoreRejectionTests
+        EventJournalRestoreMissingSourceTests
         EventJournalRestoreEmptySnapshotTests
         EventJournalCommittedCorruptionRecoveryMatrixTests
         EventJournalEmptySnapshotFailureRecoveryTests
