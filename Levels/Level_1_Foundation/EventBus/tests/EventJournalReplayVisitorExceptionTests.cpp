@@ -107,5 +107,37 @@ int main() {
         assert(visited == 3);
     }
 
+    // A rejected empty visitor resets the per-call replay metric and reports
+    // a deterministic argument error without changing the durable journal.
+    {
+        EventJournal journal(journalPath);
+        assert(journal.LastSequence() == 3);
+        std::size_t visited = 0;
+        std::string error;
+        assert(journal.Replay([&](const JournalRecord&) {
+            ++visited;
+            return true;
+        }, error));
+        assert(error.empty());
+        assert(visited == 3);
+        assert(journal.LastReplayPeakBufferedBytes() > 0);
+
+        error.clear();
+        assert(!journal.Replay({}, error));
+        assert(error == "Replay visitor is empty");
+        assert(journal.LastReplayPeakBufferedBytes() == 0);
+        assert(journal.LastSequence() == 3);
+
+        visited = 0;
+        error.clear();
+        assert(journal.Replay([&](const JournalRecord& record) {
+            ++visited;
+            assert(record.sequence == visited);
+            return true;
+        }, error));
+        assert(error.empty());
+        assert(visited == 3);
+    }
+
     return 0;
 }
