@@ -118,6 +118,11 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         TIMEOUT 60
     )
 
+    set_tests_properties(GPlatform.Events.EventJournalRewriteConcurrentAppendBarrierTests PROPERTIES
+        LABELS "events;concurrency;failure-recovery"
+        TIMEOUT 30
+    )
+
     set_tests_properties(GPlatform.Events.EventOutboxRetryStateConcurrencyTests PROPERTIES
         LABELS "events;concurrency"
         TIMEOUT 60
