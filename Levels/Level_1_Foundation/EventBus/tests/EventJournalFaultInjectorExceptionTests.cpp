@@ -135,7 +135,7 @@ int main() {
 
     return 0;
     } catch (const std::exception& error) {
-        std::cerr << error.what() << '\\n';
+        std::cerr << error.what() << '\n';
         return 1;
     }
 }
