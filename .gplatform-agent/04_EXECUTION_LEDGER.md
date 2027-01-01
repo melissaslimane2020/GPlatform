@@ -538,3 +538,27 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - C++ compilation and execution of `EventJournalBackupContractTests`: NOT RUN.
 - Full Windows/MSVC configure/build and CTest: NOT RUN. No passing result is claimed.
 - No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
+
+
+## 2027-01-01 — EventJournal rejected-restore integrity coverage
+
+### Baseline and scope
+- Re-read the EventJournal implementation, related restore/replay tests, test CMake registration, and execution ledger from remote `main` before editing.
+- Baseline head before this test expansion: `6d83d250dabd8fcf2927c1e240526ec606bec1ba`.
+- Added `Levels/Level_1_Foundation/EventBus/tests/EventJournalRestoreRejectionTests.cpp`.
+- Registered `EventJournalRestoreRejectionTests` in the existing EventBus test CMake list.
+- No production source, workflow, or unrelated test file was changed.
+
+### Test expansion
+- Creates a known-good two-record journal and backup, then derives two invalid restore inputs: a complete record with a checksum-corrupted type byte and a backup truncated inside its final record.
+- Verifies both `RestoreFrom` attempts fail with an error before replacing the active journal.
+- Verifies the active journal remains byte-for-byte unchanged, retains sequence 2, and replays both original records after each rejected restore.
+- Verifies each invalid backup remains unchanged by the rejected restore attempt.
+- Verifies the active journal remains writable after both failures, commits the next record as sequence 3, and preserves all three records after reopen.
+
+### Verification limits
+- Test source was committed directly to `main` in `65c107a25fb6152355cbbd57521d0eb37d3d2a67`.
+- CMake registration was committed directly to `main` in `8c620eca3bc9de669ed66dbe8e34454be66a8ede`.
+- C++ compilation and execution of `EventJournalRestoreRejectionTests`: NOT RUN.
+- Full Windows/MSVC configure/build and CTest: NOT RUN. No passing result is claimed.
+- No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
