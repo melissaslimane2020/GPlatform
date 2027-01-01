@@ -32,9 +32,7 @@ $cmake = Get-Command cmake -ErrorAction Stop
 $cpack = Get-Command cpack -ErrorAction Stop
 $dumpbin = Get-Command dumpbin -ErrorAction Stop
 $cpackConfig = Join-Path $build "CPackConfig.cmake"
-$builtExe = Join-Path $build "GPlatform.exe"
 if (-not (Test-Path -LiteralPath $cpackConfig -PathType Leaf)) { Stop-Package "CPackConfig.cmake is missing; configure the build first." }
-if (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) { Stop-Package "GPlatform.exe is missing from the build root." }
 
 $portable = Join-Path $output "windows-portable"
 $exe = Join-Path $output "windows-exe"
