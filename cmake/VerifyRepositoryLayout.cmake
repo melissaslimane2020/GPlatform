@@ -70,6 +70,7 @@ set(_allowed_root_files
     "cmake/GPlatformRuntimeConfig.cmake.in.README.md"
     "cmake/PackageWindows.ps1"
     "cmake/TestWindowsDistribution.ps1"
+    "cmake/TestWindowsAcceptance.ps1"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
     "cmake/VerifyRepositoryLayout.cmake"
