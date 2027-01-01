@@ -184,7 +184,7 @@ jobs:
               "Android" { $haystack -match "(?i)android|\bandroid\b"; break }
               "CreatorStudio" { $haystack -match "(?i)creator.?studio|video.?editor|video.?montage|screen.?capture|media.?composition"; break }
               "AudioMixer" { $haystack -match "(?i)audio.?mixer|mixer|audio.?workstation|mixing"; break }
-              "Portable" { $haystack -match "(?i)portable|standalone.?package|self.?contained"; break }
+              "Portable" { $haystack -match "(?i)portable|standalone.?package|self.?contained|package|install|packaging|consumer|relocation"; break }
               "EXE" { $haystack -match "(?i)(^|[_. -])exe($|[_. -])|windows.?executable|exe.?package"; break }
               "MSI" { $haystack -match "(?i)(^|[_. -])msi($|[_. -])|windows.?installer.?msi"; break }
               "Installer" { $haystack -match "(?i)installer|packag(e|ing)|wix|msi|setup"; break }
