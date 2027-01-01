@@ -34,6 +34,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalTailTruncationMatrixTests
         EventJournalReplayControlTests
         EventJournalReplayAppendIsolationTests
+        EventJournalDurabilityUncertainRecoveryTests
         EventJournalReplayConcurrentAppendBarrierTests
         EventJournalConcurrentAppendStressTests
         EventJournalConcurrentAppendFailureIsolationTests
