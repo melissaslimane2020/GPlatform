@@ -138,7 +138,7 @@ int main() {
         finalRecords = ReadRecords(finalJournal);
     }
     assert(finalRecords.size() == 1 + WriterCount * RecordsPerWriter);
-    assert(finalRecords.front() == RecordValue{"Baseline", Bytes("stable")});
+    assert((finalRecords.front() == RecordValue{"Baseline", Bytes("stable")}));
 
     for (const auto& backupPath : backupPaths) {
         EventJournal backup(backupPath);
