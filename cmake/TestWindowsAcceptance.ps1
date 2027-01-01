@@ -20,6 +20,11 @@ function Msi([string[]]$a,[string]$label){
  $p=Start-Process -FilePath "$env:WINDIR\System32\msiexec.exe" -ArgumentList $a -Wait -PassThru
  if($p.ExitCode -notin @(0,3010)){Fail "$label failed: $($p.ExitCode)"}
 }
+function AssertValidatorRejects([string]$Fixture,[string]$Label){
+ $validator=Join-Path $PSScriptRoot "TestWindowsDistribution.ps1"
+ $p=Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile","-ExecutionPolicy","Bypass","-File",$validator,"-DistributionDirectory",$Fixture,"-RequiredResourceManifest",$RequiredResourceManifest) -Wait -PassThru
+ if($p.ExitCode -eq 0){Fail "Distribution validator accepted negative fixture: $Label"}
+}
 $root=(Resolve-Path -LiteralPath $DistributionDirectory).Path
 $portable=Join-Path $root "windows-portable"
 $exeFiles=@(Get-ChildItem (Join-Path $root "windows-exe") -Filter "*.exe" -File)
@@ -60,19 +65,33 @@ try{
  Copy-Item -LiteralPath $portable -Destination $copy -Recurse
  foreach($r in $resources){AssertFile (Join-Path $copy $r)}
  LaunchCheck (Join-Path $copy "GPlatform.exe") $copy
- foreach($r in $resources){
-  $negative=Join-Path $temp ([guid]::NewGuid().ToString("N"))
-  Copy-Item -LiteralPath $copy -Destination $negative -Recurse
-  Remove-Item -LiteralPath (Join-Path $negative $r) -Force
-  $missing=$false
-  foreach($required in $resources){if(!(Test-Path -LiteralPath (Join-Path $negative $required))){$missing=$true;break}}
-  Remove-Item -LiteralPath $negative -Recurse -Force
-  if(!$missing){Fail "Missing-resource mutation was not detected."}
+ $negativeRoot=Join-Path $temp "negative-resource"
+ Copy-Item -LiteralPath $root -Destination $negativeRoot -Recurse
+ $negativePortable=Join-Path $negativeRoot "windows-portable"
+ Remove-Item -LiteralPath (Join-Path $negativePortable $resources[0]) -Force
+ AssertValidatorRejects $negativeRoot "missing required resource"
+ Remove-Item -LiteralPath $negativeRoot -Recurse -Force
+
+ $negativeRoot=Join-Path $temp "negative-corruption"
+ Copy-Item -LiteralPath $root -Destination $negativeRoot -Recurse
+ $negativeExe=Join-Path $negativeRoot "windows-portable\GPlatform.exe"
+ $s=[IO.File]::OpenWrite($negativeExe);try{$s.Position=0;$s.WriteByte(0);$s.WriteByte(0)}finally{$s.Dispose()}
+ AssertValidatorRejects $negativeRoot "corrupted portable executable"
+ Remove-Item -LiteralPath $negativeRoot -Recurse -Force
+
+ $dll=Get-ChildItem -LiteralPath $copy -Filter "*.dll" -File | Select-Object -First 1
+ if($null -ne $dll){
+  $dumpbin=Get-Command dumpbin -ErrorAction Stop
+  $imports=@(& $dumpbin.Source /nologo /dependents (Join-Path $copy "GPlatform.exe") 2>&1)
+  if($LASTEXITCODE -ne 0){Fail "Could not inspect imports for missing-DLL negative test."}
+  $imported=@($imports | ForEach-Object {"$_".Trim()} | Where-Object {$_ -ieq $dll.Name}).Count -gt 0
+  if($imported){
+   $negativeRoot=Join-Path $temp "negative-dll"
+   Copy-Item -LiteralPath $root -Destination $negativeRoot -Recurse
+   Remove-Item -LiteralPath (Join-Path $negativeRoot "windows-portable\$($dll.Name)") -Force
+   AssertValidatorRejects $negativeRoot "missing imported DLL"
+   Remove-Item -LiteralPath $negativeRoot -Recurse -Force
+  }
  }
- $damaged=Join-Path $temp "damaged.exe"
- Copy-Item (Join-Path $copy "GPlatform.exe") $damaged
- $s=[IO.File]::OpenWrite($damaged);try{$s.Position=0;$s.WriteByte(0);$s.WriteByte(0)}finally{$s.Dispose()}
- $b=[IO.File]::ReadAllBytes($damaged)
- if($b[0] -eq 0x4D -and $b[1] -eq 0x5A){Fail "Corruption mutation was not detected."}
 }finally{if(Test-Path $temp){Remove-Item $temp -Recurse -Force}}
 Write-Host "PASS: EXE install/uninstall; MSI install/repair/uninstall; installed startup; offline portable startup; portable-only copy; missing-resource and corruption mutations."
