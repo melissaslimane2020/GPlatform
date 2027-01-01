@@ -177,7 +177,7 @@ jobs:
               "All" { $true; break }
               "Level" {
                 $level = [regex]::Escape($scopeValue)
-                $haystack -match "(?i)(Level[_ .-]*$level\\b|Level_$level|L$level[_ .-])"
+                $haystack -match "(?i)(Level[_ .-]*$level\b|Level_$level|L$level[_ .-])"
                 break
               }
               "System" { $haystack -match [regex]::Escape($scopeValue); break }
@@ -211,8 +211,8 @@ jobs:
             $safeName = $name -replace '[^A-Za-z0-9_.-]', '_'
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
-            # A repository-wide build can fail after configuring some targets.
-            # Before reporting a missing CTest executable, retry only that test's
+            # Build only this selected test target when its executable is absent.
+            # Retry only this test's
             # owning target so the report distinguishes a target build failure
             # from a test execution failure.
             $testOutput = @()
@@ -303,7 +303,7 @@ jobs:
           }
           if ($failed -gt 0) { exit 1 }
           if ($passed -ne $tests.Count) { throw "Test accounting mismatch: expected $($tests.Count), recorded $($results.Count)." }
-          "All $passed registered tests passed." | Add-Content "$diag/result.txt"
+          "All $passed selected tests passed." | Add-Content "$diag/result.txt"
       - name: Upload test and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
