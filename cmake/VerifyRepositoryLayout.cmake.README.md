@@ -207,8 +207,8 @@ files, the seven `.gplatform-agent/` documents, both `.github/scripts/` Python
 scanners, all eight `.github/workflows/` definitions (including the manual
 sequential-test workflow), the repository-wide CMake verifiers and package
 templates, the Windows packaging/portable-distribution validation scripts
-(`cmake/PackageWindows.ps1` and `cmake/TestWindowsDistribution.ps1`), and
-`ThirdPartyNotices/miniaudio-LICENSE.txt`. These nested paths are exact entries,
+(`cmake/PackageWindows.ps1`, `cmake/TestWindowsDistribution.ps1`, and
+`cmake/TestWindowsAcceptance.ps1`), and `ThirdPartyNotices/miniaudio-LICENSE.txt`. These nested paths are exact entries,
 not directory-wide wildcards. The legal-notice directory is approved only for
 the listed license file. Missing/stale entries and unlisted files are both
 fatal. Package configuration templates, CMake checks, packaging scripts,
