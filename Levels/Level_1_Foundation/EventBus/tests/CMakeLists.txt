@@ -228,6 +228,27 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
 endif()
 
 if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
+    # Verify that the Windows exclusive sidecar handle rejects a competing
+    # process while the owner is alive, then permits reopening after release.
+    add_executable(EventJournalWindowsCrossProcessLockTests
+        EventJournalWindowsCrossProcessLockTests.cpp)
+    target_link_libraries(EventJournalWindowsCrossProcessLockTests PRIVATE GPlatform::Events)
+    target_compile_features(EventJournalWindowsCrossProcessLockTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(EventJournalWindowsCrossProcessLockTests PRIVATE
+            /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(EventJournalWindowsCrossProcessLockTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    gplatform_events_apply_sanitizer(EventJournalWindowsCrossProcessLockTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsCrossProcessLockTests
+        COMMAND EventJournalWindowsCrossProcessLockTests)
+    set_tests_properties(GPlatform.Events.EventJournalWindowsCrossProcessLockTests PROPERTIES
+        LABELS "events;concurrency;failure-recovery;process;windows"
+        TIMEOUT 45
+    )
+
     # The POSIX crash tests above cannot exercise Windows process teardown.
     # Use a child process that exits without C++ destructors to verify that
     # Windows releases the journal lease and that startup repairs a torn tail.
