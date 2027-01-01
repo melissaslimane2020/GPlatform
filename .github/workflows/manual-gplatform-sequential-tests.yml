@@ -235,8 +235,32 @@ jobs:
             $testOutput = @()
             $code = 0
             $commandPath = if ($test.command -and $test.command.Count -gt 0) { [string]$test.command[0] } else { "" }
-            $targetName = switch -Regex ($name) {
-              '^GPlatformConfigurationInstalledPackageConsumer
+            $targetName = $name
+            $targetName = $targetName -replace '^GPlatformConfigurationInstalledPackageConsumer$', 'GPlatformConfiguration'
+            $targetName = $targetName -replace '^GPlatformDiagnosticsPackagingTests$', 'GPlatformDiagnosticsPackagingTests'
+            $targetName = $targetName -replace '^GPlatform\.FoundationSDK\.Consumer$', 'GPlatformFoundationSDKConsumerTests'
+            $targetName = $targetName -replace '^GPlatform\.FoundationSDK\.InstallConsume$', 'GPlatformLevel1FoundationComposition'
+            $targetName = $targetName -replace '^GPlatform\.RuntimePackageConsumer$', 'GPlatformRuntime'
+            $targetName = $targetName -replace '^GPlatform\.AssetCooking\.PackageExtraction$', 'GPlatformAssetCookingTests'
+            $targetName = $targetName -replace '^GPlatform\.MemoryPackageInstall$', 'GPlatformLevel1MemoryResources'
+            $targetName = $targetName -replace '^engine_installed_package_consumer$', 'Engine'
+            if ($targetName -eq $name -and $name.Contains('.')) { $targetName = $name.Substring($name.LastIndexOf('.') + 1) }
+            $requiresTargetBuild = ($commandPath.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase) -and
+                -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) -or
+                ($name -in @('GPlatformConfigurationInstalledPackageConsumer', 'GPlatform.FoundationSDK.InstallConsume',
+                    'GPlatform.RuntimePackageConsumer', 'GPlatform.MemoryPackageInstall', 'engine_installed_package_consumer'))
+            if ($requiresTargetBuild) {
+              $targetBuildOutput = @(& cmake --build $build --config '${{ inputs.configuration }}' --target $targetName --parallel 2 --verbose 2>&1)
+              $targetBuildCode = $LASTEXITCODE
+              if ($targetBuildCode -ne 0) {
+                $testOutput = @("ON-DEMAND TARGET BUILD FAILED: target=$targetName exit=$targetBuildCode") + $targetBuildOutput
+                $code = $targetBuildCode
+              } elseif ($commandPath.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase) -and
+                  -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) {
+                $testOutput = @("ON-DEMAND TARGET BUILD SUCCEEDED BUT EXECUTABLE IS STILL MISSING: target=$targetName path=$commandPath")
+                $code = 2
+              }
+            }
             if ($code -eq 0) {
               # Use the one-based CTest inventory index so duplicate test names
               # cannot cause multiple entries to run for a single report row.
