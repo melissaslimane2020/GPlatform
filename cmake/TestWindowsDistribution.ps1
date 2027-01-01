@@ -1,7 +1,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string] $DistributionDirectory
+    [string] $DistributionDirectory,
+
+    [Parameter(Mandatory = $true)]
+    [string] $RequiredResourceManifest
 )
 
 $ErrorActionPreference = "Stop"
@@ -47,6 +50,9 @@ function Assert-MSI([string] $Path) {
 }
 
 $dumpbin = Get-Command dumpbin -ErrorAction Stop
+if (-not (Test-Path -LiteralPath $RequiredResourceManifest -PathType Leaf)) { Fail "Required resource manifest is missing: $RequiredResourceManifest" }
+$requiredResources = @(Get-Content -LiteralPath $RequiredResourceManifest | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith("#") })
+if ($requiredResources.Count -eq 0) { Fail "Required resource manifest is empty." }
 $root = (Resolve-Path -LiteralPath $DistributionDirectory).Path
 $portable = Join-Path $root "windows-portable"
 $exeDir = Join-Path $root "windows-exe"
@@ -58,6 +64,12 @@ foreach ($dir in @($portable,$exeDir,$msiDir)) {
 $portableExe = Join-Path $portable "GPlatform.exe"
 if (-not (Test-Path -LiteralPath $portableExe -PathType Leaf)) { Fail "Portable GPlatform.exe is missing." }
 Assert-PE $portableExe
+foreach ($resource in $requiredResources) {
+    if ([IO.Path]::IsPathRooted($resource) -or $resource.Contains("..")) { Fail "Unsafe resource path in manifest: $resource" }
+    $resourcePath = Join-Path $portable $resource
+    if (-not (Test-Path -LiteralPath $resourcePath -PathType Leaf)) { Fail "Required portable resource is missing: $resource" }
+    if ((Get-Item -LiteralPath $resourcePath).Length -le 0) { Fail "Required portable resource is empty: $resource" }
+}
 
 $exeInstallers = @(Get-ChildItem -LiteralPath $exeDir -Filter "*.exe" -File)
 $msiInstallers = @(Get-ChildItem -LiteralPath $msiDir -Filter "*.msi" -File)
