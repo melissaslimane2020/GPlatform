@@ -89,6 +89,14 @@ int main() {
     assert(constructionRejected);
     assert(ReadAll(journalPath) == rejectedBytes);
 
+    // Rejected committed-header corruption is not a torn tail: recovery must
+    // neither publish a misleading tail backup nor alter the damaged bytes.
+    const auto backupPrefix = journalPath.filename().string() + ".tail-backup.";
+    for (const auto& entry : std::filesystem::directory_iterator(temporary.path)) {
+        const auto filename = entry.path().filename().string();
+        assert(filename.compare(0, backupPrefix.size(), backupPrefix) != 0);
+    }
+
     // Restore the committed bytes and immediately reopen. A stale process
     // lease would make this constructor fail even though the owner unwound.
     WriteAll(journalPath, validBytes);
