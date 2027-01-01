@@ -165,6 +165,11 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  if(!healthy_||lastSequence_==std::numeric_limits<std::uint64_t>::max())return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
  if(faultInjector_){try{if(faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;}catch(...){return lastAppendStatus_=JournalAppendStatus::NotCommitted;}}
  std::error_code ec;const bool existed=std::filesystem::exists(file_);const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+  // Never append a new sequence into a backing file that disappeared or was
+  // externally truncated after this instance committed earlier records.
+  // Doing so would report success while producing a non-contiguous journal
+  // that cannot be reopened. Require explicit recovery/reopen instead.
+  if(lastSequence_!=0&&(!existed||oldSize==0)){healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
  const auto recordBytes=static_cast<std::uint64_t>(HeaderBytes)+type.size()+payload.size();if(oldSize>MaxFileBytes||recordBytes>MaxFileBytes-oldSize)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
