@@ -24,6 +24,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalCorruptHeaderTests
         EventJournalOversizedRecordHeaderTests
         EventJournalAppendTypeBoundaryTests
+        EventJournalAppendSequencePublicationTests
         EventJournalAppendPayloadLimitTests
         EventJournalChecksumCorruptionTests
         EventJournalMaintenanceTests
