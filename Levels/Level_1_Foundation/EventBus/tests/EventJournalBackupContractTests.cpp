@@ -102,15 +102,15 @@ int main() {
     const auto corruptBackup = temporary.path / "corrupt.backup";
     std::filesystem::copy_file(journalPath, corruptPath);
     {
-        std::fstream file(corruptPath, std::ios::binary | std::ios::in | std::ios::out);
-        assert(file.good());
-        file.seekp(24); // First byte of the event type, covered by the record CRC.
-        file.put('X');
-        file.flush();
-        assert(file.good());
-    }
-    {
         EventJournal journal(corruptPath);
+        {
+            std::fstream file(corruptPath, std::ios::binary | std::ios::in | std::ios::out);
+            assert(file.good());
+            file.seekp(24); // First byte of the event type, covered by the record CRC.
+            file.put('X');
+            file.flush();
+            assert(file.good());
+        }
         std::string error;
         assert(!journal.BackupTo(corruptBackup, error));
         assert(!error.empty());
