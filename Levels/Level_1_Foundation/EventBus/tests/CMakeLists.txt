@@ -53,6 +53,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalDurabilityUncertainRecoveryTests
         EventJournalReplayConcurrentAppendBarrierTests
         EventJournalConcurrentAppendStressTests
+        EventJournalConcurrentReplaySerializationTests
         EventJournalConcurrentAppendFailureIsolationTests
         EventJournalConcurrentBackupAppendTests
         EventJournalConcurrentBackupPublicationTests
