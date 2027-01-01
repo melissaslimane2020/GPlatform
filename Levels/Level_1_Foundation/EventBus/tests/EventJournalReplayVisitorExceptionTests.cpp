@@ -78,7 +78,7 @@ int main() {
         // A callback failure is isolated to that invocation. A fresh replay
         // can still consume every durable record in order.
         visited = 0;
-        std::string error;
+        error.clear();
         assert(journal.Replay([&](const JournalRecord& record) {
             ++visited;
             assert(record.sequence == visited);
