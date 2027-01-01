@@ -1,6 +1,6 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
-#include <cassert>
+#include <iostream>
 #include <chrono>
 #include <filesystem>
 #include <stdexcept>
@@ -27,6 +27,14 @@ struct TemporaryDirectory {
     }
 };
 
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        throw std::runtime_error("EventJournalFaultInjectorExceptionTests failed at line " +
+            std::to_string(line) + ": " + expression);
+    }
+}
+#define CHECK(condition) Check(static_cast<bool>(condition), #condition, __LINE__)
+
 std::vector<std::byte> Bytes(std::string_view value) {
     std::vector<std::byte> result;
     result.reserve(value.size());
@@ -38,21 +46,24 @@ std::vector<std::byte> Bytes(std::string_view value) {
 }
 
 int main() {
+    try {
     TemporaryDirectory temporary;
     const auto beforeWritePath = temporary.path / "before-write.journal";
 
     // A throwing pre-write fault injector is contained by AppendDetailed:
     // no record is created and the next sequence remains available.
     {
-        EventJournal journal(beforeWritePath, [](JournalFaultPoint point) -> bool {
-            if (point == JournalFaultPoint::BeforeWrite) {
+        bool throwBeforeWrite = true;
+        EventJournal journal(beforeWritePath, [&throwBeforeWrite](JournalFaultPoint point) -> bool {
+            if (point == JournalFaultPoint::BeforeWrite && throwBeforeWrite) {
+                throwBeforeWrite = false;
                 throw std::runtime_error("injected pre-write failure");
             }
             return false;
         });
 
         std::uint64_t sequence = 91;
-        assert(journal.AppendDetailed("NotCommitted", Bytes("payload"), &sequence) ==
+        CHECK(journal.AppendDetailed("NotCommitted", Bytes("payload"), &sequence) ==
             JournalAppendStatus::NotCommitted);
         assert(journal.LastAppendStatus() == JournalAppendStatus::NotCommitted);
         assert(journal.LastSequence() == 0);
@@ -122,4 +133,8 @@ int main() {
     }
 
     return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\\n';
+        return 1;
+    }
 }
