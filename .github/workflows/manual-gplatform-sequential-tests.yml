@@ -141,7 +141,7 @@ jobs:
             exit $code
           }
 
-      - name: Prepare selected-test execution (do not build the full repository)
+      - name: Prepare selected-test execution (defer package prerequisites)
         id: build
         if: ${{ !cancelled() && steps.vcpkg.outcome == 'success' }}
         continue-on-error: true
@@ -154,8 +154,8 @@ jobs:
             "Test build could not start: CMakeCache.txt is missing." | Add-Content "$diag/result.txt"
             exit 2
           }
-          @("Full repository build: SKIPPED", "Selected test targets will be built one at a time immediately before execution.", "Scope: ${{ inputs.test_scope }}", "Scope value: ${{ inputs.scope_value }}") | Set-Content "$diag/build-tests.log"
-          "Full repository build skipped; per-test target builds will be recorded in individual test logs." | Add-Content "$diag/result.txt"
+          @("Full repository build: DEFERRED", "Selected executable test targets will be built immediately before execution.", "Root package-consumer tests will build the complete installable target graph once when first required.", "Scope: ${{ inputs.test_scope }}", "Scope value: ${{ inputs.scope_value }}") | Set-Content "$diag/build-tests.log"
+          "Full repository build deferred; package tests will trigger the required installable-target build once." | Add-Content "$diag/result.txt"
 
       - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
