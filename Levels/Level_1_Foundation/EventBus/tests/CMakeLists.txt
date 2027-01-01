@@ -28,6 +28,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalChecksumCorruptionTests
         EventJournalMaintenanceTests
         EventJournalRewritePayloadLimitTests
+        EventJournalRewriteValidationIsolationTests
         EventJournalRestoreRecoveryTests
         EventJournalRestoreRejectionTests
         EventJournalRestoreEmptySnapshotTests
