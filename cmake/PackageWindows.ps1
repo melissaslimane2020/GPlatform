@@ -40,7 +40,7 @@ $msi = Join-Path $output "windows-msi"
 # Remove stale deliverables first: a failed new build must never leave old
 # packages that could be mistaken for current successful outputs.
 if (Test-Path -LiteralPath $output) {
-    foreach ($name in @("windows-portable", "windows-exe", "windows-msi")) {
+    foreach ($name in @("windows-portable", "windows-exe", "windows-msi", "distribution-manifest.sha256")) {
         $old = Join-Path $output $name
         if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
     }
