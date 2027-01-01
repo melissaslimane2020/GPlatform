@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { Stop-Package "NSIS EXE packaging failed (exit code $L
 & $cpack.Source --config $cpackConfig -G WIX -C Release -B $msi
 if ($LASTEXITCODE -ne 0) { Stop-Package "WiX MSI packaging failed (exit code $LASTEXITCODE)." }
 
-& (Join-Path $PSScriptRoot "TestWindowsDistribution.ps1") -DistributionDirectory $output
+& (Join-Path $PSScriptRoot "TestWindowsDistribution.ps1") -DistributionDirectory $output -RequiredResourceManifest $RequiredResourceManifest
 if ($LASTEXITCODE -ne 0) { Stop-Package "Distribution validation failed." }
 
 # Destructive installer lifecycle tests are mandatory and must run inside a
