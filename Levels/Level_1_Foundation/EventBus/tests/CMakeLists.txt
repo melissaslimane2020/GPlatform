@@ -28,6 +28,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalReplayControlTests
         EventJournalReplayAppendIsolationTests
         EventJournalReplayConcurrentAppendBarrierTests
+        EventJournalConcurrentAppendStressTests
         EventJournalFaultInjectorExceptionTests
         EventJournalProcessLockOwnershipTests
         EventJournalReplayVisitorExceptionTests
@@ -98,6 +99,11 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         gplatform_events_apply_sanitizer(${test_name})
         add_test(NAME GPlatform.Events.${test_name} COMMAND ${test_name})
     endforeach()
+
+    set_tests_properties(GPlatform.Events.EventJournalConcurrentAppendStressTests PROPERTIES
+        LABELS "events;stress;concurrency"
+        TIMEOUT 60
+    )
 
     set_tests_properties(GPlatform.Events.EventOutboxRetryStateConcurrencyTests PROPERTIES
         LABELS "events;concurrency"
