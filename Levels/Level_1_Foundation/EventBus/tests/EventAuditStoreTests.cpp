@@ -1,7 +1,35 @@
 #include <GPlatform/Events/EventAuditStore.hpp>
 #include <cassert>
+#include <chrono>
 #include <filesystem>
+#include <iostream>
 #include <string>
+
+namespace {
+struct TemporaryDirectory {
+    std::filesystem::path path;
+
+    TemporaryDirectory() {
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = std::filesystem::temp_directory_path() /
+            ("gplatform-event-audit-store-tests-" + std::to_string(stamp));
+        std::filesystem::create_directories(path);
+    }
+
+    ~TemporaryDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+}
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        std::cerr << "EventAuditStoreTests failed at line " << __LINE__ \
+                  << ": " #condition << std::endl; \
+        return __LINE__; \
+    } \
+} while (false)
 
 using namespace GPlatform::Events;
 
@@ -29,7 +57,8 @@ public:
 };
 
 int main() {
-    const auto path = std::filesystem::temp_directory_path() / "gplatform-event-audit-store.bin";
+    TemporaryDirectory temporary;
+    const auto path = temporary.path / "event-audit-store.bin";
     std::error_code ec;
     std::filesystem::remove(path, ec);
     EventAuditStoreOptions options;
@@ -57,7 +86,7 @@ int main() {
         first.reason = "saved";
         first.classification = DataClassification::Internal;
         store.Record(first);
-        assert(store.Size() == 1 && store.LastCursor() == 1);
+        CHECK(store.Size() == 1 && store.LastCursor() == 1);
 
         EventAuditRecord confidential = first;
         confidential.eventId = EventId{102};
@@ -66,7 +95,7 @@ int main() {
         confidential.source = "auth-provider";
         confidential.classification = DataClassification::Confidential;
         store.Record(confidential);
-        assert(store.Size() == 2 && store.LastCursor() == 2);
+        CHECK(store.Size() == 2 && store.LastCursor() == 2);
 
         EventAuditRecord third = first;
         third.eventId = EventId{103};
@@ -77,74 +106,74 @@ int main() {
         restricted.eventType = "restricted.audit";
         restricted.classification = DataClassification::Restricted;
         store.Record(restricted);
-        assert(store.Size() == 3 && store.LastCursor() == 4);
+        CHECK(store.Size() == 3 && store.LastCursor() == 4);
     }
 
     {
         EventAuditStore reopened(options);
-        assert(reopened.Size() == 3);
-        assert(reopened.LastCursor() == 4);
+        CHECK(reopened.Size() == 3);
+        CHECK(reopened.LastCursor() == 4);
         EventAuditFilter filter;
         filter.afterCursor = 1;
         EventAuditPage page;
         std::string error;
-        assert(reopened.Query(principal, access, filter, page, error));
-        assert(page.records.size() == 2);
-        assert(page.records[0].cursor == 2);
-        assert(page.records[0].subject.empty());
-        assert(page.records[0].source.empty());
-        assert(page.records[0].reason == "redacted by event classification policy");
-        assert(page.records[1].cursor == 3);
-        assert(page.nextCursor == 3);
+        CHECK(reopened.Query(principal, access, filter, page, error));
+        CHECK(page.records.size() == 2);
+        CHECK(page.records[0].cursor == 2);
+        CHECK(page.records[0].subject.empty());
+        CHECK(page.records[0].source.empty());
+        CHECK(page.records[0].reason == "redacted by event classification policy");
+        CHECK(page.records[1].cursor == 3);
+        CHECK(page.nextCursor == 3);
 
         EventPrincipal globalPrincipal;
         globalPrincipal.subject = "audit-admin";
         EventAuditFilter restrictedFilter;
         restrictedFilter.eventType = "restricted.audit";
-        assert(reopened.Query(globalPrincipal, access, restrictedFilter, page, error));
-        assert(page.records.size() == 1 && page.records.front().cursor == 4);
-        assert(page.records.front().tenantId.empty());
-        assert(page.records.front().workspaceId.empty());
-        assert(page.records.front().channel.empty());
+        CHECK(reopened.Query(globalPrincipal, access, restrictedFilter, page, error));
+        CHECK(page.records.size() == 1 && page.records.front().cursor == 4);
+        CHECK(page.records.front().tenantId.empty());
+        CHECK(page.records.front().workspaceId.empty());
+        CHECK(page.records.front().channel.empty());
 
         EventAuditFilter crossTenant;
         crossTenant.tenantId = "tenant-b";
-        assert(!reopened.Query(principal, access, crossTenant, page, error));
+        CHECK(!reopened.Query(principal, access, crossTenant, page, error));
 
         filter = {};
         filter.eventType = "scene.exported";
-        assert(reopened.Query(principal, access, filter, page, error));
-        assert(page.records.size() == 1 && page.records.front().eventId == EventId{103});
+        CHECK(reopened.Query(principal, access, filter, page, error));
+        CHECK(page.records.size() == 1 && page.records.front().eventId == EventId{103});
 
         access.denyReplay = true;
-        assert(reopened.Query(principal, access, {}, page, error));
-        assert(page.records.empty());
+        CHECK(reopened.Query(principal, access, {}, page, error));
+        CHECK(page.records.empty());
         access.denyReplay = false;
 
         access.denyDelete = true;
-        assert(!reopened.PurgeExpired(globalPrincipal, access,
+        CHECK(!reopened.PurgeExpired(globalPrincipal, access,
             std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
         access.denyDelete = false;
-        assert(!reopened.PurgeExpired(principal, access,
+        CHECK(!reopened.PurgeExpired(principal, access,
             std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
-        assert(reopened.PurgeExpired(globalPrincipal, access,
+        CHECK(reopened.PurgeExpired(globalPrincipal, access,
             std::chrono::system_clock::now() + std::chrono::hours(24 * 500), error));
-        assert(reopened.Size() == 0);
-        assert(reopened.LastCursor() == 4);
+        CHECK(reopened.Size() == 0);
+        CHECK(reopened.LastCursor() == 4);
     }
     {
         EventAuditStore reopened(options);
-        assert(reopened.Size() == 0);
-        assert(reopened.LastCursor() == 4);
+        CHECK(reopened.Size() == 0);
+        CHECK(reopened.LastCursor() == 4);
         EventAuditRecord next;
         next.eventType = "after.retention";
         next.operation = EventOperation::Manage;
         next.at = std::chrono::system_clock::now();
         reopened.Record(next);
-        assert(reopened.LastCursor() == 5);
+        CHECK(reopened.LastCursor() == 5);
     }
 
-    const auto retentionPath = std::filesystem::temp_directory_path() / "gplatform-event-audit-retention.bin";
+    const auto retentionPath = temporary.path / "event-audit-retention.bin";
     std::filesystem::remove(retentionPath, ec);
     EventAuditStoreOptions retentionOptions;
     retentionOptions.file = retentionPath;
@@ -165,7 +194,7 @@ int main() {
         newest.eventType = "retention.newest";
         newest.at = now;
         store.Record(newest);
-        assert(store.Size() == 2 && store.LastCursor() == 3);
+        CHECK(store.Size() == 2 && store.LastCursor() == 3);
     }
     {
         EventAuditStore reopened(retentionOptions);
@@ -173,12 +202,10 @@ int main() {
         reader.subject = "retention-reader";
         EventAuditPage page;
         std::string error;
-        assert(reopened.Query(reader, access, {}, page, error));
-        assert(page.records.size() == 2);
-        assert(page.records[0].cursor == 1);
-        assert(page.records[1].cursor == 3);
-        assert(reopened.LastCursor() == 3);
+        CHECK(reopened.Query(reader, access, {}, page, error));
+        CHECK(page.records.size() == 2);
+        CHECK(page.records[0].cursor == 1);
+        CHECK(page.records[1].cursor == 3);
+        CHECK(reopened.LastCursor() == 3);
     }
-    std::filesystem::remove(retentionPath, ec);
-    std::filesystem::remove(path, ec);
 }
