@@ -122,11 +122,24 @@ void VerifyCommittedCorruptionIsNeverTailRepaired(
 int main() {
     TemporaryDirectory temporary;
 
-    // Each offset targets a distinct committed-header integrity field:
-    // magic (0), format version (4), sequence (12), and checksum (20).
-    VerifyCommittedCorruptionIsNeverTailRepaired(temporary.path, "magic", 0);
-    VerifyCommittedCorruptionIsNeverTailRepaired(temporary.path, "version", 4);
-    VerifyCommittedCorruptionIsNeverTailRepaired(temporary.path, "sequence", 12);
-    VerifyCommittedCorruptionIsNeverTailRepaired(temporary.path, "checksum", 20);
+    // Exercise every byte of the committed integrity fields. Length fields
+    // (offsets 6-11) are deliberately excluded: without a header checksum,
+    // corrupting a length can be indistinguishable from a genuinely torn tail.
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+        VerifyCommittedCorruptionIsNeverTailRepaired(
+            temporary.path, "magic-" + std::to_string(offset), offset);
+    }
+    for (std::size_t offset = 4; offset < 6; ++offset) {
+        VerifyCommittedCorruptionIsNeverTailRepaired(
+            temporary.path, "version-" + std::to_string(offset), offset);
+    }
+    for (std::size_t offset = 12; offset < 20; ++offset) {
+        VerifyCommittedCorruptionIsNeverTailRepaired(
+            temporary.path, "sequence-" + std::to_string(offset), offset);
+    }
+    for (std::size_t offset = 20; offset < 24; ++offset) {
+        VerifyCommittedCorruptionIsNeverTailRepaired(
+            temporary.path, "checksum-" + std::to_string(offset), offset);
+    }
     return 0;
 }
