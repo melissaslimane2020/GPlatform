@@ -18,12 +18,13 @@ file(READ "${GPLATFORM_AUDIO_DSP_HEADER}" _dsp)
 file(READ "${GPLATFORM_AUDIO_DIAGNOSTICS_SOURCE}" _diagnostics)
 file(READ "${GPLATFORM_AUDIO_COMMAND_QUEUE_HEADER}" _queue)
 
-function(extract_block source begin_marker end_marker output_name)
-    string(FIND "${source}" "${begin_marker}" _begin)
+function(extract_block source_variable begin_marker end_marker output_name)
+    set(_source "${${source_variable}}")
+    string(FIND "${_source}" "${begin_marker}" _begin)
     if(_begin LESS 0)
         message(FATAL_ERROR "Realtime callback marker not found: ${begin_marker}")
     endif()
-    string(SUBSTRING "${source}" ${_begin} -1 _tail)
+    string(SUBSTRING "${_source}" ${_begin} -1 _tail)
     string(FIND "${_tail}" "${end_marker}" _end)
     if(_end LESS 0)
         message(FATAL_ERROR "Realtime callback end marker not found: ${end_marker}")
@@ -32,24 +33,25 @@ function(extract_block source begin_marker end_marker output_name)
     set(${output_name} "${_block}" PARENT_SCOPE)
 endfunction()
 
-function(check_realtime_callback callback_name callback_body)
-    if(NOT "${callback_body}" MATCHES "noexcept")
+function(check_realtime_callback callback_name callback_body_variable)
+    set(_callback_body "${${callback_body_variable}}")
+    if(NOT _callback_body MATCHES "noexcept")
         message(FATAL_ERROR "${callback_name} must be noexcept.")
     endif()
-    if("${callback_body}" MATCHES "(^|[^A-Za-z0-9_])(while|try|throw|new|delete|malloc|calloc|realloc|free|fopen|fread|fwrite|open|read|write|fseek|printf|fprintf)([^A-Za-z0-9_]|$)|std::(mutex|scoped_lock|unique_lock|lock_guard|condition_variable|semaphore|string|vector|map|unordered_map|function|shared_ptr|unique_ptr|make_unique|make_shared|filesystem|fstream|ifstream|ofstream)|thread_local|pthread_setname_np|pthread_mutex|pthread_cond_wait|ATrace_|OutputDebugString|__android_log_print|ma_log_post|CreateFile|ReadFile|WriteFile|ma_decoder_init_file|ma_sound_init_from_file|(sleep|yield|wait)[ \t]*\\(|WaitForSingleObject|sem_wait)")
+    if(_callback_body MATCHES "(^|[^A-Za-z0-9_])(while|try|throw|new|delete|malloc|calloc|realloc|free|fopen|fread|fwrite|open|read|write|fseek|printf|fprintf)([^A-Za-z0-9_]|$)|std::(mutex|scoped_lock|unique_lock|lock_guard|condition_variable|semaphore|string|vector|map|unordered_map|function|shared_ptr|unique_ptr|make_unique|make_shared|filesystem|fstream|ifstream|ofstream)|thread_local|pthread_setname_np|pthread_mutex|pthread_cond_wait|ATrace_|OutputDebugString|__android_log_print|ma_log_post|CreateFile|ReadFile|WriteFile|ma_decoder_init_file|ma_sound_init_from_file|(sleep|yield|wait)[ \t]*\\(|WaitForSingleObject|sem_wait)")
         message(FATAL_ERROR "${callback_name} contains a forbidden real-time operation.")
     endif()
 endfunction()
 
-extract_block("${_engine}" "static void AudioTimelineSourceProcess" "static const ma_node_vtable gAudioTimelineSourceVtable" _timeline_callback)
-extract_block("${_engine}" "static void AudioBusDspProcess" "static_assert(noexcept(AudioTimelineSourceProcess" _dsp_callback)
-extract_block("${_engine}" "static void AudioEngineOutputDataCallback" "static void AudioEngineOutputNotificationCallback" _device_callback)
-extract_block("${_engine}" "static void AudioEngineOutputNotificationCallback" "// The mixer graph" _notification_callback)
+extract_block(_engine "static void AudioTimelineSourceProcess" "static const ma_node_vtable gAudioTimelineSourceVtable" _timeline_callback)
+extract_block(_engine "static void AudioBusDspProcess" "static_assert(noexcept(AudioTimelineSourceProcess" _dsp_callback)
+extract_block(_engine "static void AudioEngineOutputDataCallback" "static void AudioEngineOutputNotificationCallback" _device_callback)
+extract_block(_engine "static void AudioEngineOutputNotificationCallback" "// The mixer graph" _notification_callback)
 
-check_realtime_callback("AudioTimelineSourceProcess" "${_timeline_callback}")
-check_realtime_callback("AudioBusDspProcess" "${_dsp_callback}")
-check_realtime_callback("AudioEngineOutputDataCallback" "${_device_callback}")
-check_realtime_callback("AudioEngineOutputNotificationCallback" "${_notification_callback}")
+check_realtime_callback("AudioTimelineSourceProcess" _timeline_callback)
+check_realtime_callback("AudioBusDspProcess" _dsp_callback)
+check_realtime_callback("AudioEngineOutputDataCallback" _device_callback)
+check_realtime_callback("AudioEngineOutputNotificationCallback" _notification_callback)
 
 # These helpers are called transitively from the callback graph. Their work
 # must remain bounded even when producers contend or the DSP peak deque is full.
@@ -86,7 +88,7 @@ if(NOT "${_dsp}" MATCHES "MaxEffects = 8" OR NOT "${_dsp}" MATCHES "MaxChannels 
     message(FATAL_ERROR "Audio DSP hard effect/channel limits are missing.")
 endif()
 
-extract_block("${_engine}" "bool AudioEngine::WriteTimelinePcmFrames" "AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats" _timeline_writer)
+extract_block(_engine "bool AudioEngine::WriteTimelinePcmFrames" "AudioPcmBufferStats AudioEngine::GetTimelinePcmBufferStats" _timeline_writer)
 if("${_timeline_writer}" MATCHES "scoped_lock|lock_guard|unique_lock|std::mutex|while[ \\t\\r\\n]*\\(|yield[ \\t]*\\(")
     message(FATAL_ERROR "Timeline PCM producer must not lock, wait, or retry without a bound.")
 endif()
@@ -100,12 +102,12 @@ endif()
 # Callback user-context lifetime is guarded by one packed admission/count state.
 # A separate reader counter can report zero just before a newly-starting callback
 # increments it, allowing the control thread to reclaim the old context too early.
-extract_block("${_engine}" "static void AudioTimelineSourceProcess" "static const ma_node_vtable gAudioTimelineSourceVtable" _timeline_lifetime_callback)
-extract_block("${_engine}" "static bool TryEnterTimelineSourceCallback" "static void AudioTimelineSourceProcess" _timeline_admission)
-extract_block("${_engine}" "static void CloseTimelineSourceCallbacks" "static void OpenTimelineSourceCallbacks" _timeline_close)
-extract_block("${_engine}" "static void OpenTimelineSourceCallbacks" "static void AudioTimelineSourceProcess" _timeline_open)
-extract_block("${_engine}" "bool AudioEngine::SetTimelinePcmCallback" "bool AudioEngine::WriteTimelinePcmFrames" _timeline_callback_replacement)
-extract_block("${_engine}" "void Shutdown() noexcept {" "~AudioEngineState()" _engine_shutdown_lifetime)
+extract_block(_engine "static void AudioTimelineSourceProcess" "static const ma_node_vtable gAudioTimelineSourceVtable" _timeline_lifetime_callback)
+extract_block(_engine "static bool TryEnterTimelineSourceCallback" "static void AudioTimelineSourceProcess" _timeline_admission)
+extract_block(_engine "static void CloseTimelineSourceCallbacks" "static void OpenTimelineSourceCallbacks" _timeline_close)
+extract_block(_engine "static void OpenTimelineSourceCallbacks" "static void AudioTimelineSourceProcess" _timeline_open)
+extract_block(_engine "bool AudioEngine::SetTimelinePcmCallback" "bool AudioEngine::WriteTimelinePcmFrames" _timeline_callback_replacement)
+extract_block(_engine "void Shutdown() noexcept {" "~AudioEngineState()" _engine_shutdown_lifetime)
 
 if(NOT "${_timeline_lifetime_callback}" MATCHES "TryEnterTimelineSourceCallback" OR
         NOT "${_timeline_lifetime_callback}" MATCHES "LeaveTimelineSourceCallback" OR
@@ -145,7 +147,7 @@ if(_shutdown_gate_position LESS 0 OR _shutdown_device_position LESS 0 OR
     message(FATAL_ERROR "Engine shutdown does not close callback admission, stop/join the device, then uninitialize the graph node.")
 endif()
 
-extract_block("${_engine}" "bool AudioEngine::Initialize" "void AudioEngine::Shutdown" _engine_initialize_lifetime)
+extract_block(_engine "bool AudioEngine::Initialize" "void AudioEngine::Shutdown" _engine_initialize_lifetime)
 if(NOT "${_engine_initialize_lifetime}" MATCHES "lifecycleMutex" OR
         NOT "${_engine_initialize_lifetime}" MATCHES "m_state->mutex")
     message(FATAL_ERROR "Audio initialization is not serialized against concurrent shutdown/reinitialization.")
