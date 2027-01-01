@@ -7,6 +7,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <stdexcept>
 #include <vector>
 
 using namespace GPlatform::Events;
