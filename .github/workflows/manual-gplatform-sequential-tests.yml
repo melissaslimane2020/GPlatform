@@ -89,7 +89,14 @@ jobs:
           $vsEnvironment = @(& cmd.exe /d /s /c "call `"$vsDevCmd`" -no_logo -arch=x64 -host_arch=x64 && set")
           if ($LASTEXITCODE -ne 0) { throw "VsDevCmd.bat failed to initialize the x64 Windows SDK environment." }
           foreach ($entry in $vsEnvironment) {
-            if ([string]$entry -match '^([^=][^=]*)=(.*)
+            $separator = ([string]$entry).IndexOf('=')
+            if ($separator -gt 0) {
+              $key = ([string]$entry).Substring(0, $separator)
+              $value = ([string]$entry).Substring($separator + 1)
+              "$key=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          $configuration = Get-Content "vcpkg-configuration.json" -Raw | ConvertFrom-Json
           $baseline = $configuration.'default-registry'.baseline
           if ($baseline -notmatch '^[0-9a-fA-F]{40}$') { throw "Invalid pinned vcpkg baseline: '$baseline'." }
           $root = Join-Path $env:RUNNER_TEMP "gplatform-vcpkg-tests"
