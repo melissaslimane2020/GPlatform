@@ -107,11 +107,24 @@ int main() {
     constexpr std::size_t typeOffset = headerBytes;
     constexpr std::size_t payloadOffset = headerBytes + 4; // "Data"
 
-    // Independently corrupt the stored CRC, the record type, and the payload.
-    // Each mutation must be rejected rather than silently replayed or repaired.
-    VerifyChecksumCorruptionIsRejected(temporary.path, "stored-crc", checksumOffset);
-    VerifyChecksumCorruptionIsRejected(temporary.path, "record-type", typeOffset);
-    VerifyChecksumCorruptionIsRejected(temporary.path, "record-payload", payloadOffset);
+    // Exercise every byte of the stored CRC, event type, and payload.
+    // A one-bit mutation at any position must be rejected rather than silently
+    // replayed or treated as a repairable incomplete tail.
+    for (std::size_t byte = 0; byte < 4; ++byte) {
+        VerifyChecksumCorruptionIsRejected(
+            temporary.path, "stored-crc-" + std::to_string(byte),
+            checksumOffset + byte);
+    }
+    for (std::size_t byte = 0; byte < 4; ++byte) {
+        VerifyChecksumCorruptionIsRejected(
+            temporary.path, "record-type-" + std::to_string(byte),
+            typeOffset + byte);
+    }
+    for (std::size_t byte = 0; byte < 5; ++byte) {
+        VerifyChecksumCorruptionIsRejected(
+            temporary.path, "record-payload-" + std::to_string(byte),
+            payloadOffset + byte);
+    }
 
     return 0;
 }
