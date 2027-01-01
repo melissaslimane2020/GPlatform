@@ -63,6 +63,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalStorageMetricsLifecycleTests
         EventJournalStorageMetricsFailedAppendIsolationTests
         EventJournalStorageMetricsUncertainAppendTests
+        EventJournalStorageMetricsModificationTimeTests
         EventJournalReplayPostOpenCorruptionTests
         EventJournalReplayPostOpenTailTruncationTests
         EventJournalReplayPostOpenHeaderValidationTests
