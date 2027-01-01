@@ -175,7 +175,20 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
  if(type.empty()||type.size()>std::numeric_limits<std::uint16_t>::max()||payload.size()>MaxRecordPayloadBytes)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  if(!healthy_||lastSequence_==std::numeric_limits<std::uint64_t>::max())return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
  if(faultInjector_){try{if(faultInjector_(JournalFaultPoint::BeforeWrite))return lastAppendStatus_=JournalAppendStatus::NotCommitted;}catch(...){return lastAppendStatus_=JournalAppendStatus::NotCommitted;}}
- std::error_code ec;const bool existed=std::filesystem::exists(file_);const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ std::error_code ec;
+ const auto pathStatus=std::filesystem::status(file_,ec);
+ if(!ec&&std::filesystem::exists(pathStatus)&&!std::filesystem::is_regular_file(pathStatus)){
+  // A directory or other non-regular object is not a journal backing file.
+  // Reject it before querying its size: some platforms report a directory
+  // size as zero, which must not be confused with a lost/truncated journal.
+  return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ }
+ if(ec&&ec!=std::errc::no_such_file_or_directory)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ ec.clear();
+ const bool existed=std::filesystem::exists(file_,ec);
+ if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
+ const auto oldSize=existed?std::filesystem::file_size(file_,ec):0;
+ if(ec)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
   // Never append a new sequence into a backing file that disappeared or was
   // externally truncated after this instance committed earlier records.
   // Doing so would report success while producing a non-contiguous journal
