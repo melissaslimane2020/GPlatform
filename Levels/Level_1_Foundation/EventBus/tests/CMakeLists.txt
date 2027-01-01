@@ -30,6 +30,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalReplayConcurrentAppendBarrierTests
         EventJournalConcurrentAppendStressTests
         EventJournalConcurrentAppendFailureIsolationTests
+        EventJournalConcurrentUncertainAppendBarrierTests
         EventJournalFaultInjectorExceptionTests
         EventJournalProcessLockOwnershipTests
         EventJournalReplayVisitorExceptionTests
