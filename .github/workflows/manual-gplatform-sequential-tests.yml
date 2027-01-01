@@ -221,6 +221,7 @@ jobs:
           }
           $results = [System.Collections.Generic.List[object]]::new()
           $index = 0
+          $packagePrerequisitesBuilt = $false
           foreach ($test in $tests) {
             $index++
             $name = [string]$test.name
@@ -229,11 +230,30 @@ jobs:
             $safeName = $name -replace '[^A-Za-z0-9_.-]', '_'
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
-            # Resolve the actual CMake owner target. CTest script-based package
-            # checks have no executable command, so their product libraries must
-            # be built explicitly before the install/consumer script runs.
+            # Root Engine, Runtime, Foundation SDK, and Configuration package tests
+            # invoke cmake --install on the complete root build tree. That install
+            # script references installable targets across Levels, so building only
+            # the named facade target leaves valid install inputs absent. Build the
+            # configured tree once, immediately before the first such package test.
             $testOutput = @()
             $code = 0
+            $rootPackageTests = @(
+              'GPlatformConfigurationInstalledPackageConsumer',
+              'GPlatform.FoundationSDK.InstallConsume',
+              'engine_installed_package_consumer',
+              'GPlatform.RuntimePackageConsumer'
+            )
+            if (-not $packagePrerequisitesBuilt -and $name -in $rootPackageTests) {
+              $packageBuildOutput = @(& cmake --build $build --config '${{ inputs.configuration }}' --parallel 2 --verbose 2>&1)
+              $packageBuildCode = $LASTEXITCODE
+              if ($packageBuildCode -ne 0) {
+                $testOutput = @("ROOT PACKAGE PREREQUISITE BUILD FAILED: exit=$packageBuildCode") + $packageBuildOutput
+                $code = $packageBuildCode
+              } else {
+                $packagePrerequisitesBuilt = $true
+                $testOutput = @("ROOT PACKAGE PREREQUISITE BUILD SUCCEEDED: all installable project targets are available.")
+              }
+            }
             $commandPath = if ($test.command -and $test.command.Count -gt 0) { [string]$test.command[0] } else { "" }
             $targetName = $name
             $targetName = $targetName -replace '^GPlatformConfigurationInstalledPackageConsumer$', 'GPlatformConfiguration'
@@ -247,9 +267,12 @@ jobs:
             if ($targetName -eq $name -and $name.Contains('.')) { $targetName = $name.Substring($name.LastIndexOf('.') + 1) }
             $requiresTargetBuild = ($commandPath.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase) -and
                 -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) -or
-                ($name -in @('GPlatformConfigurationInstalledPackageConsumer', 'GPlatform.FoundationSDK.InstallConsume',
-                    'GPlatform.RuntimePackageConsumer', 'GPlatform.MemoryPackageInstall', 'engine_installed_package_consumer'))
-            if ($requiresTargetBuild) {
+                ($name -in @('GPlatform.Events.TransactionalConsumerTests',
+                    'GPlatformDiagnosticsPackagingTests', 'GPlatform.FoundationSDK.Consumer',
+                    'GPlatform.AssetCooking.PackageExtraction', 'GPlatformConfigurationInstalledPackageConsumer',
+                    'GPlatform.FoundationSDK.InstallConsume', 'GPlatform.RuntimePackageConsumer',
+                    'GPlatform.MemoryPackageInstall', 'engine_installed_package_consumer'))
+            if ($code -eq 0 -and $requiresTargetBuild) {
               $targetBuildOutput = @(& cmake --build $build --config '${{ inputs.configuration }}' --target $targetName --parallel 2 --verbose 2>&1)
               $targetBuildCode = $LASTEXITCODE
               if ($targetBuildCode -ne 0) {
