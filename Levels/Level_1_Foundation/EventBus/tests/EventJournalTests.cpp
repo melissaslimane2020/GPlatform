@@ -60,6 +60,43 @@ int main(int argc,char** argv){
   assert(journal.AppendDetailed("NotWritten",{})==JournalAppendStatus::NotCommitted);
   assert(journal.LastSequence()==0);}
  std::filesystem::remove(beforePath,ec);
+
+ // The caller's sequence output is published only after a durable commit.
+ // A rejected pre-write attempt must leave both the output and journal
+ // sequence untouched, while a subsequent successful append uses sequence 1.
+ const auto sequenceContractPath=std::filesystem::temp_directory_path()/"gplatform-event-journal-sequence-contract.bin";
+ std::filesystem::remove(sequenceContractPath,ec);
+ {
+  bool rejectBeforeWrite=true;
+  EventJournal journal(sequenceContractPath,[&](JournalFaultPoint point){
+   return rejectBeforeWrite&&point==JournalFaultPoint::BeforeWrite;
+  });
+  std::uint64_t publishedSequence=77;
+  assert(journal.AppendDetailed("Rejected",{},&publishedSequence)==JournalAppendStatus::NotCommitted);
+  assert(journal.LastAppendStatus()==JournalAppendStatus::NotCommitted);
+  assert(journal.LastSequence()==0);
+  assert(publishedSequence==77);
+  rejectBeforeWrite=false;
+  assert(journal.AppendDetailed("Committed",{},&publishedSequence)==JournalAppendStatus::Committed);
+  assert(journal.LastAppendStatus()==JournalAppendStatus::Committed);
+  assert(journal.LastSequence()==1);
+  assert(publishedSequence==1);
+ }
+ {
+  EventJournal recovered(sequenceContractPath);
+  assert(recovered.LastSequence()==1);
+  std::string error;
+  std::size_t replayed=0;
+  assert(recovered.Replay([&](const JournalRecord& record){
+   assert(record.sequence==1);
+   assert(record.type=="Committed");
+   ++replayed;
+   return true;
+  },error));
+  assert(replayed==1);
+ }
+ std::filesystem::remove(sequenceContractPath,ec);
+
  // Only an incomplete tail is repairable, and repair always preserves a backup.
  const auto tailPath=std::filesystem::temp_directory_path()/"gplatform-event-journal-tail.bin";
  std::filesystem::remove(tailPath,ec);
