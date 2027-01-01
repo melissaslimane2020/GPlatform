@@ -206,6 +206,8 @@ jobs:
           foreach ($test in $tests) {
             $index++
             $name = [string]$test.name
+            $ctestIndex = [Array]::IndexOf($allTests, $test) + 1
+            if ($ctestIndex -lt 1) { throw "Could not map selected test '$name' to its original CTest inventory index." }
             $safeName = $name -replace '[^A-Za-z0-9_.-]', '_'
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
@@ -232,7 +234,7 @@ jobs:
             if ($code -eq 0) {
               # Use the one-based CTest inventory index so duplicate test names
               # cannot cause multiple entries to run for a single report row.
-              $testOutput = @(& ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1)
+              $testOutput = @(& ctest --test-dir $build -C ${{ inputs.configuration }} -I "$ctestIndex,$ctestIndex" --output-on-failure --no-tests=error 2>&1)
               $code = $LASTEXITCODE
             }
             $details = (($testOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
