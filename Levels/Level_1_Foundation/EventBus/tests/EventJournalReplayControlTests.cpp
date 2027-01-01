@@ -79,7 +79,8 @@ int main() {
         assert(journal.LastReplayPeakBufferedBytes() ==
             std::string("Second").size() + 32);
 
-        // An empty visitor is rejected and reports a deterministic error.
+        // An empty visitor is rejected and replaces any stale caller error.
+        error = "stale error";
         assert(!journal.Replay({}, error));
         assert(error == "Replay visitor is empty");
     }
