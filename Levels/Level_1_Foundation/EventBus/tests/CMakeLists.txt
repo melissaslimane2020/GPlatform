@@ -30,6 +30,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalAppendPreflightFailureTests
         EventJournalAppendPostOpenPathTypeChangeTests
         EventJournalAppendPayloadLimitTests
+        EventJournalAppendExternalBackingLossTests
         EventJournalChecksumCorruptionTests
         EventJournalMaintenanceTests
         EventJournalRewritePayloadLimitTests
