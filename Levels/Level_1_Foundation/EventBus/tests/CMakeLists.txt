@@ -20,6 +20,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalAppendTypeBoundaryTests
         EventJournalChecksumCorruptionTests
         EventJournalMaintenanceTests
+        EventJournalRewritePayloadLimitTests
         EventJournalRestoreRecoveryTests
         EventJournalReplayMaintenanceBarrierTests
         EventJournalTailTruncationMatrixTests
