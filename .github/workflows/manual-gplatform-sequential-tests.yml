@@ -157,10 +157,32 @@ jobs:
             $safeName = $name -replace '[^A-Za-z0-9_.-]', '_'
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
-            # Use the one-based CTest inventory index so duplicate test names
-            # cannot cause multiple entries to run for a single report row.
-            $testOutput = @(& ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1)
-            $code = $LASTEXITCODE
+            # A repository-wide build can fail after configuring some targets.
+            # Before reporting a missing CTest executable, retry only that test's
+            # owning target so the report distinguishes a target build failure
+            # from a test execution failure.
+            $testOutput = @()
+            $code = 0
+            $commandPath = if ($test.command -and $test.command.Count -gt 0) { [string]$test.command[0] } else { "" }
+            if ($commandPath.EndsWith(".exe", [StringComparison]::OrdinalIgnoreCase) -and
+                -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) {
+              $targetName = $name.Substring($name.LastIndexOf(".") + 1)
+              $targetBuildOutput = @(& cmake --build "$build" --config ${{ inputs.configuration }} --target $targetName --parallel 2 --verbose 2>&1)
+              $targetBuildCode = $LASTEXITCODE
+              if ($targetBuildCode -ne 0) {
+                $testOutput = @("ON-DEMAND TARGET BUILD FAILED: target=$targetName exit=$targetBuildCode") + $targetBuildOutput
+                $code = $targetBuildCode
+              } elseif (-not (Test-Path -LiteralPath $commandPath -PathType Leaf)) {
+                $testOutput = @("ON-DEMAND TARGET BUILD SUCCEEDED BUT EXECUTABLE IS STILL MISSING: target=$targetName path=$commandPath")
+                $code = 2
+              }
+            }
+            if ($code -eq 0) {
+              # Use the one-based CTest inventory index so duplicate test names
+              # cannot cause multiple entries to run for a single report row.
+              $testOutput = @(& ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1)
+              $code = $LASTEXITCODE
+            }
             $details = (($testOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
             $status = if ($code -eq 0) { "PASSED" } else { "FAILED" }
             $line = "[$index/$($tests.Count)] $status TEST=$name EXIT=$code DETAILS=$details"
