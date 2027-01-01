@@ -175,6 +175,30 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
     add_test(NAME GPlatform.Events.DistributedProcessIntegrationTests COMMAND DistributedProcessIntegrationTests)
 endif()
 
+if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
+    # The POSIX crash tests above cannot exercise Windows process teardown.
+    # Use a child process that exits without C++ destructors to verify that
+    # Windows releases the journal lease and that startup repairs a torn tail.
+    add_executable(EventJournalWindowsCrashRecoveryTests
+        EventJournalWindowsCrashRecoveryTests.cpp)
+    target_link_libraries(EventJournalWindowsCrashRecoveryTests PRIVATE GPlatform::Events)
+    target_compile_features(EventJournalWindowsCrashRecoveryTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(EventJournalWindowsCrashRecoveryTests PRIVATE
+            /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(EventJournalWindowsCrashRecoveryTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    gplatform_events_apply_sanitizer(EventJournalWindowsCrashRecoveryTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsCrashRecoveryTests
+        COMMAND EventJournalWindowsCrashRecoveryTests)
+    set_tests_properties(GPlatform.Events.EventJournalWindowsCrashRecoveryTests PROPERTIES
+        LABELS "events;failure-recovery;process;windows"
+        TIMEOUT 45
+    )
+endif()
+
 # Keep concurrency coverage in the regular suite, while also allowing it to be
 # built alone as a stress profile when the full test suite is disabled.
 if(GPLATFORM_EVENTS_BUILD_TESTS OR GPLATFORM_EVENTS_BUILD_STRESS_TESTS)
