@@ -19,6 +19,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalDeterministicRoundTripPropertyTests
         EventJournalRewriteAppendCyclePropertyTests
         EventJournalBackupContractTests
+        EventJournalBackupRestoreAppendCycleTests
         EventJournalBackupFailureRecoveryTests
         EventJournalBackupAfterRewriteTests
         EventJournalCorruptHeaderTests
