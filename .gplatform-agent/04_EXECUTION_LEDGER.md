@@ -497,3 +497,22 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - C++ compilation and execution of `PeerStateStorePersistenceTests`: NOT RUN.
 - Full Windows/MSVC build and CTest: NOT RUN. No test pass is claimed.
 - No GitHub Actions workflow was run, dispatched, rerun, or triggered.
+
+
+## 2027-01-01 — EventJournal durable sequence-publication regression coverage
+
+### Baseline and scope
+- Re-read the EventBus journal test source and execution ledger from remote `main` before editing.
+- Baseline recorded by the preceding EventBus test work: `78c96d9d5894316fe6573c7958c7753a4b5dea53`.
+- Changed only `Levels/Level_1_Foundation/EventBus/tests/EventJournalTests.cpp` and this ledger.
+
+### Test expansion
+- Added a pre-write fault-injection case that verifies `AppendDetailed` returns `NotCommitted`, leaves the caller-provided sequence output unchanged, and does not advance `LastSequence()`.
+- Then disables the injected failure and verifies a successful append publishes sequence 1, updates `LastAppendStatus()`, and survives reopen/replay with exactly one committed record.
+- The test is part of the existing `EventJournalTests` executable; no CMake registration change was needed.
+
+### Verification limits
+- The updated test source was committed directly to `main`; remote read-back is required to confirm the committed content.
+- EventBus compilation and execution of `EventJournalTests`: NOT RUN in this session. No passing result is claimed.
+- Full Windows/MSVC configure/build and CTest: NOT RUN.
+- No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
