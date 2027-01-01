@@ -206,7 +206,15 @@ bool EventJournal::Replay(const std::function<bool(const JournalRecord&)>& visit
  lastReplayPeakBufferedBytes_.store(0,std::memory_order_relaxed);
  error.clear();
  if(!visitor){error="Replay visitor is empty";return false;}
- std::scoped_lock lock(mutex_);auto scan=Scan(file_,visitor);lastReplayPeakBufferedBytes_.store(scan.peakBufferedBytes,std::memory_order_relaxed);if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}return true;
+ std::scoped_lock lock(mutex_);
+ std::error_code existenceError;
+ const bool fileExists=std::filesystem::exists(file_,existenceError);
+ if(existenceError){error="Unable to inspect journal before replay: "+existenceError.message();return false;}
+ if(!fileExists){error="Journal file disappeared after opening";return false;}
+ auto scan=Scan(file_,visitor);
+ lastReplayPeakBufferedBytes_.store(scan.peakBufferedBytes,std::memory_order_relaxed);
+ if(!scan.valid||scan.incompleteTail){error=scan.error;return false;}
+ return true;
 }
 
 bool EventJournal::Rewrite(const std::vector<JournalRecord>&records,std::string&error){
