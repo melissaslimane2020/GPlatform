@@ -61,12 +61,15 @@ set(_allowed_root_files
     ".github/scripts/gplatform_ai_repair.py"
     ".github/workflows/manual-windows-build-ai-repair.yml"
     ".github/workflows/manual-gplatform-runtime-build.yml"
+    ".github/workflows/manual-gplatform-sequential-tests.yml"
 
     # Repository-wide CMake policy and installed-package templates.
     "cmake/GPlatformAudioConfig.cmake.in"
     "cmake/GPlatformAudioConfig.cmake.in.README.md"
     "cmake/GPlatformRuntimeConfig.cmake.in"
     "cmake/GPlatformRuntimeConfig.cmake.in.README.md"
+    "cmake/PackageWindows.ps1"
+    "cmake/TestWindowsDistribution.ps1"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake"
     "cmake/VerifyDomainPublicInterfaceOwnership.cmake.README.md"
     "cmake/VerifyRepositoryLayout.cmake"
