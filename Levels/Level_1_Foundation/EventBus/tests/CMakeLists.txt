@@ -71,6 +71,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalReplayPostOpenHeaderValidationTests
         EventJournalReplayPostOpenOversizedPayloadTests
         EventJournalReplayPostOpenMissingFileTests
+        EventJournalReplayPostOpenPathTypeChangeTests
         EventJournalReplayEarlyStopTests
         EventAuditStoreTests
         EventDeadLetterStoreTests
