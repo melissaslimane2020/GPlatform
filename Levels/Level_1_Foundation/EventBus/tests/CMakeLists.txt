@@ -218,6 +218,28 @@ if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
         LABELS "events;failure-recovery;process;windows"
         TIMEOUT 60
     )
+
+    # A clean journal must remain byte-for-byte intact after forced owner
+    # termination; recovery must release the process lease without repairing
+    # or creating a tail backup for a file that needs no repair.
+    add_executable(EventJournalWindowsCleanTerminationTests
+        EventJournalWindowsCleanTerminationTests.cpp)
+    target_link_libraries(EventJournalWindowsCleanTerminationTests PRIVATE GPlatform::Events)
+    target_compile_features(EventJournalWindowsCleanTerminationTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(EventJournalWindowsCleanTerminationTests PRIVATE
+            /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(EventJournalWindowsCleanTerminationTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    gplatform_events_apply_sanitizer(EventJournalWindowsCleanTerminationTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsCleanTerminationTests
+        COMMAND EventJournalWindowsCleanTerminationTests)
+    set_tests_properties(GPlatform.Events.EventJournalWindowsCleanTerminationTests PROPERTIES
+        LABELS "events;failure-recovery;process;windows"
+        TIMEOUT 60
+    )
 endif()
 
 # Keep concurrency coverage in the regular suite, while also allowing it to be
