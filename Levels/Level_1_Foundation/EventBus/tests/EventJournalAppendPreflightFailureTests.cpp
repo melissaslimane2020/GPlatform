@@ -34,7 +34,10 @@ int main(){
   assert(journal.AppendDetailed("",payload,&sequence)==JournalAppendStatus::NotCommitted);
   assert(journal.LastAppendStatus()==JournalAppendStatus::NotCommitted);
   assert(journal.LastSequence()==0&&sequence==77);
-  assert(!std::filesystem::exists(journalPath));
+  // EventJournal materializes a valid empty backing file at construction.
+  // A rejected preflight append must leave that file present but byte-empty.
+  assert(std::filesystem::exists(journalPath));
+  assert(std::filesystem::file_size(journalPath)==0);
  }
  {
   EventJournal journal(journalPath,[](JournalFaultPoint point)->bool{
@@ -45,7 +48,9 @@ int main(){
   assert(journal.AppendDetailed("Rejected",payload,&sequence)==JournalAppendStatus::NotCommitted);
   assert(journal.LastAppendStatus()==JournalAppendStatus::NotCommitted);
   assert(journal.LastSequence()==0&&sequence==91);
-  assert(!std::filesystem::exists(journalPath));
+  // A pre-write fault must not append bytes to the initialized empty journal.
+  assert(std::filesystem::exists(journalPath));
+  assert(std::filesystem::file_size(journalPath)==0);
   std::string error;std::size_t visited=0;
   assert(journal.Replay([&](const JournalRecord&){++visited;return true;},error));
   assert(error.empty()&&visited==0);
