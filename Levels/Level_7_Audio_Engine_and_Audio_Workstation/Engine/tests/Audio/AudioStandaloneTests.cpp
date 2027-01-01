@@ -691,6 +691,15 @@ int main()
     acoustic.roomWidth = 0.65f;
     acoustic.highFrequencyDampingHz = 6200.0f;
     assert(engine.SetBusAcousticEnvironment("Effects", acoustic));
+    // Complete the bounded DSP crossfade before publishing another chain.
+    // The engine intentionally rejects overlapping transitions rather than
+    // overwriting a transition descriptor that may still be read by the callback.
+    {
+        std::vector<float> transitionPcm(2048u * 2u);
+        std::uint64_t transitionFramesRead = 0;
+        assert(engine.ReadPcmFrames(transitionPcm.data(), 2048, transitionFramesRead));
+        assert(transitionFramesRead == 2048);
+    }
     AudioAcousticEnvironment loadedAcoustic{};
     assert(engine.GetBusAcousticEnvironment("Effects", loadedAcoustic));
     assert(loadedAcoustic.enabled && std::abs(loadedAcoustic.wet - 0.42f) < 0.001f);
@@ -707,6 +716,12 @@ int main()
     assert(engine.SetBusAcousticEnvironment("Effects", updatedAcoustic));
     assert(engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
     assert(std::abs(roomEffect.wet - 0.6f) < 0.001f);
+    {
+        std::vector<float> transitionPcm(2048u * 2u);
+        std::uint64_t transitionFramesRead = 0;
+        assert(engine.ReadPcmFrames(transitionPcm.data(), 2048, transitionFramesRead));
+        assert(transitionFramesRead == 2048);
+    }
     assert(engine.ResetBusAcousticEnvironment("Effects"));
     assert(engine.GetBusDspEffectCount("Effects") == 0);
     assert(!engine.GetBusDspEffectConfig("Effects", 0, roomEffect));
