@@ -24,6 +24,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalMaintenanceTests
         EventJournalRewritePayloadLimitTests
         EventJournalRestoreRecoveryTests
+        EventJournalRestoreRejectionTests
         EventJournalReplayMaintenanceBarrierTests
         EventJournalTailTruncationMatrixTests
         EventJournalReplayControlTests
