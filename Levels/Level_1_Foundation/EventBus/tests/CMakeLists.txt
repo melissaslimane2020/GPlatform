@@ -16,6 +16,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventDeliveryExecutorShutdownRaceTests
         EventJournalTests
         EventJournalCorruptHeaderTests
+        EventJournalOversizedRecordHeaderTests
         EventJournalChecksumCorruptionTests
         EventJournalMaintenanceTests
         EventJournalRestoreRecoveryTests
