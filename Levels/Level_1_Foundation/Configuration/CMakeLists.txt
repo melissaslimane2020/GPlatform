@@ -76,7 +76,7 @@ configure_package_config_file(cmake/GPlatformConfigurationConfig.cmake.in
     INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GPlatformConfiguration)
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/GPlatformConfigurationVersion.cmake
-    VERSION ${PROJECT_VERSION}
+    VERSION 1.0.0
     COMPATIBILITY SameMajorVersion
 )
 install(TARGETS GPlatformConfiguration EXPORT GPlatformConfigurationTargets
