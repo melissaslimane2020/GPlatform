@@ -134,8 +134,9 @@ jobs:
             $safeName = $name -replace '[^A-Za-z0-9_.-]', '_'
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
-            $pattern = [regex]::Escape($name)
-            & ctest --test-dir $build -C \${{ inputs.configuration }} -R "^$pattern$" --output-on-failure --no-tests=error 2>&1 | Tee-Object -FilePath $log -Append
+            # Use the one-based CTest inventory index so duplicate test names
+            # cannot cause multiple entries to run for a single report row.
+            & ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1 | Tee-Object -FilePath $log -Append
             $code = $LASTEXITCODE
             $status = if ($code -eq 0) { "PASSED" } else { "FAILED" }
             $results.Add([pscustomobject]@{
@@ -157,7 +158,7 @@ jobs:
             Repository = $env:GITHUB_REPOSITORY
             Branch = "main"
             Commit = $env:GITHUB_SHA
-            Configuration = "\${{ inputs.configuration }}"
+            Configuration = "${{ inputs.configuration }}"
             Total = $results.Count
             Passed = $passed
             Failed = $failed
@@ -171,7 +172,7 @@ jobs:
           $markdown.Add("- Repository: $env:GITHUB_REPOSITORY")
           $markdown.Add("- Branch: main")
           $markdown.Add("- Commit: $env:GITHUB_SHA")
-          $markdown.Add("- Configuration: \${{ inputs.configuration }}")
+          $markdown.Add("- Configuration: ${{ inputs.configuration }}")
           $markdown.Add("- Total: $($results.Count)")
           $markdown.Add("- PASSED: $passed")
           $markdown.Add("- FAILED: $failed")
