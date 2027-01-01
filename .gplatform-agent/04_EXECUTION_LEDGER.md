@@ -585,3 +585,27 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - Remote read-back, C++ compilation, and execution of `EventJournalRestoreEmptySnapshotTests`: pending.
 - Full Windows/MSVC configure/build and CTest: NOT RUN. No passing result is claimed.
 - No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
+
+
+## 2027-01-01 — EventJournal empty-snapshot failure-recovery coverage
+
+### Baseline and scope
+- Re-read remote `main`, EventJournal restore/recovery implementation, adjacent restore tests, and EventBus test registration before editing.
+- Added `Levels/Level_1_Foundation/EventBus/tests/EventJournalEmptySnapshotFailureRecoveryTests.cpp`.
+- Registered `EventJournalEmptySnapshotFailureRecoveryTests` in the existing EventBus test CMake list.
+- No production source, workflow, or unrelated test file was changed.
+
+### Test expansion
+- Publishes and preserves an independent zero-byte empty snapshot.
+- Injects an uncertain append after a valid baseline record and verifies subsequent writes remain blocked while the journal instance is unhealthy.
+- Restores the empty snapshot as the explicit recovery operation and verifies the sequence resets to zero and replay returns no records.
+- Appends the first post-recovery record and verifies its sequence restarts at one.
+- Reopens the journal and verifies the post-recovery record remains durable and replayable.
+- Verifies the empty backup remains byte-for-byte unchanged.
+
+### Verification limits
+- Test source commit: `140467bda31db4caaed92863cb12f89a7349d672`.
+- CMake registration commit: `a16b06b836cca613cfd61d80a999a470965bbe7f`.
+- Remote read-back, C++ compilation, and execution of `EventJournalEmptySnapshotFailureRecoveryTests`: pending.
+- Full Windows/MSVC configure/build and CTest: NOT RUN. No passing result is claimed.
+- No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
