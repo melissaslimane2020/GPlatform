@@ -1,6 +1,14 @@
 cmake_minimum_required(VERSION 3.20)
 project(EngineMemoryPackageConsumer LANGUAGES CXX)
 
+# EngineMemory is built with the repository's static MSVC CRT policy.
+# Apply the same policy before creating the external consumer target to avoid
+# LNK2038 RuntimeLibrary mismatches against the installed static library.
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+        CACHE STRING "MSVC runtime matching the EngineMemory package" FORCE)
+endif()
+
 find_package(EngineMemory CONFIG REQUIRED)
 
 set(_public_headers
