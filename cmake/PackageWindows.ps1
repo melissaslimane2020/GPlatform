@@ -3,6 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $BuildDirectory,
 
+    [Parameter(Mandatory = $true)]
+    [string] $RequiredResourceManifest,
+
     [string] $OutputDirectory = ""
 )
 
@@ -58,6 +61,11 @@ if ($LASTEXITCODE -ne 0) { Stop-Package "WiX MSI packaging failed (exit code $LA
 
 & (Join-Path $PSScriptRoot "TestWindowsDistribution.ps1") -DistributionDirectory $output
 if ($LASTEXITCODE -ne 0) { Stop-Package "Distribution validation failed." }
+
+# Destructive installer lifecycle tests are mandatory and must run inside a
+# disposable clean Windows VM. The acceptance script rejects an unmarked host.
+& (Join-Path $PSScriptRoot "TestWindowsAcceptance.ps1") -DistributionDirectory $output -RequiredResourceManifest $RequiredResourceManifest
+if ($LASTEXITCODE -ne 0) { Stop-Package "Clean-VM acceptance tests failed." }
 
 Write-Host "GPlatform distribution validated successfully:"
 Write-Host "  Portable: $portable"
