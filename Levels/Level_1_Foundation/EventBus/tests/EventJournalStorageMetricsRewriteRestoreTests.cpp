@@ -1,6 +1,7 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
-#include <cassert>
+#include <iostream>
+#include <stdexcept>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -9,6 +10,17 @@
 #include <vector>
 
 using namespace GPlatform::Events;
+
+namespace {
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        throw std::runtime_error("EventJournalStorageMetricsRewriteRestoreTests failed at line " +
+            std::to_string(line) + ": " + expression);
+    }
+}
+}
+
+#define CHECK(condition) Check(static_cast<bool>(condition), #condition, __LINE__)
 
 namespace {
 struct TemporaryDirectory {
@@ -41,7 +53,7 @@ void AssertPhysicalMetricsMatch(const EventJournal& journal) {
     std::error_code error;
 
     const auto actualBytes = std::filesystem::file_size(journal.Path(), error);
-    assert(!error);
+    CHECK(!error);
     assert(metrics.fileBytes == actualBytes);
 
     const auto actualModified = std::filesystem::last_write_time(journal.Path(), error);
@@ -75,6 +87,7 @@ void AssertReplay(const EventJournal& journal,
 }
 
 int main() {
+    try {
     TemporaryDirectory temporary;
     const auto journalPath = temporary.path / "rewrite-restore.journal";
     const auto backupPath = temporary.path / "rewrite-restore.backup";
@@ -141,4 +154,8 @@ int main() {
     }
 
     return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
