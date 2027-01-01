@@ -17,6 +17,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalTests
         EventJournalBackupContractTests
         EventJournalBackupFailureRecoveryTests
+        EventJournalBackupAfterRewriteTests
         EventJournalCorruptHeaderTests
         EventJournalOversizedRecordHeaderTests
         EventJournalAppendTypeBoundaryTests
@@ -249,8 +250,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
             -Wall -Wextra -Wpedantic -UNDEBUG)
     endif()
     gplatform_events_apply_sanitizer(EventJournalWindowsFailedRecoveryLockReleaseTests)
-    add_test(NAME GPlatform.Events.EventJournalWindowsFailedRecoveryLockReleaseTests
-        COMMAND EventJournalWindowsFailedRecoveryLockReleaseTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsFailedRecoveryLockReleaseTests COMMAND EventJournalWindowsFailedRecoveryLockReleaseTests)
     set_tests_properties(GPlatform.Events.EventJournalWindowsFailedRecoveryLockReleaseTests PROPERTIES
         LABELS "events;failure-recovery;process;windows"
         TIMEOUT 30
