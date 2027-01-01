@@ -65,6 +65,13 @@ set(_configure_command "${CMAKE_COMMAND}" -S "${_consumer_source}" -B "${_consum
 if(DEFINED GPLATFORM_AUDIO_TEST_GENERATOR AND NOT GPLATFORM_AUDIO_TEST_GENERATOR STREQUAL "")
     list(APPEND _configure_command -G "${GPLATFORM_AUDIO_TEST_GENERATOR}")
 endif()
+# Ninja and NMake are single-configuration generators. Match the Release
+# configuration used to build/install the package so MSVC CRT and iterator
+# debug settings agree between the package and its external consumer.
+if(DEFINED GPLATFORM_AUDIO_TEST_GENERATOR
+        AND NOT GPLATFORM_AUDIO_TEST_GENERATOR MATCHES "^(Visual Studio|Xcode|Ninja Multi-Config)")
+    list(APPEND _configure_command "-DCMAKE_BUILD_TYPE=${GPLATFORM_AUDIO_TEST_CONFIG}")
+endif()
 if(DEFINED GPLATFORM_AUDIO_TEST_GENERATOR_PLATFORM AND NOT GPLATFORM_AUDIO_TEST_GENERATOR_PLATFORM STREQUAL "")
     list(APPEND _configure_command -A "${GPLATFORM_AUDIO_TEST_GENERATOR_PLATFORM}")
 endif()
