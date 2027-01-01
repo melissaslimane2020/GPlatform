@@ -12,9 +12,10 @@ struct EventBusConfig {
  EventQueuePolicy queue{};std::size_t workerCount=1;bool validateSchemas=true;
  std::chrono::milliseconds enqueueTimeout{250};std::size_t historyCapacity=4096;
  bool requireSource=false,requireAuthenticatedProducer=false,requireAuthenticatedSubscribers=false,requireRegisteredSchemas=false;
- // Preserve local publish/subscribe compatibility unless an explicit route is required.
- // Sensitive and distributed events still require explicit scoped route policies.
- bool allowUnregisteredLocalEvents=true;
+ // Local routing is default-deny. Call Router().SetAllowUnregisteredLocal(true)
+ // only for explicitly trusted compatibility scenarios; sensitive and distributed
+ // events always require explicit scoped route policies.
+ bool allowUnregisteredLocalEvents=false;
  bool requirePersistentRoutePolicies=false;
  std::function<bool(EventRouter&,std::string&)> routePolicyBootstrap;
  std::shared_ptr<const EventAccessController> accessController;std::shared_ptr<EventAuditSink> auditSink;
