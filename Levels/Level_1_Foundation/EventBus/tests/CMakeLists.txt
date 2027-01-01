@@ -51,6 +51,7 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         EventJournalConcurrentAppendStressTests
         EventJournalConcurrentAppendFailureIsolationTests
         EventJournalConcurrentBackupAppendTests
+        EventJournalConcurrentBackupPublicationTests
         EventJournalConcurrentUncertainAppendBarrierTests
         EventJournalRewriteConcurrentAppendBarrierTests
         EventJournalFaultInjectorExceptionTests
