@@ -125,7 +125,7 @@ jobs:
 
       - name: Prepare selected-test execution (do not build the full repository)
         id: build
-        if: !cancelled() && steps.vcpkg.outcome == 'success'
+        if: ${{ !cancelled() && steps.vcpkg.outcome == 'success' }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -141,7 +141,7 @@ jobs:
 
       - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
-        if: !cancelled() && steps.vcpkg.outcome == 'success'
+        if: ${{ !cancelled() && steps.vcpkg.outcome == 'success' }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -315,7 +315,7 @@ jobs:
           compression-level: 6
 
       - name: Fail the workflow if any prerequisite or test failed
-        if: !cancelled()
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $failedSteps = @()
