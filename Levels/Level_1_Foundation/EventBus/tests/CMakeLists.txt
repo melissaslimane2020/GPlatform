@@ -140,6 +140,20 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
             TIMEOUT 30
         )
 
+        add_executable(EventJournalFailedRecoveryLockReleaseTests
+            EventJournalFailedRecoveryLockReleaseTests.cpp)
+        target_link_libraries(EventJournalFailedRecoveryLockReleaseTests PRIVATE GPlatform::Events)
+        target_compile_features(EventJournalFailedRecoveryLockReleaseTests PRIVATE cxx_std_20)
+        target_compile_options(EventJournalFailedRecoveryLockReleaseTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+        gplatform_events_apply_sanitizer(EventJournalFailedRecoveryLockReleaseTests)
+        add_test(NAME GPlatform.Events.EventJournalFailedRecoveryLockReleaseTests
+            COMMAND EventJournalFailedRecoveryLockReleaseTests)
+        set_tests_properties(GPlatform.Events.EventJournalFailedRecoveryLockReleaseTests PROPERTIES
+            LABELS "events;failure-recovery;process;posix"
+            TIMEOUT 30
+        )
+
         add_executable(EventJournalCrashOwnerRecoveryTests EventJournalCrashOwnerRecoveryTests.cpp)
         target_link_libraries(EventJournalCrashOwnerRecoveryTests PRIVATE GPlatform::Events)
         target_compile_features(EventJournalCrashOwnerRecoveryTests PRIVATE cxx_std_20)
