@@ -7,52 +7,61 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
 
-$build = (Resolve-Path -LiteralPath $BuildDirectory).Path
+function Stop-Package([string] $Message) {
+    throw "GPlatform packaging failed: $Message"
+}
+
+$buildItem = Get-Item -LiteralPath $BuildDirectory -ErrorAction Stop
+if (-not $buildItem.PSIsContainer) { Stop-Package "BuildDirectory is not a directory." }
+$build = $buildItem.FullName
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $build "distribution"
 }
 $output = [System.IO.Path]::GetFullPath($OutputDirectory)
+if ($output.StartsWith($build.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    # A distribution directory inside the build tree is allowed; only reject
+    # the build root itself to avoid deleting the configured build.
+    if ($output.TrimEnd([IO.Path]::DirectorySeparatorChar) -eq $build.TrimEnd([IO.Path]::DirectorySeparatorChar)) {
+        Stop-Package "OutputDirectory must not equal BuildDirectory."
+    }
+}
 
 $cmake = Get-Command cmake -ErrorAction Stop
 $cpack = Get-Command cpack -ErrorAction Stop
+$dumpbin = Get-Command dumpbin -ErrorAction Stop
+$cpackConfig = Join-Path $build "CPackConfig.cmake"
+$builtExe = Join-Path $build "GPlatform.exe"
+if (-not (Test-Path -LiteralPath $cpackConfig -PathType Leaf)) { Stop-Package "CPackConfig.cmake is missing; configure the build first." }
+if (-not (Test-Path -LiteralPath $builtExe -PathType Leaf)) { Stop-Package "GPlatform.exe is missing from the build root." }
 
 $portable = Join-Path $output "windows-portable"
 $exe = Join-Path $output "windows-exe"
 $msi = Join-Path $output "windows-msi"
-
+# Remove stale deliverables first: a failed new build must never leave old
+# packages that could be mistaken for current successful outputs.
+if (Test-Path -LiteralPath $output) {
+    foreach ($name in @("windows-portable", "windows-exe", "windows-msi")) {
+        $old = Join-Path $output $name
+        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
+    }
+}
 New-Item -ItemType Directory -Force -Path $portable, $exe, $msi | Out-Null
 
-# Stage the portable component directly from the build tree. It is independent
-# of the EXE/MSI installer outputs and contains the executable plus discovered
-# non-system runtime DLL dependencies.
 & $cmake.Source --install $build --config Release --component Portable --prefix $portable
-if ($LASTEXITCODE -ne 0) {
-    throw "Portable staging failed (exit code $LASTEXITCODE)."
-}
-if (-not (Test-Path -LiteralPath (Join-Path $portable "GPlatform.exe") -PathType Leaf)) {
-    throw "Portable staging did not produce windows-portable/GPlatform.exe."
-}
+if ($LASTEXITCODE -ne 0) { Stop-Package "Portable staging failed (exit code $LASTEXITCODE)." }
 
-# Produce the two installer formats into separate output directories. NSIS
-# supplies the EXE installer; WiX supplies the MSI installer. Neither is used
-# as an input to portable staging.
-& $cpack.Source --config (Join-Path $build "CPackConfig.cmake") -G NSIS -C Release -B $exe
-if ($LASTEXITCODE -ne 0) {
-    throw "Windows EXE (NSIS) packaging failed. Install NSIS and retry."
-}
+& $cpack.Source --config $cpackConfig -G NSIS -C Release -B $exe
+if ($LASTEXITCODE -ne 0) { Stop-Package "NSIS EXE packaging failed (exit code $LASTEXITCODE)." }
 
-& $cpack.Source --config (Join-Path $build "CPackConfig.cmake") -G WIX -C Release -B $msi
-if ($LASTEXITCODE -ne 0) {
-    throw "Windows MSI (WiX) packaging failed. Install the supported WiX Toolset and retry."
-}
+& $cpack.Source --config $cpackConfig -G WIX -C Release -B $msi
+if ($LASTEXITCODE -ne 0) { Stop-Package "WiX MSI packaging failed (exit code $LASTEXITCODE)." }
 
-$exeInstaller = Get-ChildItem -LiteralPath $exe -Filter "*.exe" -File | Select-Object -First 1
-$msiInstaller = Get-ChildItem -LiteralPath $msi -Filter "*.msi" -File | Select-Object -First 1
-if ($null -eq $exeInstaller) { throw "No EXE installer was generated." }
-if ($null -eq $msiInstaller) { throw "No MSI installer was generated." }
+& (Join-Path $PSScriptRoot "TestWindowsDistribution.ps1") -DistributionDirectory $output
+if ($LASTEXITCODE -ne 0) { Stop-Package "Distribution validation failed." }
 
-Write-Host "GPlatform distribution outputs:"
+Write-Host "GPlatform distribution validated successfully:"
 Write-Host "  Portable: $portable"
-Write-Host "  EXE:      $($exeInstaller.FullName)"
-Write-Host "  MSI:      $($msiInstaller.FullName)"
+Write-Host "  EXE:      $exe"
+Write-Host "  MSI:      $msi"
