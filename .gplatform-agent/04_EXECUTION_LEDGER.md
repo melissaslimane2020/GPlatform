@@ -516,3 +516,25 @@ Validation: recursive-tree existence checks for corrected source paths and targe
 - EventBus compilation and execution of `EventJournalTests`: NOT RUN in this session. No passing result is claimed.
 - Full Windows/MSVC configure/build and CTest: NOT RUN.
 - No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
+
+
+## 2027-01-01 — EventJournal backup publication contract coverage
+
+### Baseline and scope
+- Re-read remote `main` before editing; baseline head: `425372d7f9bec5a0d53035a4425bf407bb8efbd9`.
+- Added `Levels/Level_1_Foundation/EventBus/tests/EventJournalBackupContractTests.cpp` and registered it in the existing EventBus test CMake list.
+- No production source, workflow, or unrelated test file was changed.
+
+### Test expansion
+- Verifies that backing up a not-yet-created/empty journal publishes a valid empty backup.
+- Verifies that an existing backup destination is not overwritten and its original bytes remain unchanged.
+- Verifies that using the journal itself as the backup destination is rejected.
+- Verifies byte-for-byte backup of a populated journal.
+- Mutates a complete record after opening the journal and verifies that backup validation rejects checksum-corrupt content without publishing a destination.
+- Verifies the source journal remains unchanged by backup attempts.
+
+### Verification limits
+- The test source and CMake registration were committed directly to `main`; both require remote read-back confirmation.
+- C++ compilation and execution of `EventJournalBackupContractTests`: NOT RUN.
+- Full Windows/MSVC configure/build and CTest: NOT RUN. No passing result is claimed.
+- No GitHub Actions workflow was run, dispatched, rerun, cancelled, or triggered.
