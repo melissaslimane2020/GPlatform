@@ -90,10 +90,16 @@ jobs:
           $build = Join-Path $env:RUNNER_TEMP "GPlatform-sequential-test-build"
           "GPLATFORM_TEST_BUILD=$build" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $toolchain = Join-Path $env:VCPKG_ROOT "scripts/buildsystems/vcpkg.cmake"
-          & cmake -S . -B $build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=ON" "-DBUILD_TESTING=ON" "-DGPLATFORM_AUDIO_BUILD_TESTS=ON" "-DGPLATFORM_BUILD_STRESS_TESTS=ON" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=OFF" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1 | Tee-Object "$diag/configure.log"
+          $configureOutput = @(& cmake -S . -B $build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows-static" "-DGPLATFORM_BUILD_TESTS=ON" "-DBUILD_TESTING=ON" "-DGPLATFORM_AUDIO_BUILD_TESTS=ON" "-DGPLATFORM_BUILD_STRESS_TESTS=ON" "-DGPLATFORM_ENABLE_WARNINGS_AS_ERRORS=OFF" "-DCMAKE_VERBOSE_MAKEFILE=ON" 2>&1)
           $code = $LASTEXITCODE
+          $details = (($configureOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
+          "CONFIGURE exit=$code details=$details" | Set-Content "$diag/configure.log"
           "Configure exit code: $code" | Add-Content "$diag/result.txt"
-          if ($code -ne 0) { exit $code }
+          if ($code -ne 0) {
+            "FAILURE STAGE=CONFIGURE EXIT=$code DETAILS=$details" | Set-Content "$diag/failure-configure.txt"
+            Write-Host "FAILURE STAGE=CONFIGURE EXIT=$code DETAILS=$details"
+            exit $code
+          }
 
       - name: Build test executables (no packaging or release)
         id: build
@@ -108,10 +114,16 @@ jobs:
             "Test build could not start: CMakeCache.txt is missing." | Add-Content "$diag/result.txt"
             exit 2
           }
-          & cmake --build "$build" --config ${{ inputs.configuration }} --parallel 2 --verbose 2>&1 | Tee-Object "$diag/build-tests.log"
+          $buildOutput = @(& cmake --build "$build" --config ${{ inputs.configuration }} --parallel 2 --verbose 2>&1)
           $code = $LASTEXITCODE
+          $details = (($buildOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
+          "BUILD exit=$code details=$details" | Set-Content "$diag/build-tests.log"
           "Test build exit code: $code" | Add-Content "$diag/result.txt"
-          if ($code -ne 0) { exit $code }
+          if ($code -ne 0) {
+            "FAILURE STAGE=BUILD EXIT=$code DETAILS=$details" | Set-Content "$diag/failure-build.txt"
+            Write-Host "FAILURE STAGE=BUILD EXIT=$code DETAILS=$details"
+            exit $code
+          }
 
       - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
@@ -147,19 +159,24 @@ jobs:
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
             # Use the one-based CTest inventory index so duplicate test names
             # cannot cause multiple entries to run for a single report row.
-            & ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1 | Tee-Object -FilePath $log -Append
+            $testOutput = @(& ctest --test-dir $build -C ${{ inputs.configuration }} -I "$index,$index" --output-on-failure --no-tests=error 2>&1)
             $code = $LASTEXITCODE
+            $details = (($testOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
             $status = if ($code -eq 0) { "PASSED" } else { "FAILED" }
+            $line = "[$index/$($tests.Count)] $status TEST=$name EXIT=$code DETAILS=$details"
+            $line | Set-Content -LiteralPath $log
+            Write-Host $line
             $results.Add([pscustomobject]@{
               Index = $index
               Name = $name
               Status = $status
               ExitCode = $code
+              Details = $details
               Log = "individual-tests/$([IO.Path]::GetFileName($log))"
             })
-            "[$index/$($tests.Count)] $status $name (exit $code)" | Add-Content "$diag/result.txt"
+            $line | Add-Content "$diag/result.txt"
             if ($code -ne 0) {
-              @("FAILED TEST: $name", "CTest exit code: $code", "Position: $index of $($tests.Count)", "", "Failure output:", (Get-Content -LiteralPath $log -Tail 160 -ErrorAction SilentlyContinue)) | Set-Content (Join-Path $diag ("failure-{0:D4}.txt" -f $index))
+              $line | Set-Content (Join-Path $diag ("failure-{0:D4}.txt" -f $index))
             }
           }
 
@@ -188,17 +205,19 @@ jobs:
           $markdown.Add("- PASSED: $passed")
           $markdown.Add("- FAILED: $failed")
           $markdown.Add("")
-          $markdown.Add("| # | Test | Result | Exit code | Log |")
-          $markdown.Add("|---:|---|---|---:|---|")
+          $markdown.Add("| # | Test | Result | Exit code | Details (single line) | Log |")
+          $markdown.Add("|---:|---|---|---:|---|---|")
           foreach ($result in $results) {
             $safe = $result.Name.Replace("|", "\|")
-            $markdown.Add("| $($result.Index) | $safe | **$($result.Status)** | $($result.ExitCode) | $($result.Log) |")
+            $safeDetails = ([string]$result.Details).Replace("|", "\|")
+            $markdown.Add("| $($result.Index) | $safe | **$($result.Status)** | $($result.ExitCode) | $safeDetails | $($result.Log) |")
           }
           $markdown | Set-Content "$diag/test-report.md" -Encoding utf8
           @("## GPlatform test results", "", "- **Total:** $($results.Count)", "- **PASSED:** $passed", "- **FAILED:** $failed", "", "Every registered test was attempted; failures did not stop subsequent tests.") | Add-Content $env:GITHUB_STEP_SUMMARY
           $results | ForEach-Object {
             $symbol = if ($_.Status -eq "PASSED") { "✅" } else { "❌" }
-            "$symbol **$($_.Status)** — $($_.Name) (exit $($_.ExitCode))" | Add-Content $env:GITHUB_STEP_SUMMARY
+            $summaryDetails = ([string]$_.Details) -replace '\s+', ' '
+            "$symbol $($_.Status) TEST=$($_.Name) EXIT=$($_.ExitCode) DETAILS=$summaryDetails" | Add-Content $env:GITHUB_STEP_SUMMARY
           }
           if ($failed -gt 0) { exit 1 }
           if ($passed -ne $tests.Count) { throw "Test accounting mismatch: expected $($tests.Count), recorded $($results.Count)." }
