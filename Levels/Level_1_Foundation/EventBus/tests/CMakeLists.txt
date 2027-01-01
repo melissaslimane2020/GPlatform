@@ -219,6 +219,27 @@ if(GPLATFORM_EVENTS_BUILD_TESTS AND WIN32)
         TIMEOUT 60
     )
 
+    # A constructor that rejects committed-header corruption must release
+    # its process lease so a corrected journal can be reopened immediately.
+    add_executable(EventJournalWindowsFailedRecoveryLockReleaseTests
+        EventJournalWindowsFailedRecoveryLockReleaseTests.cpp)
+    target_link_libraries(EventJournalWindowsFailedRecoveryLockReleaseTests PRIVATE GPlatform::Events)
+    target_compile_features(EventJournalWindowsFailedRecoveryLockReleaseTests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(EventJournalWindowsFailedRecoveryLockReleaseTests PRIVATE
+            /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+    else()
+        target_compile_options(EventJournalWindowsFailedRecoveryLockReleaseTests PRIVATE
+            -Wall -Wextra -Wpedantic -UNDEBUG)
+    endif()
+    gplatform_events_apply_sanitizer(EventJournalWindowsFailedRecoveryLockReleaseTests)
+    add_test(NAME GPlatform.Events.EventJournalWindowsFailedRecoveryLockReleaseTests
+        COMMAND EventJournalWindowsFailedRecoveryLockReleaseTests)
+    set_tests_properties(GPlatform.Events.EventJournalWindowsFailedRecoveryLockReleaseTests PROPERTIES
+        LABELS "events;failure-recovery;process;windows"
+        TIMEOUT 30
+    )
+
     # A clean journal must remain byte-for-byte intact after forced owner
     # termination; recovery must release the process lease without repairing
     # or creating a tail backup for a file that needs no repair.
