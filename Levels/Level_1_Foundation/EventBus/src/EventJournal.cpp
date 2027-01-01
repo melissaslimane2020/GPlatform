@@ -170,6 +170,17 @@ JournalAppendStatus EventJournal::AppendDetailed(std::string type,std::span<cons
   // Doing so would report success while producing a non-contiguous journal
   // that cannot be reopened. Require explicit recovery/reopen instead.
   if(lastSequence_!=0&&(!existed||oldSize==0)){healthy_=false;return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;}
+ // Detect external truncation, extension, or corruption before appending. A
+ // non-empty file alone is not proof that it still contains this instance's
+ // committed sequence; appending after a damaged suffix would create a journal
+ // that reports success but cannot be reopened or replayed.
+ if(lastSequence_!=0){
+  const auto backing=Scan(file_,{});
+  if(!backing.valid||backing.incompleteTail||backing.lastSequence!=lastSequence_||backing.lastGoodOffset!=oldSize){
+   healthy_=false;
+   return lastAppendStatus_=JournalAppendStatus::DurabilityUncertain;
+  }
+ }
  const auto recordBytes=static_cast<std::uint64_t>(HeaderBytes)+type.size()+payload.size();if(oldSize>MaxFileBytes||recordBytes>MaxFileBytes-oldSize)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
  const auto seq=lastSequence_+1;const auto check=ChecksumInput(seq,type,payload);const auto crc=Crc32(check);
  std::ofstream out(file_,std::ios::binary|std::ios::app);if(!out)return lastAppendStatus_=JournalAppendStatus::NotCommitted;
