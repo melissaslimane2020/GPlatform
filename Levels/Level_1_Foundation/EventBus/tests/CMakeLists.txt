@@ -115,6 +115,17 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
         target_compile_options(DistributedTcpTransportTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
         gplatform_events_apply_sanitizer(DistributedTcpTransportTests)
         add_test(NAME GPlatform.Events.DistributedTcpTransportTests COMMAND DistributedTcpTransportTests)
+
+        add_executable(EventJournalCrossProcessLockTests EventJournalCrossProcessLockTests.cpp)
+        target_link_libraries(EventJournalCrossProcessLockTests PRIVATE GPlatform::Events)
+        target_compile_features(EventJournalCrossProcessLockTests PRIVATE cxx_std_20)
+        target_compile_options(EventJournalCrossProcessLockTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+        gplatform_events_apply_sanitizer(EventJournalCrossProcessLockTests)
+        add_test(NAME GPlatform.Events.EventJournalCrossProcessLockTests COMMAND EventJournalCrossProcessLockTests)
+        set_tests_properties(GPlatform.Events.EventJournalCrossProcessLockTests PROPERTIES
+            LABELS "events;concurrency;failure-recovery"
+            TIMEOUT 30
+        )
     endif()
 
     add_executable(DistributedProcessIntegrationTests DistributedProcessIntegrationTests.cpp)
