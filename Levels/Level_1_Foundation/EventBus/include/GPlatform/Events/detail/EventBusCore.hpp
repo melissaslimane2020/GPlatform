@@ -87,7 +87,7 @@ class EventBusCore {
     pendingTasks(dispatchEngine.pendingTasks),activeDispatches(dispatchEngine.activeDispatches),
     drainMutex(dispatchEngine.drainMutex),shutdownMutex(lifecycleCoordinator.shutdownMutex),drained(dispatchEngine.drained),
     workers(dispatchEngine.workers),workersExited(dispatchEngine.workersExited),configuredWorkers(dispatchEngine.configuredWorkers),
-    retryWorkersMutex(durableDelivery.mutex),retryWorkers(durableDelivery.workers),router(distributedGateway.router){}
+    retryWorkersMutex(durableDelivery.mutex),retryWorkers(durableDelivery.workers),router(distributedGateway.router){router.SetAllowUnregisteredLocal(config.allowUnregisteredLocalEvents);}
  };
 public:
  explicit EventBusCore(EventBusConfig config={}):state_(std::make_shared<State>(std::move(config))){if(!state_->config.Valid())throw std::invalid_argument("Invalid event bus configuration");if(state_->config.requirePersistentRoutePolicies){std::string error;bool ready=false;try{ready=state_->config.routePolicyBootstrap(state_->router,error);}catch(const std::exception&e){error=e.what();}catch(...){error="Route policy bootstrap threw an unknown exception";}if(!ready||!state_->router.PersistenceHealthy())throw std::invalid_argument(error.empty()?"Persistent route policy bootstrap failed or journal is unhealthy":error);}state_->lifecycle=EventBusState::Running;try{for(std::size_t i=0;i<state_->config.workerCount;++i)state_->workers.emplace_back([s=state_]{Worker(s);});}catch(...){state_->stopping=true;state_->queue.Close(false);for(auto&w:state_->workers)if(w.joinable())w.join();throw;}}
