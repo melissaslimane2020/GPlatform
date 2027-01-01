@@ -47,12 +47,19 @@ int main() {
         assert(journal.Append("Third", Bytes("three")));
         assert(journal.LastSequence() == 3);
 
+        // Seed the per-call metric with a successful replay. A later
+        // callback exception must not leave this stale peak visible.
+        std::string error;
+        assert(journal.Replay([](const JournalRecord&) { return true; }, error));
+        assert(error.empty());
+        assert(journal.LastReplayPeakBufferedBytes() > 0);
+
         // Replay does not convert application callback exceptions into a
-        // successful early stop or a journal-corruption result.
+        // successful early stop or a journal-corruption result. The metric
+        // is reset before invoking application code, including when it throws.
         std::size_t visited = 0;
         bool exceptionPropagated = false;
         try {
-            std::string error;
             (void)journal.Replay([&](const JournalRecord& record) {
                 ++visited;
                 assert(record.sequence == 1);
@@ -65,6 +72,7 @@ int main() {
         }
         assert(exceptionPropagated);
         assert(visited == 1);
+        assert(journal.LastReplayPeakBufferedBytes() == 0);
         assert(journal.LastSequence() == 3);
 
         // A callback failure is isolated to that invocation. A fresh replay
