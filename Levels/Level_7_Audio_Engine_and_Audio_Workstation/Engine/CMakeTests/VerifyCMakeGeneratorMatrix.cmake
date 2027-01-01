@@ -35,8 +35,14 @@ if(WIN32)
         list(APPEND _generators "MinGW Makefiles")
     endif()
 
+    # Avoid the parenthesized ProgramFiles(x86) environment-variable name:
+    # CMP0053 treats that legacy reference differently across CMake versions.
+    # ProgramFiles/ProgramW6432 cover the standard 64-bit VS installation path;
+    # find_program still searches PATH and its platform defaults as fallbacks.
     find_program(_vswhere_executable NAMES vswhere
-        PATHS "$ENV{ProgramFiles(x86)}/Microsoft Visual Studio/Installer")
+        PATHS
+            "$ENV{ProgramFiles}/Microsoft Visual Studio/Installer"
+            "$ENV{ProgramW6432}/Microsoft Visual Studio/Installer")
     if(_vswhere_executable)
         execute_process(
             COMMAND "${_vswhere_executable}" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion
