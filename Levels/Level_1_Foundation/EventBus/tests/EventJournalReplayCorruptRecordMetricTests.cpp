@@ -1,6 +1,7 @@
 #include <GPlatform/Events/EventJournal.hpp>
 
-#include <cassert>
+#include <iostream>
+#include <stdexcept>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -35,17 +36,26 @@ std::vector<std::byte> Bytes(std::string_view value) {
     }
     return result;
 }
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        throw std::runtime_error(
+            "EventJournalReplayCorruptRecordMetricTests failed at line " + std::to_string(line) + ": " + expression);
+    }
+}
+#define CHECK(condition) Check(static_cast<bool>(condition), #condition, __LINE__)
+
 }
 
 int main() {
+    try {
     TemporaryDirectory temporary;
     const auto journalPath = temporary.path / "corrupt-metric.journal";
 
     {
         EventJournal journal(journalPath);
-        assert(journal.Append("Short", Bytes("a")));
-        assert(journal.Append("Corrupt", Bytes("payload")));
-        assert(journal.LastSequence() == 2);
+        CHECK(journal.Append("Short", Bytes("a")));
+        CHECK(journal.Append("Corrupt", Bytes("payload")));
+        CHECK(journal.LastSequence() == 2);
     }
 
     // The second record's payload starts after its fixed 24-byte header and
@@ -53,51 +63,55 @@ int main() {
     const auto originalSize = std::filesystem::file_size(journalPath);
     {
         std::fstream file(journalPath, std::ios::binary | std::ios::in | std::ios::out);
-        assert(file.good());
+        CHECK(file.good());
         const auto corruptPayloadOffset = std::streamoff(24 + 5 + 1 + 24 + 7);
         file.seekg(corruptPayloadOffset);
         char value = 0;
         file.read(&value, 1);
-        assert(file.gcount() == 1);
+        CHECK(file.gcount() == 1);
         value = static_cast<char>(value ^ 0x01);
         file.seekp(corruptPayloadOffset);
         file.write(&value, 1);
         file.flush();
-        assert(file.good());
+        CHECK(file.good());
     }
-    assert(std::filesystem::file_size(journalPath) == originalSize);
+    CHECK(std::filesystem::file_size(journalPath) == originalSize);
 
     EventJournal journal(journalPath);
     std::string error;
     std::size_t visited = 0;
-    assert(!journal.Replay([&](const JournalRecord& record) {
+    CHECK(!journal.Replay([&](const JournalRecord& record) {
         ++visited;
-        assert(record.sequence == 1);
-        assert(record.type == "Short");
-        assert(record.payload == Bytes("a"));
+        CHECK(record.sequence == 1);
+        CHECK(record.type == "Short");
+        CHECK(record.payload == Bytes("a"));
         return true;
     }, error));
 
-    assert(error == "Journal checksum mismatch (corruption is not auto-repaired)");
-    assert(visited == 1); // The corrupt record is rejected before visitor delivery.
+    CHECK(error == "Journal checksum mismatch (corruption is not auto-repaired)");
+    CHECK(visited == 1); // The corrupt record is rejected before visitor delivery.
     // The parser still allocated the corrupt record's type and payload before
     // checksum validation, so peak accounting must include those buffers.
-    assert(journal.LastReplayPeakBufferedBytes() == 14);
-    assert(journal.LastSequence() == 2);
-    assert(std::filesystem::file_size(journalPath) == originalSize);
+    CHECK(journal.LastReplayPeakBufferedBytes() == 14);
+    CHECK(journal.LastSequence() == 2);
+    CHECK(std::filesystem::file_size(journalPath) == originalSize);
 
     // Repeating a failed replay must report the same metric, not stale data
     // from a prior successful or partial invocation.
     error.clear();
     visited = 0;
-    assert(!journal.Replay([&](const JournalRecord&) {
+    CHECK(!journal.Replay([&](const JournalRecord&) {
         ++visited;
         return true;
     }, error));
-    assert(error == "Journal checksum mismatch (corruption is not auto-repaired)");
-    assert(visited == 1);
-    assert(journal.LastReplayPeakBufferedBytes() == 14);
-    assert(journal.LastSequence() == 2);
+    CHECK(error == "Journal checksum mismatch (corruption is not auto-repaired)");
+    CHECK(visited == 1);
+    CHECK(journal.LastReplayPeakBufferedBytes() == 14);
+    CHECK(journal.LastSequence() == 2);
 
     return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
 }
