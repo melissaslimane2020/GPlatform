@@ -75,6 +75,33 @@ int main() {
         assert(journal.LastReplayPeakBufferedBytes() == 0);
         assert(journal.LastSequence() == 3);
 
+        // Throw only after a later record has been decoded. Scan has already
+        // accumulated a non-zero internal peak at this point, but Replay must
+        // not publish partial metrics for an invocation that unwinds through
+        // application code.
+        visited = 0;
+        exceptionPropagated = false;
+        try {
+            (void)journal.Replay([&](const JournalRecord& record) {
+                ++visited;
+                assert(record.sequence == visited);
+                if (visited == 1) {
+                    assert(record.type == "First");
+                    return true;
+                }
+                assert(record.type == "Second");
+                throw std::runtime_error("second-record callback failed");
+                return true;
+            }, error);
+        } catch (const std::runtime_error& error) {
+            exceptionPropagated = std::string_view(error.what()) ==
+                "second-record callback failed";
+        }
+        assert(exceptionPropagated);
+        assert(visited == 2);
+        assert(journal.LastReplayPeakBufferedBytes() == 0);
+        assert(journal.LastSequence() == 3);
+
         // A callback failure is isolated to that invocation. A fresh replay
         // can still consume every durable record in order.
         visited = 0;
