@@ -125,7 +125,7 @@ jobs:
 
       - name: Prepare selected-test execution (do not build the full repository)
         id: build
-        if: always() && steps.vcpkg.outcome == 'success'
+        if: !cancelled() && steps.vcpkg.outcome == 'success'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -141,7 +141,7 @@ jobs:
 
       - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
-        if: always() && steps.vcpkg.outcome == 'success'
+        if: !cancelled() && steps.vcpkg.outcome == 'success'
         continue-on-error: true
         shell: pwsh
         run: |
@@ -305,7 +305,7 @@ jobs:
           if ($passed -ne $tests.Count) { throw "Test accounting mismatch: expected $($tests.Count), recorded $($results.Count)." }
           "All $passed selected tests passed." | Add-Content "$diag/result.txt"
       - name: Upload test and failure diagnostics
-        if: always()
+        if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
           name: GPlatform-Sequential-Test-Diagnostics
@@ -315,7 +315,7 @@ jobs:
           compression-level: 6
 
       - name: Fail the workflow if any prerequisite or test failed
-        if: always()
+        if: !cancelled()
         shell: pwsh
         run: |
           $failedSteps = @()
