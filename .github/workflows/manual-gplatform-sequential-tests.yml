@@ -269,9 +269,7 @@ jobs:
                 -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) -or
                 ($name -in @('GPlatform.Events.TransactionalConsumerTests',
                     'GPlatformDiagnosticsPackagingTests', 'GPlatform.FoundationSDK.Consumer',
-                    'GPlatform.AssetCooking.PackageExtraction', 'GPlatformConfigurationInstalledPackageConsumer',
-                    'GPlatform.FoundationSDK.InstallConsume', 'GPlatform.RuntimePackageConsumer',
-                    'GPlatform.MemoryPackageInstall', 'engine_installed_package_consumer'))
+                    'GPlatform.AssetCooking.PackageExtraction', 'GPlatform.MemoryPackageInstall'))
             if ($code -eq 0 -and $requiresTargetBuild) {
               $targetBuildOutput = @(& cmake --build $build --config '${{ inputs.configuration }}' --target $targetName --parallel 2 --verbose 2>&1)
               $targetBuildCode = $LASTEXITCODE
