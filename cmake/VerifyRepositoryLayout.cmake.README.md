@@ -204,14 +204,16 @@ The list must be kept synchronized with the real repository in both directions:
 all approved entries must exist, and every non-Level file must match an approved
 entry. The current implementation explicitly enumerates root governance/build
 files, the seven `.gplatform-agent/` documents, both `.github/scripts/` Python
-scanners, all five `.github/workflows/` definitions, the repository-wide CMake
-verifiers and package templates (including `GPlatformAudioConfig.cmake.in`),
-and `ThirdPartyNotices/miniaudio-LICENSE.txt`. These nested paths are exact
-entries, not directory-wide wildcards. The legal-notice directory is approved
-only for the listed license file. Missing/stale entries and unlisted files are
-both fatal. Package configuration templates, CMake checks, workflow definitions,
-and governance documents must not be accidentally omitted or admitted through
-broad patterns.
+scanners, all eight `.github/workflows/` definitions (including the manual
+sequential-test workflow), the repository-wide CMake verifiers and package
+templates, the Windows packaging/portable-distribution validation scripts
+(`cmake/PackageWindows.ps1` and `cmake/TestWindowsDistribution.ps1`), and
+`ThirdPartyNotices/miniaudio-LICENSE.txt`. These nested paths are exact entries,
+not directory-wide wildcards. The legal-notice directory is approved only for
+the listed license file. Missing/stale entries and unlisted files are both
+fatal. Package configuration templates, CMake checks, packaging scripts,
+workflow definitions, and governance documents must not be accidentally
+omitted or admitted through broad patterns.
 
 A policy change should include:
 - The path being added or removed.
