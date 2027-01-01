@@ -62,11 +62,11 @@ target_link_libraries(GPlatform PRIVATE
 set_target_properties(GPlatform PROPERTIES OUTPUT_NAME "GPlatform")
 install(TARGETS GPlatform
     RUNTIME_DEPENDENCY_SET GPlatformPortableRuntimeDependencies
-    RUNTIME DESTINATION "GPlatform"
+    RUNTIME DESTINATION "."
     COMPONENT Portable
 )
 install(RUNTIME_DEPENDENCY_SET GPlatformPortableRuntimeDependencies
-    DESTINATION "GPlatform"
+    DESTINATION "."
     COMPONENT Portable
     PRE_EXCLUDE_REGEXES
         "api-ms-.*"
