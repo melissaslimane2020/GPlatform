@@ -42,6 +42,7 @@ std::vector<std::byte> Bytes(std::string_view value) {
 int RunContender(const std::filesystem::path& journalPath) {
     try {
         EventJournal competing(journalPath);
+        (void)competing;
         return 10; // A second process must not acquire the active journal lease.
     } catch (const std::runtime_error&) {
         return 0; // Expected: CreateFileW cannot obtain an exclusive share handle.
