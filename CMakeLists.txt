@@ -377,3 +377,19 @@ option(GPLATFORM_BUILD_BENCHMARKS "Build opt-in performance benchmark executable
 if(GPLATFORM_BUILD_BENCHMARKS)
     add_subdirectory(Levels/Level_3_3D_World_and_Scenes/WorldPersistence/benchmarks)
 endif()
+
+# Windows distribution metadata. The package generators are invoked explicitly
+# by cmake/PackageWindows.ps1 so EXE, MSI, and portable outputs stay separate.
+set(CPACK_PACKAGE_NAME "GPlatform")
+set(CPACK_PACKAGE_VENDOR "GPlatform")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME "GPlatform-${PROJECT_VERSION}-win64")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "GPlatform")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "GPlatform Windows Game Studio")
+set(CPACK_PACKAGE_CONTACT "GPlatform")
+set(CPACK_MONOLITHIC_INSTALL ON)
+set(CPACK_NSIS_DISPLAY_NAME "GPlatform")
+set(CPACK_NSIS_PACKAGE_NAME "GPlatform")
+set(CPACK_WIX_PRODUCT_NAME "GPlatform")
+set(CPACK_WIX_UPGRADE_GUID "6C66A02E-5B1A-4B4B-8C4D-3F8A6C6A70A1")
+include(CPack)
