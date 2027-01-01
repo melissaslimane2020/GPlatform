@@ -150,6 +150,17 @@ if(GPLATFORM_EVENTS_BUILD_TESTS)
             LABELS "events;concurrency;failure-recovery;process"
             TIMEOUT 30
         )
+        add_executable(EventJournalCrashTailRecoveryTests EventJournalCrashTailRecoveryTests.cpp)
+        target_link_libraries(EventJournalCrashTailRecoveryTests PRIVATE GPlatform::Events)
+        target_compile_features(EventJournalCrashTailRecoveryTests PRIVATE cxx_std_20)
+        target_compile_options(EventJournalCrashTailRecoveryTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+        gplatform_events_apply_sanitizer(EventJournalCrashTailRecoveryTests)
+        add_test(NAME GPlatform.Events.EventJournalCrashTailRecoveryTests COMMAND EventJournalCrashTailRecoveryTests)
+        set_tests_properties(GPlatform.Events.EventJournalCrashTailRecoveryTests PROPERTIES
+            LABELS "events;failure-recovery;process"
+            TIMEOUT 30
+        )
+
     endif()
 
     add_executable(DistributedProcessIntegrationTests DistributedProcessIntegrationTests.cpp)
