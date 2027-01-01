@@ -23,9 +23,18 @@ function Read-Magic([string] $Path, [int] $Count) {
 }
 
 function Assert-PE([string] $Path) {
-    $bytes = Read-Magic $Path 2
-    if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { Fail "Invalid PE/DOS signature: $Path" }
-    if ((Get-Item -LiteralPath $Path).Length -lt 512) { Fail "Executable is implausibly small: $Path" }
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        if ($stream.Length -lt 512) { Fail "Executable is implausibly small: $Path" }
+        $reader = New-Object IO.BinaryReader($stream)
+        if ($reader.ReadUInt16() -ne 0x5A4D) { Fail "Invalid DOS signature: $Path" }
+        $stream.Position = 0x3C
+        $peOffset = $reader.ReadInt32()
+        if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 4)) { Fail "Invalid PE header offset: $Path" }
+        $stream.Position = $peOffset
+        if ($reader.ReadUInt32() -ne 0x00004550) { Fail "Invalid PE signature: $Path" }
+    }
+    finally { $stream.Dispose() }
 }
 
 function Assert-MSI([string] $Path) {
@@ -37,6 +46,7 @@ function Assert-MSI([string] $Path) {
     if ((Get-Item -LiteralPath $Path).Length -lt 4096) { Fail "MSI is implausibly small: $Path" }
 }
 
+$dumpbin = Get-Command dumpbin -ErrorAction Stop
 $root = (Resolve-Path -LiteralPath $DistributionDirectory).Path
 $portable = Join-Path $root "windows-portable"
 $exeDir = Join-Path $root "windows-exe"
@@ -81,9 +91,9 @@ if ($modules.Count -lt 1) { Fail "No PE modules found in portable payload." }
 
 foreach ($module in $modules) {
     Assert-PE $module.FullName
-    $output = & dumpbin /nologo /dependents $module.FullName 2>&1
+    $dumpbinOutput = & $dumpbin.Source /nologo /dependents $module.FullName 2>&1
     if ($LASTEXITCODE -ne 0) { Fail "dumpbin could not inspect imports for $($module.FullName)." }
-    foreach ($line in $output) {
+    foreach ($line in $dumpbinOutput) {
         $trimmed = "$line".Trim()
         if ($trimmed -notmatch '^[A-Za-z0-9_.+-]+\.dll$') { continue }
         $dependency = $trimmed
