@@ -1,5 +1,9 @@
 # Test targets owned by Level_1_Foundation / TracingProfiling; included only by the repository test configuration.
 
+# Imported targets from sibling directories are not visible in this directory scope.
+# Resolve the platform thread package here before linking the concurrency test.
+find_package(Threads REQUIRED)
+
     add_executable(GPlatformTracingTests
         ${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/TracingProfiling/tests/TracingTests.cpp
     )
