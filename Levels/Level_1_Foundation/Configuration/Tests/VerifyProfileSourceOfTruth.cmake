@@ -73,10 +73,12 @@ file(GLOB_RECURSE _source_files LIST_DIRECTORIES FALSE
     "${_repository_root}/CMakeLists.txt")
 foreach(_source_file IN LISTS _source_files)
     if(_source_file STREQUAL CMAKE_CURRENT_LIST_FILE OR
-       _source_file MATCHES "/\\.github/workflows/manual-windows-build\\.yml$")
-        # The Windows packaging workflow deliberately stages canonical profile
-        # files under the portable artifact's Config/Profiles directory. This
-        # is an output layout, not a source-code consumer of a retired root.
+       _source_file MATCHES "/\\.github/workflows/manual-windows-build\\.yml$" OR
+       _source_file MATCHES "/\\.github/workflows/manual-gplatform-runtime-build\\.yml$")
+        # Windows packaging workflows deliberately stage canonical Level 1
+        # profile files under the portable artifact's Config/Profiles layout.
+        # These are package-internal runtime paths, not repository source
+        # consumers of a retired configuration directory.
         continue()
     endif()
     file(REAL_PATH "${_source_file}" _source_file_real)
