@@ -75,10 +75,9 @@ foreach ($file in $portableFiles) {
     }
 }
 $allPortable = @($portableFiles | ForEach-Object { $_.FullName })
-$portableNames = @{}
-foreach ($file in $portableFiles) {
-    $key = $file.Name.ToLowerInvariant()
-    if (-not $portableNames.ContainsKey($key)) { $portableNames[$key] = $true }
+$portableRootNames = @{}
+foreach ($file in (Get-ChildItem -LiteralPath $portable -File -Force)) {
+    $portableRootNames[$file.Name.ToLowerInvariant()] = $true
 }
 
 # Inspect imports for every shipped PE module. All non-Windows dependencies
@@ -98,7 +97,7 @@ foreach ($module in $modules) {
         if ($trimmed -notmatch '^[A-Za-z0-9_.+-]+\.dll$') { continue }
         $dependency = $trimmed
         if ($dependency -match '^(api-ms-win-|ext-ms-win-)') { continue }
-        if ($portableNames.ContainsKey($dependency.ToLowerInvariant())) { continue }
+        if ($portableRootNames.ContainsKey($dependency.ToLowerInvariant())) { continue }
         $systemCandidate1 = Join-Path $system32 $dependency
         $systemCandidate2 = Join-Path $syswow64 $dependency
         if ((Test-Path -LiteralPath $systemCandidate1 -PathType Leaf) -or
