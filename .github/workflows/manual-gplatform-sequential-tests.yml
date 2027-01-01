@@ -1,4 +1,4 @@
-name: Manual GPlatform Tests (Sequential)
+name: Manual GPlatform Tests (Comprehensive)
 
 on:
   workflow_dispatch:
@@ -38,7 +38,7 @@ jobs:
           if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "Dispatch this workflow from main only. Actual ref: $env:GITHUB_REF" }
           $diag = "$env:RUNNER_TEMP/GPlatform-test-diagnostics"
           New-Item -ItemType Directory -Force $diag | Out-Null
-          @("Repository: $env:GITHUB_REPOSITORY", "Source branch: main", "Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Configuration: ${{ inputs.configuration }}", "Execution: one CTest test at a time; stop at first failure") | Set-Content "$diag/environment.txt"
+          @("Repository: $env:GITHUB_REPOSITORY", "Source branch: main", "Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Configuration: ${{ inputs.configuration }}", "Execution: every registered CTest test runs independently; failures do not stop later tests") | Set-Content "$diag/environment.txt"
 
       - name: Locate Visual Studio MSBuild
         id: msbuild
@@ -107,7 +107,7 @@ jobs:
           "Test build exit code: $code" | Add-Content "$diag/result.txt"
           if ($code -ne 0) { exit $code }
 
-      - name: Run every registered test sequentially; stop at first failure
+      - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
         if: steps.build.outcome == 'success'
         continue-on-error: true
@@ -126,9 +126,7 @@ jobs:
           catch { "Invalid CTest JSON: $($_.Exception.Message)" | Set-Content "$diag/failure.txt"; exit 2 }
           $tests = @($inventory.tests)
           if ($tests.Count -eq 0) { "No CTest tests were registered." | Set-Content "$diag/failure.txt"; exit 3 }
-          $passed = 0
-          $failedName = $null
-          $failedCode = 0
+          $results = [System.Collections.Generic.List[object]]::new()
           $index = 0
           foreach ($test in $tests) {
             $index++
@@ -137,26 +135,62 @@ jobs:
             $log = Join-Path $testLogDirectory ("{0:D4}-{1}.log" -f $index, $safeName)
             "[$index/$($tests.Count)] START $name" | Tee-Object -FilePath $log
             $pattern = [regex]::Escape($name)
-            & ctest --test-dir $build -C ${{ inputs.configuration }} -R "^$pattern$" --output-on-failure --no-tests=error 2>&1 | Tee-Object -FilePath $log -Append
+            & ctest --test-dir $build -C \${{ inputs.configuration }} -R "^$pattern$" --output-on-failure --no-tests=error 2>&1 | Tee-Object -FilePath $log -Append
             $code = $LASTEXITCODE
+            $status = if ($code -eq 0) { "PASSED" } else { "FAILED" }
+            $results.Add([pscustomobject]@{
+              Index = $index
+              Name = $name
+              Status = $status
+              ExitCode = $code
+              Log = "individual-tests/$([IO.Path]::GetFileName($log))"
+            })
+            "[$index/$($tests.Count)] $status $name (exit $code)" | Add-Content "$diag/result.txt"
             if ($code -ne 0) {
-              $failedName = $name
-              $failedCode = $code
-              @("FAILED TEST: $name", "CTest exit code: $code", "Position: $index of $($tests.Count)", "Tests passed before failure: $passed", "Tests skipped after failure: $($tests.Count - $index)", "", "Failure output:", (Get-Content -LiteralPath $log -Tail 160 -ErrorAction SilentlyContinue)) | Set-Content "$diag/failure.txt"
-              break
+              @("FAILED TEST: $name", "CTest exit code: $code", "Position: $index of $($tests.Count)", "", "Failure output:", (Get-Content -LiteralPath $log -Tail 160 -ErrorAction SilentlyContinue)) | Set-Content (Join-Path $diag ("failure-{0:D4}.txt" -f $index))
             }
-            $passed++
-            "[$index/$($tests.Count)] PASSED $name" | Add-Content "$diag/result.txt"
           }
-          if ($failedName) {
-            @("## Test sequence stopped", "", "- **Failed test:** $failedName", "- **CTest exit code:** $failedCode", "- **Passed before failure:** $passed", "- **Not executed:** $($tests.Count - $index)", "", "### Failure output (last 80 lines)", "", "```text") | Add-Content $env:GITHUB_STEP_SUMMARY
-            Get-Content -LiteralPath $log -Tail 80 -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
-            @("```", "", "The full log is included in the diagnostic artifact.") | Add-Content $env:GITHUB_STEP_SUMMARY
-            exit 1
-          }
-          "All $passed registered CTest tests passed sequentially." | Add-Content "$diag/result.txt"
-          @("## Sequential test result", "", "- **Passed:** $passed / $($tests.Count)", "- **Failed:** 0") | Add-Content $env:GITHUB_STEP_SUMMARY
 
+          $passed = @($results | Where-Object Status -eq "PASSED").Count
+          $failed = @($results | Where-Object Status -eq "FAILED").Count
+          $report = [pscustomobject]@{
+            Repository = $env:GITHUB_REPOSITORY
+            Branch = "main"
+            Commit = $env:GITHUB_SHA
+            Configuration = "\${{ inputs.configuration }}"
+            Total = $results.Count
+            Passed = $passed
+            Failed = $failed
+            Tests = @($results)
+          }
+          $report | ConvertTo-Json -Depth 8 | Set-Content "$diag/test-report.json" -Encoding utf8
+          $results | Export-Csv "$diag/test-report.csv" -NoTypeInformation -Encoding utf8
+          $markdown = [System.Collections.Generic.List[string]]::new()
+          $markdown.Add("# GPlatform Manual Test Report")
+          $markdown.Add("")
+          $markdown.Add("- Repository: $env:GITHUB_REPOSITORY")
+          $markdown.Add("- Branch: main")
+          $markdown.Add("- Commit: $env:GITHUB_SHA")
+          $markdown.Add("- Configuration: \${{ inputs.configuration }}")
+          $markdown.Add("- Total: $($results.Count)")
+          $markdown.Add("- PASSED: $passed")
+          $markdown.Add("- FAILED: $failed")
+          $markdown.Add("")
+          $markdown.Add("| # | Test | Result | Exit code | Log |")
+          $markdown.Add("|---:|---|---|---:|---|")
+          foreach ($result in $results) {
+            $safe = $result.Name.Replace("|", "\|")
+            $markdown.Add("| $($result.Index) | $safe | **$($result.Status)** | $($result.ExitCode) | $($result.Log) |")
+          }
+          $markdown | Set-Content "$diag/test-report.md" -Encoding utf8
+          @("## GPlatform test results", "", "- **Total:** $($results.Count)", "- **PASSED:** $passed", "- **FAILED:** $failed", "", "Every registered test was attempted; failures did not stop subsequent tests.") | Add-Content $env:GITHUB_STEP_SUMMARY
+          $results | ForEach-Object {
+            $symbol = if ($_.Status -eq "PASSED") { "✅" } else { "❌" }
+            "$symbol **$($_.Status)** — $($_.Name) (exit $($_.ExitCode))" | Add-Content $env:GITHUB_STEP_SUMMARY
+          }
+          if ($failed -gt 0) { exit 1 }
+          if ($passed -ne $tests.Count) { throw "Test accounting mismatch: expected $($tests.Count), recorded $($results.Count)." }
+          "All $passed registered tests passed." | Add-Content "$diag/result.txt"
       - name: Upload test and failure diagnostics
         if: always()
         uses: actions/upload-artifact@v4
