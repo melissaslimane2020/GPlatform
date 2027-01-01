@@ -3,6 +3,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -60,7 +61,8 @@ void WriteFile(const std::filesystem::path& path, const std::vector<char>& bytes
 
 void VerifyChecksumCorruptionIsRejected(const std::filesystem::path& directory,
                                         const std::string& caseName,
-                                        std::size_t offset) {
+                                        std::size_t offset,
+                                        std::uint8_t bitMask) {
     const auto journalPath = directory / (caseName + ".journal");
 
     {
@@ -74,7 +76,7 @@ void VerifyChecksumCorruptionIsRejected(const std::filesystem::path& directory,
 
     auto damaged = original;
     damaged[offset] = static_cast<char>(
-        static_cast<unsigned char>(damaged[offset]) ^ 0x01u);
+        static_cast<unsigned char>(damaged[offset]) ^ bitMask);
     WriteFile(journalPath, damaged);
     const auto corrupted = ReadFile(journalPath);
     assert(corrupted == damaged);
@@ -107,24 +109,27 @@ int main() {
     constexpr std::size_t typeOffset = headerBytes;
     constexpr std::size_t payloadOffset = headerBytes + 4; // "Data"
 
-    // Exercise every byte of the stored CRC, event type, and payload.
-    // A one-bit mutation at any position must be rejected rather than silently
-    // replayed or treated as a repairable incomplete tail.
-    for (std::size_t byte = 0; byte < 4; ++byte) {
-        VerifyChecksumCorruptionIsRejected(
-            temporary.path, "stored-crc-" + std::to_string(byte),
-            checksumOffset + byte);
-    }
-    for (std::size_t byte = 0; byte < 4; ++byte) {
-        VerifyChecksumCorruptionIsRejected(
-            temporary.path, "record-type-" + std::to_string(byte),
-            typeOffset + byte);
-    }
-    for (std::size_t byte = 0; byte < 5; ++byte) {
-        VerifyChecksumCorruptionIsRejected(
-            temporary.path, "record-payload-" + std::to_string(byte),
-            payloadOffset + byte);
-    }
+    // Exercise every individual bit in the stored CRC, event type, and payload.
+    // Every mutation must be rejected rather than silently replayed or treated
+    // as a repairable incomplete tail.
+    const auto verifyBitMatrix = [&](std::string_view field,
+                                     std::size_t offset,
+                                     std::size_t byteCount) {
+        for (std::size_t byte = 0; byte < byteCount; ++byte) {
+            for (unsigned bit = 0; bit < 8; ++bit) {
+                const auto bitMask = static_cast<std::uint8_t>(1u << bit);
+                VerifyChecksumCorruptionIsRejected(
+                    temporary.path,
+                    std::string(field) + "-byte-" + std::to_string(byte) +
+                        "-bit-" + std::to_string(bit),
+                    offset + byte, bitMask);
+            }
+        }
+    };
+
+    verifyBitMatrix("stored-crc", checksumOffset, 4);
+    verifyBitMatrix("record-type", typeOffset, 4);
+    verifyBitMatrix("record-payload", payloadOffset, 5);
 
     return 0;
 }
