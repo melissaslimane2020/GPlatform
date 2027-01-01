@@ -45,11 +45,11 @@ if($p.ExitCode -ne 0 -or (Test-Path -LiteralPath $InstalledExecutable)){Fail "EX
 
 $wi=New-Object -ComObject WindowsInstaller.Installer
 $db=$wi.OpenDatabase($msiFiles[0].FullName,0)
-$v=$db.OpenView("SELECT [Value] FROM [Property] WHERE [Property]='ProductCode'")
+$v=$db.OpenView("SELECT Value FROM Property WHERE Property='ProductCode'")
 $v.Execute();$rec=$v.Fetch()
 if($null -eq $rec){Fail "MSI ProductCode missing."}
 $code=[string]$rec.StringData(1)
-Msi @("/i",$msiFiles[0].FullName,"/qn","/norestart") "MSI install"
+Msi @("/i",('"' + $msiFiles[0].FullName + '"'),"/qn","/norestart") "MSI install"
 AssertFile $InstalledExecutable
 Msi @("/fa",$code,"/qn","/norestart") "MSI repair"
 LaunchCheck $InstalledExecutable (Split-Path -Parent $InstalledExecutable)
