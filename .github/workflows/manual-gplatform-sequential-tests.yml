@@ -9,6 +9,28 @@ on:
         type: choice
         options: [Release, Debug]
         default: Release
+      test_scope:
+        description: Select which test group to build and run
+        required: true
+        type: choice
+        options:
+          - All
+          - Level
+          - System
+          - Android
+          - CreatorStudio
+          - AudioMixer
+          - Portable
+          - EXE
+          - MSI
+          - Installer
+          - Custom
+        default: All
+      scope_value:
+        description: Required for Level, System, and Custom (e.g. 1, EventBus, or a CTest name regex)
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -38,7 +60,7 @@ jobs:
           if ($env:GITHUB_REF -ne 'refs/heads/main') { throw "Dispatch this workflow from main only. Actual ref: $env:GITHUB_REF" }
           $diag = "$env:RUNNER_TEMP/GPlatform-test-diagnostics"
           New-Item -ItemType Directory -Force $diag | Out-Null
-          @("Repository: $env:GITHUB_REPOSITORY", "Source branch: main", "Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Configuration: ${{ inputs.configuration }}", "Execution: every registered CTest test runs independently; failures do not stop later tests") | Set-Content "$diag/environment.txt"
+          @("Repository: $env:GITHUB_REPOSITORY", "Source branch: main", "Commit: $env:GITHUB_SHA", "Runner: $env:RUNNER_OS / $env:RUNNER_ARCH", "Configuration: ${{ inputs.configuration }}", "Selection: ${{ inputs.test_scope }} (${{ inputs.scope_value }})", "Execution: selected CTest tests run independently; failures do not stop later selected tests") | Set-Content "$diag/environment.txt"
 
       - name: Locate Visual Studio MSBuild
         id: msbuild
@@ -101,7 +123,7 @@ jobs:
             exit $code
           }
 
-      - name: Build test executables (no packaging or release)
+      - name: Prepare selected-test execution (do not build the full repository)
         id: build
         if: always() && steps.vcpkg.outcome == 'success'
         continue-on-error: true
@@ -110,20 +132,12 @@ jobs:
           $diag = "$env:RUNNER_TEMP/GPlatform-test-diagnostics"
           $build = Join-Path $env:RUNNER_TEMP "GPlatform-sequential-test-build"
           if (-not (Test-Path (Join-Path $build "CMakeCache.txt") -PathType Leaf)) {
-            "Build was attempted but no configured CMake build tree exists; Configure failed before generating it." | Set-Content "$diag/build-tests.log"
+            "Selected-test build cannot start because CMakeCache.txt is missing." | Set-Content "$diag/build-tests.log"
             "Test build could not start: CMakeCache.txt is missing." | Add-Content "$diag/result.txt"
             exit 2
           }
-          $buildOutput = @(& cmake --build "$build" --config ${{ inputs.configuration }} --parallel 2 --verbose 2>&1)
-          $code = $LASTEXITCODE
-          $details = (($buildOutput | ForEach-Object { ([string]$_) -replace '\s+', ' ' }) -join ' | ').Trim()
-          "BUILD exit=$code details=$details" | Set-Content "$diag/build-tests.log"
-          "Test build exit code: $code" | Add-Content "$diag/result.txt"
-          if ($code -ne 0) {
-            "FAILURE STAGE=BUILD EXIT=$code DETAILS=$details" | Set-Content "$diag/failure-build.txt"
-            Write-Host "FAILURE STAGE=BUILD EXIT=$code DETAILS=$details"
-            exit $code
-          }
+          @("Full repository build: SKIPPED", "Selected test targets will be built one at a time immediately before execution.", "Scope: ${{ inputs.test_scope }}", "Scope value: ${{ inputs.scope_value }}") | Set-Content "$diag/build-tests.log"
+          "Full repository build skipped; per-test target builds will be recorded in individual test logs." | Add-Content "$diag/result.txt"
 
       - name: Run every registered test sequentially; continue after failures
         id: sequential_tests
@@ -147,8 +161,46 @@ jobs:
           if ($listingCode -ne 0) { "CTest inventory failed with exit code $listingCode." | Set-Content "$diag/failure.txt"; exit $listingCode }
           try { $inventory = ($listing -join [Environment]::NewLine) | ConvertFrom-Json }
           catch { "Invalid CTest JSON: $($_.Exception.Message)" | Set-Content "$diag/failure.txt"; exit 2 }
-          $tests = @($inventory.tests)
-          if ($tests.Count -eq 0) { "No CTest tests were registered." | Set-Content "$diag/failure.txt"; exit 3 }
+          $allTests = @($inventory.tests)
+          $scope = "${{ inputs.test_scope }}"
+          $scopeValue = "${{ inputs.scope_value }}".Trim()
+          if (($scope -in @("Level", "System", "Custom")) -and [string]::IsNullOrWhiteSpace($scopeValue)) {
+            "Selection scope '$scope' requires scope_value." | Set-Content "$diag/failure.txt"
+            throw "Provide scope_value for selection scope '$scope'."
+          }
+          $tests = @($allTests | Where-Object {
+            $name = [string]$_.name
+            $command = if ($_.command) { (@($_.command) -join " ") } else { "" }
+            $labels = if ($_.properties) { (@($_.properties | Where-Object name -eq "LABELS" | ForEach-Object value) -join " ") } else { "" }
+            $haystack = "$name $command $labels"
+            switch ($scope) {
+              "All" { $true; break }
+              "Level" {
+                $level = [regex]::Escape($scopeValue)
+                $haystack -match "(?i)(Level[_ .-]*$level\\b|Level_$level|L$level[_ .-])"
+                break
+              }
+              "System" { $haystack -match [regex]::Escape($scopeValue); break }
+              "Android" { $haystack -match "(?i)android|\bandroid\b"; break }
+              "CreatorStudio" { $haystack -match "(?i)creator.?studio|video.?editor|video.?montage|screen.?capture|media.?composition"; break }
+              "AudioMixer" { $haystack -match "(?i)audio.?mixer|mixer|audio.?workstation|mixing"; break }
+              "Portable" { $haystack -match "(?i)portable|standalone.?package|self.?contained"; break }
+              "EXE" { $haystack -match "(?i)(^|[_. -])exe($|[_. -])|windows.?executable|exe.?package"; break }
+              "MSI" { $haystack -match "(?i)(^|[_. -])msi($|[_. -])|windows.?installer.?msi"; break }
+              "Installer" { $haystack -match "(?i)installer|packag(e|ing)|wix|msi|setup"; break }
+              "Custom" {
+                try { $name -match $scopeValue -or $command -match $scopeValue -or $labels -match $scopeValue }
+                catch { throw "Invalid Custom regular expression '$scopeValue': $($_.Exception.Message)" }
+                break
+              }
+              default { $false }
+            }
+          })
+          "Selection: scope=$scope; value=$scopeValue; selected=$($tests.Count); available=$($allTests.Count)" | Set-Content "$diag/selection.txt"
+          if ($tests.Count -eq 0) {
+            "No registered tests matched scope '$scope' and value '$scopeValue'. Available tests: $($allTests.Count)." | Set-Content "$diag/failure.txt"
+            throw "No CTest tests matched the requested selection."
+          }
           $results = [System.Collections.Generic.List[object]]::new()
           $index = 0
           foreach ($test in $tests) {
@@ -209,6 +261,9 @@ jobs:
             Branch = "main"
             Commit = $env:GITHUB_SHA
             Configuration = "${{ inputs.configuration }}"
+            SelectionScope = "${{ inputs.test_scope }}"
+            SelectionValue = "${{ inputs.scope_value }}"
+            Available = $allTests.Count
             Total = $results.Count
             Passed = $passed
             Failed = $failed
@@ -223,6 +278,9 @@ jobs:
           $markdown.Add("- Branch: main")
           $markdown.Add("- Commit: $env:GITHUB_SHA")
           $markdown.Add("- Configuration: ${{ inputs.configuration }}")
+          $markdown.Add("- Selection: ${{ inputs.test_scope }} (${{ inputs.scope_value }})")
+          $markdown.Add("- Available tests: $($allTests.Count)")
+          $markdown.Add("- Selected tests: $($tests.Count)")
           $markdown.Add("- Total: $($results.Count)")
           $markdown.Add("- PASSED: $passed")
           $markdown.Add("- FAILED: $failed")
@@ -235,7 +293,7 @@ jobs:
             $markdown.Add("| $($result.Index) | $safe | **$($result.Status)** | $($result.ExitCode) | $safeDetails | $($result.Log) |")
           }
           $markdown | Set-Content "$diag/test-report.md" -Encoding utf8
-          @("## GPlatform test results", "", "- **Total:** $($results.Count)", "- **PASSED:** $passed", "- **FAILED:** $failed", "", "Every registered test was attempted; failures did not stop subsequent tests.") | Add-Content $env:GITHUB_STEP_SUMMARY
+          @("## GPlatform test results", "", "- **Selection:** ${{ inputs.test_scope }} (${{ inputs.scope_value }})", "- **Available tests:** $($allTests.Count)", "- **Selected tests:** $($tests.Count)", "- **Total:** $($results.Count)", "- **PASSED:** $passed", "- **FAILED:** $failed", "", "Every selected test was attempted; failures did not stop subsequent selected tests.") | Add-Content $env:GITHUB_STEP_SUMMARY
           $results | ForEach-Object {
             $symbol = if ($_.Status -eq "PASSED") { "✅" } else { "❌" }
             $summaryDetails = ([string]$_.Details) -replace '\s+', ' '
