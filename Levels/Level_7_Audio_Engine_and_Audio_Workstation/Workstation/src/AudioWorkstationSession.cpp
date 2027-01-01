@@ -257,7 +257,7 @@ bool AudioWorkstationSession::IsValid(std::string* error) const {
     }
     for (const auto& clip : clips) {
         std::uint64_t sourceDurationFrames = 0; std::uint32_t ignoredRemainder = 0;
-        if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || (clip.sourceAssetId.empty() && !ValidProjectUri(clip.sourceUri)) ||
+        if (!ValidId(clip.id) || !trackIds.contains(clip.trackId) || !ValidProjectUri(clip.sourceUri) ||
             clip.sourceAssetId.size() > 512 || clip.sourceFingerprint.size() > 256 ||
             clip.sourceSampleRate < 8000 || clip.sourceSampleRate > 384000 || clip.sourceFrameRemainder >= sampleRate ||
             clip.durationFrames == 0 ||
