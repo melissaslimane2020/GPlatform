@@ -74,7 +74,7 @@ namespace GPlatform::Subsystems::Integrations
         {
             try
             {
-                if (!runtime->Initialize(options.configurationPath, options.profile))
+                if (!runtime->Initialize())
                 {
                     const std::string error = runtime->GetLastError().empty()
                         ? "GameRuntime initialization failed." : runtime->GetLastError();
