@@ -36,7 +36,7 @@ bool Unhex(const std::string& value,std::string& out) {
     return true;
 }
 std::string CsvField(const std::string& value) {
-    if (value.find_first_of(",\"\\r\\n") == std::string::npos) return value;
+    if (value.find_first_of(",\"\r\n") == std::string::npos) return value;
     std::string escaped = "\"";
     for (const char c : value) {
         if (c == '"') escaped.push_back('"');
@@ -130,7 +130,7 @@ public:
     auto events=Query(from,to,0,error);
     if(!error.empty())return false;
     std::ostringstream out;
-    out << "timestamp_unix_ms,principal,organization,tenant,action,resource,result,reason,correlation_id,revision\\n";
+    out << "timestamp_unix_ms,principal,organization,tenant,action,resource,result,reason,correlation_id,revision\n";
     for (const auto& event : events) {
         out << event.timestamp_unix_ms << ','
             << CsvField(event.principal) << ','
@@ -141,7 +141,7 @@ public:
             << ResultName(event.result) << ','
             << CsvField(event.reason) << ','
             << CsvField(event.correlation_id) << ','
-            << event.revision << '\\n';
+            << event.revision << '\n';
     }
     output=out.str();
     return true;
