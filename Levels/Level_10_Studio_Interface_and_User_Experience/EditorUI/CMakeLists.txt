@@ -64,6 +64,8 @@ if(GPLATFORM_BUILD_TESTS)
 
     add_executable(GPlatformEditorEditIsolationTests
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/EditorEditIsolationTests.cpp")
+    target_include_directories(GPlatformEditorEditIsolationTests PRIVATE
+        "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/include")
     target_link_libraries(GPlatformEditorEditIsolationTests PRIVATE GPlatformEditorUI)
     target_compile_features(GPlatformEditorEditIsolationTests PRIVATE cxx_std_20)
     if(MSVC)

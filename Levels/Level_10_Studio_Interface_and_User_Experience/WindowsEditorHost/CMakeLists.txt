@@ -26,6 +26,7 @@ target_compile_definitions(GPlatformWindowsEditorHostEntryPoint PRIVATE
 target_link_libraries(GPlatformWindowsEditorHostEntryPoint PUBLIC ole32 user32)
 
 add_executable(GPlatform WIN32
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/WinMain.cpp"
     "${PROJECT_SOURCE_DIR}/Levels/Level_3_3D_World_and_Scenes/SceneManager/src/Scene/SceneCommandProcessor.cpp"
     "${PROJECT_SOURCE_DIR}/Levels/Level_1_Foundation/LoggingDiagnostics/integrations/editor/LogViewerWindow.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/WindowsEditorHost.cpp"
@@ -47,7 +48,6 @@ target_include_directories(GPlatform PRIVATE
 )
 target_compile_definitions(GPlatform PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX GPLATFORM_VERSION=L"${PROJECT_VERSION}")
 target_link_libraries(GPlatform PRIVATE
-    GPlatformWindowsEditorHostEntryPoint
     GPlatformRuntime GPlatformDiagnostics GPlatformEditorApplicationComposition GPlatformEditorUI
     GPlatformWorldEditorWindow GPlatformAudioEditorWindow GPlatformScreenRecorder
     GPlatformViewport3D GPlatform::ViewportTools GPlatformD3D11RenderCore GPlatformModelRendering

@@ -86,6 +86,7 @@ int main()
     std::filesystem::create_directories(root);
     const auto storePath = root / "deadletters.journal";
     const auto persistentId = NextEventId();
+    const auto retryId = NextEventId();
     const std::vector<std::byte> payload{std::byte{0x11}, std::byte{0x22}, std::byte{0x33}};
     const std::vector<std::byte> replacementPayload{
         std::byte{0x44}, std::byte{0x55}, std::byte{0x66}, std::byte{0x77}};
@@ -123,7 +124,6 @@ int main()
 
         // Redrive callbacks execute without holding the store mutex: a callback
         // can inspect the store, and a failed attempt must leave the letter intact.
-        const auto retryId = NextEventId();
         DeadLetter retryLetter;
         retryLetter.id = retryId;
         retryLetter.type = "RetryEvent";
