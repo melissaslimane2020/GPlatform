@@ -45,6 +45,30 @@
 
 namespace GPlatform::Configuration {
 namespace {
+#if defined(_WIN32)
+bool BuildCurrentUserOwnerOnlyDescriptor(PSECURITY_DESCRIPTOR& descriptor,
+                                         std::vector<unsigned char>& tokenBuffer) {
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD required = 0;
+    (void)::GetTokenInformation(token, TokenUser, nullptr, 0, &required);
+    if (required == 0) { ::CloseHandle(token); return false; }
+    tokenBuffer.resize(required);
+    const bool tokenRead = ::GetTokenInformation(
+        token, TokenUser, tokenBuffer.data(), required, &required) != FALSE;
+    ::CloseHandle(token);
+    if (!tokenRead) return false;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) return false;
+    auto* user = reinterpret_cast<TOKEN_USER*>(tokenBuffer.data());
+    if (!::SetSecurityDescriptorOwner(descriptor, user->User.Sid, FALSE)) {
+        ::LocalFree(descriptor);
+        descriptor = nullptr;
+        return false;
+    }
+    return true;
+}
+#endif
 constexpr std::uintmax_t kMaximumConfigurationFileBytes = 16u * 1024u * 1024u;
 constexpr std::string_view kSnapshotHeaderV1 = "GPCS1\n";
 constexpr std::string_view kSnapshotHeader = "GPCS2\n";
@@ -160,9 +184,9 @@ bool EnsurePrivateStorageDirectory(const std::filesystem::path& directory, std::
     const auto target = directory;
 #if defined(_WIN32)
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
-        error = "Cannot construct owner-only storage directory ACL";
+    std::vector<unsigned char> ownerBuffer;
+    if (!BuildCurrentUserOwnerOnlyDescriptor(descriptor, ownerBuffer)) {
+        error = "Cannot construct current-user-owned storage directory ACL";
         return false;
     }
     SECURITY_ATTRIBUTES attributes{};
@@ -306,9 +330,9 @@ bool WritePrivateConfigurationFile(const std::filesystem::path& path,
                                    const std::string& bytes, std::string& error) {
 #if defined(_WIN32)
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) {
-        error = "Cannot construct temporary configuration file ACL";
+    std::vector<unsigned char> ownerBuffer;
+    if (!BuildCurrentUserOwnerOnlyDescriptor(descriptor, ownerBuffer)) {
+        error = "Cannot construct current-user-owned temporary configuration file ACL";
         return false;
     }
     SECURITY_ATTRIBUTES attributes{};
@@ -387,8 +411,8 @@ public:
     explicit CrossProcessFileLock(const std::string& lockPath) {
 #if defined(_WIN32)
         PSECURITY_DESCRIPTOR lockDescriptor = nullptr;
-        if (::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &lockDescriptor, nullptr)) {
+        std::vector<unsigned char> lockOwnerBuffer;
+        if (BuildCurrentUserOwnerOnlyDescriptor(lockDescriptor, lockOwnerBuffer)) {
             SECURITY_ATTRIBUTES lockAttributes{};
             lockAttributes.nLength = sizeof(lockAttributes);
             lockAttributes.lpSecurityDescriptor = lockDescriptor;
