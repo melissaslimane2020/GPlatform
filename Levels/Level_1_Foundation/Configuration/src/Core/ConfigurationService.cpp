@@ -1,4 +1,5 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
+#include <thread>
 #include "../Persistence/AuthenticatedStoreCapability.hpp"
 #include <vector>
 #include <limits>
@@ -59,9 +60,21 @@ ConfigurationResult<void> ConfigurationService::Set(
                 path.ToString());
         }
     }
-    auto transaction = BeginTransaction();
-    transaction.Set(Key(path), std::move(value));
-    return Commit(transaction);
+    // Concurrent callers may capture the same base revision. Rebase a simple
+    // single-key Set after an optimistic revision conflict rather than leaking
+    // an avoidable conflict to callers performing independent concurrent writes.
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        auto transaction = BeginTransaction();
+        transaction.Set(Key(path), value);
+        auto committed = Commit(transaction);
+        if (committed || committed.Error().code != ConfigurationErrorCode::Conflict)
+            return committed;
+        std::this_thread::yield();
+    }
+    return ConfigurationResult<void>::Failure(
+        ConfigurationErrorCode::Conflict,
+        "Configuration Set could not commit after repeated concurrent revision changes",
+        path.ToString());
 }
 
 ConfigurationTransaction ConfigurationService::BeginTransaction() const {
