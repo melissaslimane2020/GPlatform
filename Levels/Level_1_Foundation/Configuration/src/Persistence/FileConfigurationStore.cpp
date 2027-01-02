@@ -58,11 +58,33 @@ bool BuildCurrentUserOwnerOnlyDescriptor(PSECURITY_DESCRIPTOR& descriptor,
         token, TokenUser, tokenBuffer.data(), required, &required) != FALSE;
     ::CloseHandle(token);
     if (!tokenRead) return false;
+
+    PSECURITY_DESCRIPTOR daclDescriptor = nullptr;
     if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr)) return false;
+            L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, &daclDescriptor, nullptr)) return false;
+    BOOL present = FALSE, defaulted = FALSE;
+    PACL dacl = nullptr;
+    const bool gotDacl = ::GetSecurityDescriptorDacl(
+        daclDescriptor, &present, &dacl, &defaulted) != FALSE && present && dacl;
+    SECURITY_DESCRIPTOR absoluteDescriptor{};
     auto* user = reinterpret_cast<TOKEN_USER*>(tokenBuffer.data());
-    if (!::SetSecurityDescriptorOwner(descriptor, user->User.Sid, FALSE)) {
-        ::LocalFree(descriptor);
+    const bool initialized = gotDacl &&
+        ::InitializeSecurityDescriptor(&absoluteDescriptor, SECURITY_DESCRIPTOR_REVISION) &&
+        ::SetSecurityDescriptorOwner(&absoluteDescriptor, user->User.Sid, FALSE) &&
+        ::SetSecurityDescriptorDacl(&absoluteDescriptor, TRUE, dacl, FALSE);
+    DWORD descriptorBytes = 0;
+    if (initialized)
+        (void)::MakeSelfRelativeSD(&absoluteDescriptor, nullptr, &descriptorBytes);
+    if (!initialized || descriptorBytes == 0) {
+        ::LocalFree(daclDescriptor);
+        return false;
+    }
+    descriptor = static_cast<PSECURITY_DESCRIPTOR>(::LocalAlloc(LPTR, descriptorBytes));
+    const bool converted = descriptor &&
+        ::MakeSelfRelativeSD(&absoluteDescriptor, descriptor, &descriptorBytes);
+    ::LocalFree(daclDescriptor);
+    if (!converted) {
+        if (descriptor) ::LocalFree(descriptor);
         descriptor = nullptr;
         return false;
     }
