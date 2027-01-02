@@ -353,8 +353,14 @@ jobs:
             $targetName = $targetName -replace '^GPlatform\.MemoryPackageInstall$', 'GPlatformLevel1MemoryResources'
             $targetName = $targetName -replace '^engine_installed_package_consumer$', 'Engine'
             if ($targetName -eq $name -and $name.Contains('.')) { $targetName = $name.Substring($name.LastIndexOf('.') + 1) }
+            # CTest omits the command array for tests registered with an executable
+            # target name (add_test(NAME ... COMMAND target)). Those targets still
+            # need an on-demand build before CTest can resolve their generated path.
+            $targetRegisteredTest = $null -eq $test.command -and
+                $name -notin @('GPlatformConfigurationInstalledPackageConsumer')
             $requiresTargetBuild = ($commandPath.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase) -and
                 -not (Test-Path -LiteralPath $commandPath -PathType Leaf)) -or
+                $targetRegisteredTest -or
                 ($name -in @('GPlatform.Events.TransactionalConsumerTests',
                     'GPlatformDiagnosticsPackagingTests', 'GPlatform.FoundationSDK.Consumer',
                     'GPlatform.AssetCooking.PackageExtraction', 'GPlatform.MemoryPackageInstall'))
