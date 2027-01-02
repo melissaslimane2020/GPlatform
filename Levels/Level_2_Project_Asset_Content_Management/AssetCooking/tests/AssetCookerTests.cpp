@@ -2,6 +2,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -111,17 +112,22 @@ namespace
 
 int main()
 {
+    const auto trace = [](const char* stage) { std::fprintf(stderr, "[AssetCooking.PackageExtraction] %s\\n", stage); };
+    trace("begin");
     const auto root = MakeTestRoot();
     std::error_code cleanupError;
+    trace("create test root");
     std::filesystem::create_directories(root);
     const auto cleanup = [&] { std::filesystem::remove_all(root, cleanupError); };
 
     const auto validPackage = root / "valid.gpack";
     const auto validOutput = root / "valid-output";
+    trace("write legacy package");
     if (!WriteLegacyPackage(validPackage, "Assets/payload.bin", "asset-cooking-round-trip"))
     { cleanup(); return 1; }
 
     std::string error;
+    trace("extract legacy package");
     if (!GPlatform::Project::AssetCooker::ExtractPackage(validPackage, validOutput, &error))
     { cleanup(); return 2; }
     if (!ReadEquals(validOutput / "Assets/payload.bin", "asset-cooking-round-trip"))
@@ -130,9 +136,11 @@ int main()
     // Version 2 intentionally has no embedded manifest or per-entry digest.
     const auto versionTwoPackage = root / "version-two.gpack";
     const auto versionTwoOutput = root / "version-two-output";
+    trace("write version 2 package");
     if (!WriteLegacyPackage(versionTwoPackage, "Assets/version-two.bin", "version-two-payload", 2))
     { cleanup(); return 9; }
     error.clear();
+    trace("extract version 2 package");
     if (!GPlatform::Project::AssetCooker::ExtractPackage(versionTwoPackage, versionTwoOutput, &error))
     { cleanup(); return 10; }
     if (!ReadEquals(versionTwoOutput / "Assets/version-two.bin", "version-two-payload"))
@@ -140,9 +148,11 @@ int main()
 
     const auto versionThreePackage = root / "version-three.gpack";
     const auto versionThreeOutput = root / "version-three-output";
+    trace("write version 3 package");
     if (!WriteVersionThreePackage(versionThreePackage, false))
     { cleanup(); return 12; }
     error.clear();
+    trace("extract version 3 package");
     if (!GPlatform::Project::AssetCooker::ExtractPackage(versionThreePackage, versionThreeOutput, &error))
     { cleanup(); return 13; }
     if (!ReadEquals(versionThreeOutput / "Assets/version-three.bin", "version-three-payload"))
@@ -161,9 +171,11 @@ int main()
 
     const auto versionFourPackage = root / "version-four.gpack";
     const auto versionFourOutput = root / "version-four-output";
+    trace("write version 4 package");
     if (!WriteVersionFourPackage(versionFourPackage, false))
     { cleanup(); return 18; }
     error.clear();
+    trace("extract version 4 package");
     if (!GPlatform::Project::AssetCooker::ExtractPackage(versionFourPackage, versionFourOutput, &error))
     { cleanup(); return 19; }
     if (!ReadEquals(versionFourOutput / "Assets/version-four.bin", "version-four-payload"))
@@ -182,9 +194,11 @@ int main()
 
     const auto traversalPackage = root / "traversal.gpack";
     const auto traversalOutput = root / "traversal-output";
+    trace("write traversal package");
     if (!WriteLegacyPackage(traversalPackage, "../escaped.bin", "must-not-escape"))
     { cleanup(); return 4; }
     error.clear();
+    trace("reject traversal package");
     if (GPlatform::Project::AssetCooker::ExtractPackage(traversalPackage, traversalOutput, &error))
     { cleanup(); return 5; }
     if (std::filesystem::exists(root / "escaped.bin") || std::filesystem::exists(traversalOutput))
@@ -193,11 +207,13 @@ int main()
     const auto existingOutput = root / "existing-output";
     std::filesystem::create_directories(existingOutput);
     error.clear();
+    trace("reject existing destination");
     if (GPlatform::Project::AssetCooker::ExtractPackage(validPackage, existingOutput, &error))
     { cleanup(); return 7; }
     if (!std::filesystem::is_directory(existingOutput))
     { cleanup(); return 8; }
 
+    trace("cleanup and success");
     cleanup();
     return 0;
 }
