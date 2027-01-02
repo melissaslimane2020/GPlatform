@@ -31,6 +31,15 @@ bool SetCurrentUserAsOwner(const std::filesystem::path& path) {
     ::CloseHandle(token);
     if (!read) return false;
     auto* user = reinterpret_cast<TOKEN_USER*>(buffer.data());
+    PSID existingOwner = nullptr;
+    PSECURITY_DESCRIPTOR existingDescriptor = nullptr;
+    const DWORD inspected = ::GetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()),
+        SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &existingOwner, nullptr, nullptr, nullptr,
+        &existingDescriptor);
+    const bool alreadyOwned = inspected == ERROR_SUCCESS && existingOwner &&
+        ::EqualSid(existingOwner, user->User.Sid);
+    if (existingDescriptor) ::LocalFree(existingDescriptor);
+    if (alreadyOwned) return true;
     return ::SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
         OWNER_SECURITY_INFORMATION, user->User.Sid, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
 }
