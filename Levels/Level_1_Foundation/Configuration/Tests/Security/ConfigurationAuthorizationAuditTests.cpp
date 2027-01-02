@@ -1,4 +1,6 @@
 #include "GPlatform/Configuration/ConfigurationService.hpp"
+#include "GPlatform/Configuration/ConfigurationAuthenticator.hpp"
+#include "GPlatform/Configuration/ConfigurationSecretProtector.hpp"
 #include "GPlatform/Configuration/PlatformPaths.hpp"
 #include <cassert>
 #include <filesystem>
@@ -22,7 +24,17 @@ int main(){
  }
  const auto path=auditDirectory/"gplatform_authorization_audit_service.log";
  std::error_code ec;std::filesystem::remove(path,ec);
- ConfigurationService service;
+ auto protector=CreatePlatformSecretProtector();
+ assert(protector);
+ auto authenticator=std::make_shared<ConfigurationAuthenticator>(
+     (auditDirectory/"production-integrity.key").string(),protector);
+ assert(authenticator->Initialize());
+ auto primaryStore=CreateFileConfigurationStore(
+     (auditDirectory/"production-primary.gpc").string(),{},protector,authenticator);
+ ConfigurationService service(primaryStore);
+ auto backupRepository=std::make_shared<ConfigurationBackupRepository>(
+     (auditDirectory/"production-backups").string(),3,protector,authenticator);
+ assert(service.SetBackupRepository(backupRepository));
  auto policy=std::make_shared<RoleBasedConfigurationPolicy>(std::vector<RoleBasedConfigurationPolicy::Rule>{
   {"operator",ConfigurationPermission::Write,"*","org-a","tenant-a",true},
   {"operator",ConfigurationPermission::Apply,"*","org-a","tenant-a",true},
