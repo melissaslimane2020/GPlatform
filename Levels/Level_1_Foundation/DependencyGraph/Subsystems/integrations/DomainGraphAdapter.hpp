@@ -16,7 +16,7 @@ public:
   std::optional<GPlatform::DependencyGraph::Context> context = std::nullopt) {
   using namespace GPlatform::DependencyGraph;
   if(node.id.empty()||node.kind.empty())
-   return GraphResult::Failure(detail::MakeError(ErrorCode::InvalidArgument,"Domain adapter requires a stable ID and kind",node.id));
+   return GraphResult::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Domain adapter requires a stable ID and kind",node.id));
   IngestionBatch batch;batch.nodes.push_back(std::move(node));batch.context=std::move(context);
   auto ingested=GraphIngestion::Ingest(store,batch);if(!ingested)return GraphResult::Failure(ingested.Failure());return GraphResult::Success(ingested.Value().snapshot);
  }
