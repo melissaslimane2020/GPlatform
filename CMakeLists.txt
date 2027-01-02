@@ -268,6 +268,14 @@ add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/RuntimeRenderer)
 add_subdirectory(Levels/Level_5_Rendering_and_3D_Engine/Tests/BackendParity)
 # Compile the real domain adapters only after Runtime and PlayerHost targets exist.
 add_subdirectory(Levels/Level_1_Foundation/DependencyGraph/Subsystems/integrations)
+# Player targets consume the adapters from their Level 1 owner. Linking the adapter
+# target propagates the canonical integration include directory and implementation.
+if(TARGET GPlatformPlayer)
+    target_link_libraries(GPlatformPlayer PRIVATE GPlatformSubsystemAdapters)
+endif()
+if(TARGET GPlatformPlayerHostLifecycleTests)
+    target_link_libraries(GPlatformPlayerHostLifecycleTests PRIVATE GPlatformSubsystemAdapters)
+endif()
 # Runtime-bound adapters are opt-in: linking them back into Foundation would create a Runtime -> Foundation -> Adapter -> Runtime cycle.
 add_library(GPlatformLevel1DependencyGraphAdapters INTERFACE)
 add_library(GPlatform::Level1::DependencyGraphAdapters ALIAS GPlatformLevel1DependencyGraphAdapters)
