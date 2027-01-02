@@ -38,10 +38,21 @@ if(GPLATFORM_BUILD_TESTS)
  endif()
  add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
  set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
- # Keep this externally owned integration target in the integrations binary
- # directory. The extra nested binary directory makes MSBuild resolve transitive
- # multi-config static-library paths from the wrong working directory (LNK1181).
- add_subdirectory(
-     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/tests/Integration"
-     "${CMAKE_CURRENT_BINARY_DIR}")
+ # Compile the Level 7 integration test here instead of adding its external
+ # source directory as a subdirectory. This avoids reusing another source
+ # directory's binary directory while keeping the target output at this
+ # directory depth, so MSBuild receives the correct relative library paths.
+ add_executable(GPlatformAudioSubsystemIntegrationTests
+     "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/tests/Integration/AudioSubsystemAdapterIntegrationTests.cpp")
+ target_link_libraries(GPlatformAudioSubsystemIntegrationTests PRIVATE GPlatformSubsystemAdapters)
+ target_compile_features(GPlatformAudioSubsystemIntegrationTests PRIVATE cxx_std_20)
+ if(MSVC)
+     target_compile_options(GPlatformAudioSubsystemIntegrationTests PRIVATE /W4 /permissive- /Zc:__cplusplus /UNDEBUG)
+ else()
+     target_compile_options(GPlatformAudioSubsystemIntegrationTests PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+ endif()
+ add_test(NAME GPlatform.AudioSubsystemAdapter.Integration
+     COMMAND GPlatformAudioSubsystemIntegrationTests)
+ set_tests_properties(GPlatform.AudioSubsystemAdapter.Integration PROPERTIES
+     LABELS "audio;integrations;dependency-graph;integration" TIMEOUT 60)
 endif()
