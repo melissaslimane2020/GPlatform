@@ -201,12 +201,14 @@ jobs:
             param([string]$RegistrationFile, [string]$RequestedDirectory)
             if ([string]::IsNullOrWhiteSpace($RegistrationFile) -or [string]::IsNullOrWhiteSpace($RequestedDirectory)) { return $false }
             try {
-              $resolvedFile = & $normalizeDirectory $RegistrationFile
-              $resolvedDirectory = & $normalizeDirectory $RequestedDirectory
-              $relativeFile = [IO.Path]::GetRelativePath($resolvedDirectory, $resolvedFile).Replace([IO.Path]::DirectorySeparatorChar, '/').Replace([IO.Path]::AltDirectorySeparatorChar, '/')
-              return (-not [IO.Path]::IsPathRooted($relativeFile)) -and
-                ($relativeFile -ne '..') -and
-                (-not $relativeFile.StartsWith('../', [StringComparison]::Ordinal))
+              $resolvedFile = [IO.Path]::GetFullPath((& $normalizeDirectory $RegistrationFile))
+              $resolvedDirectory = [IO.Path]::GetFullPath((& $normalizeDirectory $RequestedDirectory))
+              $separator = [IO.Path]::DirectorySeparatorChar
+              $directoryPrefix = $resolvedDirectory.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + $separator
+              # CTest stores absolute Windows paths in backtraceGraph.files. Compare
+              # canonical paths with Windows case-insensitive semantics and a
+              # separator boundary so sibling directories cannot match by prefix.
+              return $resolvedFile.StartsWith($directoryPrefix, [StringComparison]::OrdinalIgnoreCase)
             } catch { return $false }
           }
           $requestedDirectory = $null
