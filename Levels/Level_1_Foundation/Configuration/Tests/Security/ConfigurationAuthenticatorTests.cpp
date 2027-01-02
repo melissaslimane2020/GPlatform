@@ -6,6 +6,7 @@
 #include <iterator>
 #include <cassert>
 #include <filesystem>
+#include <iostream>
 using namespace GPlatform::Configuration;
 class SelfAttestingStore final : public ConfigurationStore, public AuthenticatedConfigurationStoreCapability {
 public:
@@ -43,9 +44,11 @@ int main(){
  assert(selfAttesting.SupportsAuthenticatedIntegrity());
  assert(!IsTrustedAuthenticatedConfigurationStore(&selfAttesting));
  assert(Integrity::HmacSha256Hex("key","The quick brown fox jumps over the lazy dog")=="f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
- const auto testDirectory=std::filesystem::temp_directory_path()/"gplatform-authenticator-test";assert(Platform::PreparePrivateDirectory(testDirectory));
+ const auto testDirectory=std::filesystem::temp_directory_path()/"gplatform-authenticator-test";
+ std::error_code ec;std::filesystem::remove_all(testDirectory,ec);
+ assert(Platform::PreparePrivateDirectory(testDirectory));
  const auto path=testDirectory/"gplatform_integrity_auth.key";
- std::error_code ec;std::filesystem::remove(path,ec);std::filesystem::remove(path.string()+".tmp",ec);
+ std::filesystem::remove(path,ec);std::filesystem::remove(path.string()+".tmp",ec);
  auto authenticator=std::make_shared<ConfigurationAuthenticator>(path.string(),std::make_shared<TestProtector>());
  assert(authenticator->Initialize());auto tag=authenticator->Sign(2,"tenant=acme;schema=7","renderer.backend=vulkan");assert(tag);
  assert(authenticator->Verify(2,"tenant=acme;schema=7","renderer.backend=vulkan",tag.Value()));
@@ -63,8 +66,13 @@ int main(){
  TokenLaunderingStore laundering(fileCapability->AuthenticatedToken());
  assert(!IsTrustedAuthenticatedConfigurationStore(&laundering));
  ConfigurationSnapshot snapshot;snapshot.revision=1;snapshot.format_version=1;snapshot.values.emplace("renderer.backend","vulkan");
- assert(fileStore->Save(snapshot));auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
- snapshot.revision=2;snapshot.values["renderer.backend"]="software";assert(fileStore->Save(snapshot));
+ auto initialSave=fileStore->Save(snapshot);
+ if(!initialSave)std::cerr<<"Initial authenticated snapshot save failed: "<<initialSave.Error().message<<" ["<<initialSave.Error().path<<"]\\n";
+ assert(initialSave);auto loaded=fileStore->Load();assert(loaded&&loaded.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
+ snapshot.revision=2;snapshot.values["renderer.backend"]="software";
+ auto secondSave=fileStore->Save(snapshot);
+ if(!secondSave)std::cerr<<"Second authenticated snapshot save failed: "<<secondSave.Error().message<<" ["<<secondSave.Error().path<<"]\\n";
+ assert(secondSave);
  auto primaryLoad=fileStore->Load();assert(primaryLoad&&primaryLoad.Value().revision==2);
  std::filesystem::remove(snapshotPath,ec);
  auto backupLoad=fileStore->Load();assert(backupLoad&&backupLoad.Value().revision==1&&backupLoad.Value().values.at("renderer.backend")==ConfigurationValue("vulkan"));
