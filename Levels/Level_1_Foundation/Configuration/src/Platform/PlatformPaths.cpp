@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <aclapi.h>
 #include <sddl.h>
+#include <vector>
 #elif defined(__ANDROID__)
 #include <cerrno>
 #include <fcntl.h>
@@ -18,6 +19,22 @@
 
 namespace GPlatform::Configuration::Platform {
 namespace {
+#if defined(_WIN32)
+bool SetCurrentUserAsOwner(const std::filesystem::path& path) {
+    HANDLE token = nullptr;
+    if (!::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    DWORD required = 0;
+    (void)::GetTokenInformation(token, TokenUser, nullptr, 0, &required);
+    if (required == 0) { ::CloseHandle(token); return false; }
+    std::vector<unsigned char> buffer(required);
+    const bool read = ::GetTokenInformation(token, TokenUser, buffer.data(), required, &required) != FALSE;
+    ::CloseHandle(token);
+    if (!read) return false;
+    auto* user = reinterpret_cast<TOKEN_USER*>(buffer.data());
+    return ::SetNamedSecurityInfoW(const_cast<LPWSTR>(path.c_str()), SE_FILE_OBJECT,
+        OWNER_SECURITY_INFORMATION, user->User.Sid, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+}
+#endif
 bool ValidIdentity(std::string_view value) noexcept {
     if (value.empty() || value == "." || value == "..") return false;
     for (const unsigned char c : value) {
@@ -105,10 +122,14 @@ ConfigurationResult<void> PreparePrivateDirectory(const std::filesystem::path& d
             if (failure != ERROR_FILE_NOT_FOUND && failure != ERROR_PATH_NOT_FOUND)
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Cannot inspect a configuration path component");
-            if (!::CreateDirectoryW(current.c_str(), nullptr) &&
-                ::GetLastError() != ERROR_ALREADY_EXISTS)
+            const BOOL created = ::CreateDirectoryW(current.c_str(), nullptr);
+            const DWORD createError = created ? ERROR_SUCCESS : ::GetLastError();
+            if (!created && createError != ERROR_ALREADY_EXISTS)
                 return ConfigurationResult<void>::Failure(
                     ConfigurationErrorCode::Io, "Cannot create a configuration directory component");
+            if (created && !SetCurrentUserAsOwner(current))
+                return ConfigurationResult<void>::Failure(
+                    ConfigurationErrorCode::Security, "Cannot assign the current user as configuration directory owner");
         }
         HANDLE handle = ::CreateFileW(current.c_str(), FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
