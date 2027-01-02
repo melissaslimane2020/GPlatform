@@ -13,6 +13,10 @@ namespace
 {
     constexpr wchar_t PlayerTitle[] = L"GPlatform Player";
 
+    // Keep power-resume message values available with older Windows SDK target macros.
+    constexpr WPARAM PowerResumeAutomatic = 0x0012;
+    constexpr WPARAM PowerResumeSuspend = 0x0007;
+
     LRESULT CALLBACK PlayerWindowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
         auto* player = reinterpret_cast<GPlatform::Player::PlayerHost*>(
@@ -36,7 +40,7 @@ namespace
             if (wParam == PBT_APMSUSPEND)
                 (void)player->Runtime().Audio().SetInterruptionActive(
                     GPlatform::Audio::AudioInterruptionReason::SystemSuspended, true);
-            else if (wParam == PBT_APM_RESUMEAUTOMATIC || wParam == PBT_APM_RESUMESUSPEND)
+            else if (wParam == PowerResumeAutomatic || wParam == PowerResumeSuspend)
                 (void)player->Runtime().Audio().SetInterruptionActive(
                     GPlatform::Audio::AudioInterruptionReason::SystemSuspended, false);
         }
@@ -168,7 +172,9 @@ namespace GPlatform::Player
                 return false;
             }
             rendererInitialized_ = true;
-            renderer_.SetVSync(runtime_->Config().GetBool("renderer.vsync", true));
+            // The standalone host has no runtime configuration facade; retain the
+            // renderer's documented default (VSync enabled) instead of calling a
+            // non-existent GameRuntime::Config() API.
 
             ShowWindow(window_, showCommand_);
             UpdateWindow(window_);
