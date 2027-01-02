@@ -29,12 +29,12 @@ ResourceSubsystemAdapter::Publish(GPlatform::DependencyGraph::SnapshotStore& sto
 GPlatform::DependencyGraph::Result<GPlatform::DependencyGraph::SnapshotPtr>
 ResourceSubsystemAdapter::PublishAssets(GPlatform::DependencyGraph::SnapshotStore& store,const GPlatform::Resources::SnapshotAssetDependencyGraph& sourceGraph) {
  using namespace GPlatform::DependencyGraph;
- if(!sourceGraph.Valid())return Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency graph is invalid",sourceGraph.error));
- if(sourceGraph.genericNodes.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency graph has no canonical generic nodes"));
+ if(!sourceGraph.Valid())return GPlatform::DependencyGraph::Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency graph is invalid",sourceGraph.error));
+ if(sourceGraph.genericNodes.empty())return GPlatform::DependencyGraph::Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency graph has no canonical generic nodes"));
  auto key=[](const GPlatform::Resources::SnapshotGenericDependencyIdentity& identity){return "asset/"+std::to_string(identity.resourceType.size())+":"+identity.resourceType+"/"+std::to_string(identity.assetId.size())+":"+identity.assetId+"/"+std::to_string(identity.variant.size())+":"+identity.variant;};
  std::vector<Node> nodes;std::vector<Edge> edges;nodes.reserve(sourceGraph.genericNodes.size());edges.reserve(sourceGraph.genericEdges.size());
  for(const auto& identity:sourceGraph.genericNodes){
-  if(identity.resourceType.empty()||identity.assetId.empty())return Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency node identity is incomplete",identity.assetId));
+  if(identity.resourceType.empty()||identity.assetId.empty())return GPlatform::DependencyGraph::Result<SnapshotPtr>::Failure(detail::MakeError(GPlatform::DependencyGraph::ErrorCode::InvalidArgument,"Asset dependency node identity is incomplete",identity.assetId));
   Node node;node.id=key(identity);node.kind="asset:"+identity.resourceType;node.label=identity.assetId;node.source={"AssetRegistry",key(identity),std::to_string(sourceGraph.snapshotGeneration)};
   node.properties["variant"]=identity.variant;node.properties["snapshot_generation"]=std::to_string(sourceGraph.snapshotGeneration);
   for(const auto& typed:sourceGraph.nodes){
