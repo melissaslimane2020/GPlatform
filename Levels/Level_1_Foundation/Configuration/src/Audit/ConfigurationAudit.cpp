@@ -35,6 +35,16 @@ bool Unhex(const std::string& value,std::string& out) {
     for(std::size_t i=0;i<value.size();i+=2){int a=digit(value[i]),b=digit(value[i+1]);if(a<0||b<0)return false;out.push_back(static_cast<char>((a<<4)|b));}
     return true;
 }
+std::string CsvField(const std::string& value) {
+    if (value.find_first_of(",\"\\r\\n") == std::string::npos) return value;
+    std::string escaped = "\"";
+    for (const char c : value) {
+        if (c == '"') escaped.push_back('"');
+        escaped.push_back(c);
+    }
+    escaped.push_back('"');
+    return escaped;
+}
 const char* ResultName(ConfigurationAuditResult r) {
     switch(r){case ConfigurationAuditResult::Allowed:return "allowed";case ConfigurationAuditResult::Denied:return "denied";case ConfigurationAuditResult::Succeeded:return "succeeded";case ConfigurationAuditResult::Failed:return "failed";}
     return "failed";
@@ -117,7 +127,24 @@ public:
  }
  bool Export(std::uint64_t from,std::uint64_t to,std::string& output,std::string& error) const override {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto events=Query(from,to,0,error);if(!error.empty())return false;std::ostringstream out;for(const auto&e:events)out<<Encode(e);output=out.str();return true;
+    auto events=Query(from,to,0,error);
+    if(!error.empty())return false;
+    std::ostringstream out;
+    out << "timestamp_unix_ms,principal,organization,tenant,action,resource,result,reason,correlation_id,revision\\n";
+    for (const auto& event : events) {
+        out << event.timestamp_unix_ms << ','
+            << CsvField(event.principal) << ','
+            << CsvField(event.organization) << ','
+            << CsvField(event.tenant) << ','
+            << CsvField(event.action) << ','
+            << CsvField(event.resource) << ','
+            << ResultName(event.result) << ','
+            << CsvField(event.reason) << ','
+            << CsvField(event.correlation_id) << ','
+            << event.revision << '\\n';
+    }
+    output=out.str();
+    return true;
  }
 private:
  std::string path_;mutable std::recursive_mutex mutex_;
