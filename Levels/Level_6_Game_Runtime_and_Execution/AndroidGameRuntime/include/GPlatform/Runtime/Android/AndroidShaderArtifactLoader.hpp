@@ -198,7 +198,7 @@ struct AndroidAssetCloser {
     if (artifact.backend != "vulkan")
         return fail(AndroidShaderLoadError::UnsupportedBackend,
                     "Only validated Vulkan SPIR-V artifacts can be loaded by this module loader.");
-    if (!IsSafeShaderAssetPath(artifact.assetPath))
+    if (!detail::IsSafeShaderAssetPath(artifact.assetPath))
         return fail(AndroidShaderLoadError::InvalidAssetPath,
                     "Shader asset path must remain inside the packaged shaders/ directory.");
     constexpr std::string_view pathPrefix = "shaders/";
