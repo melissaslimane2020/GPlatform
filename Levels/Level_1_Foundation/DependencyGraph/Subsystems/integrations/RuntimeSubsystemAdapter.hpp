@@ -11,9 +11,7 @@ namespace GPlatform::Subsystems::Integrations
 {
     struct RuntimeSubsystemOptions
     {
-        std::filesystem::path configurationPath;
         std::filesystem::path contentPath;
-        Core::ConfigurationProfile profile = Core::ConfigurationProfile::Player;
         SubsystemId id{"game.runtime"};
     };
 
