@@ -17,6 +17,7 @@ on:
           - All
           - Level
           - System
+          - Directory Path
           - Android
           - CreatorStudio
           - AudioMixer
@@ -27,7 +28,7 @@ on:
           - Custom
         default: All
       scope_value:
-        description: Required for Level, System, and Custom (e.g. 1, EventBus, or a CTest name regex)
+        description: Required for Level, System, Directory Path, and Custom (e.g. 1, EventBus, Levels/Level_1_Foundation/Configuration, or a CTest name regex)
         required: false
         type: string
         default: ""
@@ -186,6 +187,24 @@ jobs:
             "Selection scope '$scope' requires scope_value." | Set-Content "$diag/failure.txt"
             throw "Provide scope_value for selection scope '$scope'."
           }
+          # Resolve test registration directories using CTest's backtrace graph.
+          $backtraceNodes = @($inventory.backtraceGraph.nodes)
+          $backtraceFiles = @($inventory.backtraceGraph.files)
+          $repoRoot = [IO.Path]::GetFullPath((Get-Location).Path)
+          $normalizeDirectory = {
+            param([string]$Value)
+            $candidate = $Value.Trim().Trim('"').Replace('/', [IO.Path]::DirectorySeparatorChar).Replace('\', [IO.Path]::DirectorySeparatorChar)
+            if (-not [IO.Path]::IsPathRooted($candidate)) { $candidate = Join-Path $repoRoot $candidate }
+            [IO.Path]::GetFullPath($candidate).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+          }
+          $requestedDirectory = $null
+          if ($scope -eq "Directory Path" -or ($scope -eq "Level" -and $scopeValue -match '[/\\]')) {
+            try { $requestedDirectory = & $normalizeDirectory $scopeValue }
+            catch { throw "Invalid repository directory path '$scopeValue': $($_.Exception.Message)" }
+            if (-not (Test-Path -LiteralPath $requestedDirectory -PathType Container)) {
+              throw "Selected directory does not exist in the checked-out repository: $scopeValue"
+            }
+          }
           $tests = @($allTests | Where-Object {
             $name = [string]$_.name
             $command = if ($_.command) { (@($_.command) -join " ") } else { "" }
@@ -194,8 +213,44 @@ jobs:
             switch ($scope) {
               "All" { $true; break }
               "Level" {
-                $level = [regex]::Escape($scopeValue)
-                $haystack -match "(?i)(Level[_ .-]*$level\b|Level_$level|L$level[_ .-])"
+                if ($null -ne $requestedDirectory) {
+                  $nodeIndex = $_.backtrace
+                  $registrationPath = $null
+                  while ($null -ne $nodeIndex -and [int]$nodeIndex -ge 0 -and [int]$nodeIndex -lt $backtraceNodes.Count) {
+                    $node = $backtraceNodes[[int]$nodeIndex]
+                    if ($null -ne $node.file -and [int]$node.file -ge 0 -and [int]$node.file -lt $backtraceFiles.Count) {
+                      $registrationPath = [string]$backtraceFiles[[int]$node.file]
+                      break
+                    }
+                    $nodeIndex = $node.parent
+                  }
+                  if ([string]::IsNullOrWhiteSpace($registrationPath)) { $false; break }
+                  try {
+                    $resolvedRegistration = & $normalizeDirectory $registrationPath
+                    $resolvedRegistration.StartsWith($requestedDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $resolvedRegistration.Equals($requestedDirectory, [StringComparison]::OrdinalIgnoreCase)
+                  } catch { $false }
+                } else {
+                  $level = [regex]::Escape($scopeValue)
+                  $haystack -match "(?i)(Level[_ .-]*$level\b|Level_$level|L$level[_ .-])"
+                }
+                break
+              }
+              "Directory Path" {
+                $nodeIndex = $_.backtrace
+                $registrationPath = $null
+                while ($null -ne $nodeIndex -and [int]$nodeIndex -ge 0 -and [int]$nodeIndex -lt $backtraceNodes.Count) {
+                  $node = $backtraceNodes[[int]$nodeIndex]
+                  if ($null -ne $node.file -and [int]$node.file -ge 0 -and [int]$node.file -lt $backtraceFiles.Count) {
+                    $registrationPath = [string]$backtraceFiles[[int]$node.file]
+                    break
+                  }
+                  $nodeIndex = $node.parent
+                }
+                if ([string]::IsNullOrWhiteSpace($registrationPath)) { $false; break }
+                try {
+                  $resolvedRegistration = & $normalizeDirectory $registrationPath
+                  $resolvedRegistration.StartsWith($requestedDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $resolvedRegistration.Equals($requestedDirectory, [StringComparison]::OrdinalIgnoreCase)
+                } catch { $false }
                 break
               }
               "System" { $haystack -match [regex]::Escape($scopeValue); break }
