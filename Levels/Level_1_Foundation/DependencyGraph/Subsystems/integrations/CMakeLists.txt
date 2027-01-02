@@ -38,7 +38,10 @@ if(GPLATFORM_BUILD_TESTS)
  endif()
  add_test(NAME GPlatform.SubsystemAdapters COMMAND GPlatformSubsystemAdaptersTests)
  set_tests_properties(GPlatform.SubsystemAdapters PROPERTIES LABELS "subsystems;adapters;integration" TIMEOUT 60)
+ # Keep this externally owned integration target in the integrations binary
+ # directory. The extra nested binary directory makes MSBuild resolve transitive
+ # multi-config static-library paths from the wrong working directory (LNK1181).
  add_subdirectory(
      "${PROJECT_SOURCE_DIR}/Levels/Level_7_Audio_Engine_and_Audio_Workstation/Integrations/tests/Integration"
-     "${CMAKE_CURRENT_BINARY_DIR}/AudioSubsystemAdapterIntegrationTests")
+     "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
