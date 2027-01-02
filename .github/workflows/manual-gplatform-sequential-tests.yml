@@ -222,6 +222,8 @@ jobs:
           $results = [System.Collections.Generic.List[object]]::new()
           $index = 0
           $packagePrerequisitesBuilt = $false
+          $packagePrerequisitesAttempted = $false
+          $packagePrerequisitesFailureCode = 0
           foreach ($test in $tests) {
             $index++
             $name = [string]$test.name
@@ -243,16 +245,21 @@ jobs:
               'engine_installed_package_consumer',
               'GPlatform.RuntimePackageConsumer'
             )
-            if (-not $packagePrerequisitesBuilt -and $name -in $rootPackageTests) {
+            if (-not $packagePrerequisitesAttempted -and $name -in $rootPackageTests) {
+              $packagePrerequisitesAttempted = $true
               $packageBuildOutput = @(& cmake --build $build --config '${{ inputs.configuration }}' --parallel 2 --verbose 2>&1)
               $packageBuildCode = $LASTEXITCODE
               if ($packageBuildCode -ne 0) {
+                $packagePrerequisitesFailureCode = $packageBuildCode
                 $testOutput = @("ROOT PACKAGE PREREQUISITE BUILD FAILED: exit=$packageBuildCode") + $packageBuildOutput
                 $code = $packageBuildCode
               } else {
                 $packagePrerequisitesBuilt = $true
                 $testOutput = @("ROOT PACKAGE PREREQUISITE BUILD SUCCEEDED: all installable project targets are available.")
               }
+            } elseif ($packagePrerequisitesAttempted -and -not $packagePrerequisitesBuilt -and $name -in $rootPackageTests) {
+              $testOutput = @("SKIPPED: shared root package prerequisite build already failed with exit=$packagePrerequisitesFailureCode; see the first package-consumer log for the full compiler output.")
+              $code = $packagePrerequisitesFailureCode
             }
             $commandPath = if ($test.command -and $test.command.Count -gt 0) { [string]$test.command[0] } else { "" }
             $targetName = $name
@@ -350,6 +357,9 @@ jobs:
           $results | ForEach-Object {
             $symbol = if ($_.Status -eq "PASSED") { "✅" } else { "❌" }
             $summaryDetails = ([string]$_.Details) -replace '\s+', ' '
+            if ($summaryDetails.Length -gt 800) {
+              $summaryDetails = $summaryDetails.Substring(0, 800) + " ... [truncated; see uploaded per-test log]"
+            }
             "$symbol $($_.Status) TEST=$($_.Name) EXIT=$($_.ExitCode) DETAILS=$summaryDetails" | Add-Content $env:GITHUB_STEP_SUMMARY
           }
           if ($failed -gt 0) { exit 1 }
