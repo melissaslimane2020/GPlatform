@@ -193,9 +193,21 @@ jobs:
           $repoRoot = [IO.Path]::GetFullPath((Get-Location).Path)
           $normalizeDirectory = {
             param([string]$Value)
-            $candidate = $Value.Trim().Trim('"').Replace('/', [IO.Path]::DirectorySeparatorChar).Replace('\', [IO.Path]::DirectorySeparatorChar)
+            $candidate = $Value.Trim().Trim('"').Replace('/', [IO.Path]::DirectorySeparatorChar)
             if (-not [IO.Path]::IsPathRooted($candidate)) { $candidate = Join-Path $repoRoot $candidate }
             [IO.Path]::GetFullPath($candidate).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+          }
+          $isWithinRequestedDirectory = {
+            param([string]$RegistrationFile, [string]$RequestedDirectory)
+            if ([string]::IsNullOrWhiteSpace($RegistrationFile) -or [string]::IsNullOrWhiteSpace($RequestedDirectory)) { return $false }
+            try {
+              $resolvedFile = & $normalizeDirectory $RegistrationFile
+              $resolvedDirectory = & $normalizeDirectory $RequestedDirectory
+              $relativeFile = [IO.Path]::GetRelativePath($resolvedDirectory, $resolvedFile).Replace([IO.Path]::DirectorySeparatorChar, '/').Replace([IO.Path]::AltDirectorySeparatorChar, '/')
+              return (-not [IO.Path]::IsPathRooted($relativeFile)) -and
+                ($relativeFile -ne '..') -and
+                (-not $relativeFile.StartsWith('../', [StringComparison]::Ordinal))
+            } catch { return $false }
           }
           $requestedDirectory = $null
           if ($scope -eq "Directory Path" -or ($scope -eq "Level" -and $scopeValue -match '[/\\]')) {
@@ -225,10 +237,7 @@ jobs:
                     $nodeIndex = $node.parent
                   }
                   if ([string]::IsNullOrWhiteSpace($registrationPath)) { $false; break }
-                  try {
-                    $resolvedRegistration = & $normalizeDirectory $registrationPath
-                    $resolvedRegistration.StartsWith($requestedDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $resolvedRegistration.Equals($requestedDirectory, [StringComparison]::OrdinalIgnoreCase)
-                  } catch { $false }
+                  & $isWithinRequestedDirectory $registrationPath $requestedDirectory
                 } else {
                   $level = [regex]::Escape($scopeValue)
                   $haystack -match "(?i)(Level[_ .-]*$level\b|Level_$level|L$level[_ .-])"
@@ -247,10 +256,7 @@ jobs:
                   $nodeIndex = $node.parent
                 }
                 if ([string]::IsNullOrWhiteSpace($registrationPath)) { $false; break }
-                try {
-                  $resolvedRegistration = & $normalizeDirectory $registrationPath
-                  $resolvedRegistration.StartsWith($requestedDirectory + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $resolvedRegistration.Equals($requestedDirectory, [StringComparison]::OrdinalIgnoreCase)
-                } catch { $false }
+                & $isWithinRequestedDirectory $registrationPath $requestedDirectory
                 break
               }
               "System" { $haystack -match [regex]::Escape($scopeValue); break }
@@ -271,6 +277,22 @@ jobs:
           })
           "Selection: scope=$scope; value=$scopeValue; selected=$($tests.Count); available=$($allTests.Count)" | Set-Content "$diag/selection.txt"
           if ($tests.Count -eq 0) {
+            if ($null -ne $requestedDirectory) {
+              $mappingSamples = foreach ($candidateTest in @($allTests | Select-Object -First 20)) {
+                $candidateNode = $candidateTest.backtrace
+                $candidateFile = $null
+                while ($null -ne $candidateNode -and [int]$candidateNode -ge 0 -and [int]$candidateNode -lt $backtraceNodes.Count) {
+                  $candidateBacktraceNode = $backtraceNodes[[int]$candidateNode]
+                  if ($null -ne $candidateBacktraceNode.file -and [int]$candidateBacktraceNode.file -ge 0 -and [int]$candidateBacktraceNode.file -lt $backtraceFiles.Count) {
+                    $candidateFile = [string]$backtraceFiles[[int]$candidateBacktraceNode.file]
+                    break
+                  }
+                  $candidateNode = $candidateBacktraceNode.parent
+                }
+                "$($candidateTest.name) => $candidateFile"
+              }
+              @("Repository root: $repoRoot", "Requested directory: $requestedDirectory", "Sample CTest registration files:") + @($mappingSamples) | Set-Content "$diag/directory-selection-debug.txt"
+            }
             "No registered tests matched scope '$scope' and value '$scopeValue'. Available tests: $($allTests.Count)." | Set-Content "$diag/failure.txt"
             throw "No CTest tests matched the requested selection."
           }
