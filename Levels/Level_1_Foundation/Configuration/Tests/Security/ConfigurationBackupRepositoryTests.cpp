@@ -6,6 +6,8 @@
 #include <string>
 #include <filesystem>
 #include <algorithm>
+#include <chrono>
+#include <iostream>
 using namespace GPlatform::Configuration;
 class TestProtector final:public ConfigurationSecretProtector {
 public:
@@ -23,15 +25,15 @@ public:
  }
 };
 int main(){
- const auto directory=std::filesystem::temp_directory_path()/"gplatform-versioned-backups";
+ const auto directory=std::filesystem::temp_directory_path()/("gplatform-versioned-backups-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
  assert(Platform::PreparePrivateDirectory(directory));
  ConfigurationBackupRepository backups(directory.string(),2,std::make_shared<TestProtector>());
  ConfigurationSnapshot first;first.revision=1;first.values={{"renderer.mode","safe"},{"jobs.workers",1},{"service.token","initial-secret"}};first.secret_keys={"service.token"};
- auto b1=backups.CreateSnapshot(first);assert(b1);
+ auto b1=backups.CreateSnapshot(first);if(!b1)std::cerr<<"First backup creation failed: "<<b1.Error().message<<" ["<<b1.Error().path<<"]\\n";assert(b1);
  ConfigurationSnapshot second=first;second.revision=2;second.values["renderer.mode"]="fast";second.values["service.token"]="intermediate-secret";
- auto b2=backups.CreateSnapshot(second);assert(b2);
+ auto b2=backups.CreateSnapshot(second);if(!b2)std::cerr<<"Second backup creation failed: "<<b2.Error().message<<" ["<<b2.Error().path<<"]\\n";assert(b2);
  ConfigurationSnapshot third=second;third.revision=3;third.values["jobs.workers"]=8;third.values["service.token"]="latest-secret";
- auto b3=backups.CreateSnapshot(third);assert(b3);
+ auto b3=backups.CreateSnapshot(third);if(!b3)std::cerr<<"Third backup creation failed: "<<b3.Error().message<<" ["<<b3.Error().path<<"]\\n";assert(b3);
  auto listed=backups.ListSnapshots();assert(listed&&listed.Value().size()==2);assert(listed.Value()[0].revision==3);assert(listed.Value()[1].revision==2);
  ConfigurationSnapshot current;current.revision=4;current.values={{"renderer.mode","custom"},{"jobs.workers",99},{"editor.theme","dark"},{"service.token","current-secret"}};current.secret_keys={"service.token"};
  auto preview=backups.PreviewRestore(b2.Value().id,current,{"renderer.mode"});assert(preview);assert(preview.Value().changes.size()==1);
