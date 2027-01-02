@@ -224,11 +224,13 @@ jobs:
             $command = if ($_.command) { (@($_.command) -join " ") } else { "" }
             $labels = if ($_.properties) { (@($_.properties | Where-Object name -eq "LABELS" | ForEach-Object value) -join " ") } else { "" }
             $haystack = "$name $command $labels"
+            # switch rebinds $_ to the scope string, so keep the test object.
+            $testCase = $_
             switch ($scope) {
               "All" { $true; break }
               "Level" {
                 if ($null -ne $requestedDirectory) {
-                  $nodeIndex = $_.backtrace
+                  $nodeIndex = $testCase.backtrace
                   $registrationPath = $null
                   while ($null -ne $nodeIndex -and [int]$nodeIndex -ge 0 -and [int]$nodeIndex -lt $backtraceNodes.Count) {
                     $node = $backtraceNodes[[int]$nodeIndex]
@@ -247,7 +249,7 @@ jobs:
                 break
               }
               "Directory Path" {
-                $nodeIndex = $_.backtrace
+                $nodeIndex = $testCase.backtrace
                 $registrationPath = $null
                 while ($null -ne $nodeIndex -and [int]$nodeIndex -ge 0 -and [int]$nodeIndex -lt $backtraceNodes.Count) {
                   $node = $backtraceNodes[[int]$nodeIndex]
