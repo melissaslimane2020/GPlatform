@@ -41,6 +41,9 @@ void TestConcurrentWritesAndConsistentSnapshots() {
                 }
                 previousRevision = snapshot.revision;
 
+                // A writer may not have published its first value yet. An absent
+                // key is a valid early snapshot; every value that is present must
+                // nevertheless be a complete, in-range integer (never a torn write).
                 for (const auto& [key, value] : snapshot.values) {
                     (void)key;
                     const auto* count = std::get_if<std::int64_t>(&value.Data());
